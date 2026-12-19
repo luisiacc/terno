@@ -20,7 +20,10 @@ export { calendarItemOf } from "./items";
 export const canMakeEventFromMail = (): boolean => getApp().settings?.calendarEnabled === true && getApp().selectedId !== null;
 
 /** A new event from the open conversation: Calendar shows, the inspector holds it with the subject as its title. */
-export const useMailEvent = create<{ pending: { title: string; sourceMessageId: number | null; accountId: number; space: string } | null }>(() => ({ pending: null }));
+export const useMailEvent = create<{
+  pending: { title: string; sourceMessageId: number | null; accountId: number; space: string } | null;
+  source?: { messageId: number; threadId: number };
+}>(() => ({ pending: null }));
 
 export async function newEventFromMail(id = getApp().selectedId): Promise<void> {
   const space = spaceKey(getApp());
@@ -30,7 +33,10 @@ export async function newEventFromMail(id = getApp().selectedId): Promise<void> 
   const last = detail.messages.at(-1);
   const accountId = last?.accountId ?? detail.thread.accountId;
   if (getApp().settings?.calendarEnabled !== true || spaceKey(getApp()) !== space || windowAccounts()?.includes(accountId) === false) return;
-  useMailEvent.setState({ pending: { title: detail.thread.subject, sourceMessageId: last?.id ?? null, accountId, space } });
+  useMailEvent.setState({
+    pending: { title: detail.thread.subject, sourceMessageId: last?.id ?? null, accountId, space },
+    source: last ? { messageId: last.id, threadId: id } : undefined,
+  });
   setSurface("calendar");
 }
 

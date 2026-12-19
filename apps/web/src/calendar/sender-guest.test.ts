@@ -1,0 +1,17 @@
+import type { ThreadDetail } from "@terno/core";
+import { expect, it } from "vitest";
+import { senderGuest } from "./sender-guest";
+
+it("only offers the linked sender in scope, omitting a display name that cannot be saved", () => {
+  const thread = { messages: [
+    { id: 1, accountId: 1, from: { email: "alias@example.org", name: "Me" }, isSent: true },
+    { id: 2, accountId: 1, from: { email: "Alias@example.org", name: "" } },
+    { id: 3, accountId: 2, from: { email: "crew@example.org", name: "a".repeat(201) } },
+  ] } as ThreadDetail;
+  expect(senderGuest(thread, 1, [])).toBeNull();
+  expect(senderGuest(thread, 2, [])).toBeNull();
+  expect(senderGuest(thread, 3, ["crew@example.org"])).toBeNull();
+  expect(senderGuest(thread, 3, [], [1])).toBeNull();
+  expect(senderGuest(thread, 4, [])).toBeNull();
+  expect(senderGuest(thread, 3, [], [2])).toEqual({ email: "crew@example.org", name: null });
+});

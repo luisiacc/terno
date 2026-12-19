@@ -8,20 +8,22 @@ import { setSurface } from "~/lib/surface";
 import { useApp } from "~/state/app";
 import { windowAccounts } from "~/lib/spaces";
 import { useThreads } from "~/state/threads";
+import { useMailEvent } from "./from-mail";
+import { senderGuest } from "./sender-guest";
 
 // Reuse the message already open in Mail. Never fetch a hidden account or invite on conversion.
 export function SenderGuest({ messageId, threadId, add }: {
   messageId: number; threadId?: number | null; add(guest: CalendarGuest): void;
 }) {
-  const selected = useApp((s) => s.selectedId);
+  const pendingThread = useMailEvent((s) => s.source?.messageId === messageId ? s.source.threadId : null);
   const accounts = useApp((s) => s.accounts);
-  const id = threadId ?? selected;
-  const source = useThreads((s) => id === null ? undefined : s.details.get(id)?.messages.find((m) => m.id === messageId));
-  const email = source?.from.email.trim().toLowerCase();
-  if (!source || !email || !isValidEmail(email) || windowAccounts()?.includes(source.accountId) === false
-    || accounts.some((a) => a.email.toLowerCase() === email)) return null;
+  const id = threadId ?? pendingThread;
+  const detail = useThreads((s) => id === null ? undefined : s.details.get(id));
+  const guest = detail && senderGuest(detail, messageId, accounts.map((a) => a.email), windowAccounts());
+  if (!guest) return null;
+  const { email } = guest;
   return <Button type="button" variant="ghost" size="sm" className="max-w-full self-start" data-testid="calendar-add-sender"
-    title={email} onClick={() => add({ email, name: source.from.name || null })}>
+    title={email} onClick={() => add(guest)}>
     <Mail /><span className="truncate">{t("calendar.addSender", { email })}</span>
   </Button>;
 }
