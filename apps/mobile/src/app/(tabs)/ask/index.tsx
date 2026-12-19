@@ -1,11 +1,10 @@
 import { draftingOffered } from "@terno/client/ai-offer";
 import { appleOfferView } from "@terno/client/apple-purchase";
 import { canAsk, sourcesOf, type AskLanding, type AskState } from "@terno/client/ask-session";
-import { initials, listDate } from "@terno/client/format";
 import { resolveSignature } from "@terno/client/signature-choice";
-import type { AskChoiceOption, AskSourceRef, AskSourceView, AskTaskReminded } from "@terno/core";
+import type { AskSourceRef, AskSourceView, AskTaskReminded } from "@terno/core";
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail } from "@terno/core";
-import { formatNumber, t } from "@terno/i18n";
+import { t } from "@terno/i18n";
 import { FlashList, type FlashListRef } from "@shopify/flash-list";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { Stack, useFocusEffect, useIsFocused, useNavigation, useRouter, type Href } from "expo-router";
@@ -15,7 +14,7 @@ import Animated, { FadeIn, FadeOut } from "react-native-reanimated";
 import { appStore } from "../../../../modules/terno-iap";
 import { askGate, type AskGate } from "../../../lib/ask-gate";
 import { useClient } from "../../../client-context";
-import { askedAt, askItems, askSessionLive, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, sameItem, tapSource, toEndShown, wroteDay, type AskItem } from "../../../lib/ask";
+import { askedAt, askItems, askSessionLive, followUpKey, footerRoom, lastQuestionAt, leftConversation, openedFromPast, pastOpens, refill, sameItem, tapSource, toEndShown, type AskItem } from "../../../lib/ask";
 import { landAsk } from "../../../lib/ask-land";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
 import { composer } from "../../../lib/composer";
@@ -29,11 +28,11 @@ import { useMailbox } from "../../../lib/mailbox-context";
 import { aiOffer } from "../../../lib/offer";
 import { useAsk } from "../../../lib/use-ask";
 import { ASK_HISTORY_ROUTE, readerHref } from "../../../routes";
-import { markOf, metrics, usePalette } from "../../../theme";
+import { metrics, usePalette } from "../../../theme";
 import { Answer, Trail, Working } from "../../../ui/ask-answer";
 import { AskBack } from "../../../ui/ask-back";
 import { AskIcon } from "../../../ui/ask-icon";
-import { Avatar, colorOf } from "../../../ui/avatar";
+import { askField, FIELD_PAD, OptionRow, QuestionBubble, SourceRow } from "../../../ui/ask-rows";
 import { barTitled } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/header-actions";
@@ -494,12 +493,8 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite, o
     case "question":
       // yours, as a message: on the right, fitted to its words (Astra, plan 438)
       return (
-        <View style={[styles.question, { paddingTop: top ? TOP_GAP : QUESTION_GAP }]}>
-          <View style={[styles.bubble, { backgroundColor: p.fill }]}>
-            <Text selectable style={[type.body, { color: p.ink }]}>
-              {item.text}
-            </Text>
-          </View>
+        <View style={{ paddingTop: top ? TOP_GAP : QUESTION_GAP }}>
+          <QuestionBubble text={item.text} selectable />
         </View>
       );
     case "answer":
@@ -558,75 +553,6 @@ const Row = memo(function Row({ item, top, onRetry, onOlder, onSource, onCite, o
 }, (was, now) => was.top === now.top && sameItem(was.item, now.item));
 
 /**
- * Plan 448: one of a choice's options, in the source rows' shape (no dividers, 48 pt at least): a person with their tinted
- * face and address; an account with its diamond, its address and when it last wrote to them; an email with its subject
- * and day over who wrote it and its opening words. A tap answers the choice.
- */
-function OptionRow({ option: o, of, onPress }: { option: AskChoiceOption; of: "person" | "from" | "source"; onPress: () => void }) {
-  const p = usePalette();
-  const boot = useBoot();
-  const account = o.accountId === undefined ? undefined : boot?.accounts.find((a) => a.id === o.accountId);
-  const when = o.at !== undefined ? listDate(o.at) : o.wrote !== undefined ? t("ask.task.choice.wrote", { day: wroteDay(o.wrote) }) : null;
-  const under = of === "source" ? [o.detail, o.snippet].filter(Boolean).join(" · ") : o.detail !== o.title ? o.detail : "";
-  return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[o.title, under, when].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
-      {of === "person" ? (
-        <Avatar initials={initials(o.title || o.detail)} color={colorOf(o.detail || o.title)} size={32} />
-      ) : of === "from" ? (
-        <View style={styles.mark}>
-          <View style={[styles.diamond, { backgroundColor: markOf(p, account?.color) }]} />
-        </View>
-      ) : null}
-      <View style={styles.sourceMain}>
-        <View style={styles.l1}>
-          <Text numberOfLines={1} style={[type.subhead, styles.from, { color: p.ink }]}>
-            {o.title}
-          </Text>
-          {o.at !== undefined && when ? <Text style={[type.footnote, { color: p.snippet }]}>{when}</Text> : null}
-        </View>
-        {under || (o.wrote !== undefined && when) ? (
-          <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
-            {[under, o.at === undefined ? when : null].filter(Boolean).join(" · ")}
-          </Text>
-        ) : null}
-      </View>
-    </Pressable>
-  );
-}
-
-/**
- * A source as a quiet mail row: its number as the answer cites it, in a small round tile, then who and when over the
- * subject (Neon's review: the number, not a face, ties it to its "[1]"; no dividers, as the Inbox since plan 427).
- */
-function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; n: number; view: AskSourceView | undefined; first: boolean; onPress: () => void }) {
-  const p = usePalette();
-  const from = source.fromName || source.fromEmail;
-  const gone = view?.state === "gone";
-  const where = gone ? t("ask.source.gone") : view?.state === "spam" ? t("ask.source.spam") : view?.state === "trash" ? t("ask.source.trash") : null;
-  const subject = source.subject || t("common.noSubject");
-  return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, listDate(source.date), subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
-      <View style={[styles.n, { backgroundColor: p.pill }]}>
-        <Text style={[styles.nText, { color: gone ? p.ink2 : p.accent }]} allowFontScaling={false}>
-          {formatNumber(n)}
-        </Text>
-      </View>
-      <View style={styles.sourceMain}>
-        <View style={styles.l1}>
-          <Text numberOfLines={1} style={[type.subhead, styles.from, { color: gone ? p.ink2 : p.ink }]}>
-            {from}
-          </Text>
-          <Text style={[type.footnote, { color: p.snippet }]}>{listDate(source.date)}</Text>
-        </View>
-        <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
-          {where ?? subject}
-        </Text>
-      </View>
-    </Pressable>
-  );
-}
-
-/**
  * The composer at the foot (plan 438): the first question on an empty page, a follow-up after. It grows to five lines,
  * Return adds a line, and its round button sends (the accent when there's something to send) or, while an answer
  * runs, stops it. A question stopped before its first word comes back in it, unless something else was typed since
@@ -675,7 +601,7 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
   const address = choice === "address" || choice === "orAddress";
   return (
     <View onLayout={(e) => setHeight(e.nativeEvent.layout.height)} style={[styles.foot, { paddingBottom: keyboard ? 8 : 12 + under, backgroundColor: p.bg }]}>
-      <View style={[styles.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
+      <View style={[askField.box, { backgroundColor: p.fill, borderColor: p.hair }]}>
         <TextInput
           ref={field}
           accessibilityLabel={choice ? placeholder : first ? t("ai.ask.title") : t("ask.followUp")}
@@ -691,7 +617,7 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
           autoCapitalize={address ? "none" : "sentences"}
           autoCorrect={!address}
           // five lines, then it scrolls: the platform's own line at the system's text size (Astra's code review, 8)
-          style={[type.body, styles.field, { color: p.ink, maxHeight: 5 * (type.body.lineHeight ?? 22) * PixelRatio.getFontScale() + 2 * FIELD_PAD }]}
+          style={[type.body, askField.field, { color: p.ink, maxHeight: 5 * (type.body.lineHeight ?? 22) * PixelRatio.getFontScale() + 2 * FIELD_PAD }]}
         />
         <Pressable
           accessibilityRole="button"
@@ -707,7 +633,7 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
                 }
               : send
           }
-          style={({ pressed }) => [styles.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }, (stopping || showsPressed(pressed)) && styles.sendPressed]}
+          style={({ pressed }) => [askField.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }, (stopping || showsPressed(pressed)) && styles.sendPressed]}
         >
           {/* Stop in ink, not the accent: it ends something, it sends nothing (Neon's review) */}
           {running ? <View style={[styles.stopMark, { backgroundColor: p.bg }]} /> : <Icon name="send" size={16} color={can ? p.onAccent : p.ink2} />}
@@ -719,8 +645,6 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
 
 /** the list's own end, under the last turn's room */
 const CONTENT_END = 24;
-/** the field's own padding, top and bottom: 44 pt with one line */
-const FIELD_PAD = 11;
 /** what the way to the end leaves under the answer's last line */
 const END_GAP = 16;
 
@@ -731,28 +655,12 @@ const styles = StyleSheet.create({
   turns: { flexGrow: 1 },
   emptyPage: { flex: 1, alignItems: "center", justifyContent: "center", paddingHorizontal: metrics.gutter },
   emptyLine: { marginTop: 12, maxWidth: 280, textAlign: "center" },
-  question: { paddingHorizontal: metrics.gutter, alignItems: "flex-end" },
-  bubble: { maxWidth: "80%", borderRadius: 20, paddingHorizontal: 16, paddingVertical: 10 },
   status: { paddingHorizontal: metrics.gutter, paddingTop: 12 },
   start: { alignItems: "flex-start" },
   retry: { flexDirection: "row", marginTop: 8 },
-  source: { flexDirection: "row", alignItems: "center", gap: 10, minHeight: 48, paddingVertical: 6, paddingHorizontal: metrics.gutter },
-  firstSource: { marginTop: 8 },
   choice: { paddingHorizontal: metrics.gutter, paddingTop: 16, paddingBottom: 6 },
   lead: { fontWeight: "500" },
-  // a diamond in a face's box, so the names start where a face's row's do
-  mark: { width: 32, height: 32, alignItems: "center", justifyContent: "center" },
-  diamond: { width: 9, height: 9, borderRadius: 1.5, transform: [{ rotate: "45deg" }] },
-  n: { width: 24, height: 24, borderRadius: 12, alignItems: "center", justifyContent: "center" },
-  nText: { fontSize: 12, fontWeight: "600" },
-  sourceMain: { flex: 1, minWidth: 0 },
-  l1: { flexDirection: "row", alignItems: "baseline", gap: 6 },
-  from: { flex: 1, fontWeight: "600" },
   foot: { paddingHorizontal: metrics.gutter, paddingTop: 8 },
-  // concentric: a 32 pt button 6 pt inside a 44 pt pill, one hairline rim (Neon's review)
-  box: { flexDirection: "row", alignItems: "flex-end", minHeight: 44, borderRadius: 22, borderWidth: StyleSheet.hairlineWidth },
-  field: { flex: 1, paddingLeft: 16, paddingRight: 8, paddingTop: FIELD_PAD, paddingBottom: FIELD_PAD },
-  send: { width: 32, height: 32, borderRadius: 16, margin: 6, alignItems: "center", justifyContent: "center" },
   stopMark: { width: 12, height: 12, borderRadius: 3 },
   sendPressed: { opacity: 0.6 },
   // over the composer, 8 pt above it, in the middle (Astra's council)

@@ -9,6 +9,7 @@ import { onboardingRecord } from "../host/onboarding-record";
 import { useBoot } from "../lib/boot";
 import { useMailbox, useSwitchMailbox } from "../lib/mailbox-context";
 import { metrics, usePalette } from "../theme";
+import { AskReel } from "./ask-reel";
 import { BrandMark } from "./brand-mark";
 import { ConnectChoices } from "./connect-choices";
 import { ripple, showsPressed } from "./kit";
@@ -21,15 +22,15 @@ import { ThreadRowStill } from "./thread-row";
 import { type } from "./type";
 import { useShown } from "../lib/use-shown";
 
-const PAGES = 2;
+/** Terno, What matters, Ask */
+const PAGES = 3;
 
 /**
- * Plan 386's intro: two pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters, its words narrating its
- * reel: plan 463), each a preview of the
- * real rows over its words. Skip (page 1) goes on to Add your mail; page 2's Continue to the Terno Pro step where the App
- * Store offers it (§3, `offersPro`, read as it's pressed) and the step hasn't already handed a purchase off, otherwise to
- * Add your mail. With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or page 2
- * finished: plan 386, Astra's review 6) is noted in Welcome's flow only; Show Setup Again's preview (plan 400) notes
+ * Plan 386's intro: three pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters; page 3, Ask: plan
+ * 497), each a preview of the real rows over its words, pages 2 and 3 playing theirs as they come into view. Skip (page 1)
+ * goes on to Add your mail; page 3's Continue to the Terno Pro step where the App Store offers it (§3, `offersPro`, read as it's pressed) and the step hasn't already handed a purchase off, otherwise to
+ * Add your mail. With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or the last
+ * page finished: plan 386, Astra's review 6) is noted in Welcome's flow only; Show Setup Again's preview (plan 400) notes
  * nothing and has Close at the bar's start.
  */
 export function IntroPager() {
@@ -43,8 +44,8 @@ export function IntroPager() {
   const { width, height, fontScale } = useWindowDimensions();
   const scroller = useRef<ScrollViewInstance>(null);
   const [page, setPage] = useState(0);
-  // the page actually in view (the offset at a page's edge), not where Continue is taking it: the reel starts once page 2
-  // is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 398, 1)
+  // the page actually in view (the offset at a page's edge), not where Continue is taking it: a page's reel starts once the
+  // page is there, swiped or stepped, and stops as a drag leaves it (Astra's review of plan 398, 1)
   const [inView, setInViewState] = useState(0);
   // what the page last said is in view: a drag's events between two edges change nothing, so they render nothing; the
   // state changes only as the offset reaches or leaves a page's edge (plan 400, Astra's review, 19)
@@ -54,13 +55,15 @@ export function IntroPager() {
     seen.current = n;
     setInViewState(n);
   };
-  // page 2's reel is built once the pages first move toward it, not as the app opens (Astra's code review of plan 398, 9)
-  const [armed, setArmed] = useState(false);
+  // the furthest page the pages have moved toward: its reel is built then, not as the app opens (Astra's code review of
+  // plan 398, 9)
+  const [neared, setNeared] = useState(0);
   const shown = useShown();
   // built once as the pages open: their dates don't move while they show
   const [sample] = useState(onboardingSample);
-  // a small phone or large text: two rows, so the words keep their room (at accessibility sizes the page scrolls)
-  const rows = height < 700 || fontScale > 1.3 ? 2 : 3;
+  // a small phone or large text: page 1 has two rows and page 2 its three without the card, so the words keep their room
+  // (at accessibility sizes the pages scroll)
+  const roomy = height >= 700 && fontScale <= 1.3;
 
   // scrollTo alone moves the pages: a render never writes the offset, so the slide runs to its end (Astra's code review, 4);
   // `page` follows for the dots and what VoiceOver reads
@@ -68,7 +71,7 @@ export function IntroPager() {
     const next = Math.max(0, Math.min(PAGES - 1, n));
     scroller.current?.scrollTo({ x: next * width, animated: !reduced });
     setPage(next);
-    if (next > 0) setArmed(true);
+    if (next > neared) setNeared(next);
     if (reduced) setInView(next);
   };
   // a new width (a rotation, Split View) leaves the offset between pages: put the page back, without a slide, and say
@@ -92,7 +95,8 @@ export function IntroPager() {
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
     const x = e.nativeEvent.contentOffset.x;
-    if (x > 0 && !armed) setArmed(true);
+    const toward = Math.min(PAGES - 1, Math.ceil(x / width));
+    if (toward > neared) setNeared(toward);
     const near = Math.round(x / width);
     setInView(Math.abs(x - near * width) < 1 ? near : -1);
   };
@@ -113,7 +117,7 @@ export function IntroPager() {
         style={styles.screen}
       >
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 0} importantForAccessibility={page !== 0 ? "no-hide-descendants" : "auto"}>
-          <InboxPreview sample={sample} rows={rows} />
+          <InboxPreview sample={sample} rows={roomy ? 3 : 2} />
           <View style={styles.words}>
             <BrandMark size={56} />
             {/* i18n-ignore: the product's name */}
@@ -122,8 +126,11 @@ export function IntroPager() {
           </View>
         </ScrollView>
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
-          {/* plan 463: the picture and its words, on one clock (the words say what the picture does as it does it) */}
-          <MattersReel sample={sample} rows={rows} playing={inView === 1 && shown} armed={armed} />
+          {/* plan 497: the picture, then its words, on one clock */}
+          <MattersReel sample={sample} card={roomy} playing={inView === 1 && shown} armed={neared >= 1} />
+        </ScrollView>
+        <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 2} importantForAccessibility={page !== 2 ? "no-hide-descendants" : "auto"}>
+          <AskReel sample={sample} playing={inView === 2 && shown} armed={neared >= 2} />
         </ScrollView>
       </ScrollView>
       {page === 0 ? (

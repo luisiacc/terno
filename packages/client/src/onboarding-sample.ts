@@ -1,11 +1,11 @@
 import { getLocale, t } from "@terno/i18n";
-import type { AiSummary, PreparedReply, ThreadSummary } from "@terno/core";
+import type { AiSummary, AskSourceRef, PreparedReply, ThreadSummary } from "@terno/core";
 import type { FeedRow } from "./feed";
 import { sampleMailbox } from "./first-run-sample";
-import { proSampleCast, SAMPLE_MODEL } from "./first-run-pro-sample";
+import { proSampleCast, SAMPLE_MODEL, type Person } from "./first-run-pro-sample";
 
 /**
- * Plan 386: what the phone's two intro pages show, the desktop's casts drawn by the phone's real rows: page 1's three Inbox
+ * Plan 386: what the phone's intro pages show, the desktop's casts drawn by the phone's real rows: page 1's three Inbox
  * rows (two unread, one read; the first-run cast), page 2's three What matters rows and Maya's card under them, its
  * summary short and a reply that turns on your choice (two answer pills, no written body: plan 339). Built once when the
  * pages open, dated relative to now.
@@ -17,6 +17,14 @@ export interface OnboardingSample {
   card: { summary: AiSummary; reply: PreparedReply };
   /** plan 398: page 2's reel, the Inbox rows that become `feed` (plan 463: forty-three, all unread) */
   reel: ReelRow[];
+  ask: AskSample;
+}
+
+/** plan 497: page 3's two questions to Ask, one that finds (the flight's email, page 1's) and one that writes (to Jonas) */
+export interface AskSample {
+  find: { question: string; answer: string; source: AskSourceRef };
+  /** `name`: the words in the question that name who it's to */
+  write: { question: string; name: string; to: Person; subject: string; body: string };
 }
 
 /** one of the reel's Inbox rows: `rowId`, the What matters row (in `feed`) it's part of, or null for the noise */
@@ -93,5 +101,17 @@ export function onboardingSample(now = Date.now()): OnboardingSample {
     revision: 1,
   };
   const reel = reelRows(feed);
-  return { now, inbox, feed, card: { summary, reply }, reel };
+  // page 1's own row: the answer's source is the email already seen there, at the same time
+  const trip = inbox[1]!;
+  const { jonas } = cast.people;
+  const name = jonas.name.split(" ")[0]!;
+  const ask: AskSample = {
+    find: {
+      question: t("mobile.onboarding.ask.find.question"),
+      answer: t("mobile.onboarding.ask.find.answer"),
+      source: { messageId: -31, threadId: trip.id, accountId: trip.accountId, fromName: trip.fromName, fromEmail: trip.fromEmail, subject: trip.subject, date: trip.lastDate },
+    },
+    write: { question: t("mobile.onboarding.ask.write.question", { name }), name, to: jonas, subject: t("mobile.onboarding.ask.write.subject"), body: t("mobile.onboarding.ask.write.body", { name }) },
+  };
+  return { now, inbox, feed, card: { summary, reply }, reel, ask };
 }

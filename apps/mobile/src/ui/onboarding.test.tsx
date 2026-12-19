@@ -64,6 +64,7 @@ let which = "mail";
 const switched: unknown[] = [];
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which, landOnMail: "landOnMail" }), useSwitchMailbox: () => async (to: unknown) => switched.push(to) }));
 vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
+vi.mock("./ask-reel", () => ({ AskReel: "AskReel" }));
 vi.mock("./brand-mark", () => ({ BrandMark: "BrandMark" }));
 vi.mock("./connect-choices", () => ({ ConnectChoices: "ConnectChoices" }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
@@ -97,7 +98,7 @@ const render = () => {
   refHook = 0;
   effectHook = 0;
   const tree = [...elements(IntroPager())];
-  return { tree, pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")! };
+  return { tree, pager: tree.find((e) => e.type === "ScrollView" && e.props.horizontal)!, next: tree.find((e) => e.type === "PrimaryButton")!, reel: tree.find((e) => e.type === "MattersReel")!, ask: tree.find((e) => e.type === "AskReel")! };
 };
 
 beforeEach(() => {
@@ -123,7 +124,7 @@ describe("plan 386: the intro's Continue (Astra's code review, 4)", () => {
     expect(scrollTo).toHaveBeenCalledExactlyOnceWith({ x: WIDTH, animated: true });
     const after = render();
     expect(after.pager.props.contentOffset).toBeUndefined();
-    // the dots follow: Continue now finishes the intro
+    // the dots follow
     expect(states[0]).toBe(1);
   });
 
@@ -135,11 +136,10 @@ describe("plan 386: the intro's Continue (Astra's code review, 4)", () => {
   });
 });
 
-describe("plan 386 §3: page 2's Continue", () => {
+describe("plan 386 §3: the last page's Continue (plan 497: page 3)", () => {
   const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro" }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
   const finish = () => {
-    (render().next.props.onPress as () => void)();
-    (render().next.props.onPress as () => void)();
+    for (let k = 0; k < 3; k++) (render().next.props.onPress as () => void)();
   };
 
   it("opens Terno Pro where the App Store offers it", () => {
@@ -168,7 +168,7 @@ describe("plan 386 §3: page 2's Continue", () => {
       expect(pushed).toEqual(["/welcome/pro"]);
       // the step's purchase: Add your mail in its place, and noted
       record.proHandedOff = true;
-      // Back from Add your mail: page 2 again, still offered as the plan reads, and Continue
+      // Back from Add your mail: page 3 again, still offered as the plan reads, and Continue
       (render().next.props.onPress as () => void)();
       expect(pushed).toEqual(["/welcome/pro", "/welcome/add-mail"]);
     });
@@ -213,6 +213,24 @@ describe("plan 398: the reel plays while page 2 is in view (Astra's review, 1 an
     expect(render().reel.props.armed).toBe(true);
   });
 
+  it("page 3's film has its own turn: built as page 3 is neared, playing only there, while page 2's has stopped (plan 497)", () => {
+    scroll(WIDTH);
+    expect(render().ask.props).toMatchObject({ armed: false, playing: false });
+    scroll(WIDTH + 12);
+    expect(render().ask.props).toMatchObject({ armed: true, playing: false });
+    expect(render().reel.props.playing).toBe(false);
+    scroll(2 * WIDTH);
+    expect(render().ask.props.playing).toBe(true);
+    expect(render().reel.props.playing).toBe(false);
+    shown = false;
+    expect(render().ask.props.playing).toBe(false);
+    shown = true;
+    // back to page 2: its reel again, and both stay built
+    scroll(WIDTH);
+    expect(render().reel.props).toMatchObject({ armed: true, playing: true });
+    expect(render().ask.props).toMatchObject({ armed: true, playing: false });
+  });
+
   it("a drag changes state only as it reaches or leaves a page's edge, not on each event between (plan 400, Astra's review, 19)", () => {
     scroll(12);
     // armed, and page 1 left
@@ -247,8 +265,7 @@ describe("plan 398: the reel plays while page 2 is in view (Astra's review, 1 an
 describe("plan 400: Settings' Show Setup Again, a preview of the intro", () => {
   const free = { plan: { tier: "free" }, offer: { available: true, tiers: [{ id: "pro" }], revision: null }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
   const finish = () => {
-    (render().next.props.onPress as () => void)();
-    (render().next.props.onPress as () => void)();
+    for (let k = 0; k < 3; k++) (render().next.props.onPress as () => void)();
   };
 
   it("walks its own steps and notes nothing: the real Welcome still opens on the intro", () => {

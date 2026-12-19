@@ -1,7 +1,7 @@
 import { createAudioPlayer, setAudioModeAsync, type AudioPlayer } from "expo-audio";
 import { haptic } from "../lib/haptics";
 import { feedbackRecord } from "./feedback-record";
-import type { ReelCues, ReelHaptic, ReelSound } from "../lib/matters-reel";
+import type { ReelCues, ReelHaptic, ReelSound } from "../lib/reel";
 import tick1 from "../../assets/sounds/tick-1.wav";
 import tick2 from "../../assets/sounds/tick-2.wav";
 import tick3 from "../../assets/sounds/tick-3.wav";
@@ -58,7 +58,7 @@ export function reelCues(): ReelCues {
     close();
   };
   return {
-    prepare() {
+    prepare(sounds) {
       if (!feedbackRecord.get().sounds) return Promise.resolve(false);
       unwatch ??= feedbackRecord.subscribe(() => !feedbackRecord.get().sounds && stop());
       const mine = generation;
@@ -68,7 +68,7 @@ export function reelCues(): ReelCues {
           await setAudioModeAsync({ playsInSilentMode: false, interruptionMode: "mixWithOthers", shouldPlayInBackground: false, allowsRecording: false });
           if (mine !== generation) return false;
           // each one kept as it's made, so a failure partway closes those already open (review, 8)
-          for (const s of Object.keys(SOURCES) as ReelSound[]) {
+          for (const s of sounds) {
             const player = createAudioPlayer(SOURCES[s]);
             players.set(s, player);
             player.volume = VOLUME[s] ?? 0.6;

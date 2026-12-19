@@ -2,6 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterEach, describe, expect, it } from "vitest";
+import { unlinkedClaims } from "./ask-citations";
 import { proSampleCast } from "./first-run-pro-sample";
 import { onboardingSample } from "./onboarding-sample";
 
@@ -68,6 +69,29 @@ describe("page 2's reel (plan 398)", () => {
     expect(spanish.every((x) => x && !x.startsWith("mobile."))).toBe(true);
     expect(spanish.filter((x, i) => x !== english[i]).length).toBe(43);
   });
+});
+
+describe("page 3's two questions (plan 497)", () => {
+  for (const [locale, words] of [["en", en], ["es", es]] as const) {
+    it(`finds the flight in page 1's email, every claim cited, and writes to Jonas, in ${locale}`, () => {
+      setLocale(locale, words);
+      const s = onboardingSample(Date.UTC(2026, 11, 11, 12));
+      const { find, write } = s.ask;
+      const trip = s.inbox.find((x) => x.id === find.source.threadId)!;
+      expect([find.source.subject, find.source.fromName, find.source.date]).toEqual([trip.subject, trip.fromName, trip.lastDate]);
+      // what the answer says is in that email
+      const facts = [...find.answer.matchAll(/K7Q2PX|B12|9:05|Thursday|jueves/g)].map((m) => m[0]);
+      expect(facts).toHaveLength(4);
+      for (const fact of facts) expect(trip.snippet).toContain(fact);
+      expect(unlinkedClaims({ id: 1, answer: find.answer, status: "done", sources: [find.source] } as never)).toBe(false);
+      // the request names who it's to, and the draft says no more than the request and the flight
+      expect(write.question).toContain(write.name);
+      expect(write.to.name.startsWith(write.name)).toBe(true);
+      expect(write.body).toContain(write.name);
+      expect(write.body).toContain("9:05");
+      for (const text of [find.question, find.answer, write.question, write.subject, write.body]) expect(text).not.toMatch(/^mobile\.|\{/);
+    });
+  }
 });
 
 describe("the Pro sample's cast (plan 297, moved by plan 386)", () => {
