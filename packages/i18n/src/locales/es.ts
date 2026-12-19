@@ -5661,6 +5661,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.quickKeys": "Intro usa este horario. Mayús+Intro conserva el título y el horario originales.",
   "calendar.exportPublic": "Títulos y horarios públicos (90 días)…",
   "calendar.exportFile": "Calendario completo (.ics)…",
+  "calendar.addSender": "Añadir remitente · {email}",
   "calendar.noCalendar": "No hay ningún calendario donde añadir eventos. Desactiva y vuelve a activar el calendario en Ajustes → Calendario.",
   "calendar.added": "Se añadió «{title}»",
   "calendar.saved": "Se guardó «{title}»",

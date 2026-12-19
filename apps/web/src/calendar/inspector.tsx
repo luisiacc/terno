@@ -34,7 +34,7 @@ import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
 import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { ProtectTime, TeamTime } from "./team-time";
-import { AttendeeMail, DocumentLinks } from "./event-actions";
+import { AttendeeMail, DocumentLinks, SenderGuest } from "./event-actions";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -427,6 +427,7 @@ const guestsOf = (text: string): CalendarGuest[] =>
  * Saving tells nobody: Send invitations (or Send update, after a change they'd see), in the inspector's foot, does.
  */
 function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }: { onInvalid: (entry: string | null) => void; id: string; simulated?: boolean; draft: CalendarEventDraft; event: CalendarEventView | null; accountId: number; onChange: (guests: CalendarGuest[], commit: boolean) => void }) {
+  const messageId = event?.sourceMessageId ?? draft.sourceMessageId;
   const told = new Set(event?.invites?.sentTo);
   const answers = new Map((event?.attendees ?? []).filter((a) => simulated || told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
@@ -480,6 +481,8 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>
+      {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
+        add={(guest) => onChange([guest], true)} />}
       {all.length > 0 && <Popover>
         <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}>
           {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}

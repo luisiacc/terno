@@ -6,6 +6,25 @@ import { composeLanding } from "~/lib/compose";
 import { openLink } from "~/lib/open-link";
 import { setSurface } from "~/lib/surface";
 import { useApp } from "~/state/app";
+import { windowAccounts } from "~/lib/spaces";
+import { useThreads } from "~/state/threads";
+
+// Reuse the message already open in Mail. Never fetch a hidden account or invite on conversion.
+export function SenderGuest({ messageId, threadId, add }: {
+  messageId: number; threadId?: number | null; add(guest: CalendarGuest): void;
+}) {
+  const selected = useApp((s) => s.selectedId);
+  const accounts = useApp((s) => s.accounts);
+  const id = threadId ?? selected;
+  const source = useThreads((s) => id === null ? undefined : s.details.get(id)?.messages.find((m) => m.id === messageId));
+  const email = source?.from.email.trim().toLowerCase();
+  if (!source || !email || !isValidEmail(email) || windowAccounts()?.includes(source.accountId) === false
+    || accounts.some((a) => a.email.toLowerCase() === email)) return null;
+  return <Button type="button" variant="ghost" size="sm" className="max-w-full self-start" data-testid="calendar-add-sender"
+    title={email} onClick={() => add({ email, name: source.from.name || null })}>
+    <Mail /><span className="truncate">{t("calendar.addSender", { email })}</span>
+  </Button>;
+}
 
 export function AttendeeMail({ accountId, subject, guests }: { accountId: number; subject: string; guests: readonly CalendarGuest[] }) {
   const accounts = useApp((s) => s.accounts);
