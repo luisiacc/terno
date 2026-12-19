@@ -20,6 +20,8 @@ export function quickEntry(text: string, now: number, zone: string): Pick<Calend
   const match = /^(.+?)\s+(\p{L}+)\s+(?:(?:at|a las)\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)(?:\s*[-–]\s*(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)|\s+(\d{1,3})\s*(min(?:utes|utos)?|m|h(?:ours?|oras?)?))?(?:\s+(?:at|en)\s+(.+))?$/iu.exec(text.trim());
   if (!match) return null;
   const [, title, day, from, to, duration, unit, location] = match;
+  // A bare number after a weekday can be a date ("Launch Mar 15") or part of the title.
+  if (/^\d+$/.test(from!) && !to && !duration && !/\s(?:at|a las)\s+\d+$/i.test(text.trim())) return null;
   const token = day!.toLowerCase();
   const weekday = weekdays.findIndex((a) => a.includes(token));
   const offset = ["today", "hoy"].includes(token) ? 0 : ["tomorrow", "mañana"].includes(token) ? 1 :
