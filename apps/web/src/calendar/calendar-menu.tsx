@@ -25,9 +25,10 @@ import { sharingLink } from "./sharing-link";
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
 
 // Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
-async function saveCalendar(id: number) {
+async function saveCalendar(id: number, roster = false) {
   try {
-    const { filename, ics } = await client.call("calendar.exportCalendar", { id });
+    const { filename, ics } = await client.call("calendar.exportCalendar", { id, roster });
+    if (roster) return saveBlob(new Blob([JSON.stringify({ kind: "roster", ics })], { type: "application/json" }), "availability.terno.json");
     saveBlob(new Blob([ics], { type: "text/calendar;charset=utf-8" }), filename);
   } catch (e) {
     snack.error(e instanceof Error ? e.message : t("calendar.exportFailed"));
@@ -125,6 +126,7 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
           <Plus />{t("calendar.manage.add")}
         </ContextMenuItem>}
         {target && <ContextMenuItem onClick={() => void saveCalendar(target.id)}><FileDown />{t("calendar.exportCalendar")}</ContextMenuItem>}
+        {target && <ContextMenuItem onClick={() => void saveCalendar(target.id, true)}><FileDown />{t("calendar.exportRoster")}</ContextMenuItem>}
         {target?.writable && target.source === "local" && <ContextMenuItem onClick={() => importFile(target)}>{t("settings.calendar.importButton")}</ContextMenuItem>}
         {target?.deleteKey && <ContextMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: target })}>
           <Trash2 />{t("calendar.manage.delete")}

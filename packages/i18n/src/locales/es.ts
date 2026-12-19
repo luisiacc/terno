@@ -5861,6 +5861,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.notifyTeam": "El proveedor enviará las actualizaciones. La sala requiere confirmación.",
   "calendar.sendTeam": "Actualizar reunión y notificar",
   "calendar.providerAccepted": "Actualización aceptada. Actualizando el calendario.",
+  "calendar.exportRoster": "Exportar solo horas ocupadas…",
+  "calendar.bookingFile": "Reservas…",
   "calendar.noCalendar": "No hay ningún calendario donde añadir eventos. Desactiva y vuelve a activar el calendario en Ajustes → Calendario.",
   "calendar.added": "Se añadió «{title}»",
   "calendar.saved": "Se guardó «{title}»",

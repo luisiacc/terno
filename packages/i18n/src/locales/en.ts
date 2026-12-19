@@ -5934,6 +5934,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.notifyTeam": "Your provider will send meeting updates. A room request needs confirmation.",
   "calendar.sendTeam": "Update meeting and notify",
   "calendar.providerAccepted": "Meeting update accepted. Refreshing the calendar.",
+  "calendar.exportRoster": "Export busy times only…",
+  "calendar.bookingFile": "Booking file…",
   "calendar.noCalendar": "There’s no calendar to add events to. Turn Calendar off and on again in Settings → Calendar.",
   "calendar.added": "Added “{title}”",
   "calendar.saved": "Saved “{title}”",

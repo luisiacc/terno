@@ -7,6 +7,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { CalendarClock, Check, ChevronLeft, ChevronRight } from "@terno/ui/icons";
 import { useState } from "react";
+import { saveBlob } from "~/lib/attachments";
 import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
@@ -58,11 +59,16 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
       void newEvent(slot).then((ok) => { if (ok) calendar.goTo(slot.startMs, "day"); });
     }
   };
+  const current = slots.slice(at * pageSize, (at + 1) * pageSize);
+  const prepare = () => {
+    const output = { kind: "slots", zone, slots: current.map(({ startMs, endMs }) => ({ startMs, endMs })) };
+    saveBlob(new Blob([JSON.stringify(output)], { type: "application/json" }), "booking.terno.json");
+  };
   const submit = () => {
     if (draftKey) {
       if (insertFreeTimes(draftKey, selection, zone)) close();
     } else {
-      void navigator.clipboard.writeText(zone + "\n" + freeTimesText(slots.slice(at * pageSize, (at + 1) * pageSize)))
+      void navigator.clipboard.writeText(zone + "\n" + freeTimesText(current))
         .then(() => snack.success(t("calendar.findCopied")), () => snack.error(t("calendar.menu.copyFailed")));
     }
   };
@@ -93,12 +99,13 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
     <div className="flex flex-col gap-px border-t border-hairline pt-2" aria-live="polite">
       {!slots.length && <p className="text-muted-foreground">{t(!result || (result.kind === "free" && result.refreshing) ? "palette.freeTimes.reading" :
         result.kind === "free" ? "calendar.findEmpty" : result.kind === "incomplete" ? "palette.freeTimes.incomplete" : result.kind === "noCalendars" ? "palette.freeTimes.noCalendars" : "palette.freeTimes.failed")}</p>}
-      {slots.slice(at * pageSize, (at + 1) * pageSize).map((s) => <Button key={s.startMs} size="sm" variant="ghost" data-testid="time-option" aria-pressed={draftKey ? picked.includes(s.startMs) : undefined}
+      {current.map((s) => <Button key={s.startMs} size="sm" variant="ghost" data-testid="time-option" aria-pressed={draftKey ? picked.includes(s.startMs) : undefined}
         className="justify-start tabular-nums aria-pressed:bg-muted" onClick={() => choose(s)}>{freeTimeText(s)}{draftKey && picked.includes(s.startMs) && <Check className="ml-auto" />}</Button>)}
     </div>
     {!!slots.length && <div className="flex items-center gap-1">
       <IconButton label={t("calendar.findPrev")} disabled={!at} onClick={() => setPage(at - 1)}><ChevronLeft /></IconButton>
       <IconButton label={t("calendar.findNext")} disabled={(at + 1) * pageSize >= slots.length} onClick={() => setPage(at + 1)}><ChevronRight /></IconButton>
+      {!draftKey && <Button variant="ghost" size="sm" onClick={prepare}>{t("calendar.bookingFile")}</Button>}
       <Button className="ml-auto" size="sm" disabled={!!draftKey && !selection.length} onClick={submit}>{draftKey ? t("calendar.findInsert") + " · " + selection.length : t("calendar.findCopy")}</Button>
     </div>}
   </div>;
