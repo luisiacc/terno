@@ -15,3 +15,9 @@ Extend the existing grouped calendar browser scenario to compare heading and che
 ## Revisions after the Codex review
 
 Keep the section label on the heading alone. Use the sidebar link button with an invisible resting state to reserve space. When the focused action disappears, move focus to the first calendar control without scrolling or stealing focus from elsewhere. Check keyboard activation, collapsed accounts, accessibility and narrow Spanish geometry.
+
+## Code review and verification
+
+The new tests failed before implementation. Both flows passed across six designs after implementation, including exact heading and checkbox position checks, keyboard focus, restoring a hidden child with its account collapsed, and accessibility checks. Inspected light and dark English and Spanish screenshots. Lint, web and i18n type checks and 81 focused unit tests passed. Codex review found no actionable regressions.
+
+The full Calendar rating on 72fcfcf77 returned all ten reports. The gate failed with 625 scores below 9. No report flagged the new button or a shift when it appeared.
