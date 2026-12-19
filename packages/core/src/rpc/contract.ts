@@ -1339,7 +1339,7 @@ export const contract = {
   }), { timeoutMs: 90_000 }),
   "calendar.organize": m<{ ok: true }>()(z.object({ id, revision: z.string().min(1).max(2048), moveTo: z.number().int().min(0).max(253402300799000).optional(), conference: z.boolean(), guests: z.array(z.string().trim().email().max(320)).max(19), room: z.string().trim().email().max(320).optional() }).refine((r) => r.conference || r.guests.length || r.room || r.moveTo !== undefined), { timeoutMs: 90_000 }),
   "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ continuation: z.string().max(128).optional(), ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
-  "calendar.exportCalendar": m<{ filename: string; ics: string }>()(z.object({ id, roster: z.boolean().optional() }), { timeoutMs: 60_000 }),
+  "calendar.exportCalendar": m<{ filename: string; ics: string }>()(z.object({ id, roster: z.union([z.boolean(), z.literal("public")]).optional() }), { timeoutMs: 60_000 }),
   "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
   /**
    * plan 475 stages 2–3: shows a Google or Outlook account's calendars: one consent for its mail and calendar (the

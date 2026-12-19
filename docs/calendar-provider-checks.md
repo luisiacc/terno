@@ -10,6 +10,7 @@ Use the existing Terno mail application registration for each provider. The perm
 | --- | --- | --- |
 | Google | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | Terno lists the calendars the user can see, shows their names and colors and uses their access roles to distinguish writable calendars. This lets the user choose which calendars appear alongside mail. |
 | Google | `https://www.googleapis.com/auth/calendar.events` | Terno reads events into its calendar views, saves edits to writable events, creates and deletes events at the user's request, and records the user's answer to a meeting invitation opened in mail. Read access alone cannot save those changes. |
+| Google | `https://www.googleapis.com/auth/calendar.events.freebusy` | Check shared availability for the guest and room addresses the organizer explicitly selects. Existing grants without this permission still support private Calendar sync. |
 | Microsoft | `Calendars.ReadWrite` (delegated) | Terno shows Outlook calendars and events, syncs edits in both directions and sends the user's meeting responses through Microsoft Graph. |
 
 The source lists are in [gmail-api.ts](../packages/mail/src/gmail-api.ts) and [microsoft-scopes.ts](../packages/mail/src/microsoft-scopes.ts). The English and Spanish privacy pages describe the separate consent, local copies and disconnect behavior. Publish and check both pages before referring reviewers to the change.

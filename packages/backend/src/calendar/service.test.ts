@@ -1424,3 +1424,38 @@ it("keeps the last good subscription through a failed refresh and never exposes 
     expect(await rows()).toEqual([]);
   } finally { request.mockRestore(); }
 });
+
+it("shares only explicit public shift titles and times, respecting private exceptions and cancellations", async () => {
+  const t = await setup();
+  const draft = await t.draft({ title: "Pier crew", visibility: "public", notes: "call sheet",
+    location: "West dock", protection: { before: 30, after: 15, kind: "focus", departure: true },
+    repeat: { freq: "daily", interval: 1, count: 3 } });
+  const s = await t.save({ draft });
+  const rows = await t.range(NOW, NOW + 7 * 86400000);
+  const occurrenceKey = rows[1]!.occurrenceKey;
+  const view = (await t.client.call("calendar.event", { id: s.id, occurrenceKey }))!;
+  await t.client.call("calendar.save", { id: s.id, scope: "this", occurrenceKey,
+    draft: { ...draft, start: view.start, end: view.end, title: "Private swap", visibility: "private" } });
+  await t.client.call("calendar.delete", { id: s.id, scope: "this", occurrenceKey: rows[2]!.occurrenceKey });
+  await t.save({ draft: await t.draft({ title: "Unmarked" }) });
+  const { ics } = await t.client.call("calendar.exportCalendar", { id: s.calendarId, roster: "public" });
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(ics).toContain("SUMMARY:Pier crew");
+  expect(ics).toContain("DTSTART:20270105T080000Z");
+  expect(ics).toContain("DTEND:20270105T090000Z");
+  expect(ics).not.toMatch(/West dock|Private swap|Unmarked|call sheet|ORGANIZER|ATTENDEE|VALARM|RRULE|EXDATE|RECURRENCE-ID/);
+});
+
+it("keeps public tentative all-day shifts through the organizer’s local evening", async () => {
+  const clock = { now: new Date(2027, 0, 4, 23, 45).getTime() };
+  const t = await setup({ clock });
+  const id = await t.calendarId();
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:crew", "CLASS:PUBLIC", "SUMMARY:Late shift",
+    "DTSTART;VALUE=DATE:20270104", "DTEND;VALUE=DATE:20270105", "STATUS:TENTATIVE", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  await t.client.call("calendar.import", { calendarId: id, ics });
+  const file = await t.client.call("calendar.exportCalendar", { id, roster: "public" });
+  expect(file.ics).toContain("DTSTART;VALUE=DATE:20270104");
+  expect(file.ics).toContain("STATUS:TENTATIVE");
+  clock.now = new Date(2027, 0, 5, 0, 15).getTime();
+  expect((await t.client.call("calendar.exportCalendar", { id, roster: "public" })).ics).not.toContain("Late shift");
+});
