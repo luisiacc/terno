@@ -1,5 +1,5 @@
 /** Reconciling a line of thousands of autolinks stays linear (plan 39). Timed alone: under the parallel unit stage the ratio is noise. */
-import { schema } from "@terno/richtext";
+import { linkBareUrls, schema } from "@terno/richtext";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { EditorState } from "prosemirror-state";
 import { expect, it } from "vitest";
@@ -52,5 +52,23 @@ it("a line of thousands of stale autolinks is put right in one step, in linear t
   const small = Math.min(time(2000), time(2000));
   const big = Math.min(time(8000), time(8000));
   expect(big).toBeLessThan(500);
+  expect(big).toBeLessThan(Math.max(small, 2) * 9);
+});
+
+it("a pasted line of thousands of bare URLs, half of them bold, links in linear time (plan 499)", () => {
+  const time = (n: number) => {
+    const kids: PMNode[] = [];
+    for (let i = 0; i < n; i++) kids.push(i % 2 ? t(`https://x.com/${i} `, marks.bold.create()) : t(`https://x.com/${i} `));
+    const doc = nodes.doc.create(null, [nodes.paragraph.create(null, kids)]);
+    const t0 = performance.now();
+    const linked = linkBareUrls(doc.content);
+    const ms = performance.now() - t0;
+    expect(linked.firstChild!.childCount).toBe(n * 2);
+    return ms;
+  };
+  time(500);
+  const small = Math.min(time(2000), time(2000));
+  const big = Math.min(time(8000), time(8000));
+  expect(big).toBeLessThan(300);
   expect(big).toBeLessThan(Math.max(small, 2) * 9);
 });

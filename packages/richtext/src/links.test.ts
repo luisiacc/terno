@@ -8,12 +8,12 @@ import { JSDOM } from "jsdom";
 import type { Mark, Node as PMNode } from "prosemirror-model";
 import { Slice } from "prosemirror-model";
 import { describe, expect, it } from "vitest";
-import { spelledLinks, spelledSlice } from "./autolinks";
+import { linkBareUrls, spelledLinks, spelledSlice } from "./autolinks";
 import { toEmailHtml } from "./html";
 import { isEmailAddress, linkIn, linksIn, MAX_URL_LENGTH, normalizeHref, spelledHref, urlIn } from "./links";
 import { cleanPastedHtml, parseHtml } from "./parse";
 import { schema } from "./schema";
-import { toPlainText } from "./text";
+import { fromPlainText, toPlainText } from "./text";
 
 const { window } = new JSDOM("<!doctype html><html><body></body></html>");
 const impl = window.document.implementation;
@@ -319,5 +319,55 @@ describe("what is sent: an autolink goes where its text says", () => {
     expect(links(doc(...(across.content.content as PMNode[])))).toEqual([]);
     const whole = d.slice(0, d.content.size);
     expect(spelledSlice(whole)).toBe(whole);
+  });
+});
+
+describe("links in text nobody typed (plan 499)", () => {
+  const { link: linkMark, bold, font } = schema.marks;
+  const t = (text: string, ...m: Mark[]) => schema.text(text, m);
+  const line = (...kids: PMNode[]) => schema.nodes.paragraph.create(null, kids);
+  /** every text node, its other marks and where it links */
+  const parts = (node: PMNode) => {
+    const out: string[] = [];
+    node.descendants((n) => {
+      if (!n.isText) return;
+      const l = n.marks.find((m) => m.type === linkMark);
+      const others = n.marks.filter((m) => m !== l).map((m) => m.type.name);
+      out.push(`${n.text}${others.length ? `{${others}}` : ""}${l ? `→${l.attrs.href}${l.attrs.auto ? "" : " manual"}` : ""}`);
+    });
+    return out;
+  };
+  const linked = (doc: PMNode) => doc.copy(linkBareUrls(doc.content));
+
+  it("a plain text's document has its links, and gives the same text back, also through its mail HTML", () => {
+    const text = "Book here: https://cal.example/ana.\n\n(www.b.com) or ana@c.com";
+    const doc = fromPlainText(text);
+    expect(parts(doc)).toEqual(["Book here: ", "https://cal.example/ana→https://cal.example/ana", ".", "(", "www.b.com→https://www.b.com", ") or ", "ana@c.com→mailto:ana@c.com"]);
+    expect(toPlainText(doc)).toBe(text);
+    expect(parseHtml(toEmailHtml(doc), impl).eq(doc)).toBe(true);
+  });
+
+  it("bare URLs in formatted content link, keeping the formatting; one split by bold is one link; lists and quotes too", () => {
+    const { bullet_list, list_item, blockquote } = schema.nodes;
+    const doc = schema.node("doc", null, [
+      line(t("see "), t("https://a.com/", bold.create()), t("x, then"), schema.nodes.hard_break.create(), t("www.b.com")),
+      bullet_list.create(null, [list_item.create(null, [line(t("https://c.com"))])]),
+      blockquote.create(null, [line(t("https://d.com"))]),
+    ]);
+    expect(parts(linked(doc))).toEqual(["see ", "https://a.com/{bold}→https://a.com/x", "x→https://a.com/x", ", then", "www.b.com→https://www.b.com", "https://c.com→https://c.com", "https://d.com→https://d.com"]);
+    expect(toPlainText(linked(doc))).toBe(toPlainText(doc));
+  });
+
+  it("links already there and fixed-width text stay as they are", () => {
+    const manual = linkMark.create({ href: "https://tracker.example" });
+    const doc = schema.node("doc", null, [line(t("https://real.example", manual), t("www.a.com "), t("curl https://api.example", font.create({ value: "mono" })))]);
+    expect(parts(linked(doc))).toEqual(["https://real.example→https://tracker.example manual", "www.a.com→https://www.a.com", " ", "curl https://api.example{font}"]);
+  });
+
+  it("nothing to link: the same fragment; inline content at the top is one line", () => {
+    const doc = fromPlainText("nothing here\nor node.js");
+    expect(linkBareUrls(doc.content)).toBe(doc.content);
+    const inline = line(t("to https://a.com")).content;
+    expect(parts(line(...linkBareUrls(inline).content))).toEqual(["to ", "https://a.com→https://a.com"]);
   });
 });

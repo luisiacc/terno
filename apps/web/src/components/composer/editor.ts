@@ -7,7 +7,7 @@ import { Fragment, type Mark, type MarkType, type Node as PMNode, type ResolvedP
 import { liftListItem, sinkListItem, splitListItem, wrapInList } from "prosemirror-schema-list";
 import { EditorState, Plugin, Selection, TextSelection, type Command, type Transaction } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
-import { autolinkRule, liveLinks, textSlice, withAutolink } from "./autolink";
+import { autolinkRule, linkedSlice, liveLinks, textSlice, withAutolink } from "./autolink";
 import type { FormatCommand, FormatState } from "./controller";
 import { keepEditorBody, keptEditorBody, forgetEditorBody, type KeptEditorBody } from "~/lib/drafts";
 import { focusers } from "~/lib/compose-focus-move";
@@ -457,7 +457,11 @@ export function createPlugins(): Plugin[] {
         },
         transformPastedHTML: (html) => cleanPastedHtml(html),
         // plan 76: an image comes in only when it is this draft's own (a copy from another draft has no file here)
-        transformPasted: (slice, view) => knownImagesOnly(restoreSlice(slice), (cid) => viewHooks.get(view)?.images?.known(cid) ?? false),
+        // plan 499: and its bare URLs link (a plain text's are the parser's below; text dragged within the editor only moves)
+        transformPasted(slice, view, asText) {
+          const known = knownImagesOnly(restoreSlice(slice), (cid) => viewHooks.get(view)?.images?.known(cid) ?? false);
+          return asText || view.dragging ? known : linkedSlice(known);
+        },
         // what is copied: a part of an autolink goes where its text says (plan 39), in any app it is pasted into
         transformCopied: (slice) => spelledSlice(slice),
         // plain text keeps its lines (one paragraph per line, as a plain draft opens); its URLs link, unless pasted as plain (⇧⌘V)

@@ -260,6 +260,30 @@ test.describe("live autolinks", () => {
       });
   });
 
+  test("rich text pasted (a browser, a chat) links the bare URLs among its words, its own links as copied; ⇧⌘V still doesn't (plan 499)", async ({
+    app: page,
+  }) => {
+    await reply(page, "a ");
+    const copied = {
+      "text/plain": "Join at https://meet.example/x, see the notes or www.dos.example",
+      "text/html":
+        '<p>Join at <b>https://meet.example/</b>x, see <a href="https://notes.example">the notes</a> or www.dos.example</p>',
+    };
+    await paste(page, copied);
+    await expect(body(page)).toContainText(copied["text/plain"]);
+    const seen = async () => (await links(page)).map((l) => l.href);
+    const once = ["https://meet.example/x", "https://notes.example", "https://www.dos.example"];
+    // (one <a> a formatting run: the bold part and the rest go to one place)
+    await expect.poll(async () => [...new Set(await seen())]).toEqual(once);
+    const before = (await seen()).length;
+    await page.keyboard.type(" b ");
+    await page.keyboard.down("Shift");
+    await paste(page, copied);
+    await page.keyboard.up("Shift");
+    await expect(body(page)).toContainText(`b ${copied["text/plain"]}`);
+    expect((await seen()).length).toBe(before);
+  });
+
   test("copying part of a link carries the href that part spells, to any app", async ({
     app: page,
   }) => {

@@ -1,5 +1,5 @@
 import { Fragment, Slice, type Mark, type Node as PMNode } from "prosemirror-model";
-import { spelledHref } from "./links";
+import { linksIn, spelledHref } from "./links";
 import { schema } from "./schema";
 
 /**
@@ -45,31 +45,74 @@ export function spelledLinks(block: PMNode): PMNode {
   return block.copy(Fragment.fromArray(children));
 }
 
+/** A line of plain text as inline content, each link in it an autolink (plan 499): `marks` on all of it; none added to a link's or fixed-width text. */
+export function linkedText(text: string, marks: readonly Mark[] = []): PMNode[] {
+  if (!text) return [];
+  const found = marks.some(keepsText) ? [] : linksIn(text);
+  const out: PMNode[] = [];
+  let at = 0;
+  for (const f of found) {
+    if (f.start > at) out.push(schema.text(text.slice(at, f.start), marks));
+    out.push(schema.text(text.slice(f.start, f.end), schema.marks.link.create({ href: f.href, auto: true }).addToSet(marks)));
+    at = f.end;
+  }
+  if (at < text.length) out.push(schema.text(text.slice(at), marks));
+  return out;
+}
+
+/**
+ * The bare URLs in content made elsewhere (a pasted HTML) as autolinks (plan 499). Each line is read as one text, so a URL
+ * partly in bold is one link; links already there and fixed-width text stay as they are and end a URL beside them. The
+ * same fragment when there is nothing to link.
+ */
+export function linkBareUrls(fragment: Fragment): Fragment {
+  return mapLines(fragment, linkLine);
+}
+
+function linkLine(content: Fragment): Fragment {
+  let text = "";
+  content.forEach((child) => void (text += child.isText && !child.marks.some(keepsText) ? child.text! : "￼".repeat(child.nodeSize)));
+  const found = linksIn(text);
+  if (!found.length) return content;
+  const out: PMNode[] = [];
+  let f = 0;
+  content.forEach((child, start) => {
+    const end = start + child.nodeSize;
+    for (let pos = start; pos < end; ) {
+      while (f < found.length && found[f]!.end <= pos) f++;
+      const link = found[f];
+      const inside = link !== undefined && link.start <= pos;
+      const cut = Math.min(end, inside ? link.end : link ? link.start : end);
+      const part = pos === start && cut === end ? child : child.cut(pos - start, cut - start);
+      out.push(inside ? part.mark(schema.marks.link.create({ href: link.href, auto: true }).addToSet(part.marks)) : part);
+      pos = cut;
+    }
+  });
+  return Fragment.fromArray(out);
+}
+
 /** A copied slice with spelledLinks on every line in it: a part of "https://santo.com" copied never carries santo.com to another app. */
 export function spelledSlice(slice: Slice): Slice {
   const content = spelledFragment(slice.content);
   return content === slice.content ? slice : new Slice(content, slice.openStart, slice.openEnd);
 }
 
-function spelledFragment(fragment: Fragment): Fragment {
+const spelledFragment = (fragment: Fragment): Fragment => mapLines(fragment, (line) => spelledLinks(schema.nodes.paragraph.create(null, line)).content);
+
+/** Every line's inline content through `line`, the same nodes and fragment where it changes nothing. */
+function mapLines(fragment: Fragment, line: (content: Fragment) => Fragment): Fragment {
   // inline content at the top (a slice inside one line): read as one line
-  if (fragment.firstChild?.isInline) {
-    const line = spelledLinks(schema.nodes.paragraph.create(null, fragment));
-    return line.content === fragment ? fragment : line.content;
-  }
+  if (fragment.firstChild?.isInline) return line(fragment);
   let changed = false;
   const children: PMNode[] = [];
   fragment.forEach((node) => {
-    let next = node;
-    if (node.inlineContent) next = spelledLinks(node);
-    else if (!node.isLeaf) {
-      const content = spelledFragment(node.content);
-      if (content !== node.content) next = node.copy(content);
-    }
-    if (next !== node) changed = true;
-    children.push(next);
+    const content = node.isLeaf ? node.content : node.inlineContent ? line(node.content) : mapLines(node.content, line);
+    if (content !== node.content) changed = true;
+    children.push(content === node.content ? node : node.copy(content));
   });
   return changed ? Fragment.from(children) : fragment;
 }
 
+/** text no link is made in: a link's own, and fixed-width (the composer's code) */
+const keepsText = (m: Mark) => m.type === schema.marks.link || (m.type === schema.marks.font && m.attrs.value === "mono");
 const autoLink = (node: PMNode): Mark | undefined => node.marks.find((m) => m.type === schema.marks.link && m.attrs.auto === true);

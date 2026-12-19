@@ -1,4 +1,4 @@
-import { isDelimiter, linkIn, linksIn, MAX_URL_LENGTH, schema, spelledHref } from "@terno/richtext";
+import { isDelimiter, linkBareUrls, linkedText, linkIn, linksIn, MAX_URL_LENGTH, schema, spelledHref } from "@terno/richtext";
 import { InputRule } from "prosemirror-inputrules";
 import { Fragment, Slice, type Mark, type Node as PMNode } from "prosemirror-model";
 import { Plugin, PluginKey, Selection, type Command, type EditorState, type Transaction } from "prosemirror-state";
@@ -141,22 +141,14 @@ export const withAutolink =
 
 /** A pasted plain text's lines as paragraphs; with `link`, the URLs in them as autolinks. */
 export function textSlice(text: string, link: boolean): Slice {
-  const lines = text.replace(/\r\n?/g, "\n").replace(/ /g, " ").split("\n");
-  return Slice.maxOpen(Fragment.from(lines.map((l) => schema.nodes.paragraph.create(null, l ? lineContent(l, link) : null))));
+  const lines = text.replace(/\r\n?/g, "\n").replace(/\u00a0/g, " ").split("\n");
+  return Slice.maxOpen(Fragment.from(lines.map((l) => schema.nodes.paragraph.create(null, link ? linkedText(l) : l ? schema.text(l) : null))));
 }
 
-function lineContent(line: string, link: boolean): PMNode[] {
-  const found = link ? linksIn(line) : [];
-  if (!found.length) return [schema.text(line)];
-  const out: PMNode[] = [];
-  let at = 0;
-  for (const f of found) {
-    if (f.start > at) out.push(schema.text(line.slice(at, f.start)));
-    out.push(schema.text(line.slice(f.start, f.end), [autoLink(f.href)]));
-    at = f.end;
-  }
-  if (at < line.length) out.push(schema.text(line.slice(at)));
-  return out;
+/** Pasted HTML's bare URLs as autolinks, as a plain text's are (plan 499). */
+export function linkedSlice(slice: Slice): Slice {
+  const content = linkBareUrls(slice.content);
+  return content === slice.content ? slice : new Slice(content, slice.openStart, slice.openEnd);
 }
 
 // ── keeping autolinks live

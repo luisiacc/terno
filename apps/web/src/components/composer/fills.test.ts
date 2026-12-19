@@ -120,3 +120,14 @@ describe("filling the gaps (plan 163)", () => {
     expect(schema.nodes.paragraph).toBeDefined();
   });
 });
+
+describe("a URL in a fill (plan 499)", () => {
+  it("links, the fill's range still right; one that completes a link keeps it going where it says", () => {
+    const links = (s: EditorState) => { const out: string[] = []; s.doc.descendants((n) => void n.marks.forEach((m) => m.type === schema.marks.link && out.push(`${n.text}→${m.attrs.href}`))); return out; };
+    const s = commit(start(state("", "Join at [link], bye")), ["https://meet.example/x or by phone"]);
+    expect(links(s)).toEqual(["https://meet.example/x→https://meet.example/x"]);
+    expect(tinted(s)).toEqual(["https://meet.example/x or by phone"]);
+    expect(toPlainText(s.doc)).toBe("Join at https://meet.example/x or by phone, bye");
+    expect(links(commit(start(state("", "https://cal.example/[name]")), ["ana"]))).toEqual(["https://cal.example/ana→https://cal.example/ana"]);
+  });
+});

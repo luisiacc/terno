@@ -1,5 +1,5 @@
 import type { Mark, Node as PMNode } from "prosemirror-model";
-import { spelledLinks } from "./autolinks";
+import { linkedText, spelledLinks } from "./autolinks";
 import { hrefLabel, spelledHref } from "./links";
 import { indentOf, schema, startOf } from "./schema";
 
@@ -95,12 +95,12 @@ export function toPlainText(doc: PMNode): string {
   return out.join("\n");
 }
 
-/** A plain text as a document: one line, one paragraph (CRLF read as LF). toPlainText gives the text back. */
+/** A plain text as a document: one line, one paragraph (CRLF read as LF), its links as a pasted text's (plan 499). toPlainText gives the text back. */
 export function fromPlainText(text: string): PMNode {
   const lines = text.replace(/\r\n?/g, "\n").split("\n");
   return schema.node(
     "doc",
     null,
-    lines.map((line) => schema.node("paragraph", null, line ? [schema.text(line)] : [])),
+    lines.map((line) => schema.node("paragraph", null, linkedText(line))),
   );
 }

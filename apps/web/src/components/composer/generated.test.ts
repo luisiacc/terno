@@ -21,6 +21,19 @@ describe("model text into the document", () => {
     expect(state.doc.childCount).toBe(7);
   });
 
+  it("its URLs are links, a gap beside one still found, and one undo takes it all away (plan 499)", () => {
+    const text = "Book [a day] at https://cal.example/ana.";
+    for (const how of ["replace", "below"] as const) {
+      const notes = newState(docOf("", how === "below" ? "notes" : ""));
+      const state = apply(notes, text, how, "[a day]");
+      const links: string[] = [];
+      state.doc.descendants((n) => void n.marks.forEach((m) => links.push(`${n.text}→${m.attrs.href} ${m.attrs.auto}`)));
+      expect(links).toEqual(["https://cal.example/ana→https://cal.example/ana true"]);
+      expect(state.doc.textBetween(state.selection.from, state.selection.to)).toBe("[a day]");
+      expect(undone(state).doc.eq(notes.doc)).toBe(true);
+    }
+  });
+
   it("is one undo step, and undo restores the empty body", () => {
     const state = apply(newState(docOf("", "")), "One\n\nTwo\n\nThree", "replace");
     const back = undone(state);

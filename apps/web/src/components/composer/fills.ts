@@ -1,4 +1,4 @@
-import { schema } from "@terno/richtext";
+import { linkedText } from "@terno/richtext";
 import { Plugin, PluginKey, type EditorState, type Transaction } from "prosemirror-state";
 import type { Mapping, Transform } from "prosemirror-transform";
 import { Decoration, DecorationSet } from "prosemirror-view";
@@ -138,7 +138,7 @@ export const fillsOf = (state: EditorState): FillState => fillsKey.getState(stat
  */
 export function fillInto<T extends Transform>(t: T, doc: PMNode, fills: readonly { from: number; to: number; text: string }[]): { tr: T; filled: { from: number; to: number }[] } {
   const sorted = [...fills].sort((a, b) => a.from - b.from);
-  for (const f of [...sorted].reverse()) t.replaceWith(f.from, f.to, schema.text(f.text, doc.nodeAt(f.from)?.marks ?? []));
+  for (const f of [...sorted].reverse()) t.replaceWith(f.from, f.to, linkedText(f.text, doc.nodeAt(f.from)?.marks ?? []));
   const filled: { from: number; to: number }[] = [];
   let shift = 0;
   for (const f of sorted) {
