@@ -5,7 +5,7 @@ import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { useModalHost } from "@terno/ui/components/modal-host";
 import { CalendarClock, CircleCheck, Mail, Settings2, Sun } from "@terno/ui/icons";
-import { todayOffered } from "~/lib/ai";
+import { managedState, todayOffered } from "~/lib/ai";
 import { client } from "~/rpc/connection";
 import { reconcileSettings } from "~/lib/appearance";
 import { getApp, navigate, setApp, useApp, type AppState } from "~/state/app";
@@ -13,7 +13,9 @@ import { TipPicture } from "./tip-picture";
 
 /** Plan 207: not answered yet, What matters offered, a mailbox to show, and nothing else on the stage (no dialog or menu). */
 // plan 344: after Pro's welcome, when a purchase just started it
-const due = (s: AppState): boolean => s.ready && s.accounts.length > 0 && s.settings?.firstScreen === null && todayOffered(s) && s.dialog === null && !s.menuOpen && !s.plan.purchase?.welcome;
+// plan 501: Pro starting turns Terno AI on a moment before the plan (and its welcome) is here: not asked in between
+const proArriving = (s: AppState): boolean => managedState(s.settings?.ai) !== "off" && s.plan.plan.tier !== "pro";
+const due = (s: AppState): boolean => s.ready && s.accounts.length > 0 && s.settings?.firstScreen === null && todayOffered(s) && s.dialog === null && !s.menuOpen && !s.plan.purchase?.welcome && !proArriving(s);
 
 /**
  * Plan 207: asks once, when What matters is first offered (AI turned on: a provider, Dev mode's switch, later Pro), which
@@ -34,10 +36,12 @@ export function FirstScreenDialog() {
   const offered = useApp(todayOffered);
   const [saving, setSaving] = useState<FirstScreen | null>(null);
   const [failed, setFailed] = useState(false);
-  // the gate went (AI turned off in another window): nothing to choose between any more, asked again when it's back
+  // the gate went (AI turned off in another window): nothing to choose between any more, asked again when it's back; or
+  // it was answered there (plan 501: Pro's welcome settles it): nothing left to ask, and Esc mustn't undo that answer
+  const answered = useApp((s) => s.settings?.firstScreen != null);
   useEffect(() => {
-    if (!offered) setApp({ dialog: null });
-  }, [offered]);
+    if ((!offered || (answered && !saving)) && getApp().dialog === "firstScreen") setApp({ dialog: null });
+  }, [offered, answered, saving]);
 
   const answer = async (choice: FirstScreen) => {
     if (saving) return;

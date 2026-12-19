@@ -10,8 +10,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
-// the setup keeps the chosen palette in view (jsdom has no scrolling)
-Element.prototype.scrollIntoView = () => {};
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})) } }));
 const updateAppearance = vi.hoisted(() => vi.fn(async () => null));
@@ -92,13 +90,5 @@ describe("first run", () => {
     await act(async () => el("first-run-design-lumen").click());
     expect(updateAppearance).toHaveBeenCalledTimes(2);
     expect(updateAppearance).toHaveBeenLastCalledWith({ design: "lumen" });
-  });
-
-  it("following the system in a light window, the chosen dark palette clicked again previews dark (Codex code review #3)", async () => {
-    const el = await look({ theme: "system" });
-    expect(el("preview").dataset.mode).toBe("light");
-    expect(el("theme-card-design-dark").getAttribute("aria-checked")).toBe("true");
-    await act(async () => el("theme-card-design-dark").click());
-    expect(el("preview").dataset.mode).toBe("dark");
   });
 });

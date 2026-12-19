@@ -4,12 +4,15 @@ import { create } from "zustand";
 import { reconcileSettings, updateAppearance } from "~/lib/appearance";
 import { NO_ATTEMPT, type ConnectAttempt } from "~/lib/connect-attempt";
 import { client } from "~/rpc/connection";
-import { getApp, setApp } from "~/state/app";
+import { todayOffered } from "~/lib/ai";
+import { getApp, navigate, setApp, useApp } from "~/state/app";
 
 /** Plan 98: where the setup is, kept so a reload resumes it (never lose position). */
 export const STEP_KEY = "terno:first-run";
 /** Plan 498: Continue without Pro, pressed after a checkout was opened: kept beside the step */
 export const WITHOUT_PRO_KEY = "terno:first-run-without-pro";
+/** Plan 501: a checkout was opened from setup, kept until Pro has started (it may be paid long after) */
+export const BOUGHT_KEY = "terno:first-run-bought";
 
 /**
  * Plan 501: what Terno is, on a sample morning that can be tried; then "What matters" on the same morning (where Pro is
@@ -69,12 +72,14 @@ interface SetupState {
    * mailbox as it is. Nothing it does is saved as the setup's place, so the real one is untouched.
    */
   preview: boolean;
+  /** plan 501: the preview's own click sounds: heard in it, never saved (null: no preview) */
+  sounds: boolean | null;
   /** what the preview's picks change, as it was when the preview began: put back when it ends (nothing is kept) */
   restore: Pick<AppSettings, PreviewedField> | null;
 }
 
 /** what the setup's look step can change (a style brings its colors) */
-const PREVIEWED = ["layout", "design", "theme", "lightTheme", "darkTheme", "uiSounds"] as const;
+const PREVIEWED = ["layout", "design", "theme", "lightTheme", "darkTheme"] as const;
 type PreviewedField = (typeof PREVIEWED)[number];
 
 /**
@@ -82,7 +87,7 @@ type PreviewedField = (typeof PREVIEWED)[number];
  * Settings) picks up where the last one left, the form's late answer included, and another window's step or end reaches
  * this one. Read once at start; never from storage on a render.
  */
-export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, attempt: NO_ATTEMPT, withoutPro: readWithoutPro(), preview: false, restore: null }));
+export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, attempt: NO_ATTEMPT, withoutPro: readWithoutPro(), preview: false, sounds: null, restore: null }));
 
 /** The setup is over the window: the real one until it has closed, or its preview. */
 export const setupShown = (): boolean => {
@@ -101,11 +106,41 @@ export function confirmsPurchase(plan: Pick<PlanState, "purchase">, withoutPro: 
   return claim === "paid" || (claim === "pending" && !withoutPro);
 }
 
+/** Click sounds as they're heard: the setting, or a preview's own. */
+export const useClickSounds = (): boolean => {
+  const own = useSetup((s) => s.sounds);
+  const saved = useApp((s) => s.settings?.uiSounds === true);
+  return own ?? saved;
+};
+
+export function setClickSounds(on: boolean): void {
+  if (useSetup.getState().preview) useSetup.setState({ sounds: on });
+  else void saveSetting({ uiSounds: on });
+}
+
+/** A checkout opened: noted when setup opened it, not Settings over it. One opened elsewhere later takes nothing back (either may be paid). */
+export function noteCheckout(): void {
+  const s = useSetup.getState();
+  if (s.open && !s.preview && getApp().dialog === null) write(BOUGHT_KEY, "1");
+}
+
+/**
+ * Pro started, and its welcome closed. Bought in setup, after trying “What matters”: Terno opens on it now and from now on
+ * (unless that was answered already), so the invitation (plan 207) has nothing to ask. Bought anywhere else, nothing moves.
+ */
+export async function landAfterPurchase(): Promise<void> {
+  if (read(BOUGHT_KEY) !== "1") return;
+  write(BOUGHT_KEY, null);
+  if (getApp().settings?.firstScreen !== null) return;
+  await saveSetting({ firstScreen: "whatMatters" });
+  if (getApp().settings?.firstScreen === "whatMatters" && todayOffered(getApp())) navigate({ today: true }, "auto");
+}
+
 /**
  * A setting that isn't the look's (click sounds; the screen Terno opens on), saved as Settings saves it. One that fails stays
  * as it was, and its control says so by not moving.
  */
-export async function saveSetting(patch: Pick<SettingsPatch, "uiSounds" | "firstScreen">): Promise<void> {
+async function saveSetting(patch: Pick<SettingsPatch, "uiSounds" | "firstScreen">): Promise<void> {
   try {
     setApp({ settings: reconcileSettings(await client.call("settings.update", patch)) });
   } catch {
@@ -132,7 +167,7 @@ export function previewSetup(): void {
   const settings = getApp().settings;
   if (s.open || s.preview || !settings) return;
   const restore = Object.fromEntries(PREVIEWED.map((k) => [k, settings[k]])) as Pick<AppSettings, PreviewedField>;
-  useSetup.setState({ preview: true, place: "welcome", restore });
+  useSetup.setState({ preview: true, place: "welcome", sounds: settings.uiSounds, restore });
 }
 
 export function moveSetup(place: SetupPlace): void {
@@ -140,12 +175,8 @@ export function moveSetup(place: SetupPlace): void {
   if (s.preview) {
     if (place !== "done" && place !== "account") return void useSetup.setState({ place });
     // a preview's end puts back where the real setup was, as stored, and the look it had (it never reaches the account)
-    useSetup.setState({ place: readPlace(), preview: false, restore: null });
-    if (s.restore) {
-      const { uiSounds, ...look } = s.restore;
-      void updateAppearance(look);
-      if (uiSounds !== getApp().settings?.uiSounds) void saveSetting({ uiSounds });
-    }
+    useSetup.setState({ place: readPlace(), preview: false, sounds: null, restore: null });
+    if (s.restore) void updateAppearance(s.restore);
     return;
   }
   write(STEP_KEY, place);

@@ -5,9 +5,11 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const updateAppearance = vi.fn(async () => null);
 const call = vi.fn(async (_method: string, patch: object) => ({ ...getApp().settings, ...patch }));
 vi.mock("~/lib/appearance", () => ({ updateAppearance, reconcileSettings: (next: unknown) => next }));
+let offered = true;
+vi.mock("~/lib/ai", () => ({ todayOffered: () => offered }));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {} } }));
 
-const { confirmsPurchase, moveSetup, passOffer, previewSetup, saveSetting, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
+const { confirmsPurchase, BOUGHT_KEY, landAfterPurchase, moveSetup, noteCheckout, passOffer, previewSetup, setClickSounds, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
 const { NO_ATTEMPT } = await import("./connect-attempt");
 const { getApp, setApp } = await import("~/state/app");
 
@@ -37,13 +39,15 @@ describe("the setup's preview", () => {
     expect(call).not.toHaveBeenCalled();
   });
 
-  it("plan 501: click sounds turned on in it go off again with it", async () => {
+  it("plan 501: click sounds turned on in it are its own: never saved, gone with it (Codex's code review: a reload kept them)", () => {
     previewSetup();
-    await saveSetting({ uiSounds: true });
-    expect(getApp().settings!.uiSounds).toBe(true);
+    expect(useSetup.getState().sounds).toBe(false);
+    setClickSounds(true);
+    expect(useSetup.getState().sounds).toBe(true);
     moveSetup("done");
-    expect(call).toHaveBeenLastCalledWith("settings.update", { uiSounds: false });
-    expect(updateAppearance).toHaveBeenCalledWith(LOOK);
+    expect(useSetup.getState().sounds).toBeNull();
+    expect(call).not.toHaveBeenCalled();
+    expect(getApp().settings!.uiSounds).toBe(false);
   });
 
   it("never reaches the account step: that ends it (the Codex code review #2)", () => {
@@ -79,10 +83,63 @@ describe("plan 501: the steps", () => {
     expect(useSetup.getState().place).toBe("welcome");
   });
 
-  it("a setting that can't be saved stays as it was", async () => {
+  it("click sounds are saved as Settings saves them; one that can't be stays as it was", async () => {
     call.mockRejectedValueOnce(new Error("no"));
-    await saveSetting({ uiSounds: true });
+    setClickSounds(true);
+    await vi.waitFor(() => expect(call).toHaveBeenCalledWith("settings.update", { uiSounds: true }));
     expect(getApp().settings!.uiSounds).toBe(false);
+    setClickSounds(true);
+    await vi.waitFor(() => expect(getApp().settings!.uiSounds).toBe(true));
+  });
+});
+
+describe("plan 501: where Terno opens after Pro started (Codex's code review #2, #4, #5)", () => {
+  const land = async (firstScreen: "inbox" | "whatMatters" | null) => {
+    setApp({ settings: { ...getApp().settings!, firstScreen }, today: false });
+    await landAfterPurchase();
+    return [getApp().settings!.firstScreen, getApp().today];
+  };
+  beforeEach(() => {
+    localStorage.removeItem(BOUGHT_KEY);
+    offered = true;
+  });
+
+  it("bought from setup, however late it's paid: on What matters, unless it was answered; once", async () => {
+    useSetup.setState({ open: true, place: "pro" });
+    noteCheckout();
+    moveSetup("done");
+    useSetup.setState({ open: false });
+    // another opened from Settings since: either may be the one that's paid
+    noteCheckout();
+    // a checkout open and unpaid decides nothing
+    expect(call).not.toHaveBeenCalled();
+    expect(await land(null)).toEqual(["whatMatters", true]);
+    expect(await land(null)).toEqual([null, false]);
+    localStorage.setItem(BOUGHT_KEY, "1");
+    expect(await land("inbox")).toEqual(["inbox", false]);
+  });
+
+  it("bought anywhere else, Settings over the setup too: nothing moves, nothing is answered", async () => {
+    noteCheckout();
+    useSetup.setState({ open: true, place: "look" });
+    setApp({ dialog: "settings" });
+    noteCheckout();
+    useSetup.setState({ open: false });
+    setApp({ dialog: null });
+    expect(await land(null)).toEqual([null, false]);
+    // answered already: where they are stays
+    localStorage.setItem(BOUGHT_KEY, "1");
+    expect(await land("whatMatters")).toEqual(["whatMatters", false]);
+    // a preview of setup sells nothing
+    previewSetup();
+    noteCheckout();
+    expect(localStorage.getItem(BOUGHT_KEY)).toBeNull();
+  });
+
+  it("with What matters not offered (AI off), the answer is kept and the Inbox stays", async () => {
+    localStorage.setItem(BOUGHT_KEY, "1");
+    offered = false;
+    expect(await land(null)).toEqual(["whatMatters", false]);
   });
 });
 

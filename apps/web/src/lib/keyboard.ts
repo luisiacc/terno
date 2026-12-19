@@ -442,6 +442,13 @@ function activates(el: Element | null, e: KeyboardEvent): boolean {
 }
 
 /**
+ * While the setup (or its preview over a real mailbox) is up, a command that passes over dialogs stays out too: ⌘J or ⌘P in
+ * its sample would reach the real draft or conversation behind it (plan 501, Codex's code review). Settings and the palette
+ * are asked for by name.
+ */
+const behindSetup = (command: Command): boolean => setupShown() && command !== "settings.open" && command !== "palette.open";
+
+/**
  * One document-level handler; commands are resolved by the pure resolver in
  * @terno/core. The desktop's menu commands run through the same handlers.
  */
@@ -472,6 +479,7 @@ export function installKeyboard(): () => void {
     );
     if (result.pending !== s.pendingKeys) setApp({ pendingKeys: result.pending });
     if (!result.command) return;
+    if (behindSetup(result.command)) return e.preventDefault();
     if (menuOwns(result.command)) return;
     const decides = DECIDES[result.command];
     if (decides) {
@@ -518,6 +526,7 @@ export function installKeyboard(): () => void {
     if (command === "dev.showProOffer") return void openProOffer();
     // plan 465: Dev Stuff → Show Christmas Offer (a local build only): the sidebar's card, whatever the month
     if (command === "dev.showChristmasOffer") return void showChristmasOfferForDev();
+    if (behindSetup(command)) return;
     // plan 473: Back leaves the place now; while typing, ⌘[ and ⌘] are the field's (the composer's outdent and indent),
     // and the accelerator's echo of them is dropped, as the key itself is
     if ((command === "nav.back" || command === "nav.forward") && (typingIn(document.activeElement) || !menuNav(command === "nav.back"))) return;

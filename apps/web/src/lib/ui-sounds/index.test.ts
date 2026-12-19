@@ -16,7 +16,11 @@ import { useSendTap } from "../sounds";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 // a Mac, where Control-press is a right-click (read once, as the app loads)
-vi.hoisted(() => Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true }));
+vi.hoisted(() => {
+  Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });
+  // (the setup's own sounds come with the app's appearance, which reads it)
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+});
 
 type Source = { buffer: { url: string } | null; connect: ReturnType<typeof vi.fn>; start: ReturnType<typeof vi.fn> };
 class FakeContext {

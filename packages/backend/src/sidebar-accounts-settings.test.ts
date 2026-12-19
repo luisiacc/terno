@@ -43,6 +43,12 @@ it("kept across a restart, refused when malformed, heard by every window, and ne
   expect([saved.sidebarAccountsFolded, saved.sidebarPinnedAccounts]).toEqual([true, [3, 1]]);
   // the other window hears it (a moment later: the settings event is gathered)
   await expect.poll(() => heard).toEqual([[true, [3, 1]]]);
+  // plan 501 (Codex's code review): so do click sounds and the first screen, which setup sets in one of its windows
+  const others: unknown[] = [];
+  first.b.on("settings", (s) => others.push([s.uiSounds, s.firstScreen]));
+  await first.a.call("settings.update", { uiSounds: true });
+  await first.a.call("settings.update", { firstScreen: "whatMatters" });
+  await expect.poll(() => others.at(-1)).toEqual([true, "whatMatters"]);
   await expect(first.a.call("settings.update", { sidebarPinnedAccounts: [0] })).rejects.toBeTruthy();
   await expect(first.a.call("settings.update", { sidebarPinnedAccounts: Array.from({ length: SIDEBAR_PINNED_MAX + 1 }, (_, i) => i + 1) })).rejects.toBeTruthy();
   await first.close();

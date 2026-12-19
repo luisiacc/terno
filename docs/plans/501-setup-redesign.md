@@ -123,3 +123,27 @@ onboarding design, restyling the Pro step.
   the list widens over it. The e2e's first move is now that one.
 - Under 800 px of window the layout choices are names alone (their descriptions still read out), so click sounds are in view.
 - The baselines that changed: setup's, the Add account form (its "older mail" line and the third button's words), the Pro dialog.
+
+## What the code review changed (Codex, 12 findings, all fixed)
+
+1. Keys and menu commands that pass over dialogs (⌘J, ⌘P, the menu's Archive) reached the mail behind setup: nothing does
+   while it shows but Settings and the palette (`behindSetup`).
+2. 4. 5. Where Terno opens is decided when Pro has started, not by a checkout opened: setup marks the checkout it opened
+   (`noteCheckout`), and Pro's welcome, closed, lands on “What matters” only for that one (`landAfterPurchase`), however late it
+   was paid. An unpaid checkout decides nothing; Pro bought in Settings moves nobody.
+3. 9. "Your mail doesn't pass through us" was untrue of Pro's AI, and the sign-in line untrue of iCloud and IMAP. Now: mail
+   downloads and sends directly; what Pro's AI needs goes through Terno's relay, which stores none of it; other emails'
+   passwords are typed here and kept encrypted.
+6. Paid already, the account step says the payment arrived, not to pay.
+7. A preview of setup has click sounds of its own, never saved.
+8. Click sounds and the first screen reach every open window (`TOLD`).
+10. The web build's setup names Gmail alone and keeps its mailbox "in this browser"; no “what happens next” written for the Mac.
+11. The tried list gives each row its place of 43, and names no row that isn't drawn.
+12. `first-run-matters.test.tsx` watches the feed's stores while its lines are focused, right-clicked and pressed.
+
+Writing 4's test found an older bug: Pro starting turned AI on a moment before the plan arrived, and the “What matters” invitation
+opened in between, in front of Pro's welcome. The invitation waits for the plan now.
+
+The re-check found four more: a checkout opened in Settings over the setup isn't setup's; setup's isn't forgotten when another is
+opened after it; an invitation still up in another window closes when this one has answered; in Spanish the relay keeps none of
+"that text" (it keeps usage, for billing).

@@ -439,20 +439,35 @@ describe("Help → Show Setup Again (plan 297, a local build's menu)", () => {
     let menu!: (command: string) => void;
     (window as unknown as { ternoDesktop?: unknown }).ternoDesktop = { onCommand: (f: (c: string) => void) => ((menu = f), () => {}) };
     const uninstall = installKeyboard();
-    const press = (key: string) => {
-      const e = { key, metaKey: false, ctrlKey: false, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
+    const press = (key: string, mod = false) => {
+      const e = { key, metaKey: mod && isMac, ctrlKey: mod && !isMac, altKey: false, shiftKey: false, repeat: false, isComposing: false, getModifierState: () => false, defaultPrevented: false, preventDefault() { e.defaultPrevented = true; } };
       onKey(e);
       return e.defaultPrevented;
     };
     useSetup.setState({ open: false, preview: false, place: "done" });
     setApp({ dialog: "settings", settings: { ...getApp().settings, characterKeys: true } as never });
     menu("setup.show");
-    expect(useSetup.getState()).toMatchObject({ preview: true, place: "layout" });
+    expect(useSetup.getState()).toMatchObject({ preview: true, place: "welcome" });
     expect(getApp().dialog).toBeNull();
     // the Codex code review #1: Delete (Trash) behind the preview would have trashed the open conversation
     setApp({ selectedId: 4 });
     expect(press("Delete")).toBe(false);
     expect(press("e")).toBe(false);
+    // plan 501 (Codex's code review): the keys and menu commands that pass over dialogs would reach that mail too
+    const { useReaderFind, findHost } = await import("~/lib/reader-find");
+    useReaderFind.setState({ threadId: null, open: false, phrase: "", focus: 0 });
+    findHost.current = { threadId: 4 };
+    fake.calls = [];
+    for (const key of ["j", "p", "f"]) press(key, true);
+    for (const command of ["reader.find", "reader.print", "thread.trash", "thread.archive", "compose.new"]) menu(command);
+    expect(useReaderFind.getState().open).toBe(false);
+    expect(getApp()).toMatchObject({ selectedId: 4, compose: null, dialog: null });
+    expect(fake.calls).toEqual([]);
+    // Settings is asked for by name
+    menu("settings.open");
+    expect(getApp().dialog).toBe("settings");
+    setApp({ dialog: null });
+    findHost.current = null;
     useSetup.setState({ preview: false, open: false });
     uninstall();
     delete (window as unknown as { ternoDesktop?: unknown }).ternoDesktop;

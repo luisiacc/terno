@@ -308,7 +308,10 @@ function LiveRows({ onOpen, ...props }: RowsProps & { onOpen: (id: number) => vo
   const box = useRef<HTMLDivElement>(null);
   const virtualizer = useVirtualizer({ count: threads.length, getScrollElement: () => box.current, estimateSize: () => height, overscan: 4, initialRect: { width: 0, height: CANVAS_H.max } });
   useEffect(() => virtualizer.measure(), [virtualizer, height]);
+  // plan 188, as the app's list: the size is the whole morning's, the rows drawn or not
+  useEffect(() => box.current?.querySelectorAll("[role=option]").forEach((o) => o.setAttribute("aria-setsize", String(threads.length))));
   const at = threads.findIndex((x) => x.id === selected);
+  const items = virtualizer.getVirtualItems();
   const move = (e: React.KeyboardEvent) => {
     const to = { ArrowDown: at + 1, ArrowUp: at - 1, Home: 0, End: threads.length - 1 }[e.key];
     if (to === undefined || e.metaKey || e.ctrlKey || e.altKey) return;
@@ -319,9 +322,9 @@ function LiveRows({ onOpen, ...props }: RowsProps & { onOpen: (id: number) => vo
     onOpen(next.id);
   };
   return (
-    <div ref={box} role="listbox" tabIndex={0} aria-label={t("list.label")} aria-activedescendant={at < 0 ? undefined : `thread-${selected}`} onKeyDown={move} data-testid="preview-rows" className={cn(ROWS, "overflow-y-auto overscroll-contain")}>
+    <div ref={box} role="listbox" tabIndex={0} aria-label={t("list.label")} aria-activedescendant={items.some((v) => v.index === at) ? `thread-${selected}` : undefined} onKeyDown={move} data-testid="preview-rows" className={cn(ROWS, "overflow-y-auto overscroll-contain")}>
       <div role="presentation" className="relative" style={{ height: virtualizer.getTotalSize() }}>
-        {virtualizer.getVirtualItems().map((v) => <Row key={threads[v.index]!.id} {...props} index={v.index} onOpen={onOpen} />)}
+        {items.map((v) => <Row key={threads[v.index]!.id} {...props} index={v.index} onOpen={onOpen} />)}
       </div>
     </div>
   );

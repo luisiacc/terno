@@ -12,7 +12,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getApp, useApp } from "~/state/app";
 import type { ConnectAttempt } from "~/lib/connect-attempt";
-import { confirmsPurchase, PREVIEW_STEPS, passOffer, saveSetting, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
+import { confirmsPurchase, PREVIEW_STEPS, passOffer, setClickSounds, SETUP_STEPS, moveSetup, useClickSounds, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
 import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
@@ -33,6 +33,8 @@ import type { Price } from "@terno/core";
 
 type Step = SetupStep;
 
+/** the browser connects Gmail alone and keeps its mailbox in itself: its own words, and the picture beside the account */
+const WEB = import.meta.env.VITE_TARGET === "web";
 
 /**
  * What's typed for the account while the setup is away (unmounted, as behind
@@ -105,6 +107,8 @@ export function FirstRun() {
   const buying = useApp((s) => confirmsPurchase(s.plan, withoutPro));
   /** Pro started and Terno AI said yes to: the purchase's step is done (before the yes, it can be finished later) */
   const proOn = useApp((s) => s.plan.plan.tier === "pro" && s.plan.purchase?.aiConsent === true);
+  const paid = useApp((s) => s.plan.purchase?.claim === "paid");
+  const sounds = useClickSounds();
   /** the picture's Ask row, as the sidebar will have it once the setup is over */
   const ask = useApp((s) => askReachable(s, false));
   const sample = useMemo(() => sampleMailbox(), []);
@@ -184,11 +188,7 @@ export function FirstRun() {
    */
   const accountDone = () => {
     if (useSetup.getState().place === "done") return;
-    const { plan, settings: now } = getApp();
-    const confirms = confirmsPurchase(plan, useSetup.getState().withoutPro);
-    // plan 501: Pro bought here, after trying "What matters": the app opens on it, and nobody asks again (plan 207)
-    if ((confirms || plan.purchase?.welcome) && now?.firstScreen === null) void saveSetting({ firstScreen: "whatMatters" });
-    if (!confirms) return done();
+    if (!confirmsPurchase(getApp().plan, useSetup.getState().withoutPro)) return done();
     moved.current = true;
     setForward(true);
     kept.draft = EMPTY_ACCOUNT_DRAFT;
@@ -205,10 +205,10 @@ export function FirstRun() {
   const bought = buying && step === "account";
 
   const titles: Record<Step, [string, string]> = {
-    welcome: [t(sells || preview ? "firstRun.welcome.title" : "firstRun.welcome.titlePlain"), t("firstRun.welcome.description")],
+    welcome: [t(sells || preview ? "firstRun.welcome.title" : "firstRun.welcome.titlePlain"), t(WEB ? "firstRun.welcome.descriptionWeb" : "firstRun.welcome.description")],
     matters: [t("firstRun.matters.title"), t("firstRun.matters.description")],
     look: [t("firstRun.look.title"), t("firstRun.look.description")],
-    account: [t("firstRun.account.title"), import.meta.env.VITE_TARGET === "web" ? t("firstRun.account.descriptionWeb") : t("firstRun.account.description")],
+    account: [t("firstRun.account.title"), t(WEB ? "firstRun.account.descriptionWeb" : "firstRun.account.description")],
     pro: [t("firstRun.pro.title"), t("firstRun.pro.description")],
     confirm: [t("pro.setup.title"), t("pro.setup.description")],
   };
@@ -218,7 +218,7 @@ export function FirstRun() {
       <div className="grid gap-3.5">
         <Point lead={t("firstRun.welcome.morning")}>{t("firstRun.welcome.morningText")}</Point>
         {(sells || preview) && <p className="text-sm text-muted-foreground">{t("firstRun.welcome.ai")}</p>}
-        <Note>{t(sells || preview ? "firstRun.welcome.note" : "firstRun.welcome.notePlain")}</Note>
+        <Note>{t(WEB ? "firstRun.welcome.noteWeb" : sells || preview ? "firstRun.welcome.note" : "firstRun.welcome.notePlain")}</Note>
       </div>
     ),
     matters: (
@@ -292,26 +292,26 @@ export function FirstRun() {
         <section className="hairline-t flex items-start justify-between gap-3 pt-4">
           <div>
             <h3 id="first-run-sounds-label" className="text-sm font-medium">{t("settings.general.uiSounds")}</h3>
-            <p id="first-run-sounds-hint" className="mt-0.5 text-xs text-muted-foreground">{t(!settings.uiSounds ? "firstRun.look.sounds" : wide ? "firstRun.look.soundsOn" : "firstRun.look.soundsOnPlain")}</p>
+            <p id="first-run-sounds-hint" className="mt-0.5 text-xs text-muted-foreground">{t(!sounds ? "firstRun.look.sounds" : wide ? "firstRun.look.soundsOn" : "firstRun.look.soundsOnPlain")}</p>
           </div>
-          <Switch aria-labelledby="first-run-sounds-label" aria-describedby="first-run-sounds-hint" className="mt-0.5" checked={settings.uiSounds} onCheckedChange={(uiSounds) => void saveSetting({ uiSounds })} data-testid="first-run-sounds" />
+          <Switch aria-labelledby="first-run-sounds-label" aria-describedby="first-run-sounds-hint" className="mt-0.5" checked={sounds} onCheckedChange={setClickSounds} data-testid="first-run-sounds" />
         </section>
       </div>
     ),
     account: (
       <div className="grid gap-4">
-        {/* Get Pro left for the browser: what's open there, and that nothing is charged yet */}
+        {/* Get Pro left for the browser: what's open there, and that nothing is charged yet; paid already, what it waits for */}
         {bought && (
           <div role="status" className="rounded-lg bg-tint px-3.5 py-3" data-testid="first-run-checkout">
-            <p className="text-sm font-medium">{t("firstRun.checkout.title")}</p>
-            <p className="mt-0.5 text-xs text-muted-foreground">{t("firstRun.checkout.text")}</p>
+            <p className="text-sm font-medium">{t(paid ? "firstRun.checkout.paid" : "firstRun.checkout.title")}</p>
+            <p className="mt-0.5 text-xs text-muted-foreground">{t(paid ? "firstRun.checkout.paidText" : "firstRun.checkout.text")}</p>
           </div>
         )}
         <AddAccountForm draft={draft} onDraft={setDraft} attempt={attempt} onAttempt={setAttempt} onDone={accountDone} />
         {OnboardingNudge && (
           <OnboardingNudge />
         )}
-        {!wide && <SetupNext pro={bought} />}
+        {!wide && !WEB && <SetupNext pro={bought} />}
       </div>
     ),
     pro: (
@@ -411,11 +411,11 @@ export function FirstRun() {
                 </div>
               </div>
             )
-          ) : step === "account" || step === "confirm" ? (
+          ) : (step === "account" || step === "confirm") && !WEB ? (
             // nothing more to try: what connecting does, in words
             <SetupNext key="next" pro={buying || step === "confirm"} className="animate-in fade-in-0 duration-base ease-motion" />
-          ) : step === "look" ? (
-            <SetupSoundTrial key="look" on={settings.uiSounds} className="animate-in fade-in-0 duration-base ease-motion">
+          ) : step === "look" || step === "account" || step === "confirm" ? (
+            <SetupSoundTrial key="look" on={sounds} className="animate-in fade-in-0 duration-base ease-motion">
               <FirstRunPreview scope={appScope} {...look} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
             </SetupSoundTrial>
           ) : (

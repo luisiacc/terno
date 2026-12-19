@@ -6,6 +6,9 @@ import { accountEdits } from "./sync/kinds/accounts";
 import type { BackendCore as Backend } from "./core";
 import { editPeoplePins, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
 
+/** settings a change of which every window shows at once */
+const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen"] as const satisfies readonly (keyof SettingsPatch)[];
+
 /**
  * The general settings' writes, one at a time in order, each followed by what it sets off (the workers, the policy, the
  * Dock, the windows): Settings' own change (`update`), and plan 348's values from another device (`applySynced`), which
@@ -44,8 +47,9 @@ export class SettingsCommands {
         const was = await readSettings(this.b.store);
         const next = await updateSettings(this.b.store, patch, this.b.now(), this.b.personal.writes);
         await this.reacted(was, next, patch);
-        // plan 443: the sidebar's Accounts as one window changes them, every window shows
-        if (patch.sidebarAccountsFolded !== undefined || patch.sidebarPinnedAccounts !== undefined) this.tellWindows();
+        // plan 443: the sidebar's Accounts as one window changes them, every window shows; plan 501: so do click sounds and
+        // the screen Terno opens on (setup is up in every window)
+        if (TOLD.some((k) => patch[k] !== undefined)) this.tellWindows();
         return next;
       } catch (error) {
         if (error instanceof SettingsError) throw new RpcError("BAD_REQUEST", messageOf(error));

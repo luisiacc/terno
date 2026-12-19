@@ -582,7 +582,16 @@ test.describe("first-run setup: trying it (plan 501)", () => {
       await page.keyboard.press("ArrowDown");
       await expect(page.getByTestId("preview-conversation")).toContainText("Ten reads for your weekend");
       await page.keyboard.press("End");
-      await expect(preview(page).getByRole("option", { selected: true })).toBeInViewport();
+      const last = preview(page).getByRole("option", { selected: true });
+      await expect(last).toBeInViewport();
+      // a screen reader hears its place in the whole morning; scrolled out of it, the list names no row that isn't there
+      await expect(last).toHaveAttribute("aria-posinset", "43");
+      await expect(last).toHaveAttribute("aria-setsize", "43");
+      const list = preview(page).getByRole("listbox");
+      await expect(list).toHaveAttribute("aria-activedescendant", /^thread-/);
+      await list.evaluate((el) => el.scrollTo(0, 0));
+      await expect(list).not.toHaveAttribute("aria-activedescendant", /.*/);
+      await list.focus();
       await page.keyboard.press("Home");
       await expect(page.getByTestId("preview-conversation")).toContainText("Dinner on Friday?");
       // without Pro, the sidebar has no "What matters": it comes with its own step
@@ -629,7 +638,8 @@ test.describe("first-run setup: trying it (plan 501)", () => {
     });
 
     // it reached no store and no backend, and nothing about it is kept
-    expect(asked.filter((m) => !/^(app|plan|sync)\./.test(m))).toEqual([]);
+    // (the app behind may read as it settles; nothing is written, opened or asked of AI)
+    expect(asked.filter((m) => !/(^app|\.(list|get|counts?|status|summary|state|page))/i.test(m))).toEqual([]);
     expect(server.opened.length).toBe(before.opened);
     expect(await settings(server)).toEqual(before.settings);
     expect(await page.evaluate(() => { const all = { ...localStorage }; all["terno:first-run"] = "welcome"; return all; })).toEqual({ "terno:first-run": "welcome", ...JSON.parse(before.stored) });
@@ -1048,9 +1058,12 @@ test.describe("first-run setup: Pro bought in it (plan 501)", () => {
     await page.getByTestId("first-run-get-pro").click();
     await expect(page.getByTestId("first-run-checkout")).toContainText("Nothing is charged until then.");
     await expect(page.getByTestId("first-run-next")).toContainText("Then “What matters” fills in");
+    await expect(page.getByTestId("first-run-next")).toContainText("goes through Terno’s relay, which stores none of it");
     await addAccount(page);
     await page.getByTestId("imap-submit").click();
     await expect(step(page)).toHaveAttribute("data-step", "confirm");
+    // a checkout only open decides nothing (Codex's code review)
+    expect((await settings(server)).firstScreen).toBeNull();
     server.cloud!.pay();
     await page.getByTestId("plan-check").click();
     await expect(page.getByTestId("setup-pro-on")).toBeVisible();
@@ -1059,6 +1072,31 @@ test.describe("first-run setup: Pro bought in it (plan 501)", () => {
     await expect(page.getByTestId("pro-welcome")).toHaveCount(0);
     await expect(page.getByTestId("nav-today")).toHaveAttribute("aria-current", /.+/);
     expect((await settings(server)).firstScreen).toBe("whatMatters");
+    await expect(page.getByTestId("first-screen-question")).toHaveCount(0);
+  });
+
+  test("paid before the account is added: it says the payment arrived, and asks for nothing more (Codex's code review)", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    server.cloud!.pay();
+    // as coming back to the window asks
+    await server.backend.server.invoke("plan.claimStatus", {}, { clientId: "e2e", origin: "dev" });
+    await expect(page.getByTestId("first-run-checkout")).toContainText("Payment received");
+    await expect(page.getByTestId("first-run-checkout")).not.toContainText("charged");
+  });
+
+  test("passed over, then paid in the checkout left open, after the setup: it still opens on What matters (Codex's code review)", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    await page.getByTestId("first-run-back").click();
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveCount(0);
+    server.cloud!.pay();
+    await server.backend.server.invoke("plan.claimStatus", {}, { clientId: "e2e", origin: "dev" });
+    await page.getByTestId("pro-welcome-start").click();
+    await expect.poll(async () => (await settings(server)).firstScreen).toBe("whatMatters");
     await expect(page.getByTestId("first-screen-question")).toHaveCount(0);
   });
 

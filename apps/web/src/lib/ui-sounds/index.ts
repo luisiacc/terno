@@ -7,7 +7,7 @@
  */
 import { useEffect } from "react";
 import { setUiFeedback } from "@terno/ui/lib/ui-feedback";
-import { useApp } from "~/state/app";
+import { useClickSounds } from "~/lib/first-run";
 import { soundFor } from "./classify";
 import { closeUiSounds, openUiSounds, playUiSound, wakeUiSounds } from "./player";
 
@@ -35,6 +35,6 @@ export function installUiSounds(doc: Document = document): () => void {
 
 /** in the app's root: listening while the setting is on */
 export function useUiSounds(): void {
-  const on = useApp((s) => s.settings?.uiSounds === true);
+  const on = useClickSounds();
   useEffect(() => (on ? installUiSounds() : undefined), [on]);
 }

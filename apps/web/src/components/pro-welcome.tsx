@@ -3,10 +3,10 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { Check, CircleCheck } from "@terno/ui/icons";
-import { todayOffered } from "~/lib/ai";
+import { landAfterPurchase } from "~/lib/first-run";
 import { applyPlan } from "~/lib/pro-account";
 import { client } from "~/rpc/connection";
-import { getApp, navigate, useApp, type AppState } from "~/state/app";
+import { useApp, type AppState } from "~/state/app";
 
 /** the welcome to show: Pro started from a purchase here and not seen yet (its time, which acknowledges it) */
 const dueWelcome = (s: AppState): number | null => (s.plan.plan.tier === "pro" ? (s.plan.purchase?.welcome ?? null) : null);
@@ -53,9 +53,8 @@ export function ProWelcome({ held }: { held: boolean }) {
   const close = () => {
     closed.current.add(open);
     setOpen(null);
-    void client.call("plan.welcomeSeen", { at: open }).then(applyPlan, () => {});
-    // plan 501: bought in setup, where "What matters" was tried: that's where it opens
-    if (getApp().settings?.firstScreen === "whatMatters" && todayOffered(getApp())) navigate({ today: true }, "auto");
+    // plan 501: where it opens settled before the welcome is gone (the invitation waits for that)
+    void landAfterPurchase().then(() => client.call("plan.welcomeSeen", { at: open })).then(applyPlan, () => {});
   };
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>

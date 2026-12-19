@@ -188,9 +188,13 @@ test("plan 37: in local mode the browser loads a newsletter's images on “Load 
 test("first run in the browser: the setup's account step offers the Mac app once, under the form", async ({ page }) => {
   await page.goto("/?demo=0&mailbox=fresh");
   await expect(page.getByTestId("first-run")).toBeVisible();
+  // plan 501 (Codex's code review): the browser connects Gmail alone, and says no more than that
+  await expect(page.getByTestId("first-run")).toContainText("the Gmail you already have");
+  await expect(page.getByTestId("first-run")).not.toContainText(/Outlook|iCloud/);
   await page.getByTestId("first-run-continue").click();
   await page.getByTestId("first-run-continue").click();
   await expect(page.getByTestId("first-run")).toHaveAttribute("data-step", "account");
+  await expect(page.getByTestId("first-run-next")).toHaveCount(0);
   await expect(page.getByTestId("connect-gmail")).toBeVisible();
   await expect(page.getByTestId("mac-onboarding")).toBeVisible();
   await expect(page.getByTestId("mac-onboarding").getByTestId("mac-download")).toHaveAttribute("href", /^https:/);

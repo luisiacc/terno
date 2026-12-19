@@ -13,8 +13,8 @@ vi.mock("~/rpc/connection", () => ({
     on: () => () => {},
   },
 }));
-let offered = false;
-vi.mock("~/lib/ai", async (real) => ({ ...(await real<typeof import("~/lib/ai")>()), todayOffered: () => offered }));
+const land = vi.hoisted(() => vi.fn(async () => {}));
+vi.mock("~/lib/first-run", async (real) => ({ ...(await real<typeof import("~/lib/first-run")>()), landAfterPurchase: land }));
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 
@@ -41,7 +41,6 @@ beforeEach(() => {
   calls.length = 0;
   answer = async () => ({});
   front = true;
-  offered = false;
   vi.spyOn(document, "hasFocus").mockImplementation(() => front);
   setApp({ ready: true, dialog: null, menuOpen: false, plan: pro(1000) });
 });
@@ -70,18 +69,16 @@ describe("plan 344: Pro's welcome", () => {
     await act(async () => root.unmount());
   });
 
-  it("plan 501: bought in setup, after trying “What matters”: closing it opens there; otherwise it stays where it is", async () => {
-    const start = async () => act(async () => (document.querySelector('[data-testid="pro-welcome-start"]') as HTMLButtonElement).click());
-    const on = { ai: { provider: "terno" }, features: {} };
-    setApp({ settings: { ...on, firstScreen: "inbox" } as never, today: false });
-    offered = true;
-    answer = () => new Promise(() => {});
+  it("plan 501: where Terno opens is settled before the welcome is acknowledged (the invitation waits on that)", async () => {
     const { root } = await mount();
-    await start();
-    expect(getApp().today).toBe(false);
-    await act(async () => setApp({ settings: { ...on, firstScreen: "whatMatters" } as never, plan: pro(2000) }));
-    await start();
-    expect(getApp().today).toBe(true);
+    let settled!: () => void;
+    answer = async () => pro();
+    land.mockImplementationOnce(() => new Promise<void>((r) => (settled = r)));
+    await act(async () => (document.querySelector('[data-testid="pro-welcome-start"]') as HTMLButtonElement).click());
+    expect(shown()).toBeNull();
+    expect(calls).toEqual([]);
+    await act(async () => settled());
+    expect(calls.map((c) => c.method)).toEqual(["plan.welcomeSeen"]);
     await act(async () => root.unmount());
   });
 

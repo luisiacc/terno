@@ -16,7 +16,7 @@ vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false
 const call = vi.fn();
 vi.mock("~/rpc/connection", () => ({ client: { call: (...a: unknown[]) => call(...a) } }));
 vi.mock("~/lib/appearance", () => ({ reconcileSettings: (s: unknown) => s }));
-vi.mock("~/lib/ai", () => ({ todayOffered: () => true }));
+vi.mock("~/lib/ai", () => ({ todayOffered: () => true, managedState: () => "off" }));
 
 const { FirstScreenDialog } = await import("./first-screen-dialog");
 const { getApp, setApp } = await import("~/state/app");
@@ -76,5 +76,20 @@ describe("the first-screen question's answer", () => {
     expect(getApp().dialog).toBe("firstScreen");
     expect(q("first-screen-error")?.textContent).toBe("Your choice wasn't saved. Try again.");
     expect((q("first-screen-keep-inbox") as HTMLButtonElement).disabled).toBe(false);
+  });
+
+  it("answered in another window (Pro's welcome settles it there, plan 501): it closes, and nothing is saved over that answer", () => {
+    act(() => setApp({ settings: { firstScreen: "whatMatters" } as never }));
+    expect(getApp().dialog).toBe(null);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("this answer's own word back before its reply: What matters still opens", async () => {
+    let answer!: (v: unknown) => void;
+    call.mockReturnValue(new Promise((resolve) => (answer = resolve)));
+    act(() => q("first-screen-choose-what-matters")!.click());
+    act(() => setApp({ settings: { firstScreen: "whatMatters" } as never }));
+    await act(async () => answer({ firstScreen: "whatMatters" }));
+    expect(getApp()).toMatchObject({ dialog: null, today: true });
   });
 });

@@ -2,6 +2,7 @@ import { proOfferEligible, type Price } from "@terno/core";
 import { localeTag } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
+import { noteCheckout } from "~/lib/first-run";
 import { snack } from "~/lib/snack";
 import { setApp, useApp, type AppState } from "~/state/app";
 
@@ -93,7 +94,11 @@ export function checkout(interval?: ProInterval, tier?: string, revision?: numbe
   openingKey = key;
   // plan 308 (Codex code review #1): with the plans' revision this window showed, and the price it showed
   opening ??= client.call("plan.checkout", { ...(interval ? { interval } : {}), ...(tier ? { tier } : {}), ...(revision != null ? { revision } : {}), ...(price ? { price } : {}) }).then(
-    () => null,
+    () => {
+      // plan 501: one opened again (no interval) stays whoever's it was
+      if (interval) noteCheckout();
+      return null;
+    },
     (error: unknown) => (error instanceof Error ? error.message : String(error)),
   ).finally(() => {
     opening = null;
