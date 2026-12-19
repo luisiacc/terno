@@ -276,7 +276,7 @@ export class RemoteCalendars {
         await beforeWrite?.();
         writing = true;
       });
-      if (command.kind === "organize") void this.sync(id, true);
+      if (command.kind !== "check") void this.sync(id, true);
       return result;
     } catch (error) {
       if (error instanceof RpcError) throw error;

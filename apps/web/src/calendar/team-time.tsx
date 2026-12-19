@@ -8,6 +8,8 @@ import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/po
 import { Users } from "@terno/ui/icons";
 import { useState } from "react";
 import { client } from "~/rpc/connection";
+import type { DisplayCalendar } from "./calendar-groups";
+import { Choice } from "./scheduling";
 import { snack } from "~/lib/snack";
 
 export function TeamTime({ event, google, renderStart }: {
@@ -88,6 +90,47 @@ export function TeamTime({ event, google, renderStart }: {
         <p className="text-xs text-muted-foreground">{t("calendar.notifyTeam")}</p>
         <Button size="sm" disabled={!valid || pending || (!conference && !targets.length && moveTo === undefined)} onClick={() => void run(true)}>{t("calendar.sendTeam")}</Button>
       </>}
+    </PopoverContent>
+  </Popover>;
+}
+
+export function ProtectTime({ event, calendars }: { event: CalendarEventView; calendars: readonly DisplayCalendar[] }) {
+  const [open, show] = useState(false);
+  const [target, select] = useState("");
+  const [decline, setDecline] = useState(false);
+  const [pending, wait] = useState(false);
+  const [sent, accept] = useState(false);
+  const status = event.protection?.kind;
+  const eligible = calendars.filter((c) => c.source === "google" && !c.simulated && c.primary && c.writable);
+  const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const startMs = instantOfTime(event.start, zone), endMs = instantOfTime(event.end, zone);
+  if (!eligible.length || !status || status === "busy" || event.allDay || event.rrule || endMs <= Date.now()) return null;
+  const destination = eligible.find((c) => String(c.id) === target);
+  const label = t("calendar.protect");
+  const create = async () => {
+    if (!destination || pending || sent) return;
+    wait(true);
+    try {
+      await client.call("calendar.protect", { id: event.id, calendarId: destination.id, status, startMs, endMs, decline });
+      accept(true);
+      show(false);
+      snack.success(t("calendar.providerAccepted"));
+    } catch (error) {
+      snack.error(error instanceof Error ? error.message : t("calendar.scheduleUnavailable"));
+    } finally { wait(false); }
+  };
+  return <Popover open={open} onOpenChange={show}>
+    <PopoverTrigger render={<Button size="sm" variant="ghost" className="-mx-2 self-start" disabled={sent} />}>{label}</PopoverTrigger>
+    <PopoverContent className="flex max-h-(--available-height) w-80 flex-col gap-3 overflow-auto p-3 text-sm" aria-label={label} data-own-keys>
+      <span className="font-medium">{t(status === "focus" ? "calendar.field.focus" : "calendar.field.away")}</span>
+      <Choice label={t("calendar.manage.account")} value={destination ? target : ""} disabled={pending}
+        options={[{ value: "", label: t("calendar.manage.account") }, ...eligible.map((c) => ({ value: String(c.id), label: c.label }))]}
+        onChange={(v) => { select(v); setDecline(false); }} />
+      <p className="text-xs text-muted-foreground">{t("calendar.blockInfo")}</p>
+      <label className="flex items-start gap-2">
+        <Checkbox checked={decline} disabled={pending || !destination} onCheckedChange={setDecline} />{t("calendar.declineNew")}
+      </label>
+      <Button size="sm" disabled={pending || !destination} onClick={() => void create()}>{t(decline ? "calendar.blockDecline" : "calendar.blockNow")}</Button>
     </PopoverContent>
   </Popover>;
 }
