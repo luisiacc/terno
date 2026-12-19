@@ -28,6 +28,7 @@ export interface CalendarHistory {
   first: number | null;
   last: number | null;
   more: boolean;
+  cursor?: string;
 }
 
 export interface CalendarInfo {

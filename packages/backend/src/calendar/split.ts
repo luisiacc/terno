@@ -16,7 +16,7 @@ export function splittable(master: EventRecord, family: EventRecord[]) {
 
 // COUNT counts rule positions, even ones later skipped or moved. Rebuild the unmodified sequence up to
 // the cut, then partition by original slot. Both families go to the same writeEvents transaction.
-export function splitSeries(master: EventRecord, family: EventRecord[], key: string, now: number, next?: EventInput) {
+export function splitSeries(master: EventRecord, family: EventRecord[], key: string, now: number, next?: EventInput, selected?: EventRecord) {
   const event = engineEvent(master);
   const recurrence = event.recurrence;
   const slot = timeOfKey(key);
@@ -33,9 +33,10 @@ export function splitSeries(master: EventRecord, family: EventRecord[], key: str
   const future = overrides.filter((e) => e.recurrenceId > key);
   const excluded = recurrence.exdates.filter((t) => instantOf(t)! >= at);
   if (excluded.some((t) => instantOf(t) === at)) throw cannotSplit();
-  const remove = overrides.filter((e) => e.recurrenceId === key || (!next && e.recurrenceId > key)).map((e) => e.id);
+  const remove = overrides.filter((e) => (!selected && e.recurrenceId === key) || (!next && e.recurrenceId > key)).map((e) => e.id);
   if (next) {
-    if ((future.length || excluded.length) && next.firstMs !== at) throw cannotSplit();
+    if (selected) future.unshift(selected);
+    if (next.firstMs !== at && (future.length || excluded.length || /(?:^|;)BY[A-Z]+=/i.test(rule))) throw cannotSplit();
     const rrule = rule.replace(/(^|;)COUNT=(\d+)/i, (_, sep, n) => sep + "COUNT=" + (Number(n) - count));
     const rest = { ...next, rrule, untilMs: untilOf(rrule, next.start), detail: { ...next.detail, exdates: excluded } };
     saves.push(withInstances(rest, future, now));

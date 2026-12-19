@@ -1332,3 +1332,55 @@ it("moves travel and feedback reservations with an event, restores them on undo,
   const { ics } = await t.client.call("calendar.exportCalendar", { id: first.calendarId });
   expect(ics).not.toMatch(/focus|departure|VALARM|protection/i);
 });
+
+it("keeps the selected exception's private details off the new master and rejects incompatible BYDAY moves", async () => {
+  const t = await setup();
+  const s = await t.save({ draft: await t.draft({ repeat: { freq: "weekly", interval: 1, weekdays: [2], count: 4 } }) });
+  const rows = () => t.range(madrid("2027-01-04T00:00"), madrid("2027-03-01T00:00"));
+  const occurrenceKey = (await rows())[1]!.occurrenceKey;
+  const move = await t.draft({ start: { kind: "zoned", zone: "Europe/Madrid", local: "2027-01-13T09:00" },
+    end: { kind: "zoned", zone: "Europe/Madrid", local: "2027-01-13T11:00" }, location: "Only here", alerts: [25] });
+  await expect(t.client.call("calendar.save", { id: s.id, scope: "future", occurrenceKey, draft: move })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  const changed = await t.client.call("calendar.save", { id: s.id, scope: "this", occurrenceKey, draft: move });
+  await t.client.call("calendar.save", { id: changed.event.id, scope: "future", occurrenceKey, draft: { ...move, title: "Later" } });
+  const result = await rows();
+  expect(result.map((x) => x.title)).toEqual(["Design review", "Later", "Later", "Later"]);
+  expect(result[1]!.location).toBe("Only here");
+  expect(result[2]!.location).toBe(result[0]!.location);
+  expect(result[2]!.endMs - result[2]!.startMs).toBe(result[0]!.endMs - result[0]!.startMs);
+  expect((await t.client.call("calendar.event", { id: result[2]!.eventId }))?.alerts).not.toContain(25);
+});
+
+it("publishes only busy occurrences and preserves private buffers on reimport", async () => {
+  const t = await setup();
+  const protection = { before: 30, after: 15, kind: "focus" as const, departure: true };
+  const s = await t.save({ draft: await t.draft({ protection, repeat: { freq: "daily", interval: 1, count: 3 }, notes: "private" }) });
+  const rows = await t.range(NOW, NOW + 7 * 86400000);
+  const second = rows[1]!;
+  const view = (await t.client.call("calendar.event", { id: s.id, occurrenceKey: second.occurrenceKey }))!;
+  await t.client.call("calendar.save", { id: s.id, scope: "this", occurrenceKey: second.occurrenceKey,
+    draft: await t.draft({ start: view.start, end: view.end, busy: false }) });
+  await t.client.call("calendar.delete", { id: s.id, scope: "this", occurrenceKey: rows[2]!.occurrenceKey });
+  const { ics } = await t.client.call("calendar.exportCalendar", { id: s.calendarId, roster: true });
+  expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(ics).not.toMatch(/private|Design review|ORGANIZER|ATTENDEE|VALARM|RRULE|EXDATE|RECURRENCE-ID/);
+  const file = await t.client.call("calendar.exportCalendar", { id: s.calendarId });
+  await t.client.call("calendar.import", { calendarId: s.calendarId, ics: file.ics.replace(/SEQUENCE:\d+/g, "SEQUENCE:10").replace("Design review", "Revised") });
+  expect((await t.client.call("calendar.event", { id: s.id }))?.protection).toEqual(protection);
+});
+
+it("continues a bounded history search without losing rows, and expires superseded cursors", async () => {
+  const t = await setup();
+  const ids = [await t.calendarId()];
+  for (let i = 0; i < 26; i++) await t.save({ draft: await t.draft({ title: "Note " + i }) });
+  const search = (cursor?: string) => t.client.call("calendar.history", { ids, query: "note", continuation: cursor });
+  const first = await search();
+  expect(first.matches).toHaveLength(25);
+  expect(first.cursor).toBeTruthy();
+  const last = await search(first.cursor);
+  expect(last.matches).toHaveLength(1);
+  expect(new Set([...first.matches, ...last.matches].map((m) => m.eventId)).size).toBe(26);
+  const again = await search();
+  await search();
+  await expect(search(again.cursor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});

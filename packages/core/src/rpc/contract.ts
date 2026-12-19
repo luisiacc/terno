@@ -1366,7 +1366,7 @@ export const contract = {
   "calendar.refreshFeed": m<{ ok: true }>()(z.object({ id }), { timeoutMs: 60_000 }),
   "calendar.schedules": m<import("../calendar").CalendarSchedules>()(z.object({ calendarId: id, addresses: z.array(z.string().trim().email().max(320)).min(1).max(20), startMs: z.number().int(), endMs: z.number().int() }).refine((r) => r.endMs > r.startMs && r.endMs - r.startMs <= 7 * 86400000), { timeoutMs: 60_000 }),
   "calendar.organize": m<{ ok: true }>()(z.object({ id, revision: z.string().min(1).max(2048), moveTo: z.number().int().min(0).max(253402300799000).optional(), conference: z.boolean(), guests: z.array(z.string().trim().email().max(320)).max(19), room: z.string().trim().email().max(320).optional() }).refine((r) => r.conference || r.guests.length || r.room || r.moveTo !== undefined), { timeoutMs: 90_000 }),
-  "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
+  "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ continuation: z.string().max(128).optional(), ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
   "calendar.exportCalendar": m<{ filename: string; ics: string }>()(z.object({ id, roster: z.boolean().optional() }), { timeoutMs: 60_000 }),
   "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
   /**
