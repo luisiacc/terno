@@ -1,13 +1,14 @@
 import { attemptError, type AttemptError } from "@terno/client/account-status";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
+import { addRequest, adviceFor, edited, EMPTY_IMAP_FORM, serversShown, withEmail, withServer, type ImapAdvice, type ImapForm, type ServerField } from "@terno/mail/imap-form";
 import { serversFor } from "@terno/mail/mail-servers";
 import { useNavigation, useRouter } from "expo-router";
 import { useState } from "react";
 import { Linking, ScrollView, StyleSheet, Text, View } from "react-native";
 import { useClient } from "../client-context";
 import { successHaptic } from "../lib/haptics";
-import { addRequest, adviceFor, edited, EMPTY_IMAP_FORM, missing, serversShown, withEmail, withServer, type ImapAdvice, type ImapForm, type ServerField } from "../lib/imap-form";
+import { missing } from "../lib/imap-form";
 import { connectAccount } from "../lib/sign-in";
 import { usePalette } from "../theme";
 import { FieldRow } from "./field-row";

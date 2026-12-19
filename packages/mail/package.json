@@ -10,6 +10,7 @@
     "./portable": "./src/portable.ts",
     "./mobile": "./src/mobile.ts",
     "./mail-servers": "./src/mail-servers.ts",
+    "./imap-form": "./src/imap-form.ts",
     "./incoming-processing": "./src/incoming-processing.ts",
     "./incoming-processing-worker": "./src/incoming-processing-worker.ts"
   },
