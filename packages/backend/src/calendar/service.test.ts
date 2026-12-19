@@ -85,6 +85,8 @@ describe("Calendar on and off (plan 475)", () => {
     const select = (id: number) => t.client.call("calendar.setVisibility", { ids, only: { accountId: id } });
     const before = await read();
     await expect(select(outside!.accountId!)).rejects.toMatchObject({ code: "NOT_FOUND" });
+    // A sync removed a sibling after the menu opened, leaving just one listed member.
+    await expect(t.client.call("calendar.setVisibility", { ids: [first!.id, second!.id, 9999], only: { accountId } })).rejects.toMatchObject({ code: "NOT_FOUND" });
     expect(await read()).toEqual(before);
 
     const update = store.updateCalendar.bind(store);
