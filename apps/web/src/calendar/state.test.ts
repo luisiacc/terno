@@ -12,14 +12,17 @@ const fake = vi.hoisted(() => {
   const g = globalThis as Record<string, unknown>;
   g.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   g.requestAnimationFrame = () => 0;
-  return { handlers: {} as Record<string, (params: unknown) => Promise<unknown>>, saves: [] as { id?: number; title: string }[], on: null as null | ((name: string, fn: never) => () => void) };
+  return { reconnect: new Set<() => void>(), handlers: {} as Record<string, (params: unknown) => Promise<unknown>>, saves: [] as { id?: number; title: string }[], on: null as null | ((name: string, fn: never) => () => void) };
 });
 
 vi.mock("~/rpc/connection", () => ({
   client: {
     call: (method: string, params: unknown) => fake.handlers[method]?.(params) ?? Promise.resolve([]),
     on: (name: string, fn: (v: never) => void) => (fake.on ? fake.on(name, fn as never) : () => {}),
-    onAttach: () => () => {},
+    onAttach: (fn: () => void) => {
+      fake.reconnect.add(fn);
+      return () => fake.reconnect.delete(fn);
+    },
   },
 }));
 
@@ -57,6 +60,20 @@ beforeEach(() => {
 });
 
 describe("the inspector's saves (plan 475)", () => {
+  it("reports edited calendars again on reconnect and releases the listener after closing", async () => {
+    expect(fake.reconnect.size).toBe(0);
+    const report = vi.fn(async () => {});
+    fake.handlers["calendar.editingCalendars"] = report;
+    await newEvent();
+    expect(fake.reconnect.size).toBe(1);
+    for (const reconnect of fake.reconnect) reconnect();
+    expect(report).toHaveBeenCalledTimes(2);
+    expect(report).toHaveBeenLastCalledWith({ ids: [1] });
+    await leaveEditing();
+    expect(report).toHaveBeenLastCalledWith({ ids: [] });
+    expect(fake.reconnect.size).toBe(0);
+  });
+
   it("Delete cannot target a hidden drag save after the original button unmounts", async () => {
     const remove = vi.fn(async () => ({ undo: "u" }));
     fake.handlers["calendar.delete"] = remove;
