@@ -1836,6 +1836,10 @@ test.describe("Google Calendar demo", () => {
       const dialog = page.getByTestId("calendar-add-dialog");
       await expect(dialog.getByRole("textbox")).toBeFocused();
       await expect(dialog.getByRole("button", { name: "Add calendar" })).toBeDisabled();
+      await dialog.getByRole("button", { name: "Subscribe by URL" }).click();
+      await dialog.getByRole("textbox", { name: /Calendar URL/ }).fill("https://calendar.example.test/demo.ics");
+      await shot(page, "calendar-subscribe");
+      await axeBothModes(page, "[data-testid=calendar-add-dialog]");
       await page.keyboard.press("Escape");
       await expect(dialog).toHaveCount(0);
       await heading.click({ button: "right" });

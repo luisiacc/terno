@@ -18,6 +18,7 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, extraCalendarId, inputOf, isExtraCalendar, ternoCalendarEmail, ternoCalendarId, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { anchorRepeat, deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
+import { downloadRoster, feedUrl, rosterRows } from "./feeds";
 import { OrganizerQueue, staleMeeting } from "./provider-actions";
 import { cannotSplit, splittable, splitSeries } from "./split";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
@@ -26,6 +27,7 @@ import { graphSeriesOf } from "./graph-sync";
 import type { GoogleTokens } from "./google-api";
 
 export interface CalendarHost {
+  feedFetch?: typeof fetch;
   readonly store: MailStore;
   now(): number;
   uuid(): string;
@@ -280,6 +282,7 @@ export class CalendarService {
     const shared = !c.primary && (simulated || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
+      ...(c.source === "feed" && typeof c.sync.checkedAt === "number" && { feedCheckedAt: c.sync.checkedAt }),
       ...(simulated && { simulated }), ...(shared && { shared }),
       ...this.management(c, account),
       ...(sharing && { sharing }),
@@ -820,6 +823,7 @@ export class CalendarService {
   private readonly removing = new Set<string>();
 
   private management(c: CalendarRecord, account?: Account): Pick<CalendarInfo, "createKey" | "deleteKey"> {
+    if (c.source === "feed") return { deleteKey: c.syncId };
     if (c.access !== "owner" || this.removing.has(c.syncId)) return {};
     if (c.source === "local") {
       if (c.primary && c.syncId === ternoCalendarId(account?.email ?? null)) return { createKey: c.syncId };
@@ -868,7 +872,7 @@ export class CalendarService {
       if (!(action === "create" ? allowed.createKey : allowed.deleteKey)) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
       if (action === "delete" && await this.pendingCalendarWork(c)) throw new RpcError("FORBIDDEN", L("calendar.manage.pending"));
       if (action === "delete" && this.calendarOpen(c.id)) throw new RpcError("FORBIDDEN", L("calendar.manage.editing"));
-      if (c.source !== "local") {
+      if (c.source !== "local" && c.source !== "feed") {
         if (action === "delete") this.removing.add(c.syncId);
         return c;
       }
@@ -1826,6 +1830,65 @@ export class CalendarService {
     return { ...(await this.importIcs(target.id, text)), calendar: target.name };
   }
 
+  private readonly feedReads = new Set<number>();
+
+  async subscribe({ parentId, name, url }: ParamsOf<"calendar.subscribe">): Promise<{ ok: true }> {
+    await this.on();
+    const parent = await this.cal.calendar(parentId);
+    if (!parent?.primary) throw gone();
+    const source = feedUrl(url);
+    if (!this.host.feedFetch) throw invalid();
+    const series = await downloadRoster(this.host.feedFetch, source);
+    await this.serial(async () => {
+      await this.on();
+      if ((await this.cal.calendar(parentId))?.syncId !== parent.syncId) throw gone();
+      const feeds = (await this.cal.calendars()).filter((c) => c.source === "feed");
+      if (feeds.length >= 20 || feeds.some((c) => c.sync.url === source)) throw new RpcError("BAD_REQUEST", L("calendar.feedLimit"));
+      const now = this.host.now();
+      const cal = await this.cal.createCalendar({ name, source: "feed", accountId: parent.accountId, access: "reader", syncId: this.host.uuid(), now });
+      try {
+        const saves = await rosterRows(series, cal, now, () => this.host.uuid(), () => this.host.yieldTurn());
+        await this.cal.writeEvents(saves);
+        await this.cal.updateCalendar(cal.id, { sync: { url: source, checkedAt: now }, now });
+      } catch (error) {
+        await this.cal.removeCalendar(cal.id);
+        throw error;
+      }
+    });
+    await this.changed();
+    return { ok: true };
+  }
+
+  async refreshFeed(id: number): Promise<{ ok: true }> {
+    await this.on();
+    const c = await this.cal.calendar(id);
+    if (c?.source !== "feed" || typeof c.sync.url !== "string" || !this.host.feedFetch || this.feedReads.has(id)) throw invalid();
+    this.feedReads.add(id);
+    try {
+      const series = await downloadRoster(this.host.feedFetch, c.sync.url);
+      const now = this.host.now();
+      const writes = await rosterRows(series, c, now, () => this.host.uuid(), () => this.host.yieldTurn());
+      await this.serial(async () => {
+        await this.on();
+        const current = await this.cal.calendar(id);
+        if (current?.syncId !== c.syncId || current.sync.url !== c.sync.url || this.calendarOpen(id)) throw gone();
+        const old = await this.cal.eventKeys(id);
+        await this.cal.writeEvents(writes, old.map((e) => e.id));
+        await this.cal.updateCalendar(id, { sync: { ...c.sync, checkedAt: now }, now });
+      });
+      await this.changed();
+      return { ok: true };
+    } finally { this.feedReads.delete(id); }
+  }
+
+  async refreshSubscriptions() {
+    if (!(await this.host.enabled())) return;
+    for (const c of await this.cal.calendars()) {
+      if (c.source === "feed" && c.visible && this.host.now() - Number(c.sync.checkedAt ?? 0) >= 3600000)
+        await this.refreshFeed(c.id).catch(() => {});
+    }
+  }
+
   async schedules(p: ParamsOf<"calendar.schedules">) {
     await this.on();
     const cal = await this.cal.calendar(p.calendarId);
@@ -1887,6 +1950,8 @@ export class CalendarService {
       const cal = await this.cal.calendar(id);
       if (!cal) throw gone();
       const events: ReturnType<typeof engineEvent>[] = [];
+      const { locale, catalog } = await mailLocale(this.host);
+      const busyLabel = tIn(locale, catalog, "calendar.field.busy");
       const alias = new Map<string, string>();
       let size = 0;
       for await (const page of this.cal.scanEvents(id)) {
@@ -1895,7 +1960,7 @@ export class CalendarService {
           if (roster) {
             if (!alias.has(event.uid)) alias.set(event.uid, this.host.uuid() + "@terno");
             event.uid = alias.get(event.uid)!;
-            event.title = L("calendar.field.busy");
+            event.title = busyLabel;
             event.description = null;
             event.location = null;
             event.organizer = null;
@@ -1908,7 +1973,7 @@ export class CalendarService {
         }
         await this.host.yieldTurn();
       }
-      const ics = exportIcs(events, roster ? L("calendar.field.busy") : cal.name, this.host.now());
+      const ics = exportIcs(events, roster ? busyLabel : cal.name, this.host.now());
       if (new TextEncoder().encode(ics).length > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
       return { ics, filename: icsFilename(cal.name) };
     });

@@ -7,7 +7,7 @@ import { calendarProtection, type CalendarProtection } from "@terno/core";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 
-export const CALENDAR_SOURCES = ["local", "google", "graph"] as const;
+export const CALENDAR_SOURCES = ["local", "google", "graph", "feed"] as const;
 export type CalendarSource = (typeof CALENDAR_SOURCES)[number] | "unknown";
 export const EVENT_STATUSES = ["confirmed", "tentative", "cancelled"] as const;
 export type EventStatus = (typeof EVENT_STATUSES)[number] | "unknown";

@@ -959,6 +959,7 @@ export class BackendCore {
       log: (level, message, detail) => this.log(level, message, detail),
     });
     this.calendar = new CalendarService({
+      feedFetch: (url, init) => this.net.fetchFor("calendar-feed")(url, init),
       store: this.store,
       sync: this.calendarSync,
       now: () => this.now(),

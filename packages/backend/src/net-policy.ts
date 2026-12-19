@@ -7,7 +7,7 @@ import { L, type Localized } from "@terno/i18n";
  * and goes through this module (an architecture test enforces it), so local
  * mode is one decision in one place instead of a convention.
  */
-export type NetPurpose = "mail" | "ai" | "remote-content" | "telemetry" | "update" | "cloud" | "icons" | "unsubscribe";
+export type NetPurpose = "mail" | "ai" | "remote-content" | "telemetry" | "update" | "cloud" | "icons" | "unsubscribe" | "calendar-feed";
 
 export interface NetMeta {
   /** declared locality of the AI provider making the call */

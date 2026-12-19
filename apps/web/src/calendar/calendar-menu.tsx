@@ -128,8 +128,10 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
         {target && <ContextMenuItem onClick={() => void saveCalendar(target.id)}><FileDown />{t("calendar.exportCalendar")}</ContextMenuItem>}
         {target && <ContextMenuItem onClick={() => void saveCalendar(target.id, true)}><FileDown />{t("calendar.exportRoster")}</ContextMenuItem>}
         {target?.writable && target.source === "local" && <ContextMenuItem onClick={() => importFile(target)}>{t("settings.calendar.importButton")}</ContextMenuItem>}
+        {target?.source === "feed" && <ContextMenuItem onClick={() => void client.call("calendar.refreshFeed", { id: target.id }).then(
+          () => snack.success(t("calendar.feedRefreshed")), () => snack.error(t("calendar.feedUnavailable")))}>{t("calendar.refreshFeed")}</ContextMenuItem>}
         {target?.deleteKey && <ContextMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: target })}>
-          <Trash2 />{t("calendar.manage.delete")}
+          <Trash2 />{t(target.source === "feed" ? "calendar.unsubscribe" : "calendar.manage.delete")}
         </ContextMenuItem>}
         {target && <>
           {sharing && <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => openLink(sharing)}>

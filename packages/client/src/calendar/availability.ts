@@ -43,6 +43,7 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   // The provider adapters skip hidden calendars. A stale mirror cannot establish availability.
   if (calendars.some((c) => {
     if (c.source === "local") return false;
+    if (c.source === "feed") return !c.feedCheckedAt || o.now - c.feedCheckedAt > HOUR_MS;
     const connection = state.connections.find((x) => x.accountId === c.accountId);
     return !c.visible || connection?.grant !== "granted" || connection.trouble || connection.checkedAt === null;
   })) return { kind: "incomplete" };
