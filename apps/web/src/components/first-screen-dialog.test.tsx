@@ -5,6 +5,7 @@
  */
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
+import es from "@terno/i18n/locales/es";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -36,6 +37,17 @@ afterEach(() => {
   act(() => root.unmount());
   host.remove();
   call.mockReset();
+});
+
+// the owner (2026-12-18): it shows email that needs you, never a to-do list, in either language
+it.each([["en", en, /\bto[- ]do\b|\btasks?\b|checklist|need to do/i], ["es", es, /\btareas?\b|\bpendientes?\b|tienes que hacer|que harías/i]] as const)("never calls What matters a to-do list (%s)", (locale, messages, list) => {
+  act(() => {
+    setLocale(locale, messages);
+    root.render(<FirstScreenDialog key={locale} />);
+  });
+  const said = q("first-screen-question")!.textContent!;
+  expect(said).toContain(locale === "en" ? "only the email that needs you" : "solo los correos que te necesitan");
+  expect(said).not.toMatch(list);
 });
 
 describe("the first-screen question's answer", () => {

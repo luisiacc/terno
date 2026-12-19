@@ -4,7 +4,7 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { useModalHost } from "@terno/ui/components/modal-host";
-import { CalendarClock, CircleCheck, ListChecks, Settings2, Sun } from "@terno/ui/icons";
+import { CalendarClock, CircleCheck, Mail, Settings2, Sun } from "@terno/ui/icons";
 import { todayOffered } from "~/lib/ai";
 import { client } from "~/rpc/connection";
 import { reconcileSettings } from "~/lib/appearance";
@@ -70,7 +70,7 @@ export function FirstScreenDialog() {
         </DialogHeader>
         {/* the owner (2026-11-19): plain words a ten-year-old reads, each reason named first, then said */}
         <ul className="flex flex-col gap-3 text-sm" data-testid="first-screen-benefits">
-          <Benefit icon={<ListChecks />} title={t("firstScreen.ask.first")} text={t("firstScreen.ask.firstText")} />
+          <Benefit icon={<Mail />} title={t("firstScreen.ask.first")} text={t("firstScreen.ask.firstText")} />
           <Benefit icon={<CalendarClock />} title={t("firstScreen.ask.dates")} text={t("firstScreen.ask.datesText")} />
           <Benefit icon={<CircleCheck />} title={t("firstScreen.ask.done")} text={t("firstScreen.ask.doneText")} />
           <Benefit icon={<Settings2 />} title={t("firstScreen.ask.yours")} text={t("firstScreen.ask.yoursText")} />
