@@ -75,7 +75,7 @@ describe("People's PersonRow and Heading", () => {
     await draw(
       <>
         <PeopleHeading row={{ kind: "heading", id: "open", count: 1 }} />
-        <PersonRow row={{ kind: "person", id: "sara", key: "sara", email: "sara@example.com", name: "Sara Holm", last: 0, open: null, openCount: 0 }} selected={false} tabbable={false} query="" lastEmail={undefined} />
+        <PersonRow row={{ kind: "person", id: "sara", key: "sara", email: "sara@example.com", name: "Sara Holm", last: 0, open: null, openCount: 0, site: false }} selected={false} tabbable={false} query="" lastEmail={undefined} />
       </>,
     );
     // plan 388: the heading is its words alone (the rows say how many)

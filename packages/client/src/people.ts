@@ -85,7 +85,18 @@ export interface PeopleHeld {
 /** One row of People's list: a heading, or a person (with what's open, or what the index knows of them). */
 export type PeopleRow =
   | { kind: "heading"; id: "pinned" | "open" | "everyone" | "hits"; count: number }
-  | { kind: "person"; id: string; key: string; email: string; name: string; last: number; open: PersonOpen | null; openCount: number };
+  | {
+      kind: "person";
+      id: string;
+      key: string;
+      email: string;
+      name: string;
+      last: number;
+      open: PersonOpen | null;
+      openCount: number;
+      /** their domain's website icon may be asked for: Open and Everyone always, a hit or a pin as the backend says */
+      site: boolean;
+    };
 
 /**
  * The list's rows: the hits while something is typed (one section, no heading), else Pinned (plan 456), Open, then
@@ -102,14 +113,14 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
     const open = new Map((list?.open ?? []).map((p) => [p.key, p]));
     for (const h of hits.hits) {
       const o = open.get(h.key) ?? null;
-      rows.push({ kind: "person", id: h.key, key: h.key, email: h.email, name: h.name || h.email, last: h.last, open: o, openCount: o?.items.length ?? h.open });
+      rows.push({ kind: "person", id: h.key, key: h.key, email: h.email, name: h.name || h.email, last: h.last, open: o, openCount: o?.items.length ?? h.open, site: h.site === true });
     }
     return rows;
   }
   if (!list) return rows;
   const pinnedRows = pinRows(list, pins);
   const pinned = new Set(pinKeys(pins));
-  const openRows: PeopleRow[] = openShown(list, order, pinned).map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length }));
+  const openRows: PeopleRow[] = openShown(list, order, pinned).map((p) => ({ kind: "person", id: p.key, key: p.key, email: p.email, name: p.name, last: 0, open: p, openCount: p.items.length, site: true }));
   const open = new Set(list.open.map((p) => p.key));
   for (const key of pinned) open.add(key);
   if (pinnedRows.length) {
@@ -121,7 +132,7 @@ export function peopleRows(list: PeopleList | null, query: string, hits: PeopleS
   if (held && !pinned.has(held.key)) {
     const at = openRows.findIndex((r) => r.id === held.key);
     const entry = list.everyone?.find((p) => p.key === held.key);
-    const row = at >= 0 ? openRows.splice(at, 1)[0] : entry ? ({ kind: "person", id: entry.key, key: entry.key, email: entry.email, name: entry.name || entry.email, last: entry.last, open: { key: entry.key, email: entry.email, name: entry.name || entry.email, items: [], since: null }, openCount: 0 } as PeopleRow) : null;
+    const row = at >= 0 ? openRows.splice(at, 1)[0] : entry ? ({ kind: "person", id: entry.key, key: entry.key, email: entry.email, name: entry.name || entry.email, last: entry.last, open: { key: entry.key, email: entry.email, name: entry.name || entry.email, items: [], since: null }, openCount: 0, site: true } as PeopleRow) : null;
     if (row) {
       openRows.splice(Math.min(held.index, openRows.length), 0, row);
       open.add(held.key);
@@ -181,15 +192,15 @@ function pinRows(list: PeopleList, pins: readonly PersonPin[]): PeopleRow[] {
     shown ??= new Map<string, PersonOpen | (PersonEntry & { key: string })>([...(list.everyone ?? []).map((e) => [e.key, e] as const), ...list.open.map((o) => [o.key, o] as const)]);
     const o = shown.get(key);
     if (!o) return;
-    if ("items" in o) return void rows.push({ kind: "person", id: key, key, email: pin.email, name: o.name, last: 0, open: o, openCount: o.items.length });
-    rows.push(o.email === pin.email ? entryRow(o) : { kind: "person", id: key, key, email: pin.email, name: o.name || pin.email, last: o.last, open: null, openCount: 0 });
+    if ("items" in o) return void rows.push({ kind: "person", id: key, key, email: pin.email, name: o.name, last: 0, open: o, openCount: o.items.length, site: true });
+    rows.push(o.email === pin.email ? entryRow(o) : { kind: "person", id: key, key, email: pin.email, name: o.name || pin.email, last: o.last, open: null, openCount: 0, site: true });
   });
   return rows;
 }
 
 function pinnedRow(p: PinnedPerson): PeopleRow {
   let row = pinnedRowOf.get(p);
-  if (!row) pinnedRowOf.set(p, (row = { kind: "person", id: p.key, key: p.key, email: p.email, name: p.name || p.email, last: 0, open: p.open, openCount: p.open?.items.length ?? 0 }));
+  if (!row) pinnedRowOf.set(p, (row = { kind: "person", id: p.key, key: p.key, email: p.email, name: p.name || p.email, last: 0, open: p.open, openCount: p.open?.items.length ?? 0, site: p.site === true }));
   return row;
 }
 
@@ -205,7 +216,7 @@ export function orderedOpen(open: readonly PersonOpen[], order: PeopleOpenOrder)
 const entryRows = new WeakMap<PersonEntry, PeopleRow>();
 function entryRow(p: PersonEntry & { key: string }): PeopleRow {
   let row = entryRows.get(p);
-  if (!row) entryRows.set(p, (row = { kind: "person", id: p.key, key: p.key, email: p.email, name: p.name || p.email, last: p.last, open: null, openCount: 0 }));
+  if (!row) entryRows.set(p, (row = { kind: "person", id: p.key, key: p.key, email: p.email, name: p.name || p.email, last: p.last, open: null, openCount: 0, site: true }));
   return row;
 }
 

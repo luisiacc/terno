@@ -147,6 +147,8 @@ function waitForIndex(): void {
     .then(() => {
       if (!getApp().people) return;
       void loadPeople();
+      // (a page read before them may lack the person's name, and whether their domain's icon may be asked for)
+      if (usePeople.getState().page) reloadPage();
       // a name typed while the contacts were getting ready is looked for again
       const { query } = usePeople.getState();
       if (query.trim()) searchPeople(query);

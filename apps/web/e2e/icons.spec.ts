@@ -5,7 +5,10 @@
  */
 import type { Page } from "@playwright/test";
 import { DESIGNS } from "../../../packages/ui/src/designs/index";
-import { expect, focusList, navTo, rows, search, test } from "./fixtures";
+import { sqlDb } from "../../backend-dev/src/server";
+import { E2E_NOW } from "./constants";
+import { expect, focusList, fresh, navTo, rows, search, test } from "./fixtures";
+import { message } from "./helpers/today";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 
@@ -101,6 +104,49 @@ test.describe("sender icons", () => {
     await page.waitForTimeout(500);
     expect(server.icons.requests.slice(before)).toEqual([]);
     await expect(page.getByTestId("sender-icon")).toHaveCount(0);
+  });
+});
+
+test.describe("People (the owner, 2026-12-18)", () => {
+  test.use({ backendOptions: { network: true }, siteIcons: true });
+  test("someone you write to at a company has their site's icon, in the list and on their page; freemail keeps initials; Open in People from Spam asks no site", async ({ app: page, server }) => {
+    const db = sqlDb(server.backend.store);
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, ctx);
+    const acct = db.get<{ id: number; email: string }>("SELECT id, email FROM accounts ORDER BY id LIMIT 1")!;
+    const me = { name: "Luis Cordero", email: acct.email };
+    const mia = { name: "Mia Lindgren", email: "mia.lindgren@linear.app" };
+    const teo = { name: "Teo Marchetti", email: "teo.marchetti@gmail.com" };
+    const spammer = { name: "Vic Spamson", email: "vic.spamson@spamson.com" };
+    await server.backend.store.sync.ingest(
+      [
+        message(server, "mia-1", me, "Roadmap", "Here's the roadmap.", E2E_NOW - 86_400_000, { isSent: true, to: [mia] }),
+        message(server, "teo-1", me, "Dinner", "Friday at eight?", E2E_NOW - 86_400_000, { isSent: true, to: [teo] }),
+        message(server, "vic-1", spammer, "You have won", "Claim it today.", E2E_NOW - 3_600_000, { isSpam: true, cc: [teo] }),
+      ],
+      { applyFilters: false, now: E2E_NOW, classifier: null },
+    );
+    await fresh(page);
+    await page.getByTestId("nav-people").click();
+    const person = page.getByTestId("person-page");
+    for (const [who, icons] of [[mia, 1], [teo, 0]] as const) {
+      await page.getByTestId("people-search").fill(who.name);
+      const row = page.getByTestId("person-row").filter({ hasText: who.name }).first();
+      await expect(row.getByTestId("sender-icon")).toHaveCount(icons);
+      await row.click();
+      await expect(page.getByTestId("person-name")).toHaveText(who.name);
+      await expect(person.locator("header").getByTestId("sender-icon")).toHaveCount(icons);
+    }
+
+    await navTo(page, "spam");
+    await page.locator("[data-testid=thread-row]", { hasText: "You have won" }).dispatchEvent("mousedown", { button: 0 });
+    await page.getByTestId("thread-person").filter({ hasText: "Vic" }).first().click();
+    await page.getByTestId("person-open-people").click();
+    await expect(page.getByTestId("person-name")).toContainText(/vic/i);
+    // pinned, their row asks nothing either
+    await page.getByTestId("person-page").getByTestId("person-pin").click();
+    await expect(page.getByTestId("person-row").filter({ hasText: /vic/i })).toBeVisible();
+    await page.waitForTimeout(500);
+    expect(server.icons.requests.map((u) => new URL(u).hostname).filter((h) => /spamson|gmail/.test(h))).toEqual([]);
   });
 });
 

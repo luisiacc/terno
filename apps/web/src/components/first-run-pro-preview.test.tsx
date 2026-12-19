@@ -56,6 +56,9 @@ describe("Pro's setup step: the six examples", () => {
       if (locale === "es") expect(text).not.toMatch(/:\s*you\b/);
       // plan 498: the labels People's note names are ones its rows show ("Waiting on you" was on none of them)
       if (feature === "people") for (const label of catalog["firstRun.pro.2.note2.body"].split(":")[0]!.split(", ")) expect(text).toContain(label);
+      // made-up people: none of their rows has the layer that asks a site for its icon
+      if (feature === "people") expect(example.querySelectorAll("[data-testid=sender-avatar]").length).toBeGreaterThan(0);
+      if (feature === "people") expect(example.querySelectorAll("[data-testid=sender-avatar] > span")).toHaveLength(0);
       expect(call).not.toHaveBeenCalled();
       act(() => root.unmount());
       host.remove();

@@ -26,7 +26,8 @@ const TINT: Record<ReturnType<typeof avatarColor>, string> = {
  * arriving re-renders that child, never the row.
  * `person` (plan 158): someone writing from a company's domain is that person, not the company: their initials, never
  * the company's logo on five different people. Plan 328: their photo from the Mac's Contacts when Photos from Contacts
- * is on, so only then does a person's avatar look anything up. `icon` says pictures may be asked for here at all (never
+ * is on, so only then does a person's avatar look anything up. People passes it only for who no site may be asked about
+ * (`PersonPage.site`): the owner wants the rest with their domain's icon there. `icon` says pictures may be asked for here at all (never
  * in spam).
  * `drawn`: the initials are drawn, not text, for an avatar inside words (What matters' sentence), which then read,
  * match and copy without them.

@@ -58,13 +58,13 @@ describe("the list's rows", () => {
   it("while something's typed, the hits alone, each read as its row in the list (what's open with them), none until they answer", () => {
     expect(peopleRows(list, "an", null, null, "longest")).toEqual([]);
     const hits = [
-      { name: "Ana Ruiz", email: "ana@x.test", key: "ana@x.test", last: 1, written: true, open: 2 },
-      { name: "Marco Bell", email: "Marco@x.test", key: "marco@x.test", last: 5, written: true, open: 0 },
+      { name: "Ana Ruiz", email: "ana@x.test", key: "ana@x.test", last: 1, written: true, open: 2, site: true },
+      { name: "Marco Bell", email: "Marco@x.test", key: "marco@x.test", last: 5, written: true, open: 0, site: true },
     ];
     const rows = peopleRows(list, "a", { hits, index: "ready" }, null, "longest");
     expect(rows).toEqual([
-      { kind: "person", id: "ana@x.test", key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", last: 1, open: list.open[0], openCount: 2 },
-      { kind: "person", id: "marco@x.test", key: "marco@x.test", email: "Marco@x.test", name: "Marco Bell", last: 5, open: null, openCount: 0 },
+      { kind: "person", id: "ana@x.test", key: "ana@x.test", email: "ana@x.test", name: "Ana Ruiz", last: 1, open: list.open[0], openCount: 2, site: true },
+      { kind: "person", id: "marco@x.test", key: "marco@x.test", email: "Marco@x.test", name: "Marco Bell", last: 5, open: null, openCount: 0, site: true },
     ]);
   });
 });
@@ -126,6 +126,15 @@ describe("plan 456: people pinned to the top", () => {
     expect(ids(peopleRows(read, "", null, null, "longest", [{ email: "me@x.test", name: "Me" }]))).toEqual(["#open", "ana@x.test", "bo@x.test", "#everyone", "marco@x.test"]);
     const hits = { hits: [{ ...marco, open: 0 }], index: "ready" as const };
     expect(ids(peopleRows(list, "mar", hits, null, "longest", [{ email: "Marco@x.test", name: "" }]))).toEqual(["marco@x.test"]);
+  });
+
+  it("whose domain's icon may be asked for (the owner, 2026-12-18): Open and Everyone; a pin and a hit as the backend says", () => {
+    const pin = (email: string, site?: boolean) => ({ key: email, email, name: email, open: null, ...(site && { site }) });
+    const pins = ["zoe@x.test", "vic@x.test"].map((email) => ({ email, name: "" }));
+    const sites = (rows: ReturnType<typeof peopleRows>) => rows.flatMap((r) => (r.kind === "person" && r.site ? [r.key] : []));
+    expect(sites(peopleRows({ ...list, pinned: [pin("zoe@x.test", true), pin("vic@x.test")] }, "", null, null, "longest", pins))).toEqual(["zoe@x.test", "ana@x.test", "bo@x.test", "marco@x.test"]);
+    const hits = { hits: [{ ...pin("wrote@x.test", true), last: 1, written: true, open: 0 }, { ...pin("copied@x.test"), last: 1, written: false, open: 0 }], index: "ready" as const };
+    expect(sites(peopleRows(list, "x", hits, null, "longest"))).toEqual(["wrote@x.test"]);
   });
 
   it("a hold on a pinned person is no place in Open; a hold elsewhere counts Open as drawn", () => {

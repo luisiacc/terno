@@ -131,7 +131,8 @@ function Body({ page }: { page: Page }) {
     <>
       {/* who, and what to do with them, on one band */}
       <header className="flex flex-wrap items-center gap-x-4 gap-y-3">
-        <SenderAvatar name={name} email={page.email} person icon className="size-12 text-base" />
+        {/* as their row: their photo, else their domain's icon where it may be asked for, else initials */}
+        <SenderAvatar name={name} email={page.email} icon person={!page.site} className="size-12 text-base" />
         {/* (the identity keeps 18rem: in a narrow pane the actions go under it rather than cutting the name or address) */}
         <div className="min-w-0 flex-1 basis-[18rem]">
           <h1 className={cn(PANE_TITLE, "truncate")} data-testid="person-name">

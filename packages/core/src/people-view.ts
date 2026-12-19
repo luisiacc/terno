@@ -116,14 +116,16 @@ export interface PinnedPerson {
   email: string;
   name: string;
   open: PersonOpen | null;
+  /** their domain's website icon may be asked for (`PersonPage.site`) */
+  site?: boolean;
 }
 
 /** What makes a dated item a person's own: their request of you (a bill, a renewal, an alert are What matters' alone). */
 export const isPersonRequest = (kind: string | undefined): boolean => kind === "ask" || kind === "respond";
 
-/** A search's hits, best first, each with its key and how many things are open with them. */
+/** A search's hits, best first, each with its key, how many things are open with them and `PersonPage.site`. */
 export interface PeopleSearch {
-  hits: (PersonEntry & { key: string; open: number })[];
+  hits: (PersonEntry & { key: string; open: number; site?: boolean })[];
   index: PeopleIndexState;
 }
 
@@ -133,6 +135,11 @@ export interface PersonPage {
   email: string;
   name: string;
   items: PersonItem[];
+  /**
+   * their avatar may ask for their domain's website icon: something's open with them or you've written to them, and no mail
+   * of theirs is marked as spam. Absent: their photo or initials (a pin or Open in People can be of anyone)
+   */
+  site?: boolean;
   /** newest first, never in Spam or Trash */
   conversations: ThreadSummary[];
   /** there are more conversations than these */

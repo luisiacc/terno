@@ -392,7 +392,8 @@ export const PersonRow = memo(function PersonRow({ row, selected, tabbable, quer
         selected ? "bg-row-selected text-row-selected-foreground" : "hover:bg-row-hover focus:bg-row-hover",
       )}
     >
-      <SenderAvatar name={row.name} email={row.email} person icon className="size-[max(var(--avatar-row),2rem)] text-[length:calc(max(var(--avatar-row),2rem)*0.34)]" />
+      {/* (the owner: in People, their photo, else their domain's icon where it may be asked for, else initials) */}
+      <SenderAvatar name={row.name} email={row.email} icon person={!row.site} className="size-[max(var(--avatar-row),2rem)] text-[length:calc(max(var(--avatar-row),2rem)*0.34)]" />
       <span className="min-w-0 flex-1">
         <span className="flex min-w-0 items-baseline gap-3">
           <span className="type-row-from min-w-0 flex-1 truncate">

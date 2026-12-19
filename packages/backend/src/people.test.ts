@@ -270,6 +270,35 @@ describe("only people (owner, after the QA panel)", () => {
     expect(await hits("stripe")).toEqual(["receipts@stripe.com"]);
   });
 
+  it("whose domain's icon may be asked for (the owner, 2026-12-18): someone you've written to or with something open, pinned or not; never a stranger, nor one marked as spam", async () => {
+    const { backend, client, from, to } = await setup();
+    await to("Rita", "rita@people.test");
+    await from("Ana", "ana@open.test");
+    const { account: work } = await backend.store.accounts.create({ kind: "gmail", email: "me@work.test", displayName: "Work", color: "brown", now: 0 });
+    await from("Ana", "ana@open.test", { waiting: false, over: { accountId: work.id } });
+    // only copied on a group email: they have a conversation, but neither of you wrote to the other
+    await from("Rita", "rita@people.test", { waiting: false, over: { cc: [{ name: "Vic", email: "vic@copied.test" }] } });
+    await to("Spammy", "deals@spammy.test");
+    await client.call("people.ready", {});
+    const everyone = ["rita@people.test", "ana@open.test", "vic@copied.test", "deals@spammy.test", "nobody@stranger.test"];
+    for (const email of everyone) await client.call("people.pin", { email, name: "", on: true });
+    (backend.autocomplete as unknown as { contacts: { markSpam(e: string[]): void } }).contacts.markSpam(["deals@spammy.test"]);
+    const pages = async () => {
+      const out: string[] = [];
+      for (const email of everyone) if ((await client.call("people.person", { email }))?.site) out.push(email);
+      return out;
+    };
+    const pinned = async () => (await client.call("people.list", {})).pinned!.filter((p) => p.site).map((p) => p.email).sort();
+    expect((await client.call("people.person", { email: "vic@copied.test" }))!.conversations).toHaveLength(1);
+    expect(await pages()).toEqual(["rita@people.test", "ana@open.test"]);
+    expect(await pinned()).toEqual(["ana@open.test", "rita@people.test"]);
+    // a search says the same, even in an account where nothing's open with them (Codex code review)
+    const hit = async (query: string, accounts?: number[]) => (await client.call("people.search", { query, ...(accounts && { filter: { accounts } }) })).hits.map((h) => [h.email, h.open, h.site === true]);
+    expect(await hit("ana")).toEqual([["ana@open.test", 1, true]]);
+    expect(await hit("ana", [work.id])).toEqual([["ana@open.test", 0, true]]);
+    expect(await hit("vic")).toEqual([["vic@copied.test", 0, false]]);
+  });
+
   it("Everyone is sent again when a rule changes, though the renderer holds the index's version (Codex review)", async () => {
     const { client, to } = await setup();
     await to("Rita", "rita@people.test");

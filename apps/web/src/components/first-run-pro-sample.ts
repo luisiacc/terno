@@ -113,7 +113,8 @@ export function proSample(now = Date.now()): ProSample {
     now,
     mine: [SAMPLE_YOU_EMAIL],
     feed: cast.feed,
-    people: { rows: peopleRows(list, "", null, null, "longest"), open: list.open.length, everyone: list.everyone!.length },
+    // (made-up people: no site is ever asked for an icon, plan 297)
+    people: { rows: peopleRows(list, "", null, null, "longest").map((r) => (r.kind === "person" ? { ...r, site: false } : r)), open: list.open.length, everyone: list.everyone!.length },
     summary: cast.summary,
     reply: { thread: dinner, message: ask, shown: { threadId: dinner.id, phase: "ready", text: prepared.body!, row: prepared } },
     followups: {

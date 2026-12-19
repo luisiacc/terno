@@ -40,7 +40,7 @@ export class PeopleService {
     const grouped = await this.open();
     const open = this.within(grouped, scope);
     const mine = await this.mine();
-    const { pinned, pinnedOut } = this.pinned(pins, grouped, scope, mine);
+    const { pinned, pinnedOut } = this.pinned(pins, grouped, scope, mine, await this.maySite(pins.map((p) => p.email), grouped));
     const index = this.b.autocomplete.peopleIndex();
     if (!index) return { open, everyone: [], everyoneVersion: -1, index: this.indexState(), pinned, pinnedOut };
     const held = this.everyoneAt.get(scope.key);
@@ -74,7 +74,7 @@ export class PeopleService {
    * Plan 456: the people pinned to the top, in the pins' order: never you (the pin is kept, only not drawn), each with what's
    * open with them in the filter's accounts whatever its date (as their page reads them), named as the index knows them.
    */
-  private pinned(pins: readonly PersonPin[], grouped: PersonOpen[], scope: Scope, mine: ReadonlySet<string>): { pinned: PinnedPerson[]; pinnedOut: string[] } {
+  private pinned(pins: readonly PersonPin[], grouped: PersonOpen[], scope: Scope, mine: ReadonlySet<string>, site: (email: string) => boolean): { pinned: PinnedPerson[]; pinnedOut: string[] } {
     const pinnedOut: string[] = [];
     if (!pins.length) return { pinned: [], pinnedOut };
     const open = new Map(this.within(grouped, { accounts: scope.accounts, since: 0 }).map((p) => [p.key, p]));
@@ -89,7 +89,7 @@ export class PeopleService {
       const o = open.get(key) ?? null;
       const name = index?.person(pin.email)?.name || (o && o.name !== o.email ? o.name : "") || pin.name || pin.email;
       // (the address pinned, as seen: an open item's may be another spelling of it, a +tag the page's search tells apart)
-      out.push({ key, email: pin.email, name, open: o });
+      out.push({ key, email: pin.email, name, open: o, ...(site(pin.email) ? { site: true } : {}) });
     }
     return { pinned: out, pinnedOut };
   }
@@ -110,18 +110,20 @@ export class PeopleService {
     const scope = await this.scope(filter);
     if (!scope) return { hits: [], index: "ready" };
     // (each hit's count is what's open with them in the filter's accounts, as their row and page say it)
-    const open = new Map(this.within(await this.open(), { ...scope, since: 0, until: 0 }).map((p) => [p.key, p.items.filter((i) => openNow(i, now)).length]));
+    const grouped = await this.open();
+    const open = new Map(this.within(grouped, { ...scope, since: 0, until: 0 }).map((p) => [p.key, p.items.filter((i) => openNow(i, now)).length]));
     const mine = await this.mine();
     // (asked for more than are shown: senders that aren't people are left out after)
     const found = index.people(query, PEOPLE_SEARCH_MAX * 4, scope.index);
     const person = await this.isPerson(found.map((h) => h.email));
+    const site = await this.maySite(found.map((h) => h.email), grouped);
     const seen = new Set<string>();
     const hits = [];
     for (const h of found) {
       const key = personKey(h.email);
       if (mine.has(key) || seen.has(key) || !person(h.email)) continue;
       seen.add(key);
-      hits.push({ ...h, key, open: open.get(key) ?? 0 });
+      hits.push({ ...h, key, open: open.get(key) ?? 0, ...(site(h.email) ? { site: true } : {}) });
       if (hits.length === PEOPLE_SEARCH_MAX) break;
     }
     return { hits, index: "ready" };
@@ -139,7 +141,10 @@ export class PeopleService {
     // plan 287: the page is the person whole in the filter's accounts (its date chooses who's listed, not what they show)
     const scope = await this.scope({ accounts: filter?.accounts });
     if (!scope) return null;
-    const found = this.within(await this.open(), scope).find((p) => p.key === key);
+    const grouped = await this.open();
+    const found = this.within(grouped, scope).find((p) => p.key === key);
+    // (whatever the filter, as their row: a filter hides what's open, never who they are)
+    const site = (await this.maySite([email], grouped))(email);
     const want = Math.max(0, Math.min(conversations, PERSON_CONVERSATIONS_MAX));
     // the address as it was seen (the search is exact on it), All Mail: Spam and Trash are left out by the store
     const page = want ? await this.conversations(email, want, scope.accounts) : null;
@@ -163,6 +168,7 @@ export class PeopleService {
       items: found?.items ?? [],
       conversations: shown,
       more: page?.more === true,
+      ...(site ? { site: true } : {}),
       ...(last ? { lastBetween: last.id } : {}),
       ...(last && lastSummary ? { lastSummary, lastSummaryOf: last.id } : {}),
       ...(lastFromMe ? { lastFromMe } : {}),
@@ -282,6 +288,19 @@ export class PeopleService {
     const written = (email: string) => index?.person(email)?.written === true || keys.has(addressKey(email));
     const person = (email: string) => !index?.spam(email) && senderIsPerson(addressOnly(email), { written: () => written(email), rule: (key) => rules.get(key) });
     return Object.assign(person, { written });
+  }
+
+  /**
+   * Whose domain's website icon People may ask for (the owner, 2026-12-18; `PersonPage.site`): something's open with them
+   * (`open`: never a sender marked as spam) or you've written to them, and no mail of theirs is marked as spam. Until the
+   * index answers nobody is known not to be, so only who's open.
+   */
+  private async maySite(emails: string[], open: readonly PersonOpen[]): Promise<(email: string) => boolean> {
+    if (!emails.length) return () => false;
+    const index = this.b.autocomplete.peopleIndex();
+    const { written } = await this.isPerson(emails);
+    const at = new Set(open.map((p) => p.key));
+    return (email) => at.has(personKey(email)) || (!!index && !index.spam(email) && written(email));
   }
 
   /** Which index, at which scores: Everyone's version is of this. */
