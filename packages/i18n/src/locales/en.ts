@@ -5093,7 +5093,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.onboarding.reel.42": "New sign-in from Chrome on Mac",
   "mobile.onboarding.reel.43": "Flash sale: 40% off ends tonight",
   "mobile.onboarding.ask.title": "Just ask",
-  "mobile.onboarding.ask.lede": "“Ask” finds anything in your mail, and writes, replies or sets a reminder for you. Nothing is sent until you press Send.",
+  "mobile.onboarding.ask.lede": "“Ask” finds anything in your mail, and writes for you. You press Send.",
   "mobile.onboarding.ask.sample": "Sample mail · Ask comes with Terno Pro.",
   "mobile.onboarding.ask.find.question": "When’s my flight to Lisbon?",
   "mobile.onboarding.ask.find.answer": "Your flight leaves **Thursday at 9:05** from gate B12, and your booking is **K7Q2PX** [1].",

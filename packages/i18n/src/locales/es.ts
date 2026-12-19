@@ -5024,7 +5024,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.onboarding.reel.42": "Nuevo inicio de sesión desde Chrome en Mac",
   "mobile.onboarding.reel.43": "Oferta relámpago: 40 % menos hasta esta noche",
   "mobile.onboarding.ask.title": "Solo pídelo",
-  "mobile.onboarding.ask.lede": "«Preguntar» encuentra lo que sea en tu correo, y escribe, responde o te pone un recordatorio. No se envía nada hasta que pulses Enviar.",
+  "mobile.onboarding.ask.lede": "«Preguntar» encuentra lo que sea en tu correo y escribe por ti. Tú pulsas Enviar.",
   "mobile.onboarding.ask.sample": "Correo de ejemplo · Preguntar viene con Terno Pro.",
   "mobile.onboarding.ask.find.question": "¿Cuándo sale mi vuelo a Lisboa?",
   "mobile.onboarding.ask.find.answer": "Tu vuelo sale el **jueves a las 9:05** desde la puerta B12, y tu reserva es **K7Q2PX** [1].",

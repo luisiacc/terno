@@ -64,6 +64,10 @@ export function IntroPager() {
   // a small phone or large text: page 1 has two rows and page 2 its three without the card, so the words keep their room
   // (at accessibility sizes the pages scroll)
   const roomy = height >= 700 && fontScale <= 1.3;
+  // past it a playing page wouldn't fit the screen: pages 2 and 3 are there finished, to scroll
+  const finished = fontScale > 1.3;
+  // the pages' height in view
+  const [view, setView] = useState(height);
 
   // scrollTo alone moves the pages: a render never writes the offset, so the slide runs to its end (Astra's code review, 4);
   // `page` follows for the dots and what VoiceOver reads
@@ -101,12 +105,14 @@ export function IntroPager() {
     setInView(Math.abs(x - near * width) < 1 ? near : -1);
   };
   const adjust = (e: AccessibilityActionEvent) => goTo(page + (e.nativeEvent.actionName === "increment" ? 1 : -1));
-  const pageStyle = { width, paddingTop: insets.top + 52 };
+  const top = insets.top + 52;
+  const pageStyle = { width, paddingTop: top };
 
   return (
     <View style={[styles.screen, { backgroundColor: p.bg }]}>
       <ScrollView
         ref={scroller}
+        onLayout={(e) => setView(e.nativeEvent.layout.height)}
         horizontal
         pagingEnabled
         bounces={false}
@@ -127,10 +133,10 @@ export function IntroPager() {
         </ScrollView>
         <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 1} importantForAccessibility={page !== 1 ? "no-hide-descendants" : "auto"}>
           {/* plan 497: the picture, then its words, on one clock */}
-          <MattersReel sample={sample} card={roomy} playing={inView === 1 && shown} armed={neared >= 1} />
+          <MattersReel sample={sample} card={roomy} room={view - top} finished={finished} playing={inView === 1 && shown} armed={neared >= 1} />
         </ScrollView>
-        <ScrollView style={pageStyle} contentContainerStyle={styles.page} accessibilityElementsHidden={page !== 2} importantForAccessibility={page !== 2 ? "no-hide-descendants" : "auto"}>
-          <AskReel sample={sample} playing={inView === 2 && shown} armed={neared >= 2} />
+        <ScrollView style={pageStyle} contentContainerStyle={[styles.page, !roomy && styles.pageCompact]} accessibilityElementsHidden={page !== 2} importantForAccessibility={page !== 2 ? "no-hide-descendants" : "auto"}>
+          <AskReel sample={sample} compact={!roomy} finished={finished} playing={inView === 2 && shown} armed={neared >= 2} />
         </ScrollView>
       </ScrollView>
       {page === 0 ? (
@@ -219,6 +225,7 @@ export function AddYourMail() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   page: { flexGrow: 1, paddingBottom: 24 },
+  pageCompact: { paddingBottom: 4 },
   words: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: metrics.gutter + 12, paddingTop: 28 },
   center: { textAlign: "center" },
   title: { marginTop: 6 },

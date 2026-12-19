@@ -8,10 +8,12 @@ import { LATE_CUE, reelRunner, type ReelCue } from "../lib/reel";
  * An onboarding picture's clock (plan 398; plan 497: What matters' and Ask's alike): milliseconds on the UI thread, from
  * 0 to `end`, run from the start each time `active` becomes true, stopped and silenced when it isn't; `still` (Reduce
  * Motion, a screen reader) is the end at once. `layout` names the places it lands on: a change mid-run starts it again.
- * `ended` once the run is over (at once, still); `onStart` as each run begins.
+ * `ended` once the run is over (at once, still); `onStart` as each run begins; `times`, how many have, keys what holds
+ * state by the clock (`useSteps`), so a new run never shows a frame of the last one.
  */
-export function useReel({ cues, end, active, still, layout, onStart }: { cues: readonly ReelCue[]; end: number; active: boolean; still: boolean; layout: string; onStart?: () => void }): { clock: SharedValue<number>; ended: boolean } {
+export function useReel({ cues, end, active, still, layout, onStart }: { cues: readonly ReelCue[]; end: number; active: boolean; still: boolean; layout: string; onStart?: () => void }): { clock: SharedValue<number>; ended: boolean; times: number } {
   const [ended, setEnded] = useState(still);
+  const [times, setTimes] = useState(0);
   const clock = useSharedValue<number>(still ? end : 0);
   const run = useSharedValue(0);
   const now = useRef({ cues, end, onStart });
@@ -24,6 +26,7 @@ export function useReel({ cues, end, active, still, layout, onStart }: { cues: r
       {
         start(r) {
           setEnded(false);
+          setTimes((n) => n + 1);
           now.current.onStart?.();
           run.value = r;
           clock.value = 0;
@@ -66,7 +69,7 @@ export function useReel({ cues, end, active, still, layout, onStart }: { cues: r
       }
     },
   );
-  return { clock, ended };
+  return { clock, ended, times };
 }
 
 /**

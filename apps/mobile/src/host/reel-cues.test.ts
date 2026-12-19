@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ReelSound } from "../lib/reel";
 
 interface FakePlayer {
   volume: number;
@@ -48,6 +49,9 @@ const { reelCues } = await import("./reel-cues");
 const tick = { at: 0, sound: "tick-1" as const };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
+/** every sound there is, as What matters uses them */
+const SOUNDS: ReelSound[] = ["tick-1", "tick-2", "tick-3", "tick-4", "tick-5", "tick-6", "tick-7", "whoosh", "chime"];
+
 describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () => {
   beforeEach(() => {
     prefs.sounds = true;
@@ -61,7 +65,7 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
 
   it("opens the nine once, and a stop frees each (paused, unregistered, released)", async () => {
     const cues = reelCues();
-    const [a, b] = [cues.prepare(), cues.prepare()];
+    const [a, b] = [cues.prepare(SOUNDS), cues.prepare(SOUNDS)];
     expect(await a).toBe(true);
     expect(await b).toBe(true);
     expect(made).toHaveLength(9);
@@ -72,13 +76,13 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
       expect(p.release).toHaveBeenCalledTimes(1);
     }
     // prepare opens them again
-    expect(await cues.prepare()).toBe(true);
+    expect(await cues.prepare(SOUNDS)).toBe(true);
     expect(made).toHaveLength(18);
   });
 
   it("a sound whose seek finishes after a stop never starts", async () => {
     const cues = reelCues();
-    await cues.prepare();
+    await cues.prepare(SOUNDS);
     cues.play(tick);
     const player = made[0]!;
     expect(player.seeks).toHaveLength(1);
@@ -90,7 +94,7 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
 
   it("a seek in time plays; one that lands late is dropped", async () => {
     const cues = reelCues();
-    await cues.prepare();
+    await cues.prepare(SOUNDS);
     const player = made[0]!;
     cues.play(tick);
     player.seeks[0]!.resolve();
@@ -108,19 +112,27 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
   it("a failure partway closes the players already made, and the next run tries again", async () => {
     failAt = 3;
     const cues = reelCues();
-    expect(await cues.prepare()).toBe(false);
+    expect(await cues.prepare(SOUNDS)).toBe(false);
     expect(made).toHaveLength(3);
     for (const p of made) expect(p.release).toHaveBeenCalledTimes(1);
     failAt = -1;
-    expect(await cues.prepare()).toBe(true);
+    expect(await cues.prepare(SOUNDS)).toBe(true);
     expect(made).toHaveLength(12);
+  });
+
+  it("opens a player only for the sounds asked for (plan 497: Ask's film has three)", async () => {
+    const before = made.length;
+    const cues = reelCues();
+    expect(await cues.prepare(["tick-3", "tick-6", "chime"])).toBe(true);
+    expect(made.length - before).toBe(3);
+    cues.release();
   });
 
   it("a stop while the session opens: no players are made", async () => {
     let open = () => {};
     mode = new Promise<void>((r) => (open = r));
     const cues = reelCues();
-    const prepared = cues.prepare();
+    const prepared = cues.prepare(SOUNDS);
     cues.stop();
     open();
     expect(await prepared).toBe(false);
@@ -130,7 +142,7 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
   it("plan 437: with Sounds off no players open and a cue is only felt", async () => {
     sounds(false);
     const cues = reelCues();
-    expect(await cues.prepare()).toBe(false);
+    expect(await cues.prepare(SOUNDS)).toBe(false);
     expect(made).toHaveLength(0);
     cues.play({ at: 0, sound: "tick-1", haptic: "gather" });
     expect(felt).toEqual(["act"]);
@@ -140,7 +152,7 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
     let open = () => {};
     mode = new Promise<void>((r) => (open = r));
     const cues = reelCues();
-    const prepared = cues.prepare();
+    const prepared = cues.prepare(SOUNDS);
     sounds(false);
     open();
     expect(await prepared).toBe(false);
@@ -149,7 +161,7 @@ describe("plan 398: the reel's players (Astra's code review, 2, 3 and 8)", () =>
 
   it("plan 437: Sounds off mid-run frees the players, and a seek under way never plays (Astra's code review, 3)", async () => {
     const cues = reelCues();
-    expect(await cues.prepare()).toBe(true);
+    expect(await cues.prepare(SOUNDS)).toBe(true);
     cues.play(tick);
     const player = made[0]!;
     sounds(false);

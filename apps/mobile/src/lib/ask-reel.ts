@@ -23,6 +23,8 @@ const LETTER = 38;
 const WORD = 70;
 /** from the last letter to Send: the question stands a moment, whole */
 const POISE = 260;
+/** how long chime.wav is */
+const CHIME = 1400;
 /** the bubble's way up */
 const RISE = 460;
 
@@ -46,7 +48,8 @@ export function askReelPlan(sample: AskSample): AskReelPlan {
   const body = written(draft[1] + 160, sample.write.body);
   // the subject lands once the words are written, and Send is there to press, as in the composer
   const subject: Beat = [body[1] + 200, body[1] + 420];
-  const end = subject[1] + 250;
+  // the chime sounds out before its player closes
+  const end = subject[0] + CHIME + 50;
   return {
     find: { typed: typed1, sent: sent1, looking, answer, source },
     write: { typed: typed2, sent: sent2, lookingUp, writing, draft, body, subject },

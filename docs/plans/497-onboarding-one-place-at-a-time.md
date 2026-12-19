@@ -78,3 +78,17 @@ Codex read the plan against the code (12 points). It confirmed that the phone's 
 10. **Only the sounds a reel uses get a player** (`prepare(sounds)`): Ask's film has three.
 11. Ask's `Working` keeps its spinner, shown only while the film is looking or writing, when it's the one thing moving.
 12. Each page's reel is built and played on its own (`neared`, `inView`). The answer's source is page 1's own email, at the same time.
+
+## What the Codex code review changed
+
+Codex reviewed `73a9a83b8` (8 findings, all fixed):
+
+1. `reel-cues.test.ts` asks for its sounds, and a film that has three opens three players.
+2. Left mid-run, what Ask says while it works goes, its spinner with it: nothing turns on a page not in view.
+3. The film's label says the source and the draft in full, and its rows are hidden from Android's focus.
+4. and 5. Past a text scale of 1.3, pages 2 and 3 are there finished, to scroll; under it the stream is never taller than the page in view, so all seven light on screen.
+6. A new run starts its text afresh (keyed by the run), never a frame of the last one.
+7. Ask's scenes are built as page 3 is neared, not as the intro opens.
+8. The film ends once the chime has sounded out.
+
+The iPhone SE showed one more: page 3's words ran under the dots. The line is shorter everywhere, and on a small phone the draft goes without its title bar.

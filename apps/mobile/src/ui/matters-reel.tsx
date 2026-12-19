@@ -52,27 +52,29 @@ interface Measured {
  * words under the picture (what's left, in one line) come once, when the picture is done.
  *
  * `card`: there's room for Maya's card (a small phone or large text has the three rows alone: "only 3" is always three).
+ * `room`: the page's height in view, which the stream never runs past. `finished`: text too large for the reel to fit it:
+ * the end, still.
  *
  * Plan 463: once the run has ended (at once, still), Maya's answers work on the sample: a tap writes a sample reply into
  * her card, and nothing is sent. The overlay and the rows stay hidden from screen readers; the rows are said as one
  * element (the sample, the bill, the three in full), the card is read and its answers pressed.
  */
-export function MattersReel({ sample, card, playing, armed }: { sample: OnboardingSample; card: boolean; playing: boolean; armed: boolean }) {
+export function MattersReel({ sample, card, room, finished, playing, armed }: { sample: OnboardingSample; card: boolean; room: number; finished: boolean; playing: boolean; armed: boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const reader = useScreenReader();
-  const still = reduced || reader;
+  const still = reduced || reader || finished;
   const plan = useMemo(() => reelPlan(sample.reel, sample.feed), [sample]);
   const [measured, setMeasured] = useState<Measured>({ height: 0, rows: [] });
   const ready = measured.height > 0 && (!card || !!measured.card) && sample.feed.every((_, i) => measured.rows[i]);
   // what the reel lands on: a change mid-run (a rotation, a font) starts it again on the new places
-  const layout = [measured.height, ...sample.feed.map((_, i) => measured.rows[i]), card ? measured.card : undefined].map((r) => (typeof r === "object" ? `${r.y}:${r.height}` : String(r))).join("|");
+  const layout = [measured.height, room, ...sample.feed.map((_, i) => measured.rows[i]), card ? measured.card : undefined].map((r) => (typeof r === "object" ? `${r.y}:${r.height}` : String(r))).join("|");
   // plan 463: the answer tried, if one was
   const [answer, setAnswer] = useState<SampleAnswer | null>(null);
   // the answer last taken back (Change answer): a screen reader goes back to it
   const [back, setBack] = useState<SampleAnswer | undefined>(undefined);
   // a run from the start puts the answers back (left mid-draft, the page comes back to the pills)
-  const { clock, ended } = useReel({ cues: plan.cues, end: REEL.end, active: playing && ready && armed, still, layout, onStart: () => setAnswer(null) });
+  const { clock, ended, times } = useReel({ cues: plan.cues, end: REEL.end, active: playing && ready && armed, still, layout, onStart: () => setAnswer(null) });
   // the page left: back to the answers, under Reduce Motion too, where no run starts again (Codex's review of plan 463, 1)
   useEffect(() => {
     if (!playing) setAnswer(null);
@@ -129,7 +131,7 @@ export function MattersReel({ sample, card, playing, armed }: { sample: Onboardi
         </EndCard>
       ) : null}
       <ReelWords clock={clock} count={counts.count} card={card} />
-      {ready && !still && armed ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} measured={measured} /> : null}
+      {ready && !still && armed ? <Overlay p={p} clock={clock} reel={sample.reel} lit={plan.lit} run={times} measured={{ ...measured, height: Math.min(measured.height, room) }} /> : null}
     </View>
   );
 }
@@ -246,7 +248,7 @@ function EndCard({ clock, onLayout, live, children }: { clock: SharedValue<numbe
 
 // ── the reel, over it ────────────────────────────────────────────────────────────────────────────────────────────────
 
-function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedValue<number>; reel: readonly ReelRow[]; lit: ReelLit[]; measured: Measured }) {
+function Overlay({ p, clock, reel, lit, run, measured }: { p: Palette; clock: SharedValue<number>; reel: readonly ReelRow[]; lit: ReelLit[]; run: number; measured: Measured }) {
   const dark = useColorScheme() === "dark";
   const geo = reelGeometry(measured.height, reel.length);
   const litAt = new Set(lit.map((l) => l.index));
@@ -263,7 +265,7 @@ function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedV
   const edges = useAnimatedStyle(() => ({ opacity: 1 - clamp01((clock.value - REEL.exhale[0]) / (REEL.exhale[1] - REEL.exhale[0])) }));
   const order = [...lit].sort((a, b) => b.depth - a.depth);
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[StyleSheet.absoluteFill, styles.clip]}>
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.overlay, { height: measured.height }]}>
       <Animated.View style={[styles.strip, strip]}>
         {reel.map((row, i) => (litAt.has(i) ? <View key={row.id} style={{ height: geo.rowHeight }} /> : <MiniRow key={row.id} p={p} row={row} height={geo.rowHeight} />))}
       </Animated.View>
@@ -274,7 +276,7 @@ function Overlay({ p, clock, reel, lit, measured }: { p: Palette; clock: SharedV
       {order.map((l) => (
         <LitRow key={reel[l.index]!.id} p={p} dark={dark} clock={clock} lit={l} stackSize={lit.filter((x) => x.slot === l.slot).length} row={reel[l.index]!} rowHeight={geo.rowHeight} from={geo.from} to={geo.to} target={measured.rows[l.slot]!} />
       ))}
-      <Count p={p} clock={clock} total={reel.length} />
+      <Count key={run} p={p} clock={clock} total={reel.length} />
     </View>
   );
 }
@@ -422,7 +424,7 @@ const styles = StyleSheet.create({
   draftFoot: { flexDirection: "row", flexWrap: "wrap", alignItems: "center", columnGap: 12, rowGap: 4, marginTop: 8 },
   change: { fontWeight: "600" },
   pressed: { opacity: 0.6 },
-  clip: { overflow: "hidden" },
+  overlay: { position: "absolute", left: 0, right: 0, top: 0, overflow: "hidden" },
   count: { alignItems: "center", justifyContent: "center", paddingHorizontal: metrics.gutter },
   countGround: { position: "absolute", left: 0, right: 0 },
   countBand: { height: 64 },

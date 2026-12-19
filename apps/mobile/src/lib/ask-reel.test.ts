@@ -19,6 +19,8 @@ describe("plan 497: Ask's film", () => {
       }
       expect(write.typed[0] - find.source[1]).toBeGreaterThanOrEqual(1500);
       expect(end).toBeGreaterThan(write.subject[1]);
+      // the chime (1.4 s) sounds out before its player closes
+      expect(end - write.subject[0]).toBeGreaterThanOrEqual(1400);
       // a film, not a wait
       expect(end).toBeLessThanOrEqual(15_000);
       expect(cues.map((c) => c.at)).toEqual(cues.map((c) => c.at).sort((a, b) => a - b));
