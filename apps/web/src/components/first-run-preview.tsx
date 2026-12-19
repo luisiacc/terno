@@ -71,8 +71,8 @@ export function FirstRunPreview({ design, theme, base, mode, layout, density, pr
   const threads = sample.threads.map((x) => (x.id === open ? { ...x, unread: false } : x));
   const shown = { ...sample, threads };
   return (
-    <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
-      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full [container:shell/size]", split ? "app-panes" : "app-panes-list")}>
+    <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal [container:shell/size]" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
+      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full", split ? "app-panes" : "app-panes-list")}>
         <Sidebar design={design} sample={shown} ask={ask} />
         <List design={design} sample={shown} wide={!split} compact={density === "compact"} lines={previewLines} selected={open} />
         {split && <Reader design={design} sample={sample} />}

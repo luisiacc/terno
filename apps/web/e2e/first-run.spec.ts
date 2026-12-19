@@ -238,8 +238,8 @@ test.describe("first-run setup", () => {
   // plan 500: every structural variant the parts have (chips line, pill, sender card; rows, chips, filters), and both layouts
   for (const [design, layout] of [["atelier", "split"], ["lumen", "split"], ["macos", "split"], ["relief", "split"], ["lumen", "list"], ["macos", "list"]] as const) {
     test(`plan 500: the picture is the app (${design}, ${layout}): its parts are the ones the window has, where the window has them`, async ({ app: page, server }) => {
-      // the picture's own width, so what depends on room (the toolbar's words, the chips) is compared like for like
-      await page.setViewportSize({ width: 1280, height: 860 });
+      // narrower than the picture, so nothing in it can follow the window's width
+      await page.setViewportSize({ width: 1100, height: 860 });
       await open(page);
       await page.getByTestId(`first-run-layout-${layout}`).click();
       await page.getByTestId("first-run-continue").click();
@@ -306,6 +306,7 @@ test.describe("first-run setup", () => {
         return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
       });
       await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
+      // the picture's own size, so what depends on room (the toolbar's words, the chips) is compared like for like
       await page.setViewportSize({ width: 1280, height });
       await page.reload();
       const rows = page.getByTestId("thread-row");
@@ -319,6 +320,7 @@ test.describe("first-run setup", () => {
         await expect(page.getByTestId("reply-bar")).toBeVisible();
       }
       await expect(page.getByTestId("nav-inbox")).toContainText(split ? "1" : "2");
+      await expect(page.getByTestId("sidebar").getByRole("button", { name: /^Travel/ }).first()).toContainText("1");
       await page.mouse.move(1270, height - 10);
       const at = { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-reader-toolbar]", conversation: "[data-reader-column]" }) };
       const real = await parts("#root", at);

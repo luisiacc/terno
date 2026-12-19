@@ -66,3 +66,9 @@ It found twelve things; eleven were fixed. Most were places where the picture st
 - The guard read words a narrow toolbar hides as shown, and saw no colored marks: it now reads what's drawn and where.
 
 Not changed: the picture's parts carry the window's test ids. It is inert and only in setup, and specs scope to it.
+
+Its re-check found nothing in the window itself, and three small things, fixed: the short picture's height left out the shell's
+padding; the guard's setup window is narrower than the picture, so a width that follows the window fails; the guard waits for
+Travel's count.
+
+`nav-history.test.ts` (plan 473) fails 13 tests without this plan too. The perf gates were not run: the machine was busy.
