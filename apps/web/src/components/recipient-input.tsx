@@ -51,6 +51,7 @@ const mod = (e: React.KeyboardEvent) => e.metaKey || e.ctrlKey;
  */
 export function RecipientInput({
   id,
+  autoFocus,
   testId,
   value,
   onChange,
@@ -65,6 +66,7 @@ export function RecipientInput({
   label,
 }: {
   id: string;
+  autoFocus?: boolean;
   testId: string;
   value: string;
   /** `authored`: the addresses the user put in with this change (no longer Terno's auto ones) */
@@ -620,6 +622,7 @@ export function RecipientInput({
       )}
       <input
         ref={inputRef}
+        autoFocus={autoFocus}
         id={id}
         data-testid={testId}
         // room to type only once there's typing: an empty input beside a chip doesn't take the row to a second line

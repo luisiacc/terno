@@ -69,7 +69,7 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
 
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
 export async function overlapsBusy(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
-  draft: CalendarEventDraft, eventId?: number, key?: string | null): Promise<boolean> {
+  draft: CalendarEventDraft, eventId?: number, key?: string | null): Promise<boolean | "allDay"> {
   if (draft.busy === false || !calendars.length) return false;
   const start = instantOfTime(draft.start, zone) - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
   const end = instantOfTime(draft.end, zone) + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
@@ -78,7 +78,9 @@ export async function overlapsBusy(rpc: RpcLike, calendars: readonly CalendarInf
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return false;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
   const others = hits.filter((i) => i.eventId !== eventId || (key != null && i.occurrenceKey !== key));
-  return busyStretches(others, zone).some((b) => b.startMs < end && b.endMs > start);
+  const overlaps = (b: Stretch) => b.startMs < end && b.endMs > start;
+  if (busyStretches(others.filter((i) => !i.allDay), zone).some(overlaps)) return true;
+  return busyStretches(others.filter((i) => i.allDay), zone).some(overlaps) ? "allDay" : false;
 }
 
 /** Intersect the offered times with explicit address lookups. No provider contact on opening a picker. */

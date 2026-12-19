@@ -334,7 +334,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
       const overlap = await check;
-      host.said(t(overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
+      host.said(t(overlap === "allDay" ? "calendar.overlapDay" : overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
       await host.engine.refresh();
       return true;
     } catch (e) {

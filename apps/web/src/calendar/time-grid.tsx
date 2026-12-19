@@ -270,7 +270,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                     key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
                     item={item}
                     wide={wide}
-                    color={color(item.instance)}
+                    color={color(item.instance)} calendarName={byId.get(item.instance.calendarId)?.name}
                     selected={isSelected(selected, item.instance)}
                     dragging={drag !== null && drag.kind !== "create" && drag.moved && sameOccurrence(drag.instance, item.instance)}
                     writable={writable(item.instance)}
@@ -303,7 +303,7 @@ const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, wide, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, wide, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 100;
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
@@ -320,7 +320,7 @@ function Block({ item, wide, color, selected, dragging, ghost, resizing, writabl
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
       data-selected={selected || undefined}
-      title={ghost || narrow || short ? undefined : instanceLabel(i)}
+      title={ghost || narrow || short ? undefined : [instanceLabel(i), calendarName].filter(Boolean).join(" · ")}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
         if (e.key === "Enter" || e.key === " ") {
@@ -374,6 +374,7 @@ function Block({ item, wide, color, selected, dragging, ghost, resizing, writabl
       <TooltipContent className="flex-col items-start gap-0.5">
         <span className="break-words">{i.title || t("calendar.untitled")}</span>
         <span className="font-normal tabular-nums">{spanText(i)}</span>
+        {calendarName && <span className="break-words font-normal">{calendarName}</span>}
         {i.location && <span className="break-words font-normal">{i.location}</span>}
       </TooltipContent>
     </Tooltip>

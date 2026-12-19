@@ -5728,6 +5728,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.declineNew": "Automatically decline new conflicting invitations on this account",
   "calendar.blockNow": "Create private block",
   "calendar.blockDecline": "Create block and enable declines",
+  "calendar.overlapDay": "“{title}” overlaps an all-day event marked busy",
   "calendar.noCalendar": "There’s no calendar to add events to. Turn Calendar off and on again in Settings → Calendar.",
   "calendar.added": "Added “{title}”",
   "calendar.saved": "Saved “{title}”",

@@ -5657,6 +5657,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.declineNew": "Rechazar automáticamente nuevas invitaciones que coincidan en esta cuenta",
   "calendar.blockNow": "Crear bloqueo privado",
   "calendar.blockDecline": "Crear bloqueo y activar rechazos",
+  "calendar.overlapDay": "«{title}» coincide con un evento de todo el día marcado como ocupado",
   "calendar.noCalendar": "No hay ningún calendario donde añadir eventos. Desactiva y vuelve a activar el calendario en Ajustes → Calendario.",
   "calendar.added": "Se añadió «{title}»",
   "calendar.saved": "Se guardó «{title}»",
