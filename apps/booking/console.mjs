@@ -21,8 +21,9 @@ if (action === "serve") {
       if (statSync(source).size > 1200000) throw new Error("File too large");
       const input = JSON.parse(readFileSync(source, "utf8"));
       const replace = prior && JSON.parse(readFileSync(prior, "utf8"));
-      const result = store.publish(input, Date.parse(expires), replace);
-      receipt(output, { ...result, path: input.kind === "slots" ? "/#" + result.id : "/feed/" + result.id + ".ics" });
+      store.publish(input, Date.parse(expires), replace, (result) => {
+        receipt(output, { ...result, path: input.kind === "slots" ? "/#" + result.id : "/feed/" + result.id + ".ics" });
+      });
     } else if (action === "requests") receipt(args[1], store.requests(args[0]));
     else if (action === "revoke") store.revoke(args[0]);
     else if (action === "confirm" || action === "decline") store.decide(args[0], args[1], Number(args[2]), action === "confirm");

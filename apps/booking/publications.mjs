@@ -47,7 +47,7 @@ export function publications(file, now = Date.now) {
   return {
     close: () => db.close(),
     purge: () => transaction(() => {}),
-    publish(input, expires, replace) {
+    publish(input, expires, replace, receipt) {
       return transaction((at) => {
         valid(Number.isSafeInteger(expires) && expires > at && expires <= at + 90 * day);
         const id = replace?.id ?? randomUUID();
@@ -69,11 +69,16 @@ export function publications(file, now = Date.now) {
           valid(new Set(slots.map((s) => s.startMs)).size === slots.length);
           payload = { kind: "slots", slots, zone: input.zone };
         }
-        if (replace) valid(offer(id).kind === payload.kind);
+        if (replace) {
+          valid(offer(id).kind === payload.kind);
+          valid(!db.prepare("SELECT 1 FROM claims WHERE offer=? AND ends>?").get(id, expires));
+        }
         else valid(db.prepare("SELECT COUNT(*) AS n FROM offers").get().n < 64);
         db.prepare(`INSERT INTO offers VALUES(?,?,?,?) ON CONFLICT(id) DO UPDATE SET
           revision=excluded.revision, expires=excluded.expires, payload=excluded.payload`).run(id, rev + 1, expires, JSON.stringify(payload));
-        return { id, revision: rev + 1, expires };
+        const result = { id, revision: rev + 1, expires };
+        receipt?.(result);
+        return result;
       });
     },
     revoke: (id) => transaction(() => db.prepare("DELETE FROM offers WHERE id=?").run(id).changes),

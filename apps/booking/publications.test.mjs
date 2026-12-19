@@ -13,6 +13,7 @@ test("competing HTTP claims, organizer approval, reschedule, stale decisions, ca
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   t.after(() => { server.close(); store.close(); });
   const offer = store.publish(file, expires);
+  assert.throws(() => store.publish({ ...file, slots: [] }, expires, offer, () => { throw new Error("receipt exists"); }), /receipt exists/);
   const request = { action: "request", ...offer, contact: "demo@example.org", startMs: slots[0].startMs };
   const send = () => fetch("http://127.0.0.1:" + server.address().port + "/guest", {
     method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(request),
@@ -25,6 +26,7 @@ test("competing HTTP claims, organizer approval, reschedule, stale decisions, ca
   assert.ok(!JSON.stringify(view()).includes("demo@"));
   const [row] = store.requests(offer.id);
   store.decide(offer.id, row.request, 1, true);
+  assert.throws(() => store.publish({ ...file, slots: [] }, slots[0].startMs, offer));
   assert.equal(view(secret).booking.confirmed, true);
   assert.throws(() => store.visitor({ ...request, secret, version: 1, startMs: slots[1].startMs }));
   assert.throws(() => store.visitor({ ...request, secret, version: 2, startMs: 1 }));
