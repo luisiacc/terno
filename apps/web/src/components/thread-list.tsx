@@ -25,6 +25,9 @@ import { viewLabel } from "~/lib/format";
 import { useActionPreview } from "~/state/action-preview";
 import { getApp, inboxShape, navigate, setApp, useApp, ownList, type AppState } from "~/state/app";
 import { activeSpace, searchEveryAccount, windowCounts } from "~/lib/spaces";
+import { openSettings } from "~/lib/settings-place";
+import { firstMail } from "@terno/client/account-status";
+import { peopleAllAccounts } from "~/state/space-scope";
 import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
@@ -704,6 +707,7 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
   );
   const counted = useWaitingCount();
   const waiting = greeting && counted ? counted : 0;
+  const pending = useFirstMail();
   const putAway = useApp((s) => s.putAway && !s.query.trim());
   // plan 282 (the UI rating): how far back Put away looks, said where it shows rather than only in its help
   if (putAway) return <p data-testid="list-subtitle" className="type-list-subtitle text-muted-foreground">{t("putAway.subtitle")}</p>;
@@ -747,7 +751,8 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
           <TooltipContent data-testid="waiting-count-tip" className="max-w-72">{t("list.waitingCount.tip")}</TooltipContent>
         </Tooltip>
       )}
-      {unread === 0 && waiting === 0 && t("list.caughtUp")}
+      {/* plan 498: not before there's been mail to catch up on (the list's empty state says what's coming) */}
+      {unread === 0 && waiting === 0 && pending === null && t("list.caughtUp")}
       </span>
     </p>
   );
@@ -1112,6 +1117,23 @@ function leaveEmptyList() {
   );
 }
 
+/**
+ * Plan 498: why the mailbox in view may be empty without being read to the end: no account yet, or its mail not here yet
+ * (`firstMail`, over the account in view, the space's, or the all-accounts Inbox's).
+ */
+function useFirstMail(): "noAccount" | "arriving" | "stuck" | null {
+  return useApp((s) => {
+    if (s.accounts.length === 0) return "noAccount";
+    return firstMail(s.accountId === null ? peopleAllAccounts(s) : s.accounts.filter((a) => a.id === s.accountId));
+  });
+}
+
+const FIRST_MAIL = {
+  noAccount: ["list.empty.noAccountTitle", "list.empty.noAccountBody"],
+  arriving: ["list.empty.arrivingTitle", "list.empty.arrivingBody"],
+  stuck: ["list.empty.stuckTitle", "list.empty.stuckBody"],
+} as const;
+
 /** Which empty state the list shows (search answers under its field; the rest are centered: EmptyState, plan 198) */
 function ListEmptyState() {
   const query = useApp((s) => s.query);
@@ -1125,6 +1147,8 @@ function ListEmptyState() {
   const ruleOnly = useActionPreview((s) => s.preview !== null && savesRuleOnly(s.preview));
   const coverage = useCoverageNote();
   const ask = useAskRow(query);
+  const pending = useFirstMail();
+  const accountId = useApp((s) => s.accountId);
   if (previewing && ruleOnly)
     return <EmptyState title={t("action.rule.emptyTitle")} hint={t("action.rule.emptyBody")} />;
   // plans 159, 192: Review's last one answered: it stays (Undo brings the rows back here), and goes on
@@ -1151,6 +1175,22 @@ function ListEmptyState() {
   if (category && view === "archive")
     return <EmptyState icon={<Archive className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={t("list.empty.categoryArchivedTitle", { category: category.name })} hint={t("list.empty.categoryArchivedBody")} />;
   if (category) return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={t("list.empty.categoryTitle", { category: category.name })} hint={t("list.empty.categoryBody")} />;
+  if (pending !== null)
+    return (
+      <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={t(FIRST_MAIL[pending][0])} hint={t(FIRST_MAIL[pending][1])}>
+        {pending === "noAccount" && (
+          <Button data-testid="list-add-account" data-empty-action size="sm" className="mt-3" onClick={() => setApp({ dialog: "addAccount" })}>
+            {t("account.addTitle")}
+          </Button>
+        )}
+        {/* a plain failure has no pill in the sidebar: what's wrong, per account, is there (Codex's critique #4) */}
+        {pending === "stuck" && (
+          <Button data-testid="list-account-settings" data-empty-action variant="secondary" size="sm" className="mt-3" onClick={() => openSettings("accounts", accountId)}>
+            {t("account.menu.settings")}
+          </Button>
+        )}
+      </EmptyState>
+    );
   return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={view === "inbox" ? t("list.empty.inboxTitle") : t("list.empty.title")} hint={view === "inbox" ? t("list.empty.inboxBody") : t("list.empty.body")} />;
 }
 

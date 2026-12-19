@@ -288,6 +288,22 @@ test.describe("first-run setup", () => {
     await expect.poll(async () => (await settings(server)).designPalettes).toMatchObject({ lumen: { light: "design", dark: "design" } });
   });
 
+  test.describe("on a dark Mac (plan 498)", () => {
+    test.use({ colorScheme: "dark" });
+    test("the dark palettes come first, and stay in view as the style changes", async ({ app: page }) => {
+      await open(page);
+      await page.getByTestId("first-run-continue").click();
+      const dark = page.getByTestId("first-run-palettes-dark").locator("[aria-checked=true]");
+      await expect(page.getByTestId("first-run-palettes").locator("section").first()).toHaveAccessibleName("Dark colors");
+      await expect(dark).toBeInViewport({ ratio: 1 });
+      for (const id of ["graphite", "lumen"]) {
+        await page.getByTestId(`first-run-design-${id}`).click();
+        await expect(preview(page)).toHaveAttribute("data-design", id);
+        await expect(dark).toBeInViewport({ ratio: 1 });
+      }
+    });
+  });
+
   test("motion off: a new step comes in without animating", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
     await open(page);
@@ -349,6 +365,52 @@ test.describe("first-run setup", () => {
     // plan 276: the account step's IMAP form
     await imapForm(step(page));
     await axeBothModes(page, "[data-testid=first-run]");
+  });
+});
+
+/** Plan 498: an Inbox whose mail hasn't come never says it's read to the end. */
+test.describe("after the setup: an empty Inbox", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, network: true }, design: null });
+
+  test("with no account it leads to one; while its mail comes it says so; then the mail, or, with none, the Inbox's own words", async ({ app: page, server }) => {
+    const empty = page.getByTestId("list-empty");
+    await open(page);
+    await page.getByTestId("first-run-skip").click();
+    await expect(step(page)).toHaveCount(0);
+    await expect(empty).toContainText("Add your first account");
+    await expect(page.getByText("caught up")).toHaveCount(0);
+    await axeBothModes(page, "[data-testid=thread-list]");
+    await page.getByTestId("list-add-account").click();
+    const dialog = page.getByTestId("add-account-dialog");
+    await imapForm(dialog);
+    await dialog.getByTestId("imap-email").fill("ana@icloud.com");
+    await dialog.getByTestId("imap-password").fill("right-password");
+    let release!: () => void;
+    server.net.hold = new Promise<void>((r) => (release = r));
+    await dialog.getByTestId("imap-submit").click();
+    await expect(dialog).toHaveCount(0);
+    await expect(empty).toContainText("Bringing in your mail");
+    await expect(page.getByTestId("list-add-account")).toHaveCount(0);
+    await expect(page.getByTestId("first-sync-pill")).toBeVisible();
+    await expect(page.getByText("caught up")).toHaveCount(0);
+    await axeBothModes(page, "[data-testid=thread-list]");
+    server.net.hold = null;
+    release();
+    await expect(empty).toContainText("Inbox is empty");
+    await expect(page.getByTestId("list-subtitle")).toHaveText("You’re all caught up.");
+  });
+
+  test("a first download that fails says the mail isn't here, with a way to why", async ({ app: page, server }) => {
+    server.net.refused.add("ana@icloud.com");
+    await open(page);
+    await page.getByTestId("first-run-skip").click();
+    await server.backend.store.accounts.create({ kind: "imap", email: "ana@icloud.com", displayName: "Ana", color: "brown", now: Date.now() }).then(({ account }) => server.backend.store.accounts.setSyncState(account.id, { status: "error", lastError: "boom" }));
+    await page.reload();
+    await expect(page.getByTestId("list-empty")).toContainText("Your mail isn’t here yet");
+    await expect(page.getByText("caught up")).toHaveCount(0);
+    await page.getByTestId("list-account-settings").click();
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await expect(page.getByTestId("tab-accounts")).toHaveAttribute("aria-selected", "true");
   });
 });
 
@@ -573,6 +635,97 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-skip")).toBeDisabled();
     release();
     await expect(step(page)).toHaveCount(0);
+  });
+
+  test("plan 498: Esc on Pro is Continue without Pro, and a click outside is nothing; neither ends the setup", async ({ app: page }) => {
+    await toPro(page);
+    await page.mouse.click(5, 450);
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await page.keyboard.press("Escape");
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    await page.mouse.click(5, 450);
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+  });
+
+  test("plan 498: Get Pro, Back, then without it: the account ends the setup, with no purchase to wait for", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    await expect(step(page)).toHaveAttribute("data-step", "account");
+    expect(server.opened).toHaveLength(1);
+    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(5);
+    await page.getByTestId("first-run-back").click();
+    await page.getByTestId("first-run-free").click();
+    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
+    // kept over a reload
+    await page.reload();
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveCount(0);
+    await expect(page.getByTestId("setup-confirm")).toHaveCount(0);
+  });
+
+  test("plan 498: Settings opened while the account connects: the form is still connecting, and a refusal is still said", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    let refuse!: (e: Error) => void;
+    let asked = 0;
+    const options = server.backend.options as { providers: typeof server.backend.options.providers };
+    options.providers = { ...options.providers, verifyImap: () => (asked++, new Promise<void>((_, reject) => (refuse = reject))) };
+    const detour = async () => {
+      await page.getByTestId("imap-email").focus();
+      await page.keyboard.press("ControlOrMeta+Comma");
+      await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    };
+    await page.getByTestId("imap-submit").click();
+    await expect.poll(() => asked).toBe(1);
+    await detour();
+    await page.keyboard.press("Escape");
+    const submit = page.getByTestId("imap-submit");
+    await expect(submit).toHaveAttribute("aria-busy", "true");
+    await page.getByTestId("imap-password").press("Enter");
+    // refused while the setup is away
+    await detour();
+    refuse(new Error("The server said no."));
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("add-account-error")).toContainText("The server said no.");
+    await expect(submit).not.toHaveAttribute("aria-busy", "true");
+    await expect(page.getByTestId("first-run-skip")).toBeEnabled();
+    expect(asked).toBe(1);
+  });
+
+  test("plan 498 (Codex's critique): connected while Settings is open, the setup is over when it closes, for good", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-free").click();
+    await addAccount(page);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const options = server.backend.options as { providers: typeof server.backend.options.providers };
+    options.providers = { ...options.providers, verifyImap: () => gate };
+    await page.getByTestId("imap-submit").click();
+    await page.getByTestId("imap-email").focus();
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    release();
+    await expect.poll(() => page.evaluate(() => localStorage.getItem("terno:first-run"))).toBe("done");
+    await page.keyboard.press("Escape");
+    await expect(step(page)).toHaveCount(0);
+    // the sidebar's Pro box waits for the setup to let go
+    await expect(page.getByTestId("pro-offer")).toBeVisible();
+  });
+
+  test("plan 498: in a 720 px-tall window the whole offer is in view, in both languages", async ({ app: page, server }) => {
+    await page.setViewportSize({ width: 1180, height: 720 });
+    for (const language of ["en", "es"]) {
+      await server.backend.server.invoke("settings.update", { language }, ctx);
+      await page.evaluate(() => localStorage.setItem("terno:first-run", "pro"));
+      await page.reload();
+      await expect(step(page)).toHaveAttribute("data-step", "pro");
+      for (const id of ["first-run-pro-whatMatters", "first-run-get-pro", "first-run-pro-terms", "first-run-pro-privacy", "first-run-pro-checkout", "first-run-pro-free", "first-run-free"]) await expect(page.getByTestId(id), `${language} ${id}`).toBeInViewport({ ratio: 1 });
+      // each still says what it does, to a screen reader
+      await expect(page.getByTestId("first-run-pro-people")).toHaveAccessibleDescription(/\S/);
+      await tabOn(page, true);
+    }
   });
 
   test("the Codex code review #5: another window's step and end reach this one", async ({ app: page }) => {

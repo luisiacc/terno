@@ -11,8 +11,9 @@ import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useApp } from "~/state/app";
-import { PREVIEW_STEPS, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
+import { getApp, useApp } from "~/state/app";
+import type { ConnectAttempt } from "~/lib/connect-attempt";
+import { confirmsPurchase, PREVIEW_STEPS, passOffer, SETUP_STEPS, moveSetup, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
 import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
@@ -72,12 +73,13 @@ export function FirstRun() {
   /** following the system, step 2 offers both modes' colors: the preview shows the one last picked in (the system's mode until then) */
   const [pickedMode, setPickedMode] = useState<ThemeMode | null>(null);
   const [draft, setDraft] = useState(() => kept.draft);
-  /** a connection in flight: Back, Skip and Esc wait for it */
-  const busy = useSetup((s) => s.busy);
+  /** the account's connection: while one is in flight, Back, Skip and Esc wait for it */
+  const attempt = useSetup((s) => s.attempt);
+  const busy = attempt.busy !== null;
   /** Help → Show Setup Again… on a local build: the steps to look at, nothing saved */
   const preview = useSetup((s) => s.preview);
   const wide = useWide();
-  const setBusy = (b: boolean) => useSetup.setState({ busy: b });
+  const setAttempt = (next: ConnectAttempt) => useSetup.setState({ attempt: next });
   /** plan 297: the Pro step's example in view (the first until another is picked; nothing moves by itself) */
   const [feature, setFeature] = useState<ProFeature>(PRO_FEATURES[0]);
   /** plan 306: the pictures setup's moves are scoped to (the Pro example's: beside the six, or under them when narrow) */
@@ -87,7 +89,8 @@ export function FirstRun() {
   /** plan 297: the offer's step is counted only where this build can sell Pro (the account isn't known yet) */
   const sells = useApp((s) => s.plan.offer.available && !s.demo && !(s.devAi && s.settings?.devAi));
   /** plan 298: Get Pro was pressed: after the account, the purchase is confirmed and Pro starts */
-  const buying = useApp((s) => s.plan.purchase?.claim === "pending" || s.plan.purchase?.claim === "paid");
+  const withoutPro = useSetup((s) => s.withoutPro);
+  const buying = useApp((s) => confirmsPurchase(s.plan, withoutPro));
   /** Pro started and Terno AI said yes to: the purchase's step is done (before the yes, it can be finished later) */
   const proOn = useApp((s) => s.plan.plan.tier === "pro" && s.plan.purchase?.aiConsent === true);
   const sample = useMemo(() => sampleMailbox(), []);
@@ -99,8 +102,10 @@ export function FirstRun() {
   }, [draft]);
 
   // plan 297 rev. 1: up until it ends, whatever the account's arrival does to "fresh"
+  // (plan 498, Codex's critique #1: mounted on a setup that ended while it was away, its account connected behind Settings,
+  // there's no dialog to close, so nothing would let go of it)
   useEffect(() => {
-    useSetup.setState({ open: true });
+    useSetup.setState({ open: useSetup.getState().place !== "done" });
   }, []);
 
   // a reload on the offer's step when the build no longer sells Pro: on to the account (a preview shows it anyway)
@@ -113,10 +118,14 @@ export function FirstRun() {
     if (moved.current) heading.current?.focus({ preventScroll: true });
   }, [step]);
 
-  // the palette in use is in view (a palette picked partway down the list; a style brings back its own, plan 138)
+  // the palette in use is in view (a palette picked partway down the list; a style brings back its own, plan 138): the one
+  // the preview shows (plan 498: not always Light's, the first in the list)
+  const shownMode = pickedMode ?? systemMode;
   useEffect(() => {
-    if (step === "look") document.querySelector("[data-testid=first-run-palettes] [aria-checked=true]")?.scrollIntoView({ block: "nearest" });
-  }, [step, settings?.theme, settings?.design]);
+    if (step !== "look") return;
+    const list = document.querySelector("[data-testid=first-run-palettes]");
+    (list?.querySelector(`[data-testid=first-run-palettes-${shownMode}] [aria-checked=true]`) ?? list?.querySelector("[aria-checked=true]"))?.scrollIntoView({ block: "nearest" });
+  }, [step, settings?.theme, settings?.design, shownMode]);
 
   // the confirmation stays counted once it's reached (Pro starting ends the purchase that put it there)
   const STEPS: readonly Step[] = preview ? PREVIEW_STEPS : SETUP_STEPS.filter((s) => (s !== "pro" || sells) && (s !== "confirm" || buying || step === "confirm"));
@@ -148,14 +157,25 @@ export function FirstRun() {
   const buy = async (interval: ProInterval, tier: string, revision: number | null, price: Price | null) => {
     // a late answer moves only the setup that asked (the Codex code review: never a preview begun since, or ended)
     const asked = useSetup.getState().preview;
+    passOffer(false);
     const error = await checkout(interval, tier, revision, price);
     const now = useSetup.getState();
     if (!error && now.preview === asked && now.place === "pro") pastOffer();
     return error;
   };
-  /** the account connected: a purchase begun here is confirmed next, else the setup is done */
+  /** plan 498: the offer passed over: a checkout left open in the browser isn't waited for */
+  const withoutIt = () => {
+    passOffer(true);
+    pastOffer();
+  };
+  /** Esc does what the step's own quiet button does (plan 498: on Pro, which has no Skip, it ended the setup for good) */
+  const leave = step === "pro" ? withoutIt : done;
+  /**
+   * the account connected: a purchase begun here is confirmed next, else the setup is done (read as the answer comes: the
+   * window that asked may have gone since)
+   */
   const accountDone = () => {
-    if (!buying) return done();
+    if (!confirmsPurchase(getApp().plan, useSetup.getState().withoutPro)) return done();
     moved.current = true;
     setForward(true);
     kept.draft = EMPTY_ACCOUNT_DRAFT;
@@ -167,10 +187,10 @@ export function FirstRun() {
   /** a style's specimen in the font it was given (plan 248: an installed family too) */
   const paint = (d: DesignDefinition) => fontPaint(withFont(d, settings.designFonts[d.id]));
   const following = settings.theme === "system";
-  const previewMode = step === "look" && following ? (pickedMode ?? systemMode) : systemMode;
+  const previewMode = step === "look" && following ? shownMode : systemMode;
   const theme = resolveTheme(settings, previewMode);
-  /** the modes whose colors step 2 offers: both while following the system, else the one chosen */
-  const modes: ThemeMode[] = following ? ["light", "dark"] : [settings.theme as ThemeMode];
+  /** the modes whose colors step 2 offers: both while following the system (the window's own first, plan 498), else the one chosen */
+  const modes: ThemeMode[] = !following ? [settings.theme as ThemeMode] : systemMode === "dark" ? ["dark", "light"] : ["light", "dark"];
   const pick = (patch: Partial<AppSettings>) => void updateAppearance(patch);
   const compact = settings.density === "compact";
 
@@ -301,7 +321,7 @@ export function FirstRun() {
     ),
     account: (
       <div className="grid gap-4">
-        <AddAccountForm draft={draft} onDraft={setDraft} onBusy={setBusy} onDone={accountDone} />
+        <AddAccountForm draft={draft} onDraft={setDraft} attempt={attempt} onAttempt={setAttempt} onDone={accountDone} />
         {OnboardingNudge && (
           <OnboardingNudge />
         )}
@@ -309,7 +329,7 @@ export function FirstRun() {
     ),
     pro: (
       <div className="flex min-h-full flex-col">
-        <ProChoices value={feature} onValueChange={showFeature} joined={wide} />
+        <ProChoices value={feature} onValueChange={showFeature} joined={wide} compact="short" />
         {/* the Codex code review #9: too narrow for the preview beside it, the example sits under the six (tall enough that
             the example, its notes under it since plan 297's Gemini round, still reads at about half size) */}
         {!wide && (
@@ -328,13 +348,15 @@ export function FirstRun() {
   } satisfies Record<Step, React.ReactNode>;
 
   return (
-    <Dialog open={open && place !== "done"} onOpenChange={(o) => !o && !busy && done()} onOpenChangeComplete={(o) => !o && useSetup.setState({ open: false })}>
+    // plan 498: a click outside never ends it (nothing said it would, and it doesn't come back)
+    <Dialog open={open && place !== "done"} disablePointerDismissal onOpenChange={(o) => !o && !busy && leave()} onOpenChangeComplete={(o) => !o && useSetup.setState({ open: false })}>
       <DialogContent
         showCloseButton={false}
         initialFocus={heading}
         data-testid="first-run"
         data-step={step}
-        className="h-[min(860px,92vh)] w-[min(1360px,96vw)] max-w-none grid-cols-[380px_minmax(0,1fr)] grid-rows-1 gap-0 overflow-hidden p-0 sm:max-w-none max-[761px]:grid-cols-1"
+        // plan 498: a window too short for the Pro step whole gives it more of itself (with its rows' names alone there)
+        className="h-[min(860px,92vh)] [@media(max-height:889px)]:h-[96vh] w-[min(1360px,96vw)] max-w-none grid-cols-[380px_minmax(0,1fr)] grid-rows-1 gap-0 overflow-hidden p-0 sm:max-w-none max-[761px]:grid-cols-1"
       >
         <div className="flex min-h-0 flex-col">
           <div className="flex shrink-0 items-center justify-between px-6 pt-6">
@@ -375,7 +397,7 @@ export function FirstRun() {
             {step === "pro" && (
               // quiet, still plainly there: the outline drew the eye to the way out, where Continue sat a step before
               // (Gemini's and Claude's review, 2026-12-07)
-              <Button variant="ghost" onClick={pastOffer} data-testid="first-run-free">
+              <Button variant="ghost" onClick={withoutIt} data-testid="first-run-free">
                 {t("firstRun.pro.continueFree")}
               </Button>
             )}

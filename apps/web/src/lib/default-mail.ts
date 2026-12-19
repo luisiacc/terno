@@ -3,6 +3,7 @@ import { create } from "zustand";
 import type { DefaultMailState } from "~/desktop";
 import { useList } from "~/state/list";
 import { getApp, useApp } from "~/state/app";
+import { setupShown, useSetup } from "./first-run";
 import { dismissSnack, snack, useSnack } from "./snack";
 
 /**
@@ -92,10 +93,13 @@ function markOffered(): void {
   }
 }
 
-/** the question can be seen: mail is showing with an account connected, nothing over it, the window visible */
+/**
+ * the question can be seen: mail is showing with an account connected, nothing over it (plan 498: nor the setup, whose
+ * last step comes after the account, nor the welcome after buying Pro in it), the window visible
+ */
 const canAsk = (): boolean => {
   const app = getApp();
-  return app.accounts.length > 0 && app.dialog === null && useList.getState().items.length > 0 && (typeof document === "undefined" || document.visibilityState === "visible");
+  return app.accounts.length > 0 && app.dialog === null && !setupShown() && !app.plan.purchase?.welcome && useList.getState().items.length > 0 && (typeof document === "undefined" || document.visibilityState === "visible");
 };
 
 /**
@@ -146,9 +150,9 @@ export function startDefaultMail(): () => void {
       timer = setTimeout(ask, OFFER_DELAY_MS);
     };
     // the first rows may already be there (boot waits for the first list), or come with a sync; an account connecting
-    // or a dialog closing changes the app, not the rows; a window coming back from hidden changes neither
+    // or a dialog closing changes the app, not the rows; the setup closing, its own state; a window coming back from hidden changes neither
     document.addEventListener("visibilitychange", check);
-    offs.push(useList.subscribe(check), useApp.subscribe(check), () => document.removeEventListener("visibilitychange", check));
+    offs.push(useList.subscribe(check), useApp.subscribe(check), useSetup.subscribe(check), () => document.removeEventListener("visibilitychange", check));
     check();
   });
   return stop;

@@ -33,10 +33,11 @@ const FEATURE_ICON = { whatMatters: Sun, people: Users, summary: SummaryDoc, rep
  * scrollbar between it and the preview, it is a plain rounded fill. The tint is all but the dialog's own colour in dark
  * palettes, so the chosen row also says so in its ink and its mark: the others' names are softer and their marks muted
  * until hovered. `compact` (plan 348's dialog, a smaller window on it): each row its mark and name only, the preview's
- * headline saying the rest. `motion`: the setup's 240 ms (the owner's setup exception, plan 306), or the app's own
+ * headline saying the rest; `"short"` (plan 498, the setup's): only in a window too short for the offer under whole rows,
+ * so the refund, the privacy line and what Free is stay in view. `motion`: the setup's 240 ms (the owner's setup exception, plan 306), or the app's own
  * (plan 348's dialog, within the 100 ms cap).
  */
-export function ProChoices({ value, onValueChange, joined, compact = false, motion = "setup" }: { value: ProFeature; onValueChange: (f: ProFeature) => void; joined: boolean; compact?: boolean; motion?: "setup" | "base" }) {
+export function ProChoices({ value, onValueChange, joined, compact = false, motion = "setup" }: { value: ProFeature; onValueChange: (f: ProFeature) => void; joined: boolean; compact?: boolean | "short"; motion?: "setup" | "base" }) {
   const group = useRef<HTMLDivElement>(null);
   const tab = useRef<HTMLSpanElement>(null);
   /** the row the tab is behind: only a choice slides it; the first placement, a resize or a join puts it there at once */
@@ -90,14 +91,14 @@ export function ProChoices({ value, onValueChange, joined, compact = false, moti
               aria-describedby={`first-run-pro-${f}-benefit`}
               data-feature={f}
               data-testid={`first-run-pro-${f}`}
-              className="grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground-soft hover:text-foreground data-checked:text-foreground"
+              className={cn("grid w-full grid-cols-[auto_minmax(0,1fr)] items-center gap-x-2.5 gap-y-0.5 px-3 py-1.5 text-foreground-soft hover:text-foreground data-checked:text-foreground", compact === "short" && "[@media(max-height:889px)]:py-1")}
             >
               <Mark aria-hidden className="size-[1.15em] text-sm text-muted-foreground transition-colors group-hover/radio:text-current group-data-checked/radio:text-current" />
               <span id={`first-run-pro-${f}-name`} className="text-sm font-medium" data-name>
                 {t(`firstRun.pro.${n}.label`)}
               </span>
               {/* compact, still its description: the preview that says it is hidden from assistive tech (Codex #4) */}
-              <span id={`first-run-pro-${f}-benefit`} className={cn("col-start-2 text-xs text-muted-foreground", compact && "sr-only")}>
+              <span id={`first-run-pro-${f}-benefit`} className={cn("col-start-2 text-xs text-muted-foreground", compact === true && "sr-only", compact === "short" && "[@media(max-height:889px)]:sr-only")}>
                 {t(`firstRun.pro.${n}.benefit`)}
               </span>
             </RadioRow>

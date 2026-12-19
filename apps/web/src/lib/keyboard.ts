@@ -12,12 +12,7 @@ import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
 import { chooseOpenThread, getApp, inArchiveList, markSelectionIntent, navigate, noteTravel, setApp } from "~/state/app";
-import { previewSetup, useSetup } from "~/lib/first-run";
-
-const setupShown = () => {
-  const setup = useSetup.getState();
-  return setup.open || setup.preview;
-};
+import { previewSetup, setupShown } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
 import { loadMore, useList } from "~/state/list";
 import { clearRapidSelection, loadThread, markRapidSelection, useThreads } from "~/state/threads";

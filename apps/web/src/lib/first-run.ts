@@ -1,10 +1,14 @@
+import type { PlanState } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { create } from "zustand";
 import { updateAppearance } from "~/lib/appearance";
+import { NO_ATTEMPT, type ConnectAttempt } from "~/lib/connect-attempt";
 import { getApp } from "~/state/app";
 
 /** Plan 98: where the setup is, kept so a reload resumes it (never lose position). */
 export const STEP_KEY = "terno:first-run";
+/** Plan 498: Continue without Pro, pressed after a checkout was opened: kept beside the step */
+export const WITHOUT_PRO_KEY = "terno:first-run-without-pro";
 
 /**
  * Plan 297: Pro's offer comes after the look and before the account, where this build can sell it (the owner, 2026-11-28:
@@ -15,14 +19,30 @@ export const SETUP_STEPS = ["layout", "look", "pro", "account", "confirm"] as co
 export type SetupStep = (typeof SETUP_STEPS)[number];
 export type SetupPlace = SetupStep | "done";
 
-/** The old single-step values map onto the steps they were. */
-function readPlace(): SetupPlace {
-  let v: string | null = null;
+function read(key: string): string | null {
   try {
-    v = localStorage.getItem(STEP_KEY);
+    return localStorage.getItem(key);
   } catch {
     // no storage: the setup runs, and a reload starts it over
+    return null;
   }
+}
+
+/** Written, or (null) taken away; with no storage, kept for this session only. */
+function write(key: string, value: string | null): void {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // this session only
+  }
+}
+
+const readWithoutPro = () => read(WITHOUT_PRO_KEY) === "1";
+
+/** The old single-step values map onto the steps they were. */
+function readPlace(): SetupPlace {
+  const v = read(STEP_KEY);
   return v === "done" || v === "look" || v === "account" || v === "pro" || v === "confirm" ? v : "layout";
 }
 
@@ -35,8 +55,13 @@ interface SetupState {
    * The sidebar's Pro box also waits for it.
    */
   open: boolean;
-  /** a connection in flight: it outlives the window it was started in (a detour to Settings remounts the setup) */
-  busy: boolean;
+  /**
+   * The account's connection, in flight or failed: it outlives the window it was started in (a detour to Settings remounts
+   * the setup, plan 498: which then shows it as it is, and starts no second one)
+   */
+  attempt: ConnectAttempt;
+  /** Plan 498: the offer was passed over, whatever checkout had been opened (`confirmsPurchase`) */
+  withoutPro: boolean;
   /**
    * A local build's look at the setup again (Help → Show Setup Again…): the appearance steps, then Pro's offer, with the
    * mailbox as it is. Nothing it does is saved as the setup's place, so the real one is untouched.
@@ -55,7 +80,29 @@ type PreviewedField = (typeof PREVIEWED)[number];
  * Settings) picks up where the last one left, the form's late answer included, and another window's step or end reaches
  * this one. Read once at start; never from storage on a render.
  */
-export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, busy: false, preview: false, restore: null }));
+export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, attempt: NO_ATTEMPT, withoutPro: readWithoutPro(), preview: false, restore: null }));
+
+/** The setup is over the window: the real one until it has closed, or its preview. */
+export const setupShown = (): boolean => {
+  const s = useSetup.getState();
+  return s.open || s.preview;
+};
+
+/**
+ * Plan 298: the setup ends by confirming a purchase begun in it. Plan 498: one paid, always; one whose checkout is only
+ * open, not after Continue without Pro (paid later all the same, Pro starts by itself, plan 344).
+ */
+export function confirmsPurchase(plan: Pick<PlanState, "purchase">, withoutPro: boolean): boolean {
+  const claim = plan.purchase?.claim;
+  return claim === "paid" || (claim === "pending" && !withoutPro);
+}
+
+/** The offer answered: passed over, or (Get Pro) taken up again. */
+export function passOffer(withoutPro: boolean): void {
+  if (useSetup.getState().preview) return;
+  write(WITHOUT_PRO_KEY, withoutPro ? "1" : null);
+  useSetup.setState({ withoutPro });
+}
 
 /** The steps a preview walks: no account step (the mailbox has its accounts), and Pro's offer whatever the build sells. */
 export const PREVIEW_STEPS: readonly SetupStep[] = ["layout", "look", "pro"];
@@ -81,16 +128,15 @@ export function moveSetup(place: SetupPlace): void {
     if (s.restore) void updateAppearance(s.restore);
     return;
   }
-  try {
-    localStorage.setItem(STEP_KEY, place);
-  } catch {
-    // kept for this session only
-  }
-  useSetup.setState({ place, ...(place === "done" ? { busy: false } : {}) });
+  write(STEP_KEY, place);
+  if (place === "done") write(WITHOUT_PRO_KEY, null);
+  useSetup.setState({ place, ...(place === "done" ? { attempt: NO_ATTEMPT, withoutPro: false } : {}) });
 }
 
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
-    if ((e.key === STEP_KEY || e.key === null) && !useSetup.getState().preview) useSetup.setState({ place: readPlace() });
+    if (useSetup.getState().preview) return;
+    if (e.key === STEP_KEY || e.key === null) useSetup.setState({ place: readPlace() });
+    if (e.key === WITHOUT_PRO_KEY || e.key === null) useSetup.setState({ withoutPro: readWithoutPro() });
   });
 }

@@ -4,7 +4,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it } from "vitest";
 import { RpcError } from "@terno/core/rpc";
-import { accountStatus, accountTroubled, attemptError, inboxArriving, localized, retryIn, serviceLabel } from "./account-status";
+import { accountStatus, accountTroubled, attemptError, firstMail, inboxArriving, localized, retryIn, serviceLabel } from "./account-status";
 
 setLocale("en", en);
 
@@ -67,5 +67,29 @@ describe("inboxArriving", () => {
     expect(inboxArriving([account({ lastSyncAt: 1 }), hidden], null)).toBe(false);
     expect(inboxArriving([hidden], 2)).toBe(true);
     expect(inboxArriving([hidden], 1)).toBe(false);
+  });
+});
+
+describe("plan 498: firstMail", () => {
+  const here = account({ lastSyncAt: 1 });
+  const coming = account({ status: "syncing", lastSyncAt: null });
+  const offline = account({ status: "offline", lastSyncAt: null, connection: { state: "offline", retryAt: NOW } });
+  it("mail still on its way, from the moment an account connects until its first download ends", () => {
+    expect(firstMail([account({ lastSyncAt: null })])).toBe("arriving");
+    expect(firstMail([coming])).toBe("arriving");
+    expect(firstMail([here, coming])).toBe("arriving");
+    expect(firstMail([offline, coming])).toBe("arriving");
+    expect(firstMail([here])).toBeNull();
+    // a later sync isn't a first one
+    expect(firstMail([account({ status: "syncing", lastSyncAt: 1 })])).toBeNull();
+  });
+  it("stuck only when nothing has ever come and nothing is coming: no connection, a sign-in, an error", () => {
+    for (const a of [offline, account({ lastSyncAt: null, authRequired: true }), account({ lastSyncAt: null, status: "error" })]) {
+      expect(firstMail([a])).toBe("stuck");
+      expect(firstMail([a, here])).toBeNull();
+    }
+  });
+  it("no accounts in view (all kept out of the Inbox): nothing to wait for", () => {
+    expect(firstMail([])).toBeNull();
   });
 });

@@ -17,11 +17,12 @@ vi.mock("~/web/google", () => ({ preloadGoogle: async () => {}, connectGmailWeb:
 vi.mock("~/lib/web-parts", () => ({ DesktopOnly: ({ feature }: { feature: string }) => <div data-testid={`desktop-only-${feature}`} /> }));
 
 const { AddAccountForm, EMPTY_ACCOUNT_DRAFT } = await import("./add-account-dialog");
+const { NO_ATTEMPT } = await import("~/lib/connect-attempt");
 const { setApp } = await import("~/state/app");
 
 function Form({ way = "choose" }: { way?: "choose" | "imap" }) {
   const [draft, setDraft] = useState({ ...EMPTY_ACCOUNT_DRAFT, way, form: { ...EMPTY_ACCOUNT_DRAFT.form, email: "ana@outlook.com" } });
-  return <AddAccountForm draft={draft} onDraft={setDraft} onDone={() => {}} />;
+  return <AddAccountForm draft={draft} onDraft={setDraft} attempt={NO_ATTEMPT} onAttempt={() => {}} onDone={() => {}} />;
 }
 
 async function draw(node: React.ReactNode, check: (host: HTMLElement) => void) {

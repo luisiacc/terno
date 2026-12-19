@@ -8,15 +8,18 @@ import { SocialButton } from "@terno/ui/components/social-button";
 import { ArrowLeft, Mail } from "@terno/ui/icons";
 import { unhandled, type SignInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
-import { imapImplicitTls, microsoftDomain, serversFor, smtpImplicitTls } from "@terno/mail/mail-servers";
+import { addRequest, adviceFor, EMPTY_IMAP_FORM, withEmail, withServer, type ImapForm, type ServerField } from "@terno/mail/imap-form";
+import { microsoftDomain, serversFor } from "@terno/mail/mail-servers";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@terno/ui/lib/utils";
+import { NO_ATTEMPT, type ConnectAttempt, type ConnectPlace } from "~/lib/connect-attempt";
 import { hideFocusRing } from "~/lib/focus-ring";
+import { openLink } from "~/lib/open-link";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { setApp, useApp } from "~/state/app";
 import { DesktopOnly } from "~/lib/web-parts";
-import { attemptError, type Attempt } from "~/lib/sign-in";
+import { attemptError } from "~/lib/sign-in";
 import { windowChoices, windowLabel } from "~/lib/settings-values";
 
 const WEB = import.meta.env.VITE_TARGET === "web";
@@ -46,14 +49,16 @@ export interface AccountDraft {
   picked: number | null;
   /** plan 276: the ways in, or the IMAP form (the first run comes back to the step it left) */
   way: "choose" | "imap";
-  form: { email: string; name: string; password: string; imapHost: string; imapPort: number; smtpHost: string; smtpPort: number; user: string };
+  /** plan 498: the phone's form as data: the servers typed by hand stay when the address changes */
+  form: ImapForm;
 }
 
-export const EMPTY_ACCOUNT_DRAFT: AccountDraft = { picked: null, way: "choose", form: { email: "", name: "", password: "", imapHost: "", imapPort: 993, smtpHost: "", smtpPort: 465, user: "" } };
+export const EMPTY_ACCOUNT_DRAFT: AccountDraft = { picked: null, way: "choose", form: EMPTY_IMAP_FORM };
 
 export function AddAccountDialog() {
   const open = useApp((s) => s.dialog === "addAccount");
   const [draft, setDraft] = useState(EMPTY_ACCOUNT_DRAFT);
+  const [attempt, setAttempt] = useState(NO_ATTEMPT);
   // a sign-in finishing after this dialog went (closed while the browser's page was open, another Add account opened
   // since) closes nothing (Codex review of plan 259 stage 3 #1)
   const alive = useRef(true);
@@ -70,7 +75,7 @@ export function AddAccountDialog() {
           <DialogTitle>{t("account.addTitle")}</DialogTitle>
           <DialogDescription>{t("account.addDescription")}</DialogDescription>
         </DialogHeader>
-        <AddAccountForm draft={draft} onDraft={setDraft} onDone={() => alive.current && setApp({ dialog: null })} />
+        <AddAccountForm draft={draft} onDraft={setDraft} attempt={attempt} onAttempt={setAttempt} onDone={() => alive.current && setApp({ dialog: null })} />
       </DialogContent>
     </Dialog>
   );
@@ -81,42 +86,35 @@ interface FormProps {
   onDraft: (update: (d: AccountDraft) => AccountDraft) => void;
   /** connected: the host closes, or (gone meanwhile) keeps its books: the first run is finished all the same */
   onDone: () => void;
-  /** a connection is in flight (the setup holds Back and Skip meanwhile) */
-  onBusy?: (busy: boolean) => void;
+  /** the connection in flight, or how the last one failed: the host's too (the setup holds Back and Skip meanwhile) */
+  attempt: ConnectAttempt;
+  onAttempt: (attempt: ConnectAttempt) => void;
 }
 
 /**
  * The sync window, then the ways in (Google, Microsoft, Other mail account), or the IMAP form once Other mail account is
  * chosen (plan 276): the add-account dialog's body, and the first-run setup's last step (plan 98).
  */
-export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
+export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: FormProps) {
   const imapHere = useApp((s) => s.host?.capabilities.imap ?? true);
   const generalWindow = useApp((s) => s.settings?.syncWindowDays ?? 180);
   const syncWindowDays = draft.picked ?? generalWindow;
   const form = draft.form;
   const way = draft.way;
-  // one connection at a time, whichever way; its progress and failure show where it was started (Microsoft also from the
-  // IMAP form's hint, Codex review of plan 259 stage 3 #3)
-  const [busy, setBusyState] = useState<SignInMethod | null>(null);
-  const [from, setFrom] = useState<"buttons" | "hint">("buttons");
-  /** the Outlook.com domain whose hint started a Microsoft sign-in: the hint stays until it settles (plan 276) */
-  const [hintFor, setHintFor] = useState<string | null>(null);
-  const [error, setError] = useState<{ method: SignInMethod; text: NonNullable<Attempt["error"]> } | null>(null);
+  const { busy, from, error } = attempt;
   /** moved between the steps since mounting: only then does a step come in moving, and take focus (plan 276) */
   const [moved, setMoved] = useState(false);
   const hintId = useId();
+  const passwordHelpId = useId();
   const emailField = useRef<HTMLInputElement>(null);
   const imapButton = useRef<HTMLButtonElement>(null);
   const hintButton = useRef<HTMLButtonElement>(null);
-  const set = (patch: Partial<AccountDraft["form"]>) => onDraft((d) => ({ ...d, form: { ...d.form, ...patch } }));
+  const edit = (change: (form: ImapForm) => ImapForm) => onDraft((d) => ({ ...d, form: change(d.form) }));
+  const server = (field: ServerField, text: string) => edit((f) => withServer(f, field, text));
   const setPicked = (picked: number) => onDraft((d) => ({ ...d, picked }));
-  const setBusy = (b: SignInMethod | null) => {
-    setBusyState(b);
-    onBusy?.(b !== null);
-  };
   const go = (next: AccountDraft["way"]) => {
     setMoved(true);
-    setError(null);
+    onAttempt(NO_ATTEMPT);
     onDraft((d) => ({ ...d, way: next }));
   };
 
@@ -129,12 +127,6 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
       imapButton.current?.focus();
     }
   }, [way, moved]);
-
-  const onEmail = (email: string) => {
-    // plan 387: the shared list (Outlook.com's addresses get the Microsoft hint instead, below)
-    const servers = serversFor(email)?.servers;
-    set({ email, user: email, imapHost: servers?.imap.host ?? "", imapPort: servers?.imap.port ?? 993, smtpHost: servers?.smtp.host ?? "", smtpPort: servers?.smtp.port ?? 465 });
-  };
 
   // the web signs in with Google's popup, which needs the click's activation: have the script ready before it
   useEffect(() => {
@@ -149,48 +141,30 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
     }
   };
 
-  // plan 259: an Outlook.com address typed here connects with Microsoft (where this build has it)
-  const outlook = BROWSER_METHODS.includes("microsoft") ? microsoftDomain(form.email) : null;
+  // plans 259, 498: an address that signs in instead, where this build can: Outlook.com with Microsoft, Gmail with Google
+  const adviceNow = (email: string) => adviceFor(serversFor(email), BROWSER_METHODS);
+  const advice = adviceNow(form.email);
 
-  const connectWith = async (method: BrowserMethod, place: "buttons" | "hint" = "buttons") => {
-    setBusy(method);
-    setFrom(place);
-    setHintFor(place === "hint" ? outlook : null);
-    setError(null);
+  /** one connection at a time, whichever way: how it ends is the host's, whatever became of this form meanwhile */
+  const run = async (started: ConnectAttempt & { busy: SignInMethod }, work: () => Promise<string>) => {
+    onAttempt(started);
+    let failed: ConnectAttempt["error"] = null;
     try {
-      const a = await connect(method);
-      snack.success(t("account.connected", { email: a.email }));
+      snack.success(await work());
       onDone();
     } catch (error) {
-      setError({ method, text: attemptError(error)! });
-    } finally {
-      // the hint goes once it settles if the address was edited away meanwhile: focus on its button goes back to Email
-      if (place === "hint" && document.activeElement === hintButton.current && !microsoftDomain(emailField.current?.value ?? "")) emailField.current?.focus();
-      setBusy(null);
-      setHintFor(null);
+      failed = { method: started.busy, text: attemptError(error) };
     }
+    // the hint goes once it settles if the address was edited away meanwhile: focus on its button goes back to Email
+    if (started.from === "hint" && hintButton.current && document.activeElement === hintButton.current && adviceNow(emailField.current?.value ?? "")?.kind !== "signIn") emailField.current?.focus();
+    onAttempt({ ...NO_ATTEMPT, from: started.from, error: failed });
   };
 
-  const addImap = async () => {
-    setBusy("password");
-    setError(null);
-    try {
-      const a = await client.call("accounts.addImap", {
-        email: form.email.trim(),
-        displayName: form.name.trim() || form.email.trim(),
-        password: form.password,
-        imap: { host: form.imapHost.trim(), port: form.imapPort, secure: imapImplicitTls(form.imapPort), user: form.user.trim() },
-        smtp: { host: form.smtpHost.trim(), port: form.smtpPort, secure: smtpImplicitTls(form.smtpPort), user: form.user.trim() },
-        syncWindowDays,
-      });
-      snack.success(t("account.connectedSyncing", { email: a.email }));
-      onDone();
-    } catch (error) {
-      setError({ method: "password", text: attemptError(error)! });
-    } finally {
-      setBusy(null);
-    }
-  };
+  const connectWith = (method: BrowserMethod, from: ConnectPlace = "buttons", domain: string | null = null) =>
+    run({ busy: method, from, domain, error: null }, async () => t("account.connected", { email: (await connect(method)).email }));
+
+  const addImap = () =>
+    run({ ...NO_ATTEMPT, busy: "password" }, async () => t("account.connectedSyncing", { email: (await client.call("accounts.addImap", { ...addRequest(form), syncWindowDays })).email }));
 
   const failure = error && (
     <div role="alert" className="text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="add-account-error">
@@ -202,7 +176,10 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
   // where the host can't do IMAP (the web without it), the Mac download says where it can
   const imapShown = imapHere || !DesktopOnly;
   // a sign-in the hint started keeps the hint (and its spinner) even if the address was edited away meanwhile
-  const hint = (busy === "microsoft" && from === "hint" && hintFor) || outlook;
+  const suits = advice?.kind === "signIn" ? advice : null;
+  const hint = busy !== null && busy !== "password" && from === "hint" && attempt.domain !== null ? { method: busy, domain: attempt.domain } : suits;
+  // said beside a hint too: someone with a Gmail address may still want IMAP (plan 498, Codex's critique #6)
+  const appPassword = serversFor(form.email)?.appPassword ?? null;
 
   const choose = (
     <>
@@ -242,38 +219,47 @@ export function AddAccountForm({ draft, onDraft, onDone, onBusy }: FormProps) {
         <div className="grid grid-cols-2 gap-3">
           <div className="col-span-2 space-y-1">
             <Label htmlFor="acc-email">{t("account.email")}</Label>
-            <Input ref={emailField} id="acc-email" data-testid="imap-email" type="email" required value={form.email} onChange={(e) => onEmail(e.target.value)} placeholder={t("account.email.placeholder")} aria-describedby={hint ? hintId : undefined} />
+            <Input ref={emailField} id="acc-email" data-testid="imap-email" type="email" required value={form.email} onChange={(e) => edit((f) => withEmail(f, e.target.value))} placeholder={t("account.email.placeholder")} aria-describedby={hint ? hintId : undefined} />
             {hint && (
-              <p id={hintId} className="text-xs leading-relaxed text-muted-foreground" data-testid="imap-microsoft-hint">
-                {t("account.imapMicrosoft", { domain: hint })}{" "}
-                <Button ref={hintButton} variant="link" className="text-xs" focusableWhenDisabled disabled={busy !== null} loading={busy === "microsoft" && from === "hint"} onClick={() => void connectWith("microsoft", "hint")} data-testid="imap-microsoft-connect">
-                  {t("account.continueMicrosoft")}
+              <p id={hintId} className="text-xs leading-relaxed text-muted-foreground" data-testid={`imap-${hint.method}-hint`}>
+                {t(hint.method === "google" ? "account.imapGoogle" : "account.imapMicrosoft", { domain: hint.domain })}{" "}
+                <Button ref={hintButton} variant="link" className="text-xs" focusableWhenDisabled disabled={busy !== null} loading={busy === hint.method && from === "hint"} onClick={() => void connectWith(hint.method, "hint", hint.domain)} data-testid={`imap-${hint.method}-connect`}>
+                  {browserButton(hint.method).label}
                 </Button>
               </p>
             )}
-            {/* under the address even once it's edited away from Outlook.com (Codex review round 2 #2) */}
-            {error?.method === "microsoft" && from === "hint" && failure}
+            {/* under the address even once it's edited away from that domain (Codex review round 2 #2) */}
+            {error && from === "hint" && failure}
           </div>
           <div className="space-y-1">
             <Label htmlFor="acc-name">{t("account.yourName")}</Label>
-            <Input id="acc-name" value={form.name} onChange={(e) => set({ name: e.target.value })} />
+            <Input id="acc-name" value={form.name} onChange={(e) => edit((f) => ({ ...f, name: e.target.value }))} />
           </div>
           <div className="space-y-1">
             <Label htmlFor="acc-pass">{t("account.appPassword")}</Label>
-            <Input id="acc-pass" data-testid="imap-password" type="password" required value={form.password} onChange={(e) => set({ password: e.target.value })} />
+            <Input id="acc-pass" data-testid="imap-password" type="password" required value={form.password} onChange={(e) => edit((f) => ({ ...f, password: e.target.value }))} aria-describedby={appPassword ? passwordHelpId : undefined} />
           </div>
+          {/* plan 498: what it is and where it's made, for a provider known to ask for one; across both fields, to read on a line or two */}
+          {appPassword && (
+            <p id={passwordHelpId} className="col-span-2 -mt-1.5 text-xs leading-relaxed text-muted-foreground" data-testid="imap-app-password-help">
+              {t("account.appPasswordHelp", { provider: appPassword.provider })}{" "}
+              <Button variant="link" className="text-xs" onClick={() => openLink(appPassword.url)} data-testid="imap-app-password-make">
+                {t("account.makeAppPassword")}
+              </Button>
+            </p>
+          )}
           <div className="col-span-2 space-y-1">
             <Label htmlFor="acc-imap">{t("account.imapServer")}</Label>
             <div className="flex gap-1.5">
-              <Input id="acc-imap" data-testid="imap-host" required value={form.imapHost} onChange={(e) => set({ imapHost: e.target.value })} />
-              <NumberField aria-label={t("account.imapPort")} {...PORT} value={form.imapPort} onValueChange={(port) => set({ imapPort: port ?? 0 })} />
+              <Input id="acc-imap" data-testid="imap-host" required value={form.servers.imap.host} onChange={(e) => server("imapHost", e.target.value)} />
+              <NumberField aria-label={t("account.imapPort")} {...PORT} value={form.servers.imap.port} onValueChange={(port) => port !== form.servers.imap.port && server("imapPort", String(port ?? 0))} />
             </div>
           </div>
           <div className="col-span-2 space-y-1">
             <Label htmlFor="acc-smtp">{t("account.smtpServer")}</Label>
             <div className="flex gap-1.5">
-              <Input id="acc-smtp" data-testid="smtp-host" required value={form.smtpHost} onChange={(e) => set({ smtpHost: e.target.value })} />
-              <NumberField aria-label={t("account.smtpPort")} {...PORT} value={form.smtpPort} onValueChange={(port) => set({ smtpPort: port ?? 0 })} />
+              <Input id="acc-smtp" data-testid="smtp-host" required value={form.servers.smtp.host} onChange={(e) => server("smtpHost", e.target.value)} />
+              <NumberField aria-label={t("account.smtpPort")} {...PORT} value={form.servers.smtp.port} onValueChange={(port) => port !== form.servers.smtp.port && server("smtpPort", String(port ?? 0))} />
             </div>
           </div>
         </div>

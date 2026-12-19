@@ -6,6 +6,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 vi.mock("~/rpc/connection", () => ({ client: { call: async () => ({}), on: () => () => {}, connectionVersion: 1 } }));
 
 const { applyPlan } = await import("./pro-account");
+const { useSetup } = await import("./first-run");
 const { useSnack } = await import("./snack");
 
 const purchase = (claim: "none" | "pending" | "paid") => ({ claim, account: null, signInAgain: false, aiConsent: false });
@@ -17,6 +18,17 @@ describe("the paid note", () => {
     applyPlan({ plan: { tier: "free" }, offer, purchase: purchase("paid") });
     expect(useSnack.getState().current?.id).toBe("pro-paid");
     applyPlan({ plan: { tier: "pro", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" }, offer, purchase: purchase("none") });
+    expect(useSnack.getState().current).toBeNull();
+  });
+
+  it("plan 498: paid while the setup is up, which says it itself; left without an account, the note does", () => {
+    useSetup.setState({ open: true });
+    applyPlan({ plan: { tier: "free" }, offer, purchase: purchase("pending") });
+    applyPlan({ plan: { tier: "free" }, offer, purchase: purchase("paid") });
+    expect(useSnack.getState().current).toBeNull();
+    useSetup.setState({ open: false });
+    expect(useSnack.getState().current?.id).toBe("pro-paid");
+    applyPlan({ plan: { tier: "free" }, offer, purchase: purchase("none") });
     expect(useSnack.getState().current).toBeNull();
   });
 });

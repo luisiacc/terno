@@ -36,6 +36,7 @@ const { default: SignInPanel } = await import("./sign-in-panel");
 const { AccountRemoveDialog, MICROSOFT_APPS } = await import("./account-remove-dialog");
 const { AccountsTab, serviceLabel } = await import("./settings/accounts-tab");
 const { OwnerCard } = await import("./settings/owner-card");
+const { NO_ATTEMPT } = await import("~/lib/connect-attempt");
 const { resetSignIn } = await import("~/lib/sign-in");
 const { getApp, setApp, useApp } = await import("~/state/app");
 
@@ -70,7 +71,8 @@ const settle = (value?: unknown, error?: Error) => act(async () => { calls.at(-1
 
 function Form({ onDone = () => {}, picked = null, way = "choose" }: { onDone?: () => void; picked?: number | null; way?: "choose" | "imap" }) {
   const [draft, setDraft] = useState({ ...EMPTY_ACCOUNT_DRAFT, picked, way });
-  return <AddAccountForm draft={draft} onDraft={setDraft} onDone={onDone} />;
+  const [attempt, setAttempt] = useState(NO_ATTEMPT);
+  return <AddAccountForm draft={draft} onDraft={setDraft} attempt={attempt} onAttempt={setAttempt} onDone={onDone} />;
 }
 
 async function type(input: HTMLInputElement, value: string) {
@@ -191,6 +193,42 @@ describe("Add account (plan 259)", () => {
     expect(q("imap-microsoft-hint")).toBeNull();
     expect(document.activeElement).toBe(email);
     expect(email.parentElement!.querySelector("[data-testid=add-account-error]")!.textContent).toBe("Microsoft access was denied.");
+  });
+
+  it("plan 498: servers typed by hand stay when the address is corrected; the untouched ones follow it", async () => {
+    await render(<Form way="imap" />);
+    const email = q<HTMLInputElement>("imap-email")!, imap = q<HTMLInputElement>("imap-host")!, smtp = q<HTMLInputElement>("smtp-host")!;
+    await type(email, "ana@exmaple.com");
+    await type(imap, "mail.custom.example");
+    await type(email, "ana@example.com");
+    expect([imap.value, smtp.value]).toEqual(["mail.custom.example", "smtp.example.com"]);
+    await type(q<HTMLInputElement>("imap-password")!, "secret");
+    await act(async () => q("imap-submit")!.closest("form")!.requestSubmit());
+    // the address is the user name, as before; its window goes with it
+    expect(calls.at(-1)).toMatchObject({ method: "accounts.addImap", params: { email: "ana@example.com", displayName: "ana@example.com", imap: { host: "mail.custom.example", port: 993, secure: true, user: "ana@example.com" }, smtp: { host: "smtp.example.com", port: 465, secure: true, user: "ana@example.com" }, syncWindowDays: 180 } });
+  });
+
+  it("plan 498: an app password is explained where the provider asks for one, with where to make it; Gmail is pointed to Google too", async () => {
+    await render(<Form way="imap" />);
+    const email = q<HTMLInputElement>("imap-email")!, password = q<HTMLInputElement>("imap-password")!;
+    expect(q("imap-app-password-help")).toBeNull();
+    await type(email, "ana@icloud.com");
+    expect(q("imap-app-password-help")!.textContent).toBe("Apple asks other apps for an app password, not your account password. Make one");
+    expect(password.getAttribute("aria-describedby")).toBe(q("imap-app-password-help")!.id);
+    expect(opened).toEqual([]);
+    await act(async () => q("imap-app-password-make")!.click());
+    expect(opened).toEqual(["https://support.apple.com/102654"]);
+    expect(calls).toEqual([]);
+    await type(email, "ana@gmail.com");
+    expect(q("imap-google-hint")!.textContent).toBe("gmail.com connects with Google, no app password needed. Continue with Google");
+    expect(q("imap-app-password-help")!.textContent).toContain("Google asks other apps");
+    await act(async () => q("imap-google-connect")!.click());
+    expect(calls.map((c) => c.method)).toEqual(["accounts.connectGmail"]);
+    expect(q("imap-google-connect")!.getAttribute("aria-busy")).toBe("true");
+    await settle(undefined, new RpcError("BAD_REQUEST", "Google access was denied."));
+    expect(q("imap-google-hint")!.nextElementSibling!.textContent).toBe("Google access was denied.");
+    await type(email, "ana@example.com");
+    expect(q("imap-app-password-help")).toBeNull();
   });
 
   it("plan 276: the IMAP form is a step after Other mail account; Choose another way goes back with what was typed", async () => {

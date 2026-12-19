@@ -65,6 +65,20 @@ export function firstSyncing(a: Account): boolean {
 export const inboxArriving = (accounts: readonly Account[], accountId: number | null): boolean =>
   accounts.some((a) => (accountId === null ? inAllInbox(a) : a.id === accountId) && firstSyncing(a));
 
+/**
+ * Plan 498: what an empty mailbox over these accounts still waits for, so it never says "all caught up" for mail that
+ * hasn't come: `arriving`, one hasn't finished its first download and nothing stops it (just connected, or downloading);
+ * `stuck`, none ever finished one and each is offline, refused or failed. Null once there's mail it could have shown.
+ */
+export function firstMail(accounts: readonly Account[]): "arriving" | "stuck" | null {
+  const waiting = accounts.filter((a) => a.syncState.lastSyncAt === null);
+  if (waiting.some((a) => !stopped(a))) return "arriving";
+  return waiting.length > 0 && waiting.length === accounts.length ? "stuck" : null;
+}
+
+/** it won't download until something changes: no connection, a sign-in to give, or an error */
+const stopped = (a: Account): boolean => needsSignIn(a) || a.syncState.connection != null || a.syncState.status === "offline" || a.syncState.status === "error";
+
 /** What a sign-in or connection attempt's failure says: `detail` is the server's own words (a refused password) */
 export interface AttemptError {
   message: string;

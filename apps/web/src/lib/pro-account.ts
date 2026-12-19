@@ -37,14 +37,23 @@ async function run<T>(work: () => Promise<T>, apply: (value: T) => void = () => 
 export function applyPlan(plan: PlanState): void {
   const before = getApp().plan;
   setApp({ plan });
-  const waiting = plan.purchase?.claim === "paid" && before.purchase?.claim !== "paid" && plan.plan.tier === "free" && !getApp().owner;
   // the purchase started (or gone): its note doesn't stay to ask for what's done
   if (plan.purchase?.claim !== "paid" || plan.plan.tier === "pro") withdrawSnack("pro-paid");
   // the setup and My Account say it themselves; elsewhere a quiet note leads to adding an account
-  if (waiting && !useSetup.getState().open) {
-    snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => setApp({ dialog: "addAccount" }) } });
-  }
+  if (before.purchase?.claim !== "paid" && !useSetup.getState().open) announcePaid();
 }
+
+/** Pro is paid for, with no email account yet to start it for: said, leading to adding one */
+function announcePaid(): void {
+  const { plan, owner } = getApp();
+  if (plan.purchase?.claim !== "paid" || plan.plan.tier !== "free" || owner) return;
+  snack(t("pro.paid.title"), { id: "pro-paid", duration: 10_000, background: true, action: { label: t("pro.paid.confirm"), onClick: () => setApp({ dialog: "addAccount" }) } });
+}
+
+// plan 498 (Codex's critique #3): paid while the setup was up, then Skip setup: its own words went with it
+useSetup.subscribe((s, before) => {
+  if (before.open && !s.open) announcePaid();
+});
 
 /** Is it paid yet? Asked of Terno's server only while a purchase is waiting (the backend says nothing otherwise). */
 export function checkPurchase(): Promise<string | null> {

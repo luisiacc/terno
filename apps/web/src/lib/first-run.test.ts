@@ -6,14 +6,15 @@ const updateAppearance = vi.fn(async () => null);
 vi.mock("~/lib/appearance", () => ({ updateAppearance }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {} } }));
 
-const { moveSetup, previewSetup, STEP_KEY, useSetup } = await import("./first-run");
+const { confirmsPurchase, moveSetup, passOffer, previewSetup, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
+const { NO_ATTEMPT } = await import("./connect-attempt");
 const { setApp } = await import("~/state/app");
 
 const LOOK = { layout: "split", previewLines: 2, design: "lumen", theme: "system", lightTheme: "github-light", darkTheme: "github-dark" };
 
 beforeEach(() => {
   localStorage.setItem(STEP_KEY, "done");
-  useSetup.setState({ place: "done", open: false, busy: false, preview: false, restore: null });
+  useSetup.setState({ place: "done", open: false, attempt: NO_ATTEMPT, withoutPro: false, preview: false, restore: null });
   setApp({ settings: { ...LOOK, density: "comfortable" } as never });
   updateAppearance.mockClear();
 });
@@ -56,5 +57,33 @@ describe("the setup's preview", () => {
     localStorage.setItem(STEP_KEY, "account");
     window.dispatchEvent(new StorageEvent("storage", { key: STEP_KEY }));
     expect(useSetup.getState().place).toBe("layout");
+  });
+});
+
+describe("plan 498: whether the setup ends by confirming a purchase", () => {
+  const plan = (claim?: "none" | "pending" | "paid") => ({ purchase: claim && { claim } }) as never;
+  it("a paid one always; an open checkout, unless the offer was passed over after it", () => {
+    expect([confirmsPurchase(plan("paid"), false), confirmsPurchase(plan("paid"), true)]).toEqual([true, true]);
+    expect([confirmsPurchase(plan("pending"), false), confirmsPurchase(plan("pending"), true)]).toEqual([true, false]);
+    expect([confirmsPurchase(plan("none"), false), confirmsPurchase(plan(), false)]).toEqual([false, false]);
+  });
+
+  it("the answer is kept beside the step, reaches the other windows, and goes with the setup", () => {
+    useSetup.setState({ place: "pro" });
+    passOffer(true);
+    expect([useSetup.getState().withoutPro, localStorage.getItem(WITHOUT_PRO_KEY)]).toEqual([true, "1"]);
+    // Get Pro in another window
+    localStorage.removeItem(WITHOUT_PRO_KEY);
+    window.dispatchEvent(new StorageEvent("storage", { key: WITHOUT_PRO_KEY }));
+    expect(useSetup.getState().withoutPro).toBe(false);
+    passOffer(true);
+    moveSetup("done");
+    expect([useSetup.getState().withoutPro, localStorage.getItem(WITHOUT_PRO_KEY)]).toEqual([false, null]);
+  });
+
+  it("a preview's answer is nobody's", () => {
+    previewSetup();
+    passOffer(true);
+    expect([useSetup.getState().withoutPro, localStorage.getItem(WITHOUT_PRO_KEY)]).toEqual([false, null]);
   });
 });

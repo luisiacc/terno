@@ -54,6 +54,8 @@ describe("Pro's setup step: the six examples", () => {
       expect(text).not.toMatch(/\{[a-z]+\}/);
       // the recipient in the language shown, not the one at import (the Codex code review #14: "Para: you")
       if (locale === "es") expect(text).not.toMatch(/:\s*you\b/);
+      // plan 498: the labels People's note names are ones its rows show ("Waiting on you" was on none of them)
+      if (feature === "people") for (const label of catalog["firstRun.pro.2.note2.body"].split(":")[0]!.split(", ")) expect(text).toContain(label);
       expect(call).not.toHaveBeenCalled();
       act(() => root.unmount());
       host.remove();

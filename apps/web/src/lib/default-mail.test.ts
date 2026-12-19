@@ -21,7 +21,8 @@ vi.mock("~/state/list", async () => {
 const { startDefaultMail, makeDefaultMail, useDefaultMail, OFFERED_KEY, OFFER_DELAY_MS, OFFER_ID } = await import("./default-mail");
 const { useSnack } = await import("./snack");
 const { useList } = await import("~/state/list");
-const { setApp } = await import("~/state/app");
+const { getApp, setApp } = await import("~/state/app");
+const { useSetup } = await import("./first-run");
 const { t } = await import("@terno/i18n");
 
 const OTHER: DefaultMailState = { can: true, isDefault: false, current: "Mail" };
@@ -76,6 +77,23 @@ it("rows already there at boot count; a dialog opening in the pause makes it wai
   vi.advanceTimersByTime(OFFER_DELAY_MS);
   expect(offers()).toEqual([]);
   setApp({ dialog: null });
+  vi.advanceTimersByTime(OFFER_DELAY_MS);
+  expect(offers()).toHaveLength(1);
+});
+
+it("plan 498: never behind the setup (its last step comes after the account), nor Pro's welcome; asked once they're gone", async () => {
+  useList.setState({ items: [{ id: 1 }] as never });
+  useSetup.setState({ open: true });
+  startDefaultMail();
+  await settle();
+  vi.advanceTimersByTime(OFFER_DELAY_MS * 3);
+  expect(offers()).toEqual([]);
+  const { plan } = getApp();
+  setApp({ plan: { ...plan, purchase: { claim: "none", welcome: 1 } } as never });
+  useSetup.setState({ open: false });
+  vi.advanceTimersByTime(OFFER_DELAY_MS * 3);
+  expect(offers()).toEqual([]);
+  setApp({ plan });
   vi.advanceTimersByTime(OFFER_DELAY_MS);
   expect(offers()).toHaveLength(1);
 });
