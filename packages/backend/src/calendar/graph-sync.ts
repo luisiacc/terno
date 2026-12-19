@@ -377,9 +377,9 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
     accountKind: "outlook",
     // Microsoft's refresh names its scopes: once the calendar is granted, every refresh asks for it beside mail's
     refreshScopes: MICROSOFT_CALENDAR_SCOPES,
-    async manage(host, account, tokens, c, action, name, signal) {
+    async manage(host, account, tokens, c, action, name, signal, committed) {
       const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
-      let id = c.remoteId;
+      const id = c.remoteId;
       if (action === "delete") {
         if (!id) throw new GraphCalendarError("refused", 403, null);
         const entry = await api.calendar(id, signal);
@@ -388,18 +388,20 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
           throw new GraphCalendarError("refused", 403, null);
         }
         await api.deleteCalendar(id, signal);
-      } else {
-        const created = await api.createCalendar(name, signal);
-        id = typeof created.id === "string" ? created.id : null;
+        committed();
+        // Graph confirmed this exact deletion. An eventually consistent list could still include it.
+        return host.write(async () => {
+          if (!host.live()) return false;
+          const current = await host.store.calendar.calendar(c.id);
+          if (current?.syncId === c.syncId) await host.dropMirrors!([current], account.id);
+          return true;
+        });
       }
-      // A successful write must never be repeated because the follow-up read failed.
-      try {
-        await syncGraphCalendars(host, account.id, account.email, api, signal);
-        const exists = (await host.store.calendar.calendars()).some((row) => row.source === "graph" && row.accountId === account.id && row.remoteId === id);
-        return !!id && host.live() && exists === (action === "create");
-      } catch {
-        return false;
-      }
+      const created = await api.createCalendar(name, signal);
+      committed();
+      await syncGraphCalendars(host, account.id, account.email, api, signal);
+      return host.live() && typeof created.id === "string" && (await host.store.calendar.calendars()).some((row) =>
+        row.source === "graph" && row.accountId === account.id && row.remoteId === created.id);
     },
     async sync(host, accountId, tokens, signal) {
       const account = await host.store.accounts.get(accountId);

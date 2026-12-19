@@ -234,6 +234,8 @@ const K = {
   conflict: (fam: string) => `c:${fam}`,
   /** a pick between two versions, until it's written and shown (Astra's review, 4) */
   resolving: (fam: string) => `r:${fam}`,
+  /** Keep a deletion durable until its event edits and outgoing invitations have settled. */
+  deferred: (fam: string) => `defer:${fam}`,
   /** an event family whose calendar isn't here yet: settled when it comes (Astra's review, 2) */
   waiting: (fam: string) => `w:${fam}`,
   /** a superseded revision: the device that made the newer one, and the seq by which every device that acknowledges has it */
@@ -260,6 +262,8 @@ export interface CalendarSyncHost {
   members(): string[] | null;
   /** a change to the calendar in turn with the calendar's own */
   write<T>(fn: () => Promise<T>): Promise<T>;
+  calendarOpen(id: number): boolean;
+  pendingInvitation(row: EventRecord): Promise<boolean>;
   /** events another device deleted: an invitation's stay gone here when its mail is read again, as one deleted here does */
   dismiss(rows: readonly Pick<EventRecord, "calendarId" | "uid" | "recurrenceId" | "sequence" | "detail">[]): Promise<void>;
   /** another device's change was applied, or what's held or conflicting changed: the windows hear it */
@@ -400,7 +404,10 @@ export class CalendarSync implements DevicesCalendar {
       removeCalendar: async (id) => {
         const c = (await locals()).get(id);
         if (!c || c.primary || !isExtraCalendar(c.syncId)) return store().removeCalendar(id);
-        await touched([{ kind: CAL_KIND, cal: c.syncId }], () => store().removeCalendar(id));
+        // Retire each event through the usual revision path, so concurrent edits remain recoverable.
+        const uids = new Set((await store().eventKeys(id)).map((e) => e.uid));
+        const events: Fam[] = [...uids].map((uid) => ({ kind: CAL_EVENT_KIND, cal: c.syncId, uid }));
+        await touched([...events, { kind: CAL_KIND, cal: c.syncId }], () => store().removeCalendar(id));
       },
       createCalendar: async (input) => {
         if (input.source !== "local") return store().createCalendar(input);
@@ -526,7 +533,8 @@ export class CalendarSync implements DevicesCalendar {
 
   /** families brought up to date from the mirror (a change made here, a start, a first pull's end) */
   private async settle(fams: readonly Fam[]): Promise<void> {
-    for (const fam of fams) {
+    for (const [i, fam] of fams.entries()) {
+      if (i % 25 === 24) await this.host.yieldTurn();
       const engine = this.engine;
       if (!engine) throw new Stopped();
       await this.settleOne(fam, engine);
@@ -565,7 +573,7 @@ export class CalendarSync implements DevicesCalendar {
       // a calendar here now: the events that came before it are shown (Astra's review, 2)
       if (await this.calendarOf(fam.cal)) for (const waiting of this.waitingOf(fam.cal)) await this.settleOne(waiting, engine);
     } else {
-      const waits = revs.size > 0 && !(await this.calendarOf(fam.cal));
+      const waits = revs.size > 0 && !(await this.calendarOf(fam.cal)) && tipsOf(revs.values()).some((r) => !("deleted" in r.content));
       if (waits !== this.has(K.waiting(id))) await this.writeMeta([{ k: K.waiting(id), v: waits ? "1" : null }]);
     }
   }
@@ -605,11 +613,14 @@ export class CalendarSync implements DevicesCalendar {
       if (had) await this.writeMeta([{ k: K.conflict(id), v: null }]);
       if (!tips.length) return;
       const win = (fam.kind === CAL_KIND && isExtraCalendar(fam.cal) && tips.find((t) => "deleted" in t.content)) || newest(tips);
-      if ((await this.localText(fam)) !== win.text) await this.apply(fam, win.content);
-      else await this.dismissMissing(fam, win.content);
+      if ((await this.localText(fam)) !== win.text) {
+        if (await this.apply(fam, win.content) === "deferred") return;
+      } else await this.dismissMissing(fam, win.content);
+      if (this.has(K.deferred(id))) await this.writeMeta([{ k: K.deferred(id), v: null }]);
       return;
     }
     const local = await this.localText(fam);
+    if (this.has(K.deferred(id))) await this.writeMeta([{ k: K.deferred(id), v: null }]);
     const ids = new Set(tips.map((t) => t.id));
     let mine: Rev;
     let theirs: Rev;
@@ -895,7 +906,7 @@ export class CalendarSync implements DevicesCalendar {
   /** what's here of a family (null: its calendar isn't a Terno one here) */
   private async localContent(fam: Fam): Promise<Content | null> {
     const cal = await this.calendarOf(fam.cal);
-    if (!cal) return fam.kind === CAL_KIND && isExtraCalendar(fam.cal) ? { deleted: true } : null;
+    if (!cal) return isExtraCalendar(fam.cal) && (fam.kind === CAL_KIND || this.dirty(fam)) ? { deleted: true } : null;
     if (fam.kind === CAL_KIND) return { props: propsOf(cal) };
     const rows = await this.host.store.calendar.eventsByUid(cal.id, fam.uid);
     return rows.length ? { rows: rows.map(rowOf) } : { deleted: true };
@@ -929,12 +940,16 @@ export class CalendarSync implements DevicesCalendar {
    * A revision's content written here, untracked (it's the account's already). Events deleted, or occurrences taken off,
    * are dismissed as the calendar's own deletions are, so an invitation's never comes back from its mail (Astra's review, 6).
    */
-  private async apply(fam: Fam, content: Content): Promise<void> {
+  private async apply(fam: Fam, content: Content): Promise<void | "deferred"> {
     const store = this.host.store.calendar;
     const now = this.host.now();
     const cal = await this.calendarOf(fam.cal);
     if (fam.kind === CAL_KIND) {
-      if ("deleted" in content && cal && !cal.primary && isExtraCalendar(fam.cal)) await store.removeCalendar(cal.id);
+      if ("deleted" in content && cal && !cal.primary && isExtraCalendar(fam.cal)) {
+        // Calendar records arrive before events. Only drop the container once every event has settled.
+        if (this.host.calendarOpen(cal.id) || (await store.eventKeys(cal.id)).length) return this.defer(fam);
+        await store.removeCalendar(cal.id);
+      }
       if (!("props" in content)) return;
       if (cal) await store.updateCalendar(cal.id, { ...content.props, now });
       else await this.makeCalendar(fam.cal, content.props);
@@ -943,6 +958,10 @@ export class CalendarSync implements DevicesCalendar {
     // an event of a calendar this device doesn't have: it waits for it (`settleOne`)
     if (!cal) return;
     const stored = await store.eventsByUid(cal.id, fam.uid);
+    if ("deleted" in content && isExtraCalendar(fam.cal)) {
+      if (this.host.calendarOpen(cal.id)) return this.defer(fam);
+      for (const row of stored) if (await this.host.pendingInvitation(row)) return this.defer(fam);
+    }
     await this.dismissMissing(fam, content);
     if ("deleted" in content) {
       await this.host.dismiss(stored);
@@ -957,7 +976,21 @@ export class CalendarSync implements DevicesCalendar {
     if (dropped.length) await this.host.dismiss(dropped);
   }
 
-  /** a Terno calendar another device made: bound to this device's IMAP account of the same address, if it has one free */
+  private async defer(fam: Fam): Promise<"deferred"> {
+    const k = K.deferred(famId(fam));
+    if (!this.has(k)) await this.writeMeta([{ k, v: "1" }]);
+    return "deferred";
+  }
+
+  private async retryDeletions(): Promise<void> {
+    const deferred = [...this.metaEntries()].flatMap(([k]) => k.startsWith("defer:") ? famOfId(k.slice(6)) ?? [] : []);
+    if (!deferred.length) return;
+    deferred.sort((a, b) => Number(a.kind === CAL_KIND) - Number(b.kind === CAL_KIND));
+    await this.settle(deferred);
+    if (deferred.some((f) => !this.has(K.deferred(famId(f))))) this.host.changed();
+  }
+
+  /** Multiple secondary calendars can share a local IMAP account. Only the primary needs an unused slot. */
   private async makeCalendar(syncId: string, props: CalProps): Promise<void> {
     const store = this.host.store.calendar;
     const email = ternoCalendarEmail(syncId);
@@ -988,6 +1021,7 @@ export class CalendarSync implements DevicesCalendar {
     await this.writeMeta(writes);
     this.pulledOnce = true;
     const joins = [...(this.meta?.map.entries() ?? [])].filter(([k, v]) => k.startsWith("d:") && v === JOIN).flatMap(([k]) => famOfId(k.slice(2)) ?? []);
+    await this.retryDeletions();
     if (joins.length) await this.settle(joins);
     // acknowledged only after a pull that brought revisions: an acknowledgement pulled never asks for another
     if (this.has(K.ackPending) && seq > Number(this.meta?.map.get(K.ack) ?? -1)) {

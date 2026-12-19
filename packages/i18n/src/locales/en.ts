@@ -5844,6 +5844,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.manage.confirm": "Delete “{name}” from {account}?",
   "calendar.manage.warning": "This permanently deletes this calendar and all its events. This can’t be undone.",
   "calendar.manage.pending": "This calendar has pending changes or invitations. Finish syncing or sending them first.",
+  "calendar.manage.wait": "Outlook is limiting requests. Wait a while before trying again.",
   "calendar.manage.failure": "Check your calendars in Outlook before trying again. Terno couldn’t confirm the change.",
   "calendar.manage.refresh": "Outlook saved the change. Refresh Calendar to see it.",
   "calendar.manage.editing": "Finish editing the event before deleting this calendar.",

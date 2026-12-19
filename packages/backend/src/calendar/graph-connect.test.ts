@@ -20,11 +20,11 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 /** A synthetic Graph: the default calendar, one event in its window. */
-async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: string[]; prefer: string[]; rights: { canEdit: boolean; deletes: number } }> {
+async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: string[]; prefer: string[]; rights: { canEdit: boolean; deletes: number; throttle: boolean } }> {
   const asked: string[] = [];
   const tokens: string[] = [];
   const prefer: string[] = [];
-  const rights = { canEdit: true, deletes: 0 };
+  const rights = { canEdit: true, deletes: 0, throttle: false };
   let extra: { id: string; name: string; isDefaultCalendar: boolean; canEdit: boolean; owner: { address: string } } | undefined;
   let root = "";
   const server: Server = createServer((req, res) => {
@@ -33,6 +33,15 @@ async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: str
     tokens.push(String(req.headers.authorization));
     prefer.push(String(req.headers.prefer));
     res.setHeader("content-type", "application/json");
+    if (rights.throttle) {
+      res.statusCode = 429;
+      res.setHeader("retry-after", "120");
+      return void res.end("{}");
+    }
+    if (rights.deletes && url.pathname === "/v1.0/me/calendars") {
+      res.statusCode = 503;
+      return void res.end("{}");
+    }
     if (url.pathname === "/v1.0/me/calendars" && req.method === "POST") {
       let body = "";
       req.on("data", (chunk) => { body += chunk; });
@@ -112,6 +121,21 @@ describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
     expect(await t.client.call("calendar.deleteCalendar", remove)).toEqual({ refreshed: true });
     expect(t.graph.rights.deletes).toBe(1);
     expect(await list()).toEqual([parent]);
+  });
+
+  it("honors Outlook's cooldown across all calendar mutations", async () => {
+    const t = await setup();
+    t.refreshTo("with-calendar");
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    const parent = async () => (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "graph");
+    await until(async () => !!(await parent())?.createKey);
+    const c = (await parent())!;
+    const create = () => t.client.call("calendar.createCalendar", { id: c.id, key: c.createKey!, name: "Trips" });
+    t.graph.rights.throttle = true;
+    const initial = t.graph.asked.length;
+    await expect(create()).rejects.toThrow(/limiting/);
+    await expect(create()).rejects.toThrow(/limiting/);
+    expect(t.graph.asked.length).toBe(initial + 1);
   });
 
   it("one consent for mail and the calendar: granted, the account's calendars are read with its own tokens (in UTC, immutable ids) and changeable here", async () => {

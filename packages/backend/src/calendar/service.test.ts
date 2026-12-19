@@ -144,6 +144,23 @@ describe("Calendar on and off (plan 475)", () => {
     expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ title: "Design review" });
   });
 
+  it("adds calendars to a standalone Terno account and limits management to the app", async () => {
+    const t = await setup({ kinds: [] });
+    const [primary] = (await t.client.call("calendar.state", {})).calendars;
+    const target = { id: primary!.id, key: primary!.createKey!, name: "Trips" };
+    await t.client.call("settings.update", { agents: { enabled: true, access: "send" } });
+    const agent = t.pair("mcp");
+    await expect(agent.call("calendar.createCalendar", target)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    await t.client.call("calendar.createCalendar", target);
+    const child = (await t.client.call("calendar.state", {})).calendars.find((c) => c.name === target.name)!;
+    expect(child).toMatchObject({ accountId: null, primary: false, writable: true, visible: true });
+    const remove = { id: child.id, key: child.deleteKey!, name: child.name };
+    await expect(agent.call("calendar.deleteCalendar", remove)).rejects.toMatchObject({ code: "FORBIDDEN" });
+    agent.close();
+    await t.client.call("calendar.deleteCalendar", remove);
+    expect((await t.client.call("calendar.state", {})).calendars).toEqual([primary]);
+  });
+
   it("with no IMAP account, one calendar of its own", async () => {
     const t = await setup({ kinds: ["gmail"] });
     expect((await t.client.call("calendar.state", {})).calendars.map((c) => [c.name, c.accountId])).toEqual([["Calendar", null]]);

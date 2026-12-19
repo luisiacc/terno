@@ -78,6 +78,10 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     expect(new TextDecoder().decode(await t.secret())).toContain("with-calendar");
     await until(async () => (await t.client.call("calendar.state", {})).connections.some((c) => c.checkedAt !== null));
     const google = (await t.client.call("calendar.state", {})).calendars.find((c) => c.source === "google")!;
+    expect(google.createKey).toBeUndefined();
+    expect(google.deleteKey).toBeUndefined();
+    const key = (await t.backend.store.calendar.calendar(google.id))!.syncId;
+    await expect(t.client.call("calendar.createCalendar", { id: google.id, key, name: "Trips" })).rejects.toMatchObject({ code: "FORBIDDEN" });
     expect(google).toMatchObject({ sharing: { provider: "google", calendarId: "sam@gmail.com" }, accountId: t.account.id, name: "Sam", writable: true });
     await until(async () => (await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).length > 0);
     expect((await t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 2) })).map((i) => i.title)).toEqual(["Standup"]);

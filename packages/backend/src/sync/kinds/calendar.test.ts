@@ -162,8 +162,15 @@ describe("plan 475 stage 5: the Terno calendar between a SQLite device and an In
     expect(await A.titles()).toContain("Design review");
     await expect(B.client.call("calendar.deleteCalendar", { ...remove, key: parent.createKey! })).rejects.toThrow();
     await expect(B.client.call("calendar.deleteCalendar", { ...remove, name: "Old" })).rejects.toThrow();
+    await B.off();
     await B.client.call("calendar.deleteCalendar", remove);
+    await B.on();
     await B.send();
+    const delivery = vi.spyOn(A.backend.calendar, "pendingInvitation").mockResolvedValue(true);
+    await A.pull();
+    expect(await A.titles()).toContain("Design review");
+    expect(delivery).toHaveBeenCalled();
+    delivery.mockRestore();
     await A.pull();
     expect(await calendars(A)).toEqual([parent]);
     expect(await A.titles()).toEqual([]);
