@@ -91,3 +91,21 @@ test("revocation withdraws the link and pending requests without double-booking 
   now = slots[0].endMs;
   assert.equal(store.requests(one.id).length, 0);
 });
+
+test("each retired booking expires independently and the last decline frees the offer", (t) => {
+  let now = 0;
+  const store = publications(":memory:", () => now);
+  t.after(store.close);
+  const one = store.publish(file, expires);
+  for (const slot of slots.slice(0, 2)) {
+    store.visitor({ action: "request", contact: "guest@example.org", ...one, startMs: slot.startMs });
+  }
+  for (const row of store.requests(one.id)) store.decide(one.id, row.request, 1, true);
+  store.revoke(one.id);
+  now = slots[0].endMs;
+  store.purge();
+  const remaining = store.requests(one.id);
+  assert.equal(remaining.length, 1);
+  store.decide(one.id, remaining[0].request, 2, false);
+  for (let i = 0; i < 64; i++) store.publish({ ...file, slots: [] }, expires);
+});

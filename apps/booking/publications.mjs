@@ -21,7 +21,8 @@ export function publications(file, now = Date.now) {
     try {
       const at = now();
       db.prepare("DELETE FROM offers WHERE expires <= ?").run(at);
-      db.prepare("DELETE FROM claims WHERE confirmed = 0 AND pendingUntil <= ?").run(at);
+      db.prepare("DELETE FROM claims WHERE (confirmed=0 AND pendingUntil<=?) OR ends<=?").run(at, at);
+      db.exec("DELETE FROM offers WHERE payload IS NULL AND NOT EXISTS (SELECT 1 FROM claims WHERE offer=offers.id)");
       const result = run(at);
       db.exec("COMMIT");
       return result;
