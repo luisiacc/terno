@@ -19,7 +19,8 @@ function picture() {
     <div id="app"><div data-morph="row-1" data-thread-id="1"></div></div>
     <div id="scope" data-setup-scope>
       <section data-setup-morph="list"><div data-setup-morph="rows">
-        <div data-thread-id="1"></div>
+        <div data-thread-id="1"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
+        <div data-thread-id="2"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
       </div></section>
       <section data-setup-morph="reader"></section>
     </div>`;
@@ -36,7 +37,7 @@ function picture() {
 const named = () =>
   [...document.querySelectorAll<HTMLElement>("*")]
     .filter((el) => el.style.getPropertyValue("view-transition-name"))
-    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class")]);
+    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class"), el.style.getPropertyValue("view-transition-group")].filter(Boolean));
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -66,6 +67,27 @@ test("motion off, reduced (data-motion off) or paused, no scope, or no element-s
   delete (bare as unknown as { startViewTransition?: unknown }).startViewTransition;
   setupMove(bare, "layout", update);
   expect(update).toHaveBeenCalledTimes(2);
+});
+
+test("lines: each row cropped, its avatar and subject gliding, nested in the rows' clipping group, in the picture only; nothing left after", async () => {
+  const scope = picture();
+  setupMove(scope, "lines", () => {});
+  const names = [
+    ["setup-rows", "setup-clip"],
+    ["setup-row-1", "setup-crop", "setup-rows"],
+    ["setup-avatar-1", "setup-glide", "setup-rows"],
+    ["setup-subject-1", "setup-glide", "setup-rows"],
+    ["setup-row-2", "setup-crop", "setup-rows"],
+    ["setup-avatar-2", "setup-glide", "setup-rows"],
+    ["setup-subject-2", "setup-glide", "setup-rows"],
+  ];
+  expect(named()).toEqual(names);
+  expect(scope.dataset.setupMove).toBe("lines");
+  started[0]!.update();
+  expect(named()).toEqual(names);
+  started[0]!.finish();
+  await settle();
+  expect(document.querySelectorAll("[style*=view-transition]")).toHaveLength(0);
 });
 
 test("layout: the list cropped, its rows fading through, the reader named only once the change is in (a leaving one had Chromium drop the move), in the picture only (never the app's elements), marked while it runs", async () => {

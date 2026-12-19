@@ -292,12 +292,14 @@ const ROWS = "@container/rows relative min-h-0 flex-1 outline-none";
 /**
  * The morning's rows in a picture that stays still: the ones that fit, and nothing that measures. (The virtualizer's
  * observer answered in the middle of the layout's move, which Chromium then dropped: the list jumped, some of the time.)
+ * As many at any number of preview lines: a row that left or came as the lines changed would have the move dropped too.
  */
 function StillRows(props: RowsProps) {
-  const { threads, height } = props;
+  const { threads, design, compact, wide } = props;
+  const least = rowHeight(design, { compact, wide, results: false, lines: 0 });
   return (
     <div data-setup-morph="rows" data-testid="preview-rows" className={cn(ROWS, "overflow-hidden")}>
-      {threads.slice(0, Math.ceil(CANVAS_H.max / height)).map((x, i) => <Row key={x.id} {...props} index={i} />)}
+      {threads.slice(0, Math.ceil(CANVAS_H.max / least)).map((x, i) => <Row key={x.id} {...props} index={i} />)}
     </div>
   );
 }

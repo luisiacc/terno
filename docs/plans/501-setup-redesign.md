@@ -152,6 +152,22 @@ opened after it; an invitation still up in another window closes when this one h
 
 "Show me what needs me" could annoy people into skipping setup: it's "Continue", as on the other steps, in both languages.
 
+## Palettes and preview lines come back (the owner, 2026-12-19)
+
+> we are not showing the palettes here, we need to, hide the christmass ones, also the lines of preview need to show in this step as well
+
+This reverses design point 3's "palettes and preview lines leave setup". Both are in "Make it yours", and the step is still whole in a
+900 px window, in both languages (a shorter one scrolls):
+
+- **Layout** is two cards side by side: the picture shows what each does, its sentence is only read out.
+- **Preview** (None, 1 line, 2 lines) sits under it, always, so nothing below jumps. In List and under Compact, where it changes
+  nothing, it's off and says why. Its move (plan 306's `lines`) is back; the picture draws as many rows at any number of lines, as a
+  row leaving or coming would have Chromium drop the move.
+- **Colors**: the palettes of the mode in view (the one chosen, or the system's), seven swatches to a row, the chosen one named
+  above them. One mode at a time, where setup had both lists under System: the other mode's are a press on Light or Dark away, and
+  kept on going back to System. So nothing scrolls inside the step, and plan 498's "whose list comes first" is gone.
+- **No Christmas palettes**, in any month (plan 465); one already chosen in Settings still shows, last.
+
 ## TypeSafe AI's data terms (read 2026-12-18)
 
 Their [customer agreement](https://typesafe.ai/legal/mca) includes their [data processing addendum](https://typesafe.ai/legal/data-processing)

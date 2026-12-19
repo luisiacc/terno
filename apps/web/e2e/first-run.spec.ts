@@ -107,7 +107,28 @@ test.describe("first-run setup", () => {
     await page.getByTestId("first-run-continue").click();
     await expect(step(page)).toHaveAttribute("data-step", "look");
     await expect(page.getByTestId("first-run-layout-split")).toHaveAttribute("aria-checked", "true");
+
+    // plan 187: how much preview Split's rows show, at once in the picture (Atelier: 76 px rows, 18 px a line; none keeps
+    // 4 px between the sender and the subject)
+    const lines = page.getByTestId("first-run-preview-lines");
+    const row = preview(page).getByTestId("thread-row").first();
+    await expect(page.getByTestId("first-run-preview-1")).toHaveAttribute("aria-pressed", "true");
+    await expect(row).toHaveCSS("height", "76px");
+    await page.getByTestId("first-run-preview-0").click();
+    await expect(row).toHaveCSS("height", "62px");
+    await expect(preview(page).getByTestId("row-snippet")).toHaveCount(0);
+    await expect.poll(async () => (await settings(server)).previewLines).toBe(0);
+    await page.getByTestId("first-run-preview-2").click();
+    await expect(row).toHaveCSS("height", "94px");
+    await expect.poll(async () => (await settings(server)).previewLines).toBe(2);
+
+    const below = async () => (await page.getByTestId("first-run-design-atelier").boundingBox())!.y;
+    const at = await below();
     await page.getByTestId("first-run-layout-list").click();
+    // List's rows are one line: the choice stays where it was, off, and says why
+    await expect(page.getByTestId("first-run-preview-0")).toBeDisabled();
+    await expect(lines).toContainText("In List, it’s beside the subject, on one line.");
+    expect(await below()).toBe(at);
     await expect(page.locator("html")).toHaveAttribute("data-layout", "list");
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     // List's full-width rows, and no conversation beside them
@@ -138,6 +159,67 @@ test.describe("first-run setup", () => {
     await expect(preview(page)).toHaveAttribute("data-layout", "split");
     await page.getByTestId("first-run-continue").click();
     await expect(page.getByTestId("first-run-layout-list")).toHaveAttribute("aria-checked", "true");
+    // Split again: the preview's choice is as it was left
+    await page.getByTestId("first-run-layout-split").click();
+    await expect(page.getByTestId("first-run-preview-2")).toHaveAttribute("aria-pressed", "true");
+    // Compact rows are one line too (Codex review #7)
+    await server.backend.server.invoke("settings.update", { density: "compact" }, ctx);
+    await page.reload();
+    await expect(page.getByTestId("first-run-preview-0")).toBeDisabled();
+    await expect(lines).toContainText("Compact rows are one line");
+  });
+
+  // the owner, 2026-12-19: the palettes are chosen here
+  test("the colors are the ones in view, light or dark, named, live in the app and the picture; a style brings its own back (plan 138)", async ({ app: page, server }) => {
+    await open(page);
+    await goTo(page, "look");
+    const name = page.getByTestId("first-run-palette-name");
+    const light = page.getByTestId("first-run-palettes-light");
+    // following the system (a light window): light's, the style's own first and chosen
+    await expect(light).toHaveAccessibleName("Light colors");
+    await expect(light.getByRole("radio")).toHaveCount(12);
+    await expect(page.getByTestId("first-run-palettes-dark")).toHaveCount(0);
+    await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
+    await expect(name).toHaveText("Style colors");
+    await light.getByRole("radio", { name: "GitHub" }).click();
+    await expect(page.locator("html")).toHaveAttribute("data-theme", /^github-/);
+    await expect(preview(page)).toHaveAttribute("data-theme", "github-light");
+    await expect(name).toContainText("GitHub");
+    await expect.poll(async () => (await settings(server)).lightTheme).toBe("github-light");
+
+    // another style comes in its own colors, and the first gets its pick back
+    await page.getByTestId("first-run-design-lumen").click();
+    await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
+    await expect(preview(page)).toHaveAttribute("data-theme", "lumen-light");
+    await page.getByTestId("first-run-design-atelier").click();
+    await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
+
+    // Dark: dark's
+    await page.getByTestId("first-run-look-dark").click();
+    const dark = page.getByTestId("first-run-palettes-dark");
+    await expect(dark.getByRole("radio")).toHaveCount(14);
+    await expect(light).toHaveCount(0);
+    await page.getByTestId("theme-card-dracula").click();
+    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
+    await expect(name).toHaveText("Dracula");
+    // the system again, in a light window: light's, as they were left; the Mac turning dark brings dark's
+    await page.getByTestId("first-run-look-system").click();
+    await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
+    await page.emulateMedia({ colorScheme: "dark" });
+    await expect(page.getByTestId("theme-card-dracula")).toHaveAttribute("aria-checked", "true");
+  });
+
+  test("the look is whole in a 900 px window, in both languages: every choice in view, nothing to scroll", async ({ app: page, server }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    for (const language of ["en", "es"] as const) {
+      await server.backend.server.invoke("settings.update", { language, theme: "dark" }, ctx);
+      await open(page);
+      await goTo(page, "look");
+      await expect(page.getByTestId("first-run-palettes-dark").getByRole("radio")).toHaveCount(14);
+      for (const id of ["first-run-layout-split", "first-run-preview-2", "theme-card-relief-dark", "first-run-sounds"]) await expect(page.getByTestId(id), `${language} ${id}`).toBeInViewport({ ratio: 1 });
+      const over = await step(page).evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => !x.closest("[data-testid=first-run-preview]") && getComputedStyle(x).overflowY === "auto").map((x) => x.scrollHeight - x.clientHeight));
+      expect(Math.max(...over), language).toBeLessThanOrEqual(0);
+    }
   });
 
   // the owner: "an example where they can touch around and feel the sound when they click"
@@ -169,7 +251,7 @@ test.describe("first-run setup", () => {
 
     await sounds.click();
     await expect(sounds).toHaveAttribute("aria-checked", "true");
-    await expect(step(page)).toContainText("Put your headphones on, then press things in the picture.");
+    await expect(step(page)).toContainText("Headphones on, then press things in the picture.");
     await expect(hint(page)).toHaveText("Press a message, right-click one, then press a button: three different taps.");
     await expect.poll(async () => (await settings(server)).uiSounds).toBe(true);
     // (the files decode as it turns on: a press before they land is silent)
@@ -240,12 +322,29 @@ test.describe("first-run setup", () => {
   });
 
   // plan 465, the owner: "do not show the christmass themes on that onboarding screen at all, so they get the animation"
-  test("in December, setup offers no Christmas palette (nor any); once it's done, the sidebar's card does", async ({ app: page }) => {
-    await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
+  test("setup offers no Christmas palette, in December or any month; once it's done, December's sidebar has the card", async ({ app: page, server }) => {
+    const christmas = async () => {
+      await expect(page.getByTestId("first-run-palettes-light").getByRole("radio").first()).toBeVisible();
+      for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
+    };
+    await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
     await open(page);
     await goTo(page, "look");
-    await expect(page.locator("[data-testid^=theme-card-]")).toHaveCount(0);
+    await christmas();
+    await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
+    await page.reload();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    await christmas();
     await expect(page.getByTestId("christmas-offer")).toHaveCount(0);
+    // one already chosen (in Settings, while setup waits) shows, chosen; the other doesn't (Codex)
+    await server.backend.server.invoke("settings.update", { lightTheme: "first-snow-light" }, ctx);
+    await page.reload();
+    await expect(page.getByTestId("theme-card-first-snow-light")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("theme-card-glass-bauble-light")).toHaveCount(0);
+    await server.backend.server.invoke("settings.update", { lightTheme: "design" }, ctx);
+    await page.reload();
+    await christmas();
+    await expect(page.getByTestId("theme-card-first-snow-light")).toHaveCount(0);
     await page.getByTestId("first-run-skip").click();
     await expect(step(page)).toHaveCount(0);
     await expect(page.getByTestId("christmas-offer")).toBeVisible();
@@ -676,7 +775,7 @@ test.describe("first-run setup: trying it (plan 501)", () => {
     await expect(next).toContainText("Connecting moves and deletes nothing");
   });
 
-  test("every step fits a 720 px window in Spanish: nothing cut, no sideways scroll, the first three whole", async ({ app: page, server }) => {
+  test("every step fits a 720 px window in Spanish: nothing cut, no sideways scroll, the first two whole", async ({ app: page, server }) => {
     await page.setViewportSize({ width: 1180, height: 720 });
     await server.backend.server.invoke("settings.update", { language: "es" }, ctx);
     await open(page);
@@ -686,7 +785,7 @@ test.describe("first-run setup: trying it (plan 501)", () => {
       await expect(step(page)).toHaveAttribute("data-step", s);
       const over = await step(page).evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => !x.closest("[data-testid=first-run-preview]") && getComputedStyle(x).overflowY === "auto").map((x) => ({ down: x.scrollHeight - x.clientHeight, side: x.scrollWidth - x.clientWidth })));
       for (const o of over) expect(o.side, s).toBeLessThanOrEqual(0);
-      if (s !== "pro" && s !== "account") for (const o of over) expect(o.down, s).toBeLessThanOrEqual(0);
+      if (s === "welcome" || s === "matters") for (const o of over) expect(o.down, s).toBeLessThanOrEqual(0);
       for (const b of await step(page).getByRole("button").filter({ visible: true }).all()) expect(await b.evaluate((el) => !!el.closest("[data-testid=first-run-preview]") || el.scrollWidth <= el.clientWidth + 1), `${s} ${await b.textContent()}`).toBe(true);
     }
   });
@@ -1153,10 +1252,22 @@ test.describe("first-run setup: its moves (plan 306)", () => {
   /** nothing left once it's over: no names, no marker */
   const settled = (page: Page) => page.evaluate(() => document.querySelectorAll("[style*=view-transition-name], [data-setup-move]").length);
 
-  test("Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
+  test("the preview's lines, Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
     await open(page);
     await goTo(page, "look");
+    // the preview's lines: each row its own group, nested in the rows' clipping one; none leaves or comes as more or fewer fit
+    const rows = preview(page).getByTestId("thread-row");
+    const drawn = await rows.count();
+    for (const n of [2, 0]) {
+      await record(page);
+      await page.getByTestId(`first-run-preview-${n}`).click();
+      await expect.poll(async () => Object.entries((await moved(page)).pseudo).filter(([k]) => k.startsWith("::view-transition-group(setup-row-")).map(([, v]) => v)).toEqual(Array(drawn).fill(240));
+      expect((await moved(page)).marked).toEqual(["lines"]);
+      await expect.poll(() => settled(page)).toBe(0);
+      await expect(rows).toHaveCount(drawn);
+    }
+
     // the first pick moves too (a reader named as it left had Chromium drop it): the list widens, then the reader slides back in
     await record(page);
     await page.getByTestId("first-run-layout-list").click();
@@ -1219,6 +1330,8 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await open(page);
     await goTo(page, "look");
     await record(page);
+    await page.getByTestId("first-run-preview-2").click();
+    await expect(preview(page).getByTestId("thread-row").first()).toHaveCSS("height", "94px");
     await page.getByTestId("first-run-layout-list").click();
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await page.waitForTimeout(300);

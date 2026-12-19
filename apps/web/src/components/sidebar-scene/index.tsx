@@ -1,5 +1,4 @@
 import type { SceneId } from "@terno/ui/themes/registry";
-import { cn } from "@terno/ui/lib/utils";
 import { useAppearance } from "~/lib/appearance";
 import { FirstSnowScene } from "./first-snow";
 import { GlassBaubleScene } from "./glass-bauble";
@@ -27,10 +26,10 @@ export function SidebarScene() {
 }
 
 /** A palette card's hint of its scene: a small fir and its star at the foot of the swatch's sidebar (ThemePreview) */
-export function SceneSwatch({ scene, compact }: { scene: SceneId; compact?: boolean }) {
+export function SceneSwatch({ scene }: { scene: SceneId }) {
   const [fir, star] = scene === "first-snow" ? ["var(--scene-pine)", "var(--scene-gold)"] : ["var(--scene-fir)", "var(--scene-gold)"];
   return (
-    <svg viewBox="0 0 16 20" aria-hidden focusable="false" className={cn("self-center", compact ? "h-3 w-2.5" : "mt-1 h-4 w-3.5")} data-testid={`scene-swatch-${scene}`}>
+    <svg viewBox="0 0 16 20" aria-hidden focusable="false" className="mt-1 h-4 w-3.5 self-center" data-testid={`scene-swatch-${scene}`}>
       <path d="M8 3 3 10h2.5L2 15h12l-3.5-5H13z" fill={fir} />
       <path d="M7 15h2v3H7z" fill={scene === "first-snow" ? "var(--scene-shade)" : "var(--scene-edge)"} />
       <path d="m8 0 .9 1.8 2 .3-1.5 1.4.4 2L8 4.6l-1.8.9.4-2-1.5-1.4 2-.3z" fill={star} />

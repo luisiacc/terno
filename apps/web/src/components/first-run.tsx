@@ -1,4 +1,5 @@
-import type { AppSettings } from "@terno/core/rpc";
+import { DESIGN_PALETTE } from "@terno/core";
+import type { AppSettings, PreviewLines } from "@terno/core/rpc";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@terno/ui/components/dialog";
 import { RadioCard, RadioDot, RadioGroup } from "@terno/ui/components/radio-group";
@@ -6,6 +7,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { DESIGNS, designById, fontPaint, withFont, type DesignDefinition } from "@terno/ui/designs/index";
+import { builtinTheme, CHRISTMAS_THEMES, everydayThemes, themeName } from "@terno/ui/themes/registry";
 import { cn } from "@terno/ui/lib/utils";
 import { Columns2, Laptop, Moon, Rows3, Sun } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
@@ -28,6 +30,8 @@ import { designDescription, designName } from "~/lib/design";
 import { OnboardingNudge } from "~/lib/web-parts";
 import { AddAccountForm, EMPTY_ACCOUNT_DRAFT } from "./add-account-dialog";
 import { FirstRunPreview } from "./first-run-preview";
+import { ThemeSwatch } from "./settings/appearance-cards";
+import { previewChoices } from "./settings/list-settings";
 import { sampleMailbox } from "@terno/client/first-run-sample";
 import type { Price } from "@terno/core";
 
@@ -43,14 +47,14 @@ const WEB = import.meta.env.VITE_TARGET === "web";
  */
 const kept = { draft: EMPTY_ACCOUNT_DRAFT };
 
+/** A layout: its picture is the one beside the column, so what it does is only read out. */
 function Choice({ value, mark, title, body, testId }: { value: string; mark: React.ReactNode; title: string; body: string; testId: string }) {
   return (
-    <RadioCard value={value} data-testid={testId} className="w-full items-center gap-3 px-3 py-2.5">
+    <RadioCard value={value} data-testid={testId} className="min-w-0 items-center gap-2.5 px-3 py-2.5">
       {mark}
       <span className="min-w-0 flex-1">
-        <span className="block text-sm font-medium">{title}</span>
-        {/* a short window keeps every choice of the step in view: names alone, as Pro's six (read out all the same) */}
-        <span className="mt-0.5 block text-xs text-muted-foreground [@media(max-height:799px)]:sr-only">{body}</span>
+        <span className="block truncate text-sm font-medium">{title}</span>
+        <span className="sr-only">{body}</span>
       </span>
       <RadioDot />
     </RadioCard>
@@ -203,6 +207,18 @@ export function FirstRun() {
   const look = { design, theme, base: baseId(theme, settings), mode: systemMode };
   const pick = (patch: Partial<AppSettings>) => void updateAppearance(patch);
   const bought = buying && step === "account";
+  /** the colors offered are the ones in view: the mode chosen, or the one the system is in (the other's are a press away) */
+  const slot = systemMode === "light" ? "lightTheme" : "darkTheme";
+  const palette = settings[slot] === DESIGN_PALETTE ? DESIGN_PALETTE : theme.id;
+  const ownColors = builtinTheme(design.palette[systemMode])!;
+  // plan 465: no Christmas palettes in any month; a new user meets them through the sidebar's card and its snowfall. One
+  // already chosen (in Settings, during setup) stays, last, so what's set is still shown (Codex)
+  const palettes = [...everydayThemes(systemMode), ...(CHRISTMAS_THEMES.includes(palette) ? [theme] : [])];
+  const colors = t(systemMode === "light" ? "settings.appearance.lightTheme" : "settings.appearance.darkTheme");
+  const pickColors = (id: unknown) => pick({ [slot]: id as string });
+  /** the preview under a subject is Split's, and a Compact row has no room for one (plan 187) */
+  const listed = settings.layout === "list";
+  const noLines = listed || settings.density === "compact";
 
   const titles: Record<Step, [string, string]> = {
     welcome: [t(sells || preview ? "firstRun.welcome.title" : "firstRun.welcome.titlePlain"), t(WEB ? "firstRun.welcome.descriptionWeb" : "firstRun.welcome.description")],
@@ -231,34 +247,41 @@ export function FirstRun() {
       </div>
     ),
     look: (
-      <div className="grid gap-5">
+      <div className="grid gap-4">
         <section>
           <h3 className="type-section-label mb-1.5 text-muted-foreground">{t("firstRun.layout.label")}</h3>
           {/* plan 306: the picture moves to the choice (the list widens, the reader slides) */}
-          <RadioGroup aria-label={t("firstRun.layout.label")} value={settings.layout} onValueChange={(layout) => setupMove(appScope.current, "layout", () => pick({ layout: layout as AppSettings["layout"] }))}>
+          <RadioGroup aria-label={t("firstRun.layout.label")} value={settings.layout} onValueChange={(layout) => setupMove(appScope.current, "layout", () => pick({ layout: layout as AppSettings["layout"] }))} className="grid grid-cols-2">
             <Choice testId="first-run-layout-split" value="split" mark={<Columns2 className="size-5 shrink-0" />} title={t("settings.appearance.layout.split")} body={t("firstRun.layout.split.body")} />
             <Choice testId="first-run-layout-list" value="list" mark={<Rows3 className="size-5 shrink-0" />} title={t("settings.appearance.layout.list")} body={t("firstRun.layout.list.body")} />
           </RadioGroup>
         </section>
-        <section>
-          <div className="mb-1.5 flex items-center justify-between gap-2">
-            <h3 className="type-section-label text-muted-foreground">{t("firstRun.look.style")}</h3>
-            {/* the appearance itself (Settings' Mode): System follows the Mac, Light and Dark stay put */}
-            <ToggleGroup aria-label={t("firstRun.look.mode")} variant="segmented" value={[settings.theme]} onValueChange={(v: string[]) => v[0] && pick({ theme: v[0] as AppSettings["theme"] })} data-testid="first-run-look-mode">
-              <ToggleGroupItem value="system" data-testid="first-run-look-system" className="gap-1.5">
-                <Laptop aria-hidden />
-                {t("settings.appearance.system")}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="light" data-testid="first-run-look-light" className="gap-1.5">
-                <Sun aria-hidden />
-                {t("settings.appearance.light")}
-              </ToggleGroupItem>
-              <ToggleGroupItem value="dark" data-testid="first-run-look-dark" className="gap-1.5">
-                <Moon aria-hidden />
-                {t("settings.appearance.dark")}
-              </ToggleGroupItem>
+        {/* plan 187: how much of a message its row shows, at once in the picture. Always here, so nothing below it jumps:
+            where it changes nothing it's off, and says why */}
+        <section data-testid="first-run-preview-lines">
+          <div className="flex items-center justify-between gap-2">
+            <h3 id="first-run-preview-label" className="type-section-label text-muted-foreground">{t("settings.appearance.preview")}</h3>
+            <ToggleGroup
+              aria-labelledby="first-run-preview-label"
+              aria-describedby="first-run-preview-hint"
+              variant="segmented"
+              disabled={noLines}
+              value={[String(settings.previewLines)]}
+              // plan 306: the rows grow or close over their preview's line
+              onValueChange={(v: string[]) => v[0] && setupMove(appScope.current, "lines", () => pick({ previewLines: Number(v[0]) as PreviewLines }))}
+              data-testid="first-run-preview-toggle"
+            >
+              {previewChoices().map((c) => (
+                <ToggleGroupItem key={c.value} value={String(c.value)} data-testid={`first-run-preview-${c.value}`}>
+                  {c.label}
+                </ToggleGroupItem>
+              ))}
             </ToggleGroup>
           </div>
+          <p id="first-run-preview-hint" className="mt-1 text-xs text-muted-foreground">{t(listed ? "firstRun.layout.preview.listHint" : noLines ? "settings.appearance.preview.compactHint" : "settings.appearance.preview.hint")}</p>
+        </section>
+        <section>
+          <h3 className="type-section-label mb-1.5 text-muted-foreground">{t("firstRun.look.style")}</h3>
           <RadioGroup
             aria-label={t("firstRun.look.style")}
             aria-describedby="first-run-design-description"
@@ -287,6 +310,34 @@ export function FirstRun() {
           <p id="first-run-design-description" className="mt-2 min-h-8 text-xs text-muted-foreground">
             {designDescription(design.id)}
           </p>
+        </section>
+        <section data-testid="first-run-palettes">
+          <div className="mb-1.5 flex items-center justify-between gap-2">
+            <h3 className="type-section-label text-muted-foreground">{t("firstRun.look.colors")}</h3>
+            {/* the appearance itself (Settings' Mode): System follows the Mac, Light and Dark stay put */}
+            <ToggleGroup aria-label={t("firstRun.look.mode")} variant="segmented" value={[settings.theme]} onValueChange={(v: string[]) => v[0] && pick({ theme: v[0] as AppSettings["theme"] })} data-testid="first-run-look-mode">
+              <ToggleGroupItem value="system" data-testid="first-run-look-system" className="gap-1.5">
+                <Laptop aria-hidden />
+                {t("settings.appearance.system")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="light" data-testid="first-run-look-light" className="gap-1.5">
+                <Sun aria-hidden />
+                {t("settings.appearance.light")}
+              </ToggleGroupItem>
+              <ToggleGroupItem value="dark" data-testid="first-run-look-dark" className="gap-1.5">
+                <Moon aria-hidden />
+                {t("settings.appearance.dark")}
+              </ToggleGroupItem>
+            </ToggleGroup>
+          </div>
+          <p className="mb-1.5 flex justify-between gap-2 text-xs text-muted-foreground">
+            <span>{colors}</span>
+            <span className="min-w-0 truncate text-foreground" data-testid="first-run-palette-name">{palette === DESIGN_PALETTE ? t("settings.appearance.styleColors") : themeName(theme)}</span>
+          </p>
+          <RadioGroup aria-label={colors} value={palette} onValueChange={pickColors} onReselect={pickColors} className="grid grid-cols-7 gap-1.5" data-testid={`first-run-palettes-${systemMode}`}>
+            <ThemeSwatch theme={ownColors} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${systemMode}`} value={DESIGN_PALETTE} />
+            {palettes.map((p) => <ThemeSwatch key={p.id} theme={p} value={p.id} />)}
+          </RadioGroup>
         </section>
         {/* plan 501 (the owner): the interface's taps, felt on the picture beside it */}
         <section className="hairline-t flex items-start justify-between gap-3 pt-4">
