@@ -19,6 +19,7 @@ import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
 import { ProChoices, ProBuy, ProFreeNote, PRO_FEATURES, type ProFeature } from "./first-run-pro";
 import { useWide } from "~/lib/wide";
+import { askReachable } from "~/lib/palette-open";
 import { ProPreview } from "./first-run-pro-preview";
 import { SetupConfirm } from "./setup-confirm";
 import { baseId, resolveTheme, updateAppearance, useAppearance } from "~/lib/appearance";
@@ -93,6 +94,8 @@ export function FirstRun() {
   const buying = useApp((s) => confirmsPurchase(s.plan, withoutPro));
   /** Pro started and Terno AI said yes to: the purchase's step is done (before the yes, it can be finished later) */
   const proOn = useApp((s) => s.plan.plan.tier === "pro" && s.plan.purchase?.aiConsent === true);
+  /** the picture's Ask row, as the sidebar will have it once the setup is over */
+  const ask = useApp((s) => askReachable(s, false));
   const sample = useMemo(() => sampleMailbox(), []);
   const heading = useRef<HTMLHeadingElement>(null);
   const moved = useRef(false);
@@ -431,7 +434,7 @@ export function FirstRun() {
           ) : (
             // keyed by step: it comes in with each step (Back from Look's dark palette fades back, Codex code review #10)
             <div key={`app ${step}`} className="size-full animate-in fade-in-0 duration-base ease-motion">
-              <FirstRunPreview scope={appScope} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} />
+              <FirstRunPreview scope={appScope} design={design} theme={theme} base={baseId(theme, settings)} mode={previewMode} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
             </div>
           )}
         </div>

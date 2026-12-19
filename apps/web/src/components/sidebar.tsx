@@ -197,7 +197,7 @@ const useInboxHidden = (): boolean => useApp((s) => leadScreen(s.settings?.first
  */
 const MENU_FOR = "in-data-popup-open:shadow-[inset_0_0_0_2px_var(--ring)]!";
 
-function NavItem({
+export function NavItem({
   active,
   onClick,
   icon,
@@ -350,7 +350,7 @@ function NavItem({
   ) : row;
 }
 
-function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
+export function SectionTitle({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="group/section mt-(--nav-section-gap) mb-0.5 flex min-h-(--nav-section-h) items-center justify-between px-2">
       {/* plan 188: a heading, so a screen reader can jump from section to section (the look is the label's) */}
@@ -364,7 +364,7 @@ function SectionTitle({ children, action }: { children: React.ReactNode; action?
  * Atelier: "New message" as an outlined button at the top of the sidebar, its key beside it. Plan 460: it gives when
  * pressed, as `Button` does (0.98); its hit area runs 4 px past it, so a press at its edge still lands once it's smaller.
  */
-function ComposeOutline() {
+export function ComposeOutline() {
   return (
     <div className="shrink-0 px-2 pb-3">
       <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose relative flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-left text-foreground shadow-raised transition-[background-color,box-shadow,scale] hover:bg-muted press:scale-[0.98] after:absolute after:-inset-1">
@@ -381,7 +381,7 @@ function ComposeOutline() {
  * hand (Send, Archive). How far it stands up is the design's depth (plan 208: Relief's is the reference's rimmed Share pill).
  * Plan 460: it presses as the outlined one does.
  */
-function ComposePill() {
+export function ComposePill() {
   return (
     <div className="shrink-0 px-2 pb-3">
       <Tooltip>
@@ -478,7 +478,7 @@ function categoryHelp(unread: number, suggested: number): string | null {
 }
 
 /** Graphite: "New message" as the first row of the mailboxes, on their line and pitch, a step stronger than them; the calls to action are the only pills. */
-function ComposeRow() {
+export function ComposeRow() {
   return (
     <div className="shrink-0 px-(--sidebar-pad)">
       <Tooltip>
@@ -651,6 +651,23 @@ function moreSlotOf(s: AppState): MoreSlot | null {
 /** the folder behind a closed More where you are (none while More is open): what a click elsewhere holds */
 const closedMoreSlot = (s: AppState): MoreSlot | null => (useSidebarMore.getState().open ? null : moreSlotOf(s));
 
+// (the look of More and Add account, apart from what they do: setup's picture of the app draws them too, plan 500)
+export const MORE_ROW = cn("group/more type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM);
+export const MoreFace = ({ open }: { open: boolean }) => (
+  <>
+    <span className="flex size-(--icon-nav) items-center justify-center">
+      <ChevronDown className={cn("size-3.5 transition-transform duration-base ease-motion", !open && "-rotate-90")} />
+    </span>
+    <span className="min-w-0 flex-1 truncate">{open ? t("sidebar.less") : t("sidebar.more")}</span>
+  </>
+);
+export const ADD_ACCOUNT_ROW = "mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground";
+export const AddAccountFace = () => (
+  <>
+    <Plus className="size-(--icon-nav)" /> {t("sidebar.addAccount")}
+  </>
+);
+
 function MoreFolders({ view, folder, reminders, followups, putAway }: { view: View | null; folder: (f: (typeof VIEWS)[number]) => React.ReactNode; reminders: React.ReactNode; followups: React.ReactNode; putAway: React.ReactNode }) {
   const open = useSidebarMore((s) => s.open);
   const inReminders = useApp((s) => s.reminders);
@@ -686,12 +703,9 @@ function MoreFolders({ view, folder, reminders, followups, putAway }: { view: Vi
           releaseHeld();
           toggleMore();
         }}
-        className={cn("group/more type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-muted transition-colors hover:bg-sidebar-hover hover:text-sidebar-accent-foreground", ROW_SEAM)}
+        className={MORE_ROW}
       >
-        <span className="flex size-(--icon-nav) items-center justify-center">
-          <ChevronDown className={cn("size-3.5 transition-transform duration-base ease-motion", !open && "-rotate-90")} />
-        </span>
-        <span className="min-w-0 flex-1 truncate">{open ? t("sidebar.less") : t("sidebar.more")}</span>
+        <MoreFace open={open} />
       </button>
       <div ref={groupRef} id="sidebar-more-folders" role="group" aria-label={t("sidebar.moreFolders")}>
         {(() => {
@@ -1495,9 +1509,9 @@ function AccountsSection({
               type="button"
               data-testid="sidebar-add-account"
               onClick={() => setApp({ dialog: "addAccount" })}
-              className="mt-0.5 flex h-7 w-full items-center gap-2.5 rounded-md px-2 text-sm text-sidebar-muted hover:bg-sidebar-hover hover:text-sidebar-foreground"
+              className={ADD_ACCOUNT_ROW}
             >
-              <Plus className="size-(--icon-nav)" /> {t("sidebar.addAccount")}
+              <AddAccountFace />
             </button>
           </div>
         </div>

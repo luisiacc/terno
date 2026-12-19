@@ -12,7 +12,6 @@ import type { Account, Category, CategoryColor, MessageDetail, Reason, ThreadDet
 import { Button } from "@terno/ui/components/button";
 import { ButtonGroup, ButtonGroupItem } from "@terno/ui/components/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
-import { Separator } from "@terno/ui/components/separator";
 import { Chip } from "@terno/ui/components/chip";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -22,7 +21,7 @@ import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
-import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Forward, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
+import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
 import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
@@ -31,6 +30,7 @@ import { cancelReaderScroll, keepComposerOnResize, keepInView, revealMessage } f
 import { locateMessage } from "~/lib/flash";
 import { takeSent } from "~/lib/sent-reveal";
 import { OpenHead, Recipients } from "./message-head";
+import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, SQUARE, tool, ToolbarDivider, useToolbarWords, WORDS } from "./reader-toolbar-parts";
 import { HeldMessages } from "./held-message";
 import { Expand } from "./expand";
 import { DraftSlot, draftTitle, useInlineComposerOpen } from "./inline-draft";
@@ -161,15 +161,9 @@ function RemindButton({ threadId }: { threadId: number }) {
   );
 }
 
-// the reader's toolbar icons: out of the window's drag region, at the toolbar's line weight, a size down where the reader is narrow
-const tool = "no-drag size-8 rounded-md text-foreground-soft hover:text-foreground @max-[560px]:size-7 [&_svg]:[--icon-line:var(--icon-line-toolbar)]";
-
 // one column for the toolbar and the conversation, so their edges agree at every width (narrow: less margin, for the toolbar's icons).
 // Plan 160: one width in Split and on List's page, shared with New message, the selection and a toast over the reader
 const COLUMN = READING_COLUMN;
-
-/** Between the toolbar's groups; a narrow reader has no room for it. */
-const ToolbarDivider = ({ className }: { className?: string }) => <Separator orientation="vertical" className={cn("my-auto h-4 @max-[420px]:hidden group-data-tighter/tb:hidden", className)} />;
 
 /** Plan 179 (the owner): Pin beside Star, upright; filled in Star's yellow while pinned. One boolean: only this button renders when it changes. */
 function PinButton({ threadId }: { threadId: number }) {
@@ -246,18 +240,9 @@ function ReplyGroup({ replyTo, everyone, quiet }: { replyTo: string; everyone: s
     });
   };
   const replyReady = useReplies((r) => r.shown?.phase === "ready");
-  const item = (tier: 1 | 3, pad?: string) => cn("px-2.5", pad, SQUARE_ITEM[tier], quiet && QUIET_ITEM);
-  const replyFace = (
-    <>
-      <Reply />
-      {/* the name is the visible label (still read when the icon shows alone); the key is decoration */}
-      <span className={WORDS[1]}>{t("actions.reply")}</span>
-      {/* plan 162: one R on screen: while a reply is ready, R is its (the card says so), not this button's */}
-      {pill && !replyReady && <span aria-hidden className={cn("inline-flex", HIDE[1])}><Shortcut keys="r" /></span>}
-      {everyone !== null && <ChevronDown data-icon="inline-end" aria-hidden data-testid="action-reply-chevron" className="group-data-[words=0]/tb:hidden" />}
-    </>
-  );
-  const replyClass = cn(item(1, pill ? "pl-3" : undefined), everyone !== null ? CHEVRON.shown : pill ? CHEVRON.keptPill : CHEVRON.kept);
+  // plan 162: one R on screen: while a reply is ready, R is its (the card says so), not this button's
+  const replyFace = <ReplyFace pill={pill} keyShown={!replyReady} choice={everyone !== null} />;
+  const replyClass = replyItem({ pill, choice: everyone !== null, quiet });
   // Reply becomes a menu's trigger (and back) when Reply all comes or goes, as new mail adds a Cc: the old button, still in
   // the page while React detaches it, hands its focus to the new one, so a keyboard user's place survives the swap
   const replyFocus = useRef(false);
@@ -272,7 +257,7 @@ function ReplyGroup({ replyTo, everyone, quiet }: { replyTo: string; everyone: s
     };
   }, []);
   return (
-    <ButtonGroup aria-label={t("reader.group.respond")} data-quiet={quiet || undefined} className={cn("no-drag ml-auto shrink-0 [&_svg]:[--icon-line:var(--icon-line-toolbar)]", pill && "rounded-full", quiet && QUIET)}>
+    <ButtonGroup aria-label={t("reader.group.respond")} data-quiet={quiet || undefined} className={replyGroup({ pill, quiet })}>
       {everyone !== null ? (
         <ReplyChoices replyTo={replyTo} everyone={everyone} keys={!replyReady} className={replyClass} buttonRef={replyRef}>
           {replyFace}
@@ -295,9 +280,8 @@ function ReplyGroup({ replyTo, everyone, quiet }: { replyTo: string; everyone: s
       <Tooltip>
         <TooltipTrigger
           render={
-            <ButtonGroupItem data-testid="action-forward" onClick={(e) => choose("forward", e.currentTarget)} className={item(3, pill ? "pr-3" : undefined)}>
-              <Forward />
-              <span className={WORDS[3]}>{t("actions.forward")}</span>
+            <ButtonGroupItem data-testid="action-forward" onClick={(e) => choose("forward", e.currentTarget)} className={forwardItem({ pill, quiet })}>
+              <ForwardFace />
             </ButtonGroupItem>
           }
         />
@@ -309,28 +293,6 @@ function ReplyGroup({ replyTo, everyone, quiet }: { replyTo: string; everyone: s
     </ButtonGroup>
   );
 }
-
-/**
- * Plan 209: a reply or forward open in the conversation is where answering happens, so the toolbar's group steps back to the
- * ghost look (no fill, sheen, shadow, border or dividers; its size kept, so nothing moves): still there, still R and F.
- * Here, never in ButtonGroup's defaults.
- */
-const QUIET = "border-transparent bg-transparent bg-none shadow-none after:shadow-none divide-transparent [text-shadow:none]";
-/** …and its words in the toolbar's ghost ink, its hover the ghost's plain fill */
-const QUIET_ITEM = "text-foreground-soft hover:text-foreground hover:bg-none press:bg-none aria-expanded:bg-none";
-
-/**
- * Plan 209: Reply that opens a choice says so with a chevron, inside it. Reply that doesn't keeps the chevron's room as
- * padding on both sides, so Reply is one width either way and stands where it does in every conversation (plan 173). The
- * room is the gap and the glyph, less the 2 px an inline-end icon takes back from the end padding. With its word hidden
- * (the tightest toolbar), Reply is the plain square in both and the chevron goes: its room didn't fit there (Codex code
- * review: Reply · Forward past the column at a 421 px reader); the menu it opens still names itself.
- */
-const CHEVRON = {
-  shown: "pr-2",
-  kept: "px-[calc(0.625rem_+_(0.25rem_+_1.15em)/2)]",
-  keptPill: "pl-[calc(0.75rem_+_(0.25rem_+_1.15em)/2)] pr-[calc(0.625rem_+_(0.25rem_+_1.15em)/2)]",
-};
 
 /**
  * Plan 173: Reply, on a conversation with others in it, is the trigger of a menu: Reply to *name* or Reply all, the reply
@@ -387,64 +349,6 @@ function ReplyChoices({ replyTo, everyone, keys, className, buttonRef, children 
       </DropdownMenuContent>
     </DropdownMenu>
   );
-}
-
-/**
- * The toolbar's words, by priority (plan 158): 1 Reply, 2 Back's mailbox, 3 Forward. Triage stays icons, its names in tooltips:
- * words belong to the reply group alone (the owner's call).
- * As many tiers show as the column holds in this language, measured (`fitWords`), so no word is cut and no button leaves
- * the column; one that doesn't show keeps its icon, and its name in the tooltip and for screen readers. The row says how
- * many tiers fit in `data-words`, which only `fitWords` writes.
- */
-type Tier = 1 | 2 | 3;
-const WORDS: Record<Tier, string> = {
-  1: "group-data-[words=0]/tb:sr-only",
-  2: "group-data-[words=0]/tb:sr-only group-data-[words=1]/tb:sr-only",
-  3: "group-data-[words=0]/tb:sr-only group-data-[words=1]/tb:sr-only group-data-[words=2]/tb:sr-only",
-};
-/** What goes with a tier's words (a key on the pill) */
-const HIDE: Record<1, string> = { 1: "group-data-[words=0]/tb:hidden" };
-/** A button whose word doesn't show is its icon's square (Back's mailbox, tier 2) */
-const SQUARE: Record<2, string> = {
-  2: "group-data-[words=0]/tb:aspect-square group-data-[words=0]/tb:px-0 group-data-[words=1]/tb:aspect-square group-data-[words=1]/tb:px-0",
-};
-/**
- * The same for the reply group's items: a set width, since an item's height is the group's stretch, which an aspect ratio
- * can't size from (the item would be counted at its icon's width and drawn wider, past the toolbar's end)
- */
-const SQUARE_ITEM: Record<1 | 3, string> = {
-  1: "group-data-[words=0]/tb:w-8 group-data-[words=0]/tb:px-0",
-  3: "group-data-[words=0]/tb:w-8 group-data-[words=0]/tb:px-0 group-data-[words=1]/tb:w-8 group-data-[words=1]/tb:px-0 group-data-[words=2]/tb:w-8 group-data-[words=2]/tb:px-0",
-};
-const TIERS = 3;
-
-/**
- * Shows the most tiers of words the row holds: its last control's edge (margin included: the last glyph sits on the
- * column's edge) stays within the row's content box. The Reply group's auto margin takes up what's left, so the row
- * overflows exactly when that edge passes the end. A few synchronous layouts, only when the width or the set of buttons changes.
- */
-export function fitWords(row: HTMLElement): number {
-  delete row.dataset.tight;
-  delete row.dataset.tighter;
-  const style = getComputedStyle(row);
-  const end = row.getBoundingClientRect().right - parseFloat(style.paddingRight);
-  const last = row.lastElementChild as HTMLElement | null;
-  const fits = () => {
-    if (!last) return true;
-    return last.getBoundingClientRect().right + (parseFloat(getComputedStyle(last).marginRight) || 0) <= end + 0.5;
-  };
-  for (let level = TIERS; level > 0; level--) {
-    row.dataset.words = String(level);
-    if (fits()) return level;
-  }
-  row.dataset.words = "0";
-  // still too wide (the narrowest reader): Category and Remind me give their place; l, h, the row menu
-  // and the palette still reach them
-  if (!fits()) row.dataset.tight = "";
-  // plan 366: on Windows the window buttons take a narrow reader's end too: Spam, Star, Pin and the dividers give their
-  // place as well (!, s, p and the row menu still reach them; Codex code review #1). Nowhere else steps this far
-  if (!fits() && row.closest("[data-window-controls]")) row.dataset.tighter = "";
-  return 0;
 }
 
 /** Why the engine did or suggests something: its reasons, in plain words. */
@@ -1513,22 +1417,7 @@ function ReaderContent() {
   const replyAll = detail ? reachesSeveral(detail, myEmails) : false;
   // plan 209: Reply's chevron comes and goes with Reply all
   const toolbarSet = `${page}|${design.id}|${replyAll}|${t("actions.archive")}|${detail?.thread.inTrash || detail?.thread.inSpam}|${!!detail && inSeparateTab(detail.thread, accounts)}|${summarizeOffered && summarizable(detail?.thread)}|${listTitle}`;
-  useLayoutEffect(() => {
-    const row = toolbarRowRef.current;
-    if (!row) return;
-    // plan 366: and its end padding, which Windows' window buttons can change at the same width (Codex critique #4)
-    const key = () => `${row.clientWidth}|${getComputedStyle(row).paddingRight}`;
-    let seen = "";
-    const fit = () => {
-      if (key() === seen) return;
-      fitWords(row);
-      seen = key();
-    };
-    fit();
-    const ro = new ResizeObserver(fit);
-    ro.observe(row);
-    return () => ro.disconnect();
-  }, [open, toolbarSet]);
+  useToolbarWords(toolbarRowRef, `${open}|${toolbarSet}`);
 
   // plan 161: a sentence's preview has its rule here while no row is open
   if (selectedId === null) return previewing ? <ActionRule variant="reader" /> : searching ? <SearchReaderEmpty /> : <Welcome />;

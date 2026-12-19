@@ -292,10 +292,12 @@ const CHIP_GAP = 6;
  * is reached from the subtitle's count (or the palette). Widths come from a hidden copy, each observed (no polling).
  */
 function QuickChips({ filter, search }: { filter: QuickFilter | undefined; search: boolean }) {
-  const offered = useOfferedFilters();
+  return <ChipStrip filter={filter} offered={useOfferedFilters()} archived={useArchivedChoice(search)} />;
+}
+
+/** The strip itself, from what it's given (plan 500: setup's picture of the app draws it too) */
+export function ChipStrip({ filter, offered, archived }: { filter: QuickFilter | undefined; offered: readonly QuickFilter[]; /** plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on */ archived: { offered: boolean; on: boolean } }) {
   const rest = useMemo(() => offered.filter((f) => f !== "waiting" || filter === "waiting"), [offered, filter]);
-  // plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on
-  const archived = useArchivedChoice(search);
   const chosen: QuickChoice = filter ?? "all";
   const stripRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);

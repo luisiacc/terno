@@ -1,28 +1,40 @@
 import type { ThemeMode } from "@terno/core";
+import { LIST_FILTERS, shortcutsFor } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight, type RowLines } from "@terno/ui/designs/rows";
 import type { Theme } from "@terno/ui/themes/registry";
-import { CategoryDot } from "@terno/ui/components/category-dot";
-import { Kbd } from "@terno/ui/components/kbd";
+import { Button } from "@terno/ui/components/button";
+import { ButtonGroup, ButtonGroupItem } from "@terno/ui/components/button-group";
+import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
+import { SearchField } from "@terno/ui/components/search-field";
+import { Shortcut } from "@terno/ui/components/shortcut";
+import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { cn } from "@terno/ui/lib/utils";
-import { READ_MEASURE, READING_COLUMN } from "~/lib/pane-lines";
-import { Separator } from "@terno/ui/components/separator";
-import { Archive, Forward, Inbox, ListFilter, Mail, OctagonAlert, Reply, Search, Send, SquarePen, Star, Tag, Trash2 } from "@terno/ui/icons";
-import { formatNumber, t } from "@terno/i18n";
-import { listDate, viewLabel } from "~/lib/format";
-import { variant } from "~/lib/design";
-import { PreviewSurface } from "./preview-surface";
-import { ThreadRowView } from "./thread-row";
-import { SenderAvatar } from "./sender-avatar";
+import { AiMark, AlarmClock, Archive, Ellipsis, Inbox, ListFilter, OctagonAlert, PinTop, Search, Send, Settings2, SquarePen, Star, Trash2 } from "@terno/ui/icons";
+import { t } from "@terno/i18n";
+import { useRef } from "react";
 import type { SampleMailbox } from "@terno/client/first-run-sample";
+import { messageDate, viewLabel } from "~/lib/format";
+import { variant } from "~/lib/design";
+import { LIST_TITLE } from "~/lib/list-title";
+import { PANE_TITLE, PANE_TITLE_AFTER, PANE_TITLE_GAP, READ_MEASURE, READING_COLUMN } from "~/lib/pane-lines";
+import { isMac } from "~/lib/select";
+import { OpenHead, Recipients } from "./message-head";
+import { PreviewSurface } from "./preview-surface";
+import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, tool, ToolbarDivider, useToolbarWords } from "./reader-toolbar-parts";
+import { DRAFT_SURFACE, REPLY_BAR_EDGE, ReplyBar } from "./reply-bar";
+import { SenderAvatar } from "./sender-avatar";
+import { ADD_ACCOUNT_ROW, AddAccountFace, ComposeOutline, ComposePill, ComposeRow, MORE_ROW, MoreFace, NavItem, SectionTitle } from "./sidebar";
+import { ChipStrip } from "./thread-list";
+import { ThreadRowView } from "./thread-row";
 
 /**
  * The app the preview draws: a laptop window's width, its height following the
  * panel's shape (within a window's range) so the picture fills the panel;
  * scaled down to fit (sizes, type and spacing stay the real ones).
  */
-const CANVAS_W = 1180;
+const CANVAS_W = 1280;
 const CANVAS_H = { min: 680, max: 980 };
 
 interface Props {
@@ -36,6 +48,8 @@ interface Props {
   /** plan 187 */
   previewLines: AppSettings["previewLines"];
   sample: SampleMailbox;
+  /** Ask has its row in the sidebar's foot here (a build with AI, or one that sells Pro) */
+  ask: boolean;
   /** plan 306: the element setup's moves are scoped to (lib/setup-motion.ts) */
   scope?: React.Ref<HTMLDivElement>;
 }
@@ -44,79 +58,60 @@ interface Props {
  * Plan 98: the whole app in a choice, with sample mail. Its own appearance
  * subtree ([data-design], [data-theme], its own light or dark), so it can show
  * a mode the window isn't in; inert and hidden from assistive tech (it's a
- * picture of the app, not the app). Rows are the real ThreadRowView; the
- * sidebar, list header and reader mirror sidebar.tsx, thread-list.tsx's
- * Header and reader.tsx's ReaderHeader (same classes, same design variants):
- * a change there should be made here too. No store, no backend, no icons.
+ * picture of the app, not the app). Plan 500: it's drawn with the app's own pieces (the sidebar's rows, the list's chips,
+ * the reader's toolbar, message header and reply bar, the base controls), so what it shows is what they get; only the order
+ * of things is written here, and e2e holds that to the real window's. A new person's app: one account, no Pro (no What
+ * matters or People, no Summarize). Sample mail only: no backend, no sender icons.
  */
-export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample, scope }: Props) {
+export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample, ask, scope }: Props) {
   const split = layout === "split";
+  // Split opens the first conversation, so it's been read, as the app does
+  const open = split ? sample.open.thread.id : null;
+  const threads = sample.threads.map((x) => (x.id === open ? { ...x, unread: false } : x));
+  const shown = { ...sample, threads };
   return (
     <PreviewSurface width={CANVAS_W} height={CANVAS_H} design={design} theme={theme} base={base} mode={mode} className="overflow-hidden rounded-2xl bg-background shadow-modal" data={{ "data-testid": "first-run-preview", "data-layout": layout }}>
-      <div ref={scope} data-setup-scope className="app-panes-carded grid h-full" style={{ gridTemplateColumns: split ? "var(--sidebar-w) max(var(--list-min), var(--list-max)) minmax(0, 1fr)" : "var(--sidebar-w) minmax(0, 1fr)" }}>
-        <Sidebar design={design} sample={sample} />
-        <List design={design} sample={sample} wide={!split} compact={density === "compact"} lines={previewLines} selected={split ? sample.open.thread.id : null} />
+      <div ref={scope} data-setup-scope className={cn("app-panes-carded grid h-full", split ? "app-panes" : "app-panes-list")} style={{ "--shell-w": `${CANVAS_W}px` } as React.CSSProperties}>
+        <Sidebar design={design} sample={shown} ask={ask} />
+        <List design={design} sample={shown} wide={!split} compact={density === "compact"} lines={previewLines} selected={open} />
         {split && <Reader design={design} sample={sample} />}
       </div>
     </PreviewSurface>
   );
 }
 
-const NAV = "type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-foreground border-y-[0.5px] border-transparent bg-clip-padding";
+const nothing = () => {};
 
-function Sidebar({ design, sample }: { design: DesignDefinition; sample: SampleMailbox }) {
-  const unread = sample.threads.filter((x) => x.unread).length;
-  const item = (icon: React.ReactNode, label: string, active = false, count?: number) => (
-    <div className={cn(NAV, active && "type-nav-strong bg-sidebar-accent text-sidebar-accent-foreground")}>
-      <span className="flex size-(--icon-nav) items-center justify-center text-sidebar-glyph">{icon}</span>
-      <span className="min-w-0 flex-1 truncate">{label}</span>
-      {count ? <span className={cn("inline-block text-xs tabular", design.surfaces.inboxCount === "unread" ? "font-semibold text-sidebar-count" : "text-sidebar-muted")}>{formatNumber(count)}</span> : null}
-    </div>
-  );
+function Sidebar({ design, sample, ask }: { design: DesignDefinition; sample: SampleMailbox; ask: boolean }) {
+  const icon = "size-(--icon-nav)";
+  const askKeys = shortcutsFor("ask.open", undefined, isMac)[0];
   return (
-    <aside className="sidebar-ground flex h-full min-h-0 flex-col text-sidebar-foreground">
+    <aside className="sidebar-ground flex h-full min-h-0 flex-col text-sidebar-foreground select-none">
       <div className="h-(--pane-bar) shrink-0" />
-      {variant(design.variants.compose, {
-        "list-header": null,
-        "sidebar-outline": (
-          <div className="shrink-0 px-2 pb-3">
-            <div className="type-compose flex h-9 w-full items-center gap-2.5 rounded-lg bg-card px-3 text-foreground shadow-raised">
-              <SquarePen className="size-4 text-primary" />
-              <span className="min-w-0 flex-1 truncate">{t("compose.newMessage")}</span>
-              <Kbd>C</Kbd>
-            </div>
-          </div>
-        ),
-        "sidebar-row": (
-          <div className="shrink-0 px-(--sidebar-pad)">
-            <div className="type-nav-strong flex h-(--nav-h) w-full items-center gap-2.5 px-2 text-sidebar-accent-foreground">
-              <span className="flex size-(--icon-nav) items-center justify-center">
-                <SquarePen className="size-(--icon-nav)" />
-              </span>
-              <span className="min-w-0 flex-1 truncate">{t("compose.newMessage")}</span>
-            </div>
-          </div>
-        ),
-        "sidebar-pill": (
-          <div className="shrink-0 px-2 pb-3">
-            <div className="type-compose flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)]">
-              <span className="flex size-(--icon-nav) items-center justify-center text-muted-foreground">
-                <SquarePen className="size-(--icon-nav)" />
-              </span>
-              {t("list.compose")}
-            </div>
-          </div>
-        ),
-      })}
+      {variant(design.variants.compose, { "list-header": null, "sidebar-outline": <ComposeOutline />, "sidebar-pill": <ComposePill />, "sidebar-row": <ComposeRow /> })}
       <nav className="min-h-0 flex-1 px-(--sidebar-pad) pb-3">
-        {item(<Inbox className="size-(--icon-nav)" />, viewLabel("inbox"), true, unread)}
-        {item(<Star className="size-(--icon-nav)" />, viewLabel("starred"))}
-        {item(<Send className="size-(--icon-nav)" />, viewLabel("sent"))}
-        <div className="mt-(--nav-section-gap) mb-0.5 flex min-h-(--nav-section-h) items-center px-2">
-          <span className="type-section-label text-sidebar-muted">{t("sidebar.categories")}</span>
-        </div>
-        {sample.categories.map((c) => item(<CategoryDot color={c.color} />, c.name))}
+        <NavItem active onClick={nothing} icon={<Inbox className={icon} />} label={viewLabel("inbox")} count={sample.threads.filter((x) => x.unread).length || undefined} countTone={design.surfaces.inboxCount} />
+        <NavItem active={false} onClick={nothing} icon={<Star className={icon} />} label={viewLabel("starred")} />
+        <NavItem active={false} onClick={nothing} icon={<Send className={icon} />} label={viewLabel("sent")} />
+        <div className={MORE_ROW}><MoreFace open={false} /></div>
+        <SectionTitle>{t("sidebar.categories")}</SectionTitle>
+        {sample.categories.map((c) => <NavItem key={c.id} active={false} onClick={nothing} icon={<CategoryDot color={c.color} />} label={c.name} count={sample.threads.filter((x) => x.unread && x.categoryIds.includes(c.id)).length || undefined} />)}
+        <SectionTitle>{t("sidebar.accounts")}</SectionTitle>
+        <NavItem active={false} onClick={nothing} icon={<AccountMark color={sample.account.color} />} label={sample.account.name} />
+        <div className={ADD_ACCOUNT_ROW}><AddAccountFace /></div>
       </nav>
+      <div data-testid="preview-foot" className="flex shrink-0 items-center gap-1 py-2 pr-(--sidebar-pad) pl-2">
+        {ask ? (
+          <Button variant="ghost" surface="sidebar" size="sm" className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground">
+            <AiMark className="text-sidebar-glyph" />
+            <span className="min-w-0 flex-1 truncate text-left">{t("sidebar.ask")}</span>
+            {askKeys && <Shortcut keys={askKeys} tone="sidebar" />}
+          </Button>
+        ) : (
+          <span className="flex-1" />
+        )}
+        <Button variant="ghost" surface="sidebar" size="icon-sm"><Settings2 /></Button>
+      </div>
     </aside>
   );
 }
@@ -128,183 +123,173 @@ function List({ design, sample, wide, compact, lines, selected }: { design: Desi
   const behindButton = v.search === "button";
   const unread = sample.threads.filter((x) => x.unread).length;
   const height = rowHeight(design, { compact, wide, results: false, lines });
-  const icon = (glyph: React.ReactNode) => <span className="flex size-7 items-center justify-center rounded-md text-muted-foreground">{glyph}</span>;
   const filters = quick === "menu" && (
-    // the header's All | Unread and its More filters (plan 158), drawn
-    <span className="flex shrink-0 items-center gap-1">
-      <span className="flex items-center gap-0.5 rounded-[calc(var(--radius-md)+var(--spacing)*0.5)] bg-field p-0.5 text-xs shadow-(--depth-well) dark:bg-background">
-        <span className="flex h-6 items-center rounded-md bg-card bg-(image:--depth-raised-sheen) px-2.5 font-medium shadow-(--depth-segment) dark:bg-muted">{t("list.filter.all")}</span>
-        <span className="flex h-6 items-center px-2.5 text-muted-foreground">{t("list.filter.unread")}</span>
-      </span>
-      {icon(<ListFilter />)}
-    </span>
+    <div className="flex shrink-0 items-center gap-1">
+      <ToggleGroup variant="segmented" value={["all"]}>
+        <ToggleGroupItem value="all" className="h-6 px-2.5 text-xs">{t("list.filter.all")}</ToggleGroupItem>
+        <ToggleGroupItem value="unread" className="h-6 px-2.5 text-xs">{t("list.filter.unread")}</ToggleGroupItem>
+      </ToggleGroup>
+      <Button variant="ghost" size="icon-sm" className="text-muted-foreground"><ListFilter /></Button>
+    </div>
   );
   // as thread-list.tsx's Header: the filter control, then the header's actions
   const actions = (
     <>
-      {behindButton && icon(<Search />)}
+      {behindButton && <Button variant="ghost" size="icon-sm" className="shrink-0 rounded-full text-muted-foreground"><Search /></Button>}
       {v.compose === "list-header" && (
-        <span className="flex h-7 shrink-0 items-center gap-1 rounded-md border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) px-2.5 text-[length:var(--ds-text-control)] font-medium shadow-(--depth-raised)">
-          <SquarePen className="size-[1.15em] text-muted-foreground" />
-          {t("compose.newMessage")}
-        </span>
+        <Button variant="outline" size="sm" className="shrink-0 @max-[25rem]:aspect-square @max-[25rem]:px-0">
+          <SquarePen />
+          <span className="@max-[25rem]:hidden">{t("compose.newMessage")}</span>
+        </Button>
       )}
     </>
   );
-  const field = !behindButton && (
-    <div className="relative flex h-[30px] items-center rounded-lg bg-tint pr-2 pl-8 text-sm text-muted-foreground">
-      <Search className="absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2" />
-      <span className="min-w-0 flex-1 truncate">{t("list.search.placeholder")}</span>
-      <Kbd>/</Kbd>
-    </div>
-  );
-  const subtitle = (at: string) => (
-    <p className={cn("type-list-subtitle truncate text-muted-foreground tabular", at)}>
-      <span className="type-list-subtitle-strong text-unread-ink">{t("list.unreadCount", { count: unread })}</span>
+  const field = !behindButton && <SearchField value="" onValueChange={nothing} placeholder={t("list.search.placeholder")} hint={<Shortcut keys="/" />} fieldClassName="h-[30px] bg-tint text-sm dark:bg-tint" />;
+  // as thread-list.tsx's Subtitle: what's unread; the greeting's adds what waits for a reply
+  const subtitle = (
+    <p className="type-list-subtitle flex min-w-0 items-center gap-1 text-muted-foreground tabular">
+      <span className="min-w-0 truncate">
+        <span>{t("list.unreadCount", { count: unread })}</span>
+        {kind === "greeting" && <><span> · </span><span>{t("list.waitingCount", { count: sample.threads.filter((x) => x.person).length })}</span></>}
+      </span>
     </p>
   );
+  const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
   // List's full-width list keeps its chrome on one line where the design's filters are a menu (thread-list.tsx's Header)
   const oneRow = wide && quick === "menu";
   return (
-    <section data-setup-morph="list" className="pane-card flex h-full min-h-0 flex-col overflow-hidden bg-pane">
-      <div className="shrink-0 pr-4 pb-2 pl-2">
-        {oneRow ? (
-          // the title, then what the row leaves empty: the controls keep the right edge
-          <div className="flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3">
-            <h1 className={cn("min-w-0 truncate", kind === "title" ? "text-md font-semibold tracking-tight" : kind === "greeting" ? "type-greeting" : "type-list-title")}>{viewLabel("inbox")}</h1>
-            {kind !== "title" && subtitle("shrink-0")}
-            <div className="min-w-0 flex-1" />
-            {filters}
-            {field && <div className="w-64 shrink-0">{field}</div>}
-            {actions}
-          </div>
-        ) : kind === "title" ? (
-          <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
-            <h1 className="min-w-0 flex-1 truncate text-md font-semibold tracking-tight">{viewLabel("inbox")}</h1>
-            {filters}
-            {actions}
-          </div>
-        ) : (
-          <>
-            <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
-              <h1 className={cn("min-w-0 flex-1 truncate", kind === "greeting" ? "type-greeting" : "type-list-title")}>{viewLabel("inbox")}</h1>
+    <section data-setup-morph="list" className="pane-card relative min-h-0">
+      <div className="pane-card-clip relative flex h-full min-h-0 flex-col bg-pane">
+        <div data-testid="preview-list-header" className="@container shrink-0 pr-4 pb-1.5 pl-2">
+          {oneRow ? (
+            // the title, then what the row leaves empty: the controls keep the right edge
+            <div className="flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3">
+              {title("max-w-[40cqw]")}
+              {kind !== "title" && subtitle}
+              <div className="min-w-0 flex-1" />
               {filters}
-              <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
+              {field && <div className="w-[clamp(14.5rem,24cqw,20rem)] shrink-0">{field}</div>}
+              <div className="flex shrink-0 items-center gap-2 empty:hidden">{actions}</div>
             </div>
-            {subtitle("-mt-1.5 pb-2 pl-3")}
-          </>
-        )}
-        {!oneRow && field}
-        <div className="mt-1 flex min-w-0 items-center gap-3 overflow-hidden pl-3 empty:hidden">
-        {quick === "chips" && (
-          <div data-testid="first-run-preview-chips" className="flex shrink-0 gap-1.5 overflow-hidden py-0.5">
-            {(["all", "unread", "people", "attachments", "starred"] as const).map((f) => (
-              <span key={f} className={cn("flex h-7 shrink-0 items-center rounded-full px-2.5 text-xs font-medium", f === "all" ? "bg-muted text-foreground" : "text-muted-foreground")}>
-                {t(`list.filter.${f}`)}
-              </span>
-            ))}
-          </div>
-        )}
+          ) : kind === "title" ? (
+            <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
+              {title("flex-1")}
+              {filters}
+              {actions}
+            </div>
+          ) : (
+            <>
+              <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
+                {title("flex-1")}
+                {filters}
+                <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
+              </div>
+              <div className="-mt-1.5 pb-2 pl-3">{subtitle}</div>
+            </>
+          )}
+          {!oneRow && field}
+          {quick === "chips" && (
+            <div data-testid="first-run-preview-chips" className="mt-1 flex min-w-0 items-center pl-3">
+              <ChipStrip filter={undefined} offered={LIST_FILTERS} archived={NO_ARCHIVED} />
+            </div>
+          )}
         </div>
-      </div>
-      <div data-setup-morph="rows" className="relative min-h-0 flex-1 overflow-hidden">
-        {sample.threads.map((thread, i) => (
-          <ThreadRowView
-            key={thread.id}
-            thread={thread}
-            top={i * height}
-            height={height}
-            compact={compact}
-            wide={wide}
-            lines={lines}
-            icons={false}
-            layout={v.row}
-            review={null}
-            reminderTop={false}
-            selected={thread.id === selected}
-            checked={false}
-            inSelection={thread.id === selected}
-            account={undefined}
-            categories={sample.categories}
-            hasDraft={false}
-            code={null}
-            reminder={undefined}
-            remindersList={false}
-            interactive={false}
-          />
-        ))}
+        <div data-setup-morph="rows" className="relative min-h-0 flex-1 overflow-hidden">
+          {sample.threads.map((thread, i) => (
+            <ThreadRowView
+              key={thread.id}
+              thread={thread}
+              top={i * height}
+              height={height}
+              compact={compact}
+              wide={wide}
+              lines={lines}
+              icons={false}
+              layout={v.row}
+              review={null}
+              reminderTop={false}
+              selected={thread.id === selected}
+              checked={false}
+              inSelection={thread.id === selected}
+              account={undefined}
+              categories={sample.categories}
+              hasDraft={false}
+              code={null}
+              reminder={undefined}
+              remindersList={false}
+              interactive={false}
+            />
+          ))}
+        </div>
       </div>
     </section>
   );
 }
+const NO_ARCHIVED = { offered: false, on: false };
+
+/** The toolbar's controls in the reader's order, its groups apart (what Pro adds isn't here) */
+const TOOLS = [[Archive, Trash2, OctagonAlert], [Star, PinTop, AlarmClock], [Ellipsis]] as const;
 
 function Reader({ design, sample }: { design: DesignDefinition; sample: SampleMailbox }) {
-  const { thread, to, body } = sample.open;
-  const tool = (glyph: React.ReactNode, active = false) => <span className={cn("flex size-8 items-center justify-center rounded-md text-muted-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]", active && "text-star")}>{glyph}</span>;
-  const recipients = <span className="block truncate text-xs text-muted-foreground">{t("reader.to")} {to}</span>;
-  const subject = <h2 className="type-reader-subject">{thread.subject}</h2>;
-  const column = READING_COLUMN;
+  const { thread, body } = sample.open;
+  const from = { name: thread.fromName, email: thread.fromEmail };
+  const to = [{ name: sample.open.to, email: "" }];
+  const pill = design.variants.replyAction === "pill";
+  const card = design.variants.readerHeader === "sender-card";
+  const toolbar = useRef<HTMLDivElement>(null);
+  useToolbarWords(toolbar, design.id);
+  const date = <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{messageDate(thread.lastDate)}</span>;
   return (
-    <section data-setup-morph="reader" className="pane-card flex h-full min-h-0 flex-col overflow-hidden">
-      <div className={cn(column, "flex h-(--pane-bar) shrink-0 items-center gap-2 [&>:first-child]:-ml-2")}>
-        <div className="flex items-center gap-0.5">
-          {tool(<Archive />)}
-          {tool(<Trash2 />)}
-          {tool(<OctagonAlert />)}
+    <section data-setup-morph="reader" className="pane-card relative min-h-0">
+      <div className="pane-card-clip @container relative flex h-full min-h-0 flex-col bg-background">
+        <div className="shrink-0 overflow-hidden">
+          <div ref={toolbar} data-testid="preview-toolbar" className={cn(READING_COLUMN, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
+            {TOOLS.flatMap((group, i) => [
+              i > 0 && <ToolbarDivider key={`d${i}`} />,
+              <div key={i} className="flex items-center gap-0.5">
+                {group.map((Glyph, n) => <Button key={n} variant="ghost" size="icon-sm" className={tool}><Glyph /></Button>)}
+              </div>,
+            ])}
+            <ButtonGroup className={replyGroup({ pill })}>
+              <ButtonGroupItem className={replyItem({ pill, choice: false })}><ReplyFace pill={pill} keyShown choice={false} /></ButtonGroupItem>
+              <ButtonGroupItem className={forwardItem({ pill })}><ForwardFace /></ButtonGroupItem>
+            </ButtonGroup>
+          </div>
         </div>
-        <Separator orientation="vertical" className="my-auto h-4" />
-        <div className="flex items-center gap-0.5">
-          {tool(<Tag />)}
-          {tool(<Mail />)}
-          {tool(<Star />)}
-        </div>
-        <span className={cn("ml-auto flex h-8 items-center divide-x divide-border overflow-hidden rounded-[max(var(--cta-floor),var(--ds-radius-lg))] border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) text-[length:var(--ds-text-control)] font-medium shadow-(--depth-raised) [&_svg]:[--icon-line:var(--icon-line-toolbar)]", design.variants.replyAction === "pill" && "rounded-full")}>
-          <span className="flex h-full items-center gap-1.5 px-2.5">
-            <Reply className="size-[1.15em] text-muted-foreground" />
-            {t("actions.reply")}
-            {design.variants.replyAction === "pill" && <Kbd>R</Kbd>}
-          </span>
-          {/* the reader's reply group as it is: Reply, then Forward (plan 158: no menu) */}
-          <span className="flex h-full w-8 items-center justify-center">
-            <Forward className="size-[1.15em] text-muted-foreground" />
-          </span>
-        </span>
-      </div>
-      <div className="min-h-0 flex-1 overflow-hidden">
-        <div className={cn(column, "pt-2")}>
-          {variant(design.variants.readerHeader, {
-            classic: <div className="mb-3">{subject}</div>,
-            "chips-display": <div className="mb-3">{subject}</div>,
-            "sender-card": (
-              <div className="mb-3">
-                {subject}
+        <div className="min-h-0 flex-1 overflow-hidden">
+          <div className={cn(READING_COLUMN, PANE_TITLE_GAP)}>
+            <div className={PANE_TITLE_AFTER}>
+              {/* its chips' line, empty here, keeps its height (reader.tsx's ReaderHeader) */}
+              {design.variants.readerHeader === "chips-display" && <div className="mb-1 min-h-5" />}
+              <h2 className={PANE_TITLE}>{thread.subject}</h2>
+              {card && (
                 <div className="mt-1.5 flex items-start gap-2.5">
-                  <SenderAvatar name={thread.fromName} email={thread.fromEmail} className="size-(--avatar-sender) text-xs" />
-                  <div className="flex min-w-0 flex-1 flex-col">
+                  <SenderAvatar name={from.name} email={from.email} className="size-(--avatar-sender) text-xs" />
+                  <div className="flex min-h-(--avatar-sender) min-w-0 flex-1 flex-col justify-center">
                     <span className="flex items-baseline gap-2">
-                      <span className="type-sender-name min-w-0 truncate">{thread.fromName}</span>
-                      <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground">{thread.fromEmail}</span>
-                      <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{listDate(thread.lastDate)}</span>
+                      <span className="type-sender-name min-w-0 truncate">{from.name}</span>
+                      <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground">{from.email}</span>
+                      {date}
                     </span>
-                    {recipients}
+                    <Recipients m={{ to, cc: [] }} className="mt-px pr-8" />
                   </div>
                 </div>
-              </div>
-            ),
-          })}
-          {design.variants.readerHeader !== "sender-card" && (
-            <div className="flex items-start gap-2.5 pt-2.5 pb-1.5">
-              <SenderAvatar name={thread.fromName} email={thread.fromEmail} className="size-(--avatar-message) text-2xs" />
-              <span className="min-w-0 flex-1">
-                <span className="flex items-baseline gap-2">
-                  <span className="type-sender-name truncate">{thread.fromName}</span>
-                  <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{listDate(thread.lastDate)}</span>
-                </span>
-                {recipients}
-              </span>
+              )}
             </div>
-          )}
-          <div className={cn("type-body whitespace-pre-wrap pt-1.5 text-foreground", READ_MEASURE)}>{body}</div>
+            <article className="relative hairline-b">
+              {!card && (
+                <div className="flex items-start gap-2.5 pt-3 pb-1.5">
+                  <OpenHead from={from} to={to} cc={[]} icon={false} person trailing={date} />
+                </div>
+              )}
+              <div className={cn("pb-4", card ? "pt-3" : "pt-2")}>
+                <div className={cn("type-body whitespace-pre-wrap text-foreground", READ_MEASURE)}>{body}</div>
+              </div>
+            </article>
+            <div className={cn("mt-4", DRAFT_SURFACE, REPLY_BAR_EDGE)}>
+              <ReplyBar replyTo={from.name.split(/\s+/)[0]!} from={null} keyShown onReply={nothing} onReplyAll={null} onForward={nothing} />
+            </div>
+          </div>
         </div>
       </div>
     </section>

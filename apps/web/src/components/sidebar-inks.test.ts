@@ -37,7 +37,6 @@ const ALLOWED: readonly { file: string; has: string; why: string }[] = [
   { file: "sidebar.tsx", has: 'flex size-(--icon-nav) items-center justify-center text-muted-foreground">', why: "the compose pill's glyph, on the pill's card" },
   { file: "update-pill.tsx", has: 'text-2xs text-muted-foreground tabular-nums">{meta}', why: "the update popover's details, on the popover" },
   { file: "update-pill.tsx", has: "text-xs font-medium text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring", why: "the popover's notes toggle" },
-  { file: "first-run-preview.tsx", has: 'flex size-(--icon-nav) items-center justify-center text-muted-foreground">', why: "the preview's compose pill, on its card" },
 ];
 
 describe("the sidebar in its own inks (plan 465)", () => {

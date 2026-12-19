@@ -83,7 +83,7 @@ describe("the layout and the math agree", () => {
   const rule = css.slice(css.indexOf("@utility app-panes"), css.indexOf("}", css.indexOf("@utility app-panes")));
   it("globals.css clamps with the same limits", () => {
     expect(rule).toContain(`clamp(${LIMITS.sidebar.min}px, min(${LIMITS.sidebar.max}px,`);
-    expect(rule).toContain(`100vw - var(--shell-chrome) - var(--reader-min) - ${LIMITS.list.min}px)`);
+    expect(rule).toContain(`var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - ${LIMITS.list.min}px)`);
     expect(rule).toContain(`clamp(${LIMITS.list.min}px, min(${LIMITS.list.max}px,`);
   });
   it("the shell's gaps are the ones the math takes out of the reader's room (plan 250)", () => {

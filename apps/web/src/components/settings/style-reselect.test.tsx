@@ -10,6 +10,8 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+// the setup keeps the chosen palette in view (jsdom has no scrolling)
+Element.prototype.scrollIntoView = () => {};
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})) } }));
 const updateAppearance = vi.hoisted(() => vi.fn(async () => null));

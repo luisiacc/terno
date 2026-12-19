@@ -15,7 +15,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { IconButton } from "@terno/ui/components/icon-button";
 import { cn } from "@terno/ui/lib/utils";
 import { READ_MEASURE } from "~/lib/pane-lines";
-import { ChevronUp, Forward, PenLine, Pin, PinOff, Reply, ReplyAll, Trash2 } from "@terno/ui/icons";
+import { ChevronUp, PenLine, Pin, PinOff, Trash2 } from "@terno/ui/icons";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { useCallback, useEffect, useId, useRef, useState, type ReactNode } from "react";
@@ -37,6 +37,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { getSelectionWriteRevision, setApp, useApp } from "~/state/app";
 import { isMac } from "~/lib/select";
 import { Expand } from "./expand";
+import { DRAFT_SURFACE, REPLY_BAR_EDGE, ReplyBar } from "./reply-bar";
 import { isSendLaterKey, openSendLater, SendButton, SendOrAsk } from "./send-button";
 import { controllerFor, popupOpen } from "./composer/controller";
 import { DraftCommandsHost } from "~/lib/draft-commands";
@@ -98,13 +99,6 @@ function FieldProblem({ id, message }: { id: string; message: string }) {
     </p>
   );
 }
-
-/**
- * The card a draft is written in: a conversation's, and a new message's (plan 130). Its edge is the border token; in
- * dark a device pixel of it vanished against the pane (plan 158), so there it's a whole point.
- */
-/** Plan 160: a composer's card: its ring a whole pixel in both modes, ring and dividers in draft-edge (a half-pixel hairline left the white form on the white reader) */
-export const DRAFT_SURFACE = "rounded-xl bg-(--draft-bg) [box-shadow:0_0_0_1px_var(--draft-ring),var(--draft-shadow)] [--hairline-color:var(--draft-ring)]";
 
 const input = "h-9 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder";
 
@@ -652,27 +646,19 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
 
   return (
     // short of the composer, it's an invitation: a full line around it in every style, however faint the style's own fill or ring, and it answers the pointer
-    <div ref={rootRef} className={cn("mt-4", DRAFT_SURFACE, "not-data-[state=open]:[box-shadow:0_0_0_1px_var(--border),var(--draft-shadow)] data-[state=bar]:has-[[data-testid=quick-reply]:hover]:bg-muted", state === "returning" && "min-h-10")} data-testid="draft-slot" data-state={state} data-thread={threadId} hidden={stepAside && state === "bar" && !barFocused} onFocus={() => setBarFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBarFocused(false); }}>
+    <div ref={rootRef} className={cn("mt-4", DRAFT_SURFACE, REPLY_BAR_EDGE, "data-[state=bar]:has-[[data-testid=quick-reply]:hover]:bg-muted", state === "returning" && "min-h-10")} data-testid="draft-slot" data-state={state} data-thread={threadId} hidden={stepAside && state === "bar" && !barFocused} onFocus={() => setBarFocused(true)} onBlur={(e) => { if (!e.currentTarget.contains(e.relatedTarget as Node | null)) setBarFocused(false); }}>
       <Expand open={state === "bar"}>
-        <div className="flex h-10 items-center gap-0.5 pr-1.5" data-testid="reply-bar">
-          {/* its words on the messages' name column, the reply glyph in the avatars'; the account it answers from in words, and only when there's a choice (initials read as a person) */}
-          <button type="button" onClick={() => void openCompose("reply", threadId)} title={me ? t("compose.bar.from", { name: me }) : undefined} data-testid="quick-reply" className="group/qr flex h-full min-w-0 flex-1 items-center gap-[7px] rounded-xl pl-[7px] text-left text-sm text-foreground-soft outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
-            <span aria-hidden className="flex size-6 shrink-0 items-center justify-center text-muted-foreground group-hover/qr:text-foreground"><Reply className="size-4" /></span>
-            <span className="truncate">{replyTo ? t("compose.bar.reply", { name: replyTo }) : t("actions.reply")}</span>
-            {me && (accounts.length > 1 || !!replyFrom || !!account?.nativeSenders?.length || !!account?.sendAs?.length) && <span data-testid="quick-reply-from" className="shrink-[3] truncate text-muted-foreground">{t("compose.fromLabel", { name: me })}</span>}
-            {/* plan 161, pass 2: while a reply is ready, R uses it, and the card says so: one R on screen */}
-            {!replyWaiting && <span aria-hidden data-testid="quick-reply-key" className="inline-flex @max-[560px]:hidden"><Shortcut keys="r" /></span>}
-          </button>
-          {replyAll && (
-            <Button variant="ghost" size="sm" className="text-foreground-soft hover:text-foreground [&_svg]:text-muted-foreground hover:[&_svg]:text-foreground" onClick={() => void openCompose("replyAll", threadId)} data-testid="quick-reply-all">
-              <ReplyAll /> {t("compose.bar.replyAll")}
-            </Button>
-          )}
-          <Button variant="ghost" size="sm" className="text-foreground-soft hover:text-foreground [&_svg]:text-muted-foreground hover:[&_svg]:text-foreground" onClick={() => void openCompose("forward", threadId)} data-testid="quick-forward">
-            <Forward /> {t("compose.bar.forward")}
-          </Button>
+        <ReplyBar
+          replyTo={replyTo}
+          title={me ? t("compose.bar.from", { name: me }) : undefined}
+          from={me && (accounts.length > 1 || !!replyFrom || !!account?.nativeSenders?.length || !!account?.sendAs?.length) ? me : null}
+          keyShown={!replyWaiting}
+          onReply={() => void openCompose("reply", threadId)}
+          onReplyAll={replyAll ? () => void openCompose("replyAll", threadId) : null}
+          onForward={() => void openCompose("forward", threadId)}
+        >
           <AiDraftButton threadId={threadId} testId="quick-ai" />
-        </div>
+        </ReplyBar>
       </Expand>
       <Expand open={state === "pinned"}>
         <div className="flex h-10 items-center gap-0.5 pr-1.5 pl-1" data-testid="draft-pinned">

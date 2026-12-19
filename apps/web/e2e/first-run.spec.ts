@@ -3,6 +3,9 @@
  * each previewed as the whole app in sample mail, then the first account.
  */
 import type { Page } from "@playwright/test";
+import { sampleMailbox } from "@terno/client/first-run-sample";
+import type { IncomingMessage } from "@terno/store";
+import { E2E_NOW } from "./constants";
 import { axeBothModes, expect, imapForm, test } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
@@ -231,6 +234,72 @@ test.describe("first-run setup", () => {
     await expect(page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first()).toBeVisible();
     for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
   });
+
+  for (const design of ["atelier", "lumen", "macos"] as const) {
+    test(`plan 500: the picture is the app (${design}): the sidebar, the list's header, the toolbar and the reply bar are the ones the window has`, async ({ app: page, server }) => {
+      // the picture's own width, so what depends on room (the toolbar's words, the chips) is compared like for like
+      await page.setViewportSize({ width: 1280, height: 860 });
+      await open(page);
+      await page.getByTestId("first-run-continue").click();
+      await page.getByTestId(`first-run-design-${design}`).click();
+      await expect(preview(page)).toHaveAttribute("data-design", design);
+      /** each part as its glyphs (their drawing and size) and words in order, each with its ink; what Pro adds, the mailbox's own names and numbers, and the hover-only marks aside */
+      const parts = (root: string, at: Record<string, string>) =>
+        page.evaluate(([root, at]) => {
+          const read = (selector: string) => {
+            const el = document.querySelector(`${root} ${selector}`);
+            if (!el) return [`no ${selector}`];
+            const out: string[] = [];
+            const skip = "[data-testid=nav-today], [data-testid=nav-people], [data-testid=new-category], [data-testid=action-summarize], [data-testid=quick-ai], [data-testid=quick-reply-all], [aria-live], .sr-only";
+            const walk = (n: Element) => {
+              if (n.matches(skip) || n.hasAttribute("inert") || getComputedStyle(n).visibility === "hidden" || getComputedStyle(n).opacity === "0" || getComputedStyle(n).display === "none" || (n as HTMLElement).hidden) return;
+              const color = getComputedStyle(n).color;
+              if (n instanceof SVGElement) return void out.push(`${n.innerHTML.length}:${n.innerHTML.slice(0, 60)} ${getComputedStyle(n).width} ${color}`);
+              if (n instanceof HTMLInputElement) return void out.push(`input ${n.placeholder} ${n.offsetHeight}`);
+              for (const c of n.childNodes) {
+                if (c instanceof Element) walk(c);
+                else if (c.textContent?.trim()) out.push(`${c.textContent.trim()} ${getComputedStyle(n).fontSize} ${color}`);
+              }
+            };
+            walk(el);
+            return out;
+          };
+          return Object.fromEntries(Object.entries(at).map(([k, v]) => [k, read(v)]));
+        }, [root, at] as const);
+      const drawn = await parts("[data-testid=first-run-preview]", { sidebar: "aside", header: "[data-testid=preview-list-header]", toolbar: "[data-testid=preview-toolbar]", reply: "[data-testid=reply-bar]" });
+      for (let i = 0; i < 2 && (await step(page).getAttribute("data-step")) !== "account"; i++) await page.getByTestId("first-run-continue").click();
+      await imapForm(step(page));
+      await page.getByTestId("imap-email").fill("ana@icloud.com");
+      await page.getByTestId("imap-password").fill("app-password");
+      await page.getByTestId("imap-submit").click();
+      await expect(step(page)).toHaveCount(0);
+      // the picture's own mailbox, so its counts are held to the app's rules too
+      const sample = sampleMailbox(E2E_NOW);
+      const invoke = server.backend.server.invoke.bind(server.backend.server);
+      const account = (await server.backend.store.accounts.list())[0]!;
+      await invoke("accounts.update", { id: account.id, displayName: sample.account.name }, ctx);
+      const filed = new Map<number, number>();
+      for (const c of sample.categories) filed.set(c.id, ((await invoke("categories.create", { name: c.name, color: c.color, showInInbox: true }, ctx)) as { id: number }).id);
+      const emails = sample.threads.map(
+        (x) =>
+          ({ accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: "Ana", email: "ana@icloud.com" }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText: x.snippet, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 }) as unknown as IncomingMessage,
+      );
+      await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
+      await page.reload();
+      const rows = page.getByTestId("thread-row");
+      await expect(rows).toHaveCount(sample.threads.length);
+      for (const x of sample.threads) {
+        const id = Number(await rows.filter({ hasText: x.subject }).getAttribute("data-thread-id"));
+        for (const c of x.categoryIds) await invoke("categories.addThreads", { categoryId: filed.get(c)!, threadIds: [id] }, ctx);
+      }
+      await rows.first().click();
+      await expect(page.getByTestId("reply-bar")).toBeVisible();
+      await expect(page.getByTestId("nav-inbox")).toContainText("1");
+      await page.mouse.move(1270, 850);
+      const real = await parts("#root", { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", toolbar: "[data-reader-toolbar]", reply: "[data-testid=reply-bar]" });
+      expect(drawn).toEqual(real);
+    });
+  }
 
   test("the preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
     await open(page);

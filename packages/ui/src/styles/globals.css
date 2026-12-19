@@ -693,14 +693,15 @@
  * way first (to 300), then the sidebar (to 200); growing the window gives the
  * chosen widths back. The numbers are apps/web/src/lib/panes.ts's LIMITS.
  */
+/* (--shell-w: the window's width; a picture of the app in setup gives its own, plan 500) */
 @utility app-panes {
-  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 19vw))), 100vw - var(--shell-chrome) - var(--reader-min) - 300px);
-  --pane-list-eff: clamp(300px, min(640px, var(--pane-list, max(var(--list-min), var(--list-max)))), 100vw - var(--shell-chrome) - var(--reader-min) - var(--pane-sidebar-eff));
+  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 0.19 * var(--shell-w, 100vw)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - 300px);
+  --pane-list-eff: clamp(300px, min(640px, var(--pane-list, max(var(--list-min), var(--list-max)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - var(--pane-sidebar-eff));
   grid-template-columns: var(--pane-sidebar-eff) var(--pane-list-eff) minmax(0, 1fr);
 }
 /* plan 24, the List layout: the same sidebar (its width, its clamp), then one pane for the list or the page over it; the list's own width is Split's */
 @utility app-panes-list {
-  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 19vw))), 100vw - var(--shell-chrome) - var(--reader-min) - 300px);
+  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 0.19 * var(--shell-w, 100vw)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - 300px);
   grid-template-columns: var(--pane-sidebar-eff) minmax(0, 1fr);
 }
 /*

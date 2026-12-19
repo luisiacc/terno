@@ -41,6 +41,7 @@ export function PreviewSurface({ width, height, design, theme, base, mode, class
   }, [width, height.min, height.max]);
   const custom = theme.id.startsWith(CUSTOM_PREFIX) ? Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) : {};
   return (
+    // (not measured yet, it's hidden at its real size, not at none: what's in it may measure itself, as the toolbar does)
     <div ref={frame} className="relative flex size-full items-center justify-center" aria-hidden inert>
       <div
         {...data}
@@ -49,7 +50,7 @@ export function PreviewSurface({ width, height, design, theme, base, mode, class
         data-theme={base}
         data-mode={mode}
         className={cn("absolute top-1/2 left-1/2 font-sans text-foreground", mode === "dark" && "dark", className)}
-        style={{ ...custom, ...fontPaint(design).style, colorScheme: mode, width, height: fit.h, transform: `translate(-50%, -50%) scale(${fit.scale})`, visibility: fit.scale ? undefined : "hidden" } as React.CSSProperties}
+        style={{ ...custom, ...fontPaint(design).style, colorScheme: mode, width, height: fit.h, transform: `translate(-50%, -50%) scale(${fit.scale || 1})`, visibility: fit.scale ? undefined : "hidden" } as React.CSSProperties}
       >
         {children}
       </div>
