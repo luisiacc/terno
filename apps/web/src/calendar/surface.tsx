@@ -23,7 +23,7 @@ import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
-import { updateCalendar } from "./calendar-preferences";
+import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
 import { calendarDescription, EventMenu } from "./event-menu";
@@ -70,6 +70,14 @@ function CalendarPicker() {
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const groups = useMemo(() => calendarGroups(calendars), [calendars]);
+  const hidden = calendars.some((c) => !c.visible);
+  const seeAll = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const button = seeAll.current;
+    if (!hidden && button && document.activeElement === button) {
+      button.closest("section")?.querySelector<HTMLElement>('[role="checkbox"], [data-slot="collapsible-trigger"]')?.focus({ preventScroll: true });
+    }
+  }, [hidden]);
   const day = new Date(anchor);
   const row = (c: DisplayCalendar, nested: boolean) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
@@ -91,7 +99,14 @@ function CalendarPicker() {
         />
       </div>
       <CalendarMenu calendars={calendars} accounts={accounts}>
-        <h2 id="calendar-list-heading" className="px-2 pb-1 text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
+        <div className="flex items-center justify-between gap-3 px-2 pb-1">
+          <h2 id="calendar-list-heading" className="text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
+          <Button ref={seeAll} variant="link" surface="sidebar" size="xs"
+            className={cn("-mx-2 -my-1 px-2 py-1", !hidden && "invisible")}
+            onClick={() => setCalendarVisibility(calendars, null)}>
+            {t("calendar.seeAll")}
+          </Button>
+        </div>
         {groups.map(({ id, name, calendars: rows }) => {
           if (!name) return rows.map((c) => row(c, false));
           const shared = rows.filter((c) => c.shared);

@@ -5782,6 +5782,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "settings.color.moss": "Musgo",
   "settings.color.mint": "Menta",
   "settings.color.periwinkle": "Lavanda azul",
+  "calendar.seeAll": "Ver todos",
   "calendar.showAll": "Mostrar todos los calendarios",
   "calendar.list.hidden": "Todos los calendarios están ocultos.",
   "calendar.noCalendar": "No hay ningún calendario donde añadir eventos. Desactiva y vuelve a activar el calendario en Ajustes → Calendario.",

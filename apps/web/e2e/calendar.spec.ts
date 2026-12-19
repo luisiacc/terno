@@ -513,6 +513,26 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   expect(await askLabel.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
   await shot(page, "footer-es");
   const checkbox = page.getByTestId("calendar-sidebar").getByRole("checkbox").first();
+  const seeAll = page.getByRole("button", { name: "Ver todos", exact: true });
+  const label = page.getByRole("heading", { name: "Calendarios", exact: true });
+  const position = async () => Promise.all([label.boundingBox(), checkbox.boundingBox()]);
+  const before = await position();
+  await expect(seeAll).toHaveCount(0);
+  await checkbox.press("Space");
+  await expect(seeAll).toBeVisible();
+  expect(await position()).toEqual(before);
+  const box = (await seeAll.boundingBox())!;
+  const title = (await label.boundingBox())!;
+  const sidebar = (await page.getByTestId("calendar-sidebar").boundingBox())!;
+  expect(box.x).toBeGreaterThan(title.x + title.width);
+  expect(box.x + box.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
+  await shot(page, "see-all-es");
+  await checkbox.press("Shift+Tab");
+  await expect(seeAll).toBeFocused();
+  await seeAll.press("Space");
+  await expect(seeAll).toHaveCount(0);
+  await expect(checkbox).toBeFocused();
+  expect(await position()).toEqual(before);
   await checkbox.press("Shift+F10");
   const menu = page.getByTestId("calendar-row-menu");
   await expect(menu.getByText("Mostrar solo este calendario")).toBeVisible();
@@ -1708,6 +1728,24 @@ test.describe("Google Calendar demo", () => {
     await expect(projectEvent).toHaveAccessibleDescription("Projects · Acme Studio");
     await expect(sharedEvent).toBeVisible();
     await shot(page, "accounts");
+    const seeAll = sidebar.getByRole("button", { name: "See all", exact: true });
+    await scenario("See all restores hidden calendars inside a collapsed account", async () => {
+      await expect(seeAll).toHaveCount(0);
+      await projects.click();
+      await expect(seeAll).toBeVisible();
+      await expect(sidebar.getByRole("region", { name: "Calendars", exact: true })).toBeVisible();
+      await shot(page, "see-all");
+      await axeBothModes(page, "[data-testid=calendar-sidebar]");
+      await heading.click();
+      await expect(projects).toBeHidden();
+      await seeAll.press("Enter");
+      await expect(seeAll).toHaveCount(0);
+      await expect(sidebar.getByRole("checkbox").first()).toBeFocused();
+      await expect(projectEvent).toBeVisible();
+      await expect(projects).toBeHidden();
+      await heading.click();
+      await expect(projects).toBeChecked();
+    });
     await scenario("calendar menu isolates hidden rows and recolors a read-only calendar", async () => {
       const menu = page.getByTestId("calendar-row-menu");
       const tint = await sharedEvent.evaluate((el) => getComputedStyle(el).backgroundColor);
@@ -1735,6 +1773,7 @@ test.describe("Google Calendar demo", () => {
       await expect(sharedEvent).toBeVisible();
       await expect(projectEvent).toHaveCount(0);
       await expect(sidebar.getByRole("checkbox", { checked: true })).toHaveCount(1);
+      await expect(seeAll).toBeVisible();
       await team.click({ button: "right" });
       await shot(page, "calendar-row-solo");
       await menu.getByText("Show all calendars").click();
@@ -1791,7 +1830,6 @@ test.describe("Google Calendar demo", () => {
       await projects.click();
       await expect(projectEvent).toBeVisible();
     });
-    await axeBothModes(page, "[data-testid=calendar-sidebar]");
     await heading.press("Space");
     await expect(heading.locator("[data-slot=collapsible-chevron]")).toHaveCSS("transition-property", "none");
     await expect(projects).toBeHidden();
