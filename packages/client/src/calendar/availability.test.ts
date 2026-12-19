@@ -85,6 +85,8 @@ it("warns about a hidden sibling, ignoring the moved instance, adjacent and decl
   const rows = [own, inst(at(2, 9), at(2, 10)), inst(at(2, 11), at(2, 12)), inst(at(2, 10), at(2, 11), { myAnswer: "declined" })];
   const check = () => overlapsBusy(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one");
   expect(await check()).toBe(false);
+  rows.push(inst(Date.UTC(2027, 2, 2), Date.UTC(2027, 2, 3), { allDay: true }));
+  expect(await check()).toBe("allDay");
   rows.push({ ...own, occurrenceKey: "two" });
   expect(await check()).toBe(true);
 });

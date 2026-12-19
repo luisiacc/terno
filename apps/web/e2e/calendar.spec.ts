@@ -531,6 +531,9 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   const addCalendar = page.getByRole("button", { name: "Añadir calendario", exact: true });
   await expect(addCalendar).toBeFocused();
   await addCalendar.press("Shift+Tab");
+  const sets = page.getByRole("button", { name: "Grupos de calendarios" });
+  await expect(sets).toBeFocused();
+  await sets.press("Shift+Tab");
   await expect(seeAll).toBeFocused();
   await seeAll.press("Space");
   await expect(seeAll).toHaveCount(0);
@@ -1607,7 +1610,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
     await page.setViewportSize({ width: 1100, height: 540 });
     await page.getByTestId("calendar-section-guests").click();
     const input = page.getByTestId("calendar-guests-input");
-    await input.click();
+    await expect(input).toBeFocused();
     await page.keyboard.type("zena");
     const list = page.getByTestId("recipient-suggestions");
     const options = list.getByRole("option");

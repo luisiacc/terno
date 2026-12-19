@@ -127,7 +127,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 type="button"
                 {...eventMenuProps(i)}
                 data-testid="calendar-event"
-                title={instanceLabel(i)}
+                title={[instanceLabel(i), byId.get(i.calendarId)?.name].filter(Boolean).join(" · ")}
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
                 className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >

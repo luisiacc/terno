@@ -265,7 +265,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             <Button ref={editRef} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-2 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
               onClick={() => useEventForm.setState({ title: true })}>
               <span className="min-w-0">{draft.title || t("calendar.untitled")}</span>
-              <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-reveal:opacity-100" />
+              <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </Button>
           </h2>}
           {suggestion && suggested && <Button size="sm" variant="outline" data-quick-entry="" className="h-auto justify-start whitespace-normal py-2 text-start"
@@ -462,6 +462,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       >
         <RecipientInput
           id={id}
+          autoFocus
           testId="calendar-guests-input"
           onInvalid={onInvalid}
           label={t(event?.attendees.length ? "calendar.field.guests" : "calendar.field.addGuests")}
