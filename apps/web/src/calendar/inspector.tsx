@@ -31,7 +31,7 @@ import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { openThreadFromCalendar } from "./from-mail";
 
 const deviceZone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -165,7 +165,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             onClick={(e) => {
               // A picker closing on this press can ask which occurrences to save before the click arrives.
               if (!scopeAsk) void leaveEditing();
-              else if (e.detail === 0 || scopeAtPress.current === scopeAsk) cancelScope();
+              else if (e.detail === 0 || scopeAtPress.current === scopeAsk) dismissCalendarQuestion();
             }} />
         </div>
       </div>
@@ -442,7 +442,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
         <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}>
           {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
         </PopoverTrigger>
-        <PopoverContent align="end" className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
+        <PopoverContent align="end" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
           <h3 className="font-medium">{t("calendar.field.optionalGuests")}</h3>
           {all.map((g, i) => <label key={i} className="flex min-w-0 items-center gap-2">
             <Checkbox checked={!!g.optional} aria-label={t("calendar.field.optionalFor", { name: g.name || g.email })}

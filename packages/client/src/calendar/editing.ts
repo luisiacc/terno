@@ -10,6 +10,7 @@ import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { inScope, sameOccurrence, type CalendarDrop, type CalendarEngine, type CalendarShown, type Occurrence } from "./engine";
+import { overlapsBusy } from "./availability";
 import { endBeforeStart } from "./draft";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
 
@@ -310,6 +311,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       // Omission keeps a newer link from another client. An explicit null removes the link.
       if (!meetingEdited) delete draft.meetingUrl;
       else draft.meetingUrl = draft.meetingUrl || null;
+      const timingChanged = !before || JSON.stringify([before.start, before.end]) !== JSON.stringify([draft.start, draft.end]);
+      const accounts = host.scope?.();
+      const calendars = host.shown.get().state.calendars.filter((c) => inScope(c, accounts));
+      const check = timingChanged && overlapsBusy(host.rpc, calendars, host.zone(), draft, before?.id, editing.occurrenceKey).catch(() => false);
       const { event: saved, undo: token, occurrenceKey } = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
       editing.drop?.finish(true);
       // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
@@ -321,7 +326,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         const typed = s.editing.draft !== editing.draft;
         return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
-      host.said(t(before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
+      const overlap = await check;
+      host.said(t(overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
       await host.engine.refresh();
       return true;
     } catch (e) {

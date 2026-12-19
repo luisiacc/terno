@@ -1280,6 +1280,17 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
       end: { kind: "zoned", local: "2026-10-22T12:00:15", zone: "America/Mexico_City" },
     } }, dev);
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Weekly catch-up/ }).click();
+    await page.getByTestId("calendar-section-notes").click();
+    const notes = page.getByTestId("calendar-notes");
+    await notes.fill("Crew call at 6");
+    await notes.press("Tab");
+    await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
+    await page.getByTestId("calendar-inspector-close").click();
+    await page.keyboard.press("Escape");
+    await expect(notes).toHaveValue("Crew call at 6");
+    await page.getByTestId("calendar-scope-all").click();
+    await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
+    await expect.poll(async () => (await rpc.invoke("calendar.event", { id: event.id }, dev))?.notes).toBe("Crew call at 6");
     await page.getByTestId("calendar-section-when").click();
     await start.press("Enter");
     await page.keyboard.press("Backspace");
@@ -1656,7 +1667,10 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.type("ana@example.org,");
   await expect(page.getByTestId("calendar-roles")).toHaveText("Optional guests");
   await page.getByTestId("calendar-roles").click();
-  await page.getByLabel("Optional attendance for ana@example.org").click();
+  const optional = page.getByLabel("Optional attendance for ana@example.org");
+  await optional.click();
+  await optional.press("m");
+  await expect(page.getByTestId("calendar-month")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await page.getByTestId("calendar-options").click();
   await page.getByTestId("calendar-repeat").click();
@@ -1688,6 +1702,8 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
   await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
+  await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
   await page.getByTestId("calendar-alert").click();
   await add.click();
