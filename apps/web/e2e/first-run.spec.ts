@@ -1,12 +1,12 @@
 /**
- * Plan 98: a fresh install's setup. The layout, then the style and colors,
- * each previewed as the whole app in sample mail, then the first account.
+ * Plan 98: a fresh install's setup. Plan 501: what Terno is, on a sample morning that can be tried, then "What matters" on
+ * the same one (where Pro is sold); the look, previewed as the whole app; Pro's offer; the first account.
  */
 import type { Page } from "@playwright/test";
 import { sampleMailbox } from "@terno/client/first-run-sample";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, expect, imapForm, test } from "./fixtures";
+import { axeBothModes, expect, imapForm, scenario, test } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 
@@ -21,6 +21,13 @@ async function open(page: Page) {
 
 const step = (page: Page) => page.getByTestId("first-run");
 const preview = (page: Page) => page.getByTestId("first-run-preview");
+const hint = (page: Page) => page.getByTestId("first-run-hint");
+const dots = (page: Page) => page.getByTestId("first-run-dots").locator("span");
+/** Continue, until the step asked for */
+async function goTo(page: Page, to: string) {
+  for (let i = 0; i < 5 && (await step(page).getAttribute("data-step")) !== to; i++) await page.getByTestId("first-run-continue").click();
+  await expect(step(page)).toHaveAttribute("data-step", to);
+}
 
 test.describe("first-run setup", () => {
   // a new install: its own defaults (Atelier in its own colors, plan 358), not a project's design
@@ -80,86 +87,115 @@ test.describe("first-run setup", () => {
     }
   });
 
-  test("layout, then style and colors, each live in the app and the preview; Back keeps the picks", async ({ app: page, server }) => {
+  test("where Pro isn't sold: what Terno is, on a morning that can be read; then the look, each choice live in the app and the preview; Back keeps the picks", async ({ app: page, server }) => {
     await open(page);
-    await expect(step(page)).toHaveAttribute("data-step", "layout");
-    // the defaults: Atelier in its own colors, Split, with the sample mail and its open conversation
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    await expect(dots(page)).toHaveCount(3);
+    // plain: no AI is promised, nor a paid plan
+    await expect(step(page).getByRole("heading", { name: "Terno is one email app for all your accounts" })).toBeVisible();
+    await expect(step(page)).not.toContainText("Pro");
+    await expect(page.getByTestId("first-run-continue")).toHaveText("Continue");
+    // the defaults: Atelier in its own colors, and the morning in Split with its first email beside it
     await expect(preview(page)).toHaveAttribute("data-design", "atelier");
     await expect(preview(page)).toHaveAttribute("data-theme", "atelier-light");
     await expect(preview(page)).toHaveAttribute("data-layout", "split");
-    await expect(preview(page).getByTestId("thread-row")).toHaveCount(7);
     await expect(preview(page)).toContainText("Dinner on Friday?");
-    await expect(page.getByTestId("first-run-layout-split")).toHaveAttribute("aria-checked", "true");
-
-    // plan 187: with Split, how much preview the rows show, at once in the preview (Atelier: 76 px rows, 18 px a line; none
-    // keeps 4 px between the sender and the subject)
-    const lines = page.getByTestId("first-run-preview-lines");
-    const row = preview(page).getByTestId("thread-row").first();
-    await expect(page.getByTestId("first-run-preview-1")).toHaveAttribute("aria-pressed", "true");
-    await expect(row).toHaveCSS("height", "76px");
-    await page.getByTestId("first-run-preview-0").click();
-    await expect(row).toHaveCSS("height", "62px");
-    await expect(preview(page).getByTestId("row-snippet")).toHaveCount(0);
-    await expect.poll(async () => (await settings(server)).previewLines).toBe(0);
-    await page.getByTestId("first-run-preview-2").click();
-    await expect(row).toHaveCSS("height", "94px");
-    await expect.poll(async () => (await settings(server)).previewLines).toBe(2);
-
-    await page.getByTestId("first-run-layout-list").click();
-    // List's rows are one line: no preview to choose
-    await expect(lines).toHaveCount(0);
-    await expect(page.locator("html")).toHaveAttribute("data-layout", "list");
-    await expect(preview(page)).toHaveAttribute("data-layout", "list");
-    // List's full-width rows, and no conversation beside them
-    await expect(preview(page).locator("[data-testid=thread-row][data-wide]")).toHaveCount(7);
-    await expect.poll(async () => (await settings(server)).layout).toBe("list");
+    await expect(page.getByTestId("preview-list-header")).toContainText("43 unread");
+    // only the rows in view are drawn
+    expect(await preview(page).getByTestId("thread-row").count()).toBeLessThan(25);
 
     await page.getByTestId("first-run-continue").click();
     await expect(step(page)).toHaveAttribute("data-step", "look");
+    await expect(page.getByTestId("first-run-layout-split")).toHaveAttribute("aria-checked", "true");
+    await page.getByTestId("first-run-layout-list").click();
+    await expect(page.locator("html")).toHaveAttribute("data-layout", "list");
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    // List's full-width rows, and no conversation beside them
+    await expect(preview(page).locator("[data-testid=thread-row][data-wide]").first()).toBeVisible();
+    await expect(page.getByTestId("preview-conversation")).toHaveCount(0);
+    await expect.poll(async () => (await settings(server)).layout).toBe("list");
+
     await page.getByTestId("first-run-design-lumen").click();
     await expect(page.locator("html")).toHaveAttribute("data-design", "lumen");
     await expect(preview(page)).toHaveAttribute("data-design", "lumen");
     await expect(page.getByTestId("first-run-design-lumen")).toHaveAttribute("aria-checked", "true");
 
-    // following the system (the default), both modes' colors are offered; a dark palette picked in a light window previews dark, the window stays light
+    // Light and Dark are the appearance itself: the app and the picture switch together
     await expect(page.getByTestId("first-run-look-system")).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("first-run-palettes-light")).toBeVisible();
-    await expect(page.getByTestId("first-run-palettes-dark")).toBeVisible();
-    // plan 138: a style not used yet comes in its own colors
-    await expect(page.getByTestId("theme-card-design-dark")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("theme-card-dracula").click();
-    await expect(preview(page)).toHaveAttribute("data-mode", "dark");
-    await expect(preview(page)).toHaveClass(/\bdark\b/);
-    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
-    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
-    await expect.poll(async () => (await settings(server)).darkTheme).toBe("dracula");
-    expect((await settings(server)).lightTheme).toBe("design");
-
-    // Light and Dark are the appearance itself: the app switches, and only that mode's colors are offered
     await page.getByTestId("first-run-look-dark").click();
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
-    await expect(page.getByTestId("first-run-palettes-light")).toHaveCount(0);
-    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
+    await expect(preview(page)).toHaveAttribute("data-mode", "dark");
     await expect.poll(async () => (await settings(server)).theme).toBe("dark");
     await page.getByTestId("first-run-look-light").click();
     await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
-    await expect(page.getByTestId("first-run-palettes-dark")).toHaveCount(0);
     await expect(preview(page)).toHaveAttribute("data-mode", "light");
     await page.getByTestId("first-run-look-system").click();
     await expect.poll(async () => (await settings(server)).theme).toBe("system");
 
     await page.getByTestId("first-run-back").click();
-    await expect(step(page)).toHaveAttribute("data-step", "layout");
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    // the morning is always tried in Split, the layout that shows an email beside its line
+    await expect(preview(page)).toHaveAttribute("data-layout", "split");
+    await page.getByTestId("first-run-continue").click();
     await expect(page.getByTestId("first-run-layout-list")).toHaveAttribute("aria-checked", "true");
-    // Split again: the preview's choice is as it was left
-    await page.getByTestId("first-run-layout-split").click();
-    await expect(page.getByTestId("first-run-preview-2")).toHaveAttribute("aria-pressed", "true");
-    // Compact rows are one line: the choice stays, off, and says why (Codex review #7)
-    await server.backend.server.invoke("settings.update", { density: "compact" }, ctx);
-    await page.reload();
-    await expect(step(page)).toHaveAttribute("data-step", "layout");
-    await expect(page.getByTestId("first-run-preview-0")).toBeDisabled();
-    await expect(page.getByTestId("first-run-preview-lines")).toContainText("Compact rows are one line");
+  });
+
+  // the owner: "an example where they can touch around and feel the sound when they click"
+  test("plan 501: click sounds, felt on the picture: off it's silent; on, a message, a right-click and a button each tap their own", async ({ app: page, server }) => {
+    await page.addInitScript(() => {
+      const w = window as unknown as { taps: number[] };
+      w.taps = [];
+      const start = AudioBufferSourceNode.prototype.start;
+      AudioBufferSourceNode.prototype.start = function (this: AudioBufferSourceNode, ...args: Parameters<typeof start>) {
+        w.taps.push(this.buffer?.duration ?? 0);
+        return start.apply(this, args);
+      };
+    });
+    await open(page);
+    await goTo(page, "look");
+    const taps = () => page.evaluate(() => (window as unknown as { taps: number[] }).taps.length);
+    const last = () => page.evaluate(() => (window as unknown as { taps: number[] }).taps.at(-1));
+    const at = async (locator: ReturnType<Page["locator"]>) => {
+      const box = (await locator.boundingBox())!;
+      return [box.x + box.width / 2, box.y + box.height / 2] as const;
+    };
+    const row = await at(preview(page).getByTestId("thread-row").nth(2));
+    const button = await at(page.getByTestId("preview-toolbar").locator("button").first());
+    const sounds = page.getByTestId("first-run-sounds");
+    await expect(sounds).toHaveAttribute("aria-checked", "false");
+    await expect(step(page)).toContainText("Best with headphones on.");
+    await page.mouse.click(...row);
+    expect(await taps()).toBe(0);
+
+    await sounds.click();
+    await expect(sounds).toHaveAttribute("aria-checked", "true");
+    await expect(step(page)).toContainText("Put your headphones on, then press things in the picture.");
+    await expect(hint(page)).toHaveText("Press a message, right-click one, then press a button: three different taps.");
+    await expect.poll(async () => (await settings(server)).uiSounds).toBe(true);
+    // (the files decode as it turns on: a press before they land is silent)
+    await expect.poll(async () => (await page.mouse.click(...row), taps())).toBeGreaterThan(0);
+    const click = await last();
+    const one = async (press: () => Promise<void>) => {
+      const before = await taps();
+      await press();
+      await expect.poll(taps).toBe(before + 1);
+      return last();
+    };
+    const menu = await one(() => page.mouse.click(...row, { button: "right" }));
+    const tap = await one(() => page.mouse.click(...button));
+    expect(new Set([click, menu, tap]).size).toBe(3);
+    // a press on nothing is silent, and the picture stays a picture
+    const before = await taps();
+    await page.mouse.click(...(await at(hint(page))));
+    expect(await taps()).toBe(before);
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+
+    await sounds.click();
+    await expect(sounds).toHaveAttribute("aria-checked", "false");
+    await expect.poll(async () => (await settings(server)).uiSounds).toBe(false);
+    const off = await taps();
+    await page.mouse.click(...row);
+    expect(await taps()).toBe(off);
   });
 
   test("the account step adds the first mailbox in the same window; what's typed survives Back", async ({ app: page }) => {
@@ -204,35 +240,15 @@ test.describe("first-run setup", () => {
   });
 
   // plan 465, the owner: "do not show the christmass themes on that onboarding screen at all, so they get the animation"
-  test("in December, setup offers no Christmas palette; once it's done, the sidebar's card does", async ({ app: page, server }) => {
+  test("in December, setup offers no Christmas palette (nor any); once it's done, the sidebar's card does", async ({ app: page }) => {
     await page.clock.setFixedTime(new Date(2026, 11, 14, 12));
     await open(page);
-    await page.getByTestId("first-run-continue").click();
-    await expect(step(page)).toHaveAttribute("data-step", "look");
-    await expect(page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first()).toBeVisible();
-    for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
-    await expect(page.getByTestId("theme-group-christmas")).toHaveCount(0);
+    await goTo(page, "look");
+    await expect(page.locator("[data-testid^=theme-card-]")).toHaveCount(0);
     await expect(page.getByTestId("christmas-offer")).toHaveCount(0);
-    // one already chosen (in Settings, while setup waits) shows, chosen (Codex)
-    await server.backend.server.invoke("settings.update", { theme: "light", lightTheme: "first-snow-light" }, ctx);
-    await page.reload();
-    await expect(step(page)).toHaveAttribute("data-step", "look");
-    await expect(page.getByTestId("theme-card-first-snow-light")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("theme-card-glass-bauble-light")).toHaveCount(0);
-    await server.backend.server.invoke("settings.update", { theme: "system", lightTheme: "design" }, ctx);
-    await page.reload();
-    await expect(step(page)).toHaveAttribute("data-step", "look");
     await page.getByTestId("first-run-skip").click();
     await expect(step(page)).toHaveCount(0);
     await expect(page.getByTestId("christmas-offer")).toBeVisible();
-  });
-
-  test("outside December, setup offers no Christmas palette either (Codex)", async ({ app: page }) => {
-    await page.clock.setFixedTime(new Date(2026, 10, 20, 12));
-    await open(page);
-    await page.getByTestId("first-run-continue").click();
-    await expect(page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first()).toBeVisible();
-    for (const id of ["first-snow-light", "glass-bauble-light"]) await expect(page.getByTestId(`theme-card-${id}`)).toHaveCount(0);
   });
 
   // plan 500: every structural variant the parts have (chips line, pill, sender card; rows, chips, filters), and both layouts
@@ -241,8 +257,9 @@ test.describe("first-run setup", () => {
       // narrower than the picture, so nothing in it can follow the window's width
       await page.setViewportSize({ width: 1100, height: 860 });
       await open(page);
+      await goTo(page, "look");
       await page.getByTestId(`first-run-layout-${layout}`).click();
-      await page.getByTestId("first-run-continue").click();
+      await expect(preview(page)).toHaveAttribute("data-layout", layout);
       await page.getByTestId(`first-run-design-${design}`).click();
       await expect(preview(page)).toHaveAttribute("data-design", design);
       const sample = sampleMailbox(E2E_NOW);
@@ -287,7 +304,7 @@ test.describe("first-run setup", () => {
       const split = layout === "split";
       const drawn = await parts("[data-testid=first-run-preview]", { sidebar: "aside", header: "[data-testid=preview-list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-testid=preview-toolbar]", conversation: "[data-testid=preview-conversation]" }) });
       const height = await preview(page).evaluate((el) => (el as HTMLElement).offsetHeight);
-      for (let i = 0; i < 2 && (await step(page).getAttribute("data-step")) !== "account"; i++) await page.getByTestId("first-run-continue").click();
+      await goTo(page, "account");
       await imapForm(step(page));
       await page.getByTestId("imap-email").fill(sample.account.email);
       await page.getByTestId("imap-password").fill("app-password");
@@ -301,8 +318,8 @@ test.describe("first-run setup", () => {
       await invoke("accounts.update", { id: account.id, displayName: sample.account.displayName }, ctx);
       const filed = new Map<number, number>();
       for (const c of sample.categories) filed.set(c.id, ((await invoke("categories.create", { name: c.name, color: c.color, showInInbox: true }, ctx)) as { id: number }).id);
-      const emails = sample.threads.map((x, i) => {
-        const bodyText = i === 0 ? sample.open.body : x.snippet;
+      const emails = sample.threads.map((x) => {
+        const bodyText = sample.bodies.get(x.id)!;
         return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
       });
       await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
@@ -310,17 +327,17 @@ test.describe("first-run setup", () => {
       await page.setViewportSize({ width: 1280, height });
       await page.reload();
       const rows = page.getByTestId("thread-row");
-      await expect(rows).toHaveCount(sample.threads.length);
-      for (const x of sample.threads) {
-        const id = Number(await rows.filter({ hasText: x.subject }).getAttribute("data-thread-id"));
+      await expect(rows.first()).toContainText(sample.threads[0]!.subject);
+      for (const x of sample.threads.filter((x) => x.categoryIds.length)) {
+        const id = Number(await rows.filter({ hasText: x.snippet }).getAttribute("data-thread-id"));
         for (const c of x.categoryIds) await invoke("categories.addThreads", { categoryId: filed.get(c)!, threadIds: [id] }, ctx);
       }
       if (split) {
         await rows.first().click();
         await expect(page.getByTestId("reply-bar")).toBeVisible();
       }
-      await expect(page.getByTestId("nav-inbox")).toContainText(split ? "1" : "2");
-      await expect(page.getByTestId("sidebar").getByRole("button", { name: /^Travel/ }).first()).toContainText("1");
+      await expect(page.getByTestId("nav-inbox")).toContainText(split ? "42" : "43");
+      for (const name of [/^Travel/, /^Work/]) await expect(page.getByTestId("sidebar").getByRole("button", { name }).first()).toContainText("1");
       await page.mouse.move(1270, height - 10);
       const at = { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-reader-toolbar]", conversation: "[data-reader-column]" }) };
       const real = await parts("#root", at);
@@ -331,35 +348,25 @@ test.describe("first-run setup", () => {
     });
   }
 
-  test("plan 500 (Codex): a light picture in a dark window is all light, and a short one drops its counts as a short window does", async ({ app: page }) => {
-    await page.emulateMedia({ colorScheme: "dark" });
+  test("plan 500 (Codex): a short picture drops its counts, as a short window does", async ({ app: page }) => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await open(page);
-    await page.getByTestId("first-run-continue").click();
-    await page.getByTestId("first-run-palettes-light").locator("[data-testid^=theme-card-]").first().click();
-    await expect(preview(page)).toHaveAttribute("data-mode", "light");
-    const inks = () =>
-      preview(page).evaluate((el) => [...el.querySelectorAll("[data-testid=preview-list-header] *")].map((n) => { const c = getComputedStyle(n); return `${n.tagName} ${c.color} ${c.backgroundColor} ${c.boxShadow}`; }));
-    await expect.poll(async () => (await inks()).length).toBeGreaterThan(5);
-    const inDark = await inks();
-    await page.emulateMedia({ colorScheme: "light" });
-    await expect(page.locator("html")).not.toHaveClass(/\bdark\b/);
-    await expect.poll(inks).toEqual(inDark);
-
-    const counts = page.getByTestId("preview-list-header").getByText("1 unread", { exact: true });
+    await goTo(page, "look");
+    const counts = page.getByTestId("preview-list-header").getByText("42 unread", { exact: true });
     await expect(counts).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 600 });
     await expect.poll(() => preview(page).evaluate((el) => (el as HTMLElement).offsetHeight)).toBeLessThanOrEqual(760);
     await expect(counts).toBeHidden();
   });
 
-  test("the preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
+  test("the look step's preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
     await open(page);
+    await goTo(page, "look");
     const frame = page.locator("[inert]").filter({ has: preview(page) });
     await expect(frame).toHaveAttribute("aria-hidden", "true");
     await expect(preview(page).locator("img, [data-testid=sender-icon]")).toHaveCount(0);
     // Tab walks the choices and the footer, never into the preview
-    for (let i = 0; i < 8; i++) {
+    for (let i = 0; i < 10; i++) {
       await page.keyboard.press("Tab");
       expect(await page.evaluate(() => !!document.activeElement?.closest("[data-testid=first-run-preview]"))).toBe(false);
     }
@@ -367,6 +374,8 @@ test.describe("first-run setup", () => {
 
   test("keyboard: arrows move the choice, Enter on a choice selects it and doesn't advance; a new step is announced by its heading", async ({ app: page }) => {
     await open(page);
+    await page.getByTestId("first-run-continue").click();
+    await expect(step(page).getByRole("heading", { name: "Make it yours" })).toBeFocused();
     await page.getByTestId("first-run-layout-split").focus();
     await page.keyboard.press("ArrowDown");
     await expect(page.getByTestId("first-run-layout-list")).toBeFocused();
@@ -374,9 +383,7 @@ test.describe("first-run setup", () => {
     await page.keyboard.press("ArrowUp");
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("first-run-layout-split")).toHaveAttribute("aria-checked", "true");
-    await expect(step(page)).toHaveAttribute("data-step", "layout");
-    await page.getByTestId("first-run-continue").click();
-    await expect(step(page).getByRole("heading", { name: "Make it yours" })).toBeFocused();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
   });
 
   test("two quick style picks end on the second, in the app, the preview and the settings", async ({ app: page, server }) => {
@@ -387,42 +394,6 @@ test.describe("first-run setup", () => {
     await expect(page.locator("html")).toHaveAttribute("data-design", "macos");
     await expect(preview(page)).toHaveAttribute("data-design", "macos");
     await expect.poll(async () => (await settings(server)).design).toBe("macos");
-  });
-
-  test("a style brings its own palettes back, in view, wherever the list was scrolled (plan 138)", async ({ app: page, server }) => {
-    await open(page);
-    await page.getByTestId("first-run-continue").click();
-    // the default: the style's own colors, first in the list
-    await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("theme-card-design-light")).toBeInViewport();
-    // a palette partway down the list, for Atelier
-    await page.getByTestId("theme-card-github-light").click();
-    await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
-    await page.getByTestId("first-run-design-lumen").click();
-    await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("theme-card-design-light")).toBeInViewport({ ratio: 1 });
-    await page.getByTestId("first-run-palettes").evaluate((el) => el.scrollTo(0, el.scrollHeight));
-    await page.getByTestId("first-run-design-atelier").click();
-    await expect(page.getByTestId("theme-card-github-light")).toHaveAttribute("aria-checked", "true");
-    await expect(page.getByTestId("theme-card-github-light")).toBeInViewport({ ratio: 1 });
-    await expect(page.locator("html")).toHaveAttribute("data-theme", /^github-/);
-    await expect.poll(async () => (await settings(server)).designPalettes).toMatchObject({ lumen: { light: "design", dark: "design" } });
-  });
-
-  test.describe("on a dark Mac (plan 498)", () => {
-    test.use({ colorScheme: "dark" });
-    test("the dark palettes come first, and stay in view as the style changes", async ({ app: page }) => {
-      await open(page);
-      await page.getByTestId("first-run-continue").click();
-      const dark = page.getByTestId("first-run-palettes-dark").locator("[aria-checked=true]");
-      await expect(page.getByTestId("first-run-palettes").locator("section").first()).toHaveAccessibleName("Dark colors");
-      await expect(dark).toBeInViewport({ ratio: 1 });
-      for (const id of ["graphite", "lumen"]) {
-        await page.getByTestId(`first-run-design-${id}`).click();
-        await expect(preview(page)).toHaveAttribute("data-design", id);
-        await expect(dark).toBeInViewport({ ratio: 1 });
-      }
-    });
   });
 
   test("motion off: a new step comes in without animating", async ({ app: page, server }) => {
@@ -448,13 +419,13 @@ test.describe("first-run setup", () => {
     await expect(page.getByTestId("imap-email")).toHaveValue("ana@icloud.com");
   });
 
-  // Codex code review #2: a short window still reaches every palette and the footer
+  // Codex code review #2: a short window still reaches the last choice and the footer
   test.describe("a short window", () => {
     test.use({ viewport: { width: 900, height: 400 } });
-    test("every palette can be scrolled to and picked; the footer stays in view", async ({ app: page }) => {
+    test("the look's last choice can be scrolled to and turned on; the footer stays in view", async ({ app: page }) => {
       await open(page);
-      await page.getByTestId("first-run-continue").click();
-      const last = page.getByTestId("theme-card-catppuccin-latte");
+      await goTo(page, "look");
+      const last = page.getByTestId("first-run-sounds");
       await last.scrollIntoViewIfNeeded();
       await expect(last).toBeInViewport({ ratio: 1 });
       await last.click();
@@ -468,6 +439,7 @@ test.describe("first-run setup", () => {
     // a style that keeps its filters as chips (the default, Atelier, keeps them in a menu: plan 358)
     await server.backend.server.invoke("settings.update", { design: "lumen" }, ctx);
     await open(page);
+    await goTo(page, "look");
     await expect(preview(page).getByTestId("first-run-preview-chips")).toContainText("With attachments");
     await page.getByTestId("first-run-layout-list").click();
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
@@ -478,7 +450,7 @@ test.describe("first-run setup", () => {
 
   test("every step is axe-clean, light and dark", async ({ app: page }) => {
     await open(page);
-    for (const s of ["layout", "look", "account"]) {
+    for (const s of ["welcome", "look", "account"]) {
       await expect(step(page)).toHaveAttribute("data-step", s);
       await axeBothModes(page, "[data-testid=first-run]");
       if (s !== "account") await page.getByTestId("first-run-continue").click();
@@ -538,10 +510,8 @@ test.describe("after the setup: an empty Inbox", () => {
 /** Plan 297: Pro's offer, after the look and before the account, where the build sells Pro (the owner, 2026-11-28). */
 async function toPro(page: Page) {
   await open(page);
-  await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
-  await page.getByTestId("first-run-continue").click();
-  await page.getByTestId("first-run-continue").click();
-  await expect(step(page)).toHaveAttribute("data-step", "pro");
+  await expect(dots(page)).toHaveCount(5);
+  await goTo(page, "pro");
 }
 
 async function addAccount(page: Page) {
@@ -586,6 +556,130 @@ async function tabOn(page: Page, joined?: boolean) {
   if (facts.joined) expect([facts.gap, facts.gutter]).toEqual([0, 0]);
 }
 
+/** Plan 501: setup's first steps can be tried, on sample mail that nothing real hears of. */
+test.describe("first-run setup: trying it (plan 501)", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
+  const line = (page: Page, text: string) => preview(page).getByTestId("wm-item-open").filter({ hasText: text });
+
+  test("a morning read, then the three that need you; a line opens its email, an answer its reply; nothing is asked of the app", async ({ app: page, server }) => {
+    await open(page);
+    const before = { opened: server.opened.length, stored: await page.evaluate(() => JSON.stringify(localStorage)), settings: await settings(server) };
+    const asked: string[] = [];
+    const invoke = server.backend.server.invoke.bind(server.backend.server);
+    server.backend.server.invoke = ((m: string, ...rest: unknown[]) => (asked.push(m), (invoke as (...a: unknown[]) => unknown)(m, ...rest))) as never;
+
+    await scenario("welcome: says what Terno is; an email opens beside the list and counts as read", async () => {
+      await expect(step(page).getByRole("heading", { name: "Terno is an email app that finds the emails that need you" })).toBeVisible();
+      await expect(step(page)).toContainText("43 unread emails");
+      await expect(hint(page)).toHaveText("Sample mail. Press any email to open it.");
+      const inbox = page.getByTestId("preview-list-header");
+      await expect(inbox).toContainText("43 unread");
+      await preview(page).getByRole("option").filter({ hasText: "Lumio Energy" }).click();
+      await expect(page.getByTestId("preview-conversation")).toContainText("If you pay this week there’s no late fee.");
+      await expect(inbox).toContainText("42 unread");
+      // the arrows open the next, as the app's list, and the last is reached by scrolling only
+      await preview(page).getByRole("listbox").focus();
+      await page.keyboard.press("ArrowDown");
+      await expect(page.getByTestId("preview-conversation")).toContainText("Ten reads for your weekend");
+      await page.keyboard.press("End");
+      await expect(preview(page).getByRole("option", { selected: true })).toBeInViewport();
+      await page.keyboard.press("Home");
+      await expect(page.getByTestId("preview-conversation")).toContainText("Dinner on Friday?");
+      // without Pro, the sidebar has no "What matters": it comes with its own step
+      await expect(preview(page).locator("aside")).not.toContainText("What matters");
+    });
+
+    await scenario("a press on what's only drawn is answered in words", async () => {
+      const archive = (await page.getByTestId("preview-toolbar").locator("button").first().boundingBox())!;
+      await page.mouse.click(archive.x + archive.width / 2, archive.y + archive.height / 2);
+      await expect(hint(page)).toHaveText("That part isn’t in this sample. Try an email.");
+      await expect(hint(page)).toHaveRole("status");
+      await preview(page).getByRole("option").first().click();
+      await expect(hint(page)).toHaveText("Sample mail. Press any email to open it.");
+    });
+
+    await scenario("What matters: the three, each an email; Maya's answered", async () => {
+      await expect(page.getByTestId("first-run-continue")).toHaveText("Show me what needs me");
+      await page.getByTestId("first-run-continue").click();
+      await expect(step(page)).toHaveAttribute("data-step", "matters");
+      // said before any press: it's practice
+      await expect(step(page)).toContainText("nothing is sent");
+      await expect(step(page)).toContainText("part of Terno Pro, the paid plan");
+      await expect(preview(page).getByTestId("wm-item-open")).toHaveCount(4);
+      await line(page, "Can you make dinner").click();
+      await expect(page.getByTestId("preview-conversation")).toContainText("Can you make it? I’ll book a table for six.");
+      await expect(hint(page)).toHaveText("Practice mail. Pick an answer: nothing is sent.");
+      await preview(page).getByTestId("reply-ready-answer-no").click();
+      await expect(preview(page)).toContainText("I can’t make it on Friday.");
+      await expect(hint(page)).toHaveText("Terno wrote this for you to check. Practice mail: nothing is sent.");
+      await axeBothModes(page, "[data-testid=first-run]");
+      await preview(page).getByTestId("reply-ready-use").click();
+      await expect(hint(page)).toContainText("You change it and send it yourself. Nothing was sent here.");
+    });
+
+    await scenario("the bill has no answers to pick; the other 40 are in the Inbox, with the three", async () => {
+      await line(page, "Pay €184.20").click();
+      await expect(page.getByTestId("preview-conversation")).toContainText("A reminder about your account");
+      await expect(preview(page).getByTestId("reply-ready")).toHaveCount(0);
+      await line(page, "40 automated messages").click();
+      await expect(hint(page)).toHaveText("Those 40 are here in your Inbox, with the three that need you.");
+      await expect(page.getByTestId("preview-list-header")).toContainText("41 unread");
+      await preview(page).getByRole("button", { name: /^What matters/ }).click();
+      await expect(preview(page).getByTestId("wm-item-open")).toHaveCount(4);
+    });
+
+    // it reached no store and no backend, and nothing about it is kept
+    expect(asked.filter((m) => !/^(app|plan|sync)\./.test(m))).toEqual([]);
+    expect(server.opened.length).toBe(before.opened);
+    expect(await settings(server)).toEqual(before.settings);
+    expect(await page.evaluate(() => { const all = { ...localStorage }; all["terno:first-run"] = "welcome"; return all; })).toEqual({ "terno:first-run": "welcome", ...JSON.parse(before.stored) });
+  });
+
+  test("by keyboard alone: a line, an answer, the draft; focus stays in the picture", async ({ app: page }) => {
+    await open(page);
+    await goTo(page, "matters");
+    await line(page, "Daniel asks which launch date").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("preview-conversation")).toContainText("Do you want the 14th or the 21st?");
+    const inside = () => page.evaluate(() => !!document.activeElement?.closest("[data-testid=first-run-preview]"));
+    const answer = preview(page).getByTestId("reply-ready-answer-yes");
+    for (let i = 0; i < 12 && !(await answer.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+    await expect(answer).toBeFocused();
+    await page.keyboard.press("Enter");
+    await expect(preview(page)).toContainText("Let’s go with the 14th.");
+    expect(await inside()).toBe(true);
+  });
+
+  test("too narrow for a picture, the words stand alone and ask for no press; what happens next sits under the account's form", async ({ app: page }) => {
+    await page.setViewportSize({ width: 700, height: 900 });
+    await open(page);
+    await expect(step(page)).toContainText("43 unread emails");
+    await expect(preview(page)).toBeHidden();
+    await goTo(page, "matters");
+    await expect(step(page)).not.toContainText("Try it");
+    await page.evaluate(() => localStorage.setItem("terno:first-run", "account"));
+    await page.reload();
+    const next = page.getByTestId("first-run-next").filter({ visible: true });
+    await next.scrollIntoViewIfNeeded();
+    await expect(next).toContainText("Connecting moves and deletes nothing");
+  });
+
+  test("every step fits a 720 px window in Spanish: nothing cut, no sideways scroll, the first three whole", async ({ app: page, server }) => {
+    await page.setViewportSize({ width: 1180, height: 720 });
+    await server.backend.server.invoke("settings.update", { language: "es" }, ctx);
+    await open(page);
+    for (const s of ["welcome", "matters", "look", "pro", "account"]) {
+      await page.evaluate((to) => localStorage.setItem("terno:first-run", to), s);
+      await page.reload();
+      await expect(step(page)).toHaveAttribute("data-step", s);
+      const over = await step(page).evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => !x.closest("[data-testid=first-run-preview]") && getComputedStyle(x).overflowY === "auto").map((x) => ({ down: x.scrollHeight - x.clientHeight, side: x.scrollWidth - x.clientWidth })));
+      for (const o of over) expect(o.side, s).toBeLessThanOrEqual(0);
+      if (s !== "pro" && s !== "account") for (const o of over) expect(o.down, s).toBeLessThanOrEqual(0);
+      for (const b of await step(page).getByRole("button").filter({ visible: true }).all()) expect(await b.evaluate((el) => !!el.closest("[data-testid=first-run-preview]") || el.scrollWidth <= el.clientWidth + 1), `${s} ${await b.textContent()}`).toBe(true);
+    }
+  });
+});
+
 test.describe("first-run setup: Pro's offer", () => {
   test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null });
 
@@ -596,7 +690,7 @@ test.describe("first-run setup: Pro's offer", () => {
     // Gemini's review (2026-12-07): the title says Terno is at its best with Pro, the line under it that Pro is the AI (not
     // why it's paid: the owner); each row leads with the feature's name; the terms are two whole lines; Free is two lines about Free
     await expect(page.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
-    await expect(step(page)).toContainText("Pro turns on Terno’s AI to keep your inbox calm.");
+    await expect(step(page)).toContainText("The email app is free. Pro adds Terno’s AI.");
     await expect(page.getByTestId("first-run-pro-features").getByRole("radio")).toHaveText([
       "What mattersOnly the emails that need you, urgent first",
       "PeopleWho’s waiting on you, longest first",
@@ -612,15 +706,15 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("first-run-pro-terms")).toHaveText("Full refund on request within 14 days · Cancel anytime");
     await expect(page.getByTestId("first-run-pro-privacy")).toHaveText("Your mailbox is kept on your Mac · AI gets only what it needs");
     await expect(page.getByTestId("pro-interval-year")).toHaveText("YearlySave $48.89");
-    await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("Opens in your browser · How your data is handled");
+    await expect(page.getByTestId("first-run-pro-checkout")).toHaveText("You pay in your browser · What the AI reads, and who runs it");
     // in the setup's column every terms line is whole on one line
     for (const id of ["first-run-pro-terms", "first-run-pro-privacy", "first-run-pro-checkout"]) {
       const lines = await page.getByTestId(id).evaluate((el) => Math.round(el.getBoundingClientRect().height / parseFloat(getComputedStyle(el).lineHeight)));
       expect(lines, id).toBe(1);
     }
-    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Without Pro, you get the whole email client, just without AI. It’s still the best way to do email, and you can bring your own AI keys and set them up yourself.");
+    await expect(page.getByTestId("first-run-pro-free")).toHaveText("Without Pro you get the whole email app: all your accounts in one Inbox, search, rules and every style. No AI reads your mail. You can get Pro later in Settings.");
     // the preview: no label over its headline (the tab names the feature), its notes in a row under the example
-    await expect(pro.locator("header").first().locator("> *")).toHaveText(["41 emails arrived. Six need you.", "You’d find them by reading all 41. “What matters” shows only the six, with what each one asks and when."]);
+    await expect(pro.locator("header").first().locator("> *")).toHaveText(["43 emails arrived. Three need you.", "You’d find them by reading all 43. “What matters” shows only the three, with what each one asks and when."]);
     const notes = await pro.getByTestId("first-run-pro-notes").locator("li").evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().top)));
     expect(new Set(notes).size).toBe(1);
     expect(await pro.getByTestId("first-run-pro-notes").evaluate((el) => el.getBoundingClientRect().top >= el.parentElement!.querySelector("[data-testid=first-run-pro-example]")!.getBoundingClientRect().bottom)).toBe(true);
@@ -636,8 +730,8 @@ test.describe("first-run setup: Pro's offer", () => {
     const data = page.getByTestId("first-run-pro-data-popover");
     await page.getByTestId("first-run-pro-data").click();
     await expect(data).toBeVisible();
-    await expect(data.getByRole("heading", { name: "How your data is handled" })).toBeVisible();
-    for (const text of ["Pro sorts your mail as it arrives, once you turn Pro on.", "OpenAI (GPT): summaries, reading what you ask a draft to say, Reply ready’s check,", "Anthropic (Claude): drafts, learning how you write,", "stores none of it", "stays on your Mac"]) await expect(data).toContainText(text);
+    await expect(data.getByRole("heading", { name: "What the AI reads, and who runs it" })).toBeVisible();
+    for (const text of ["Terno’s AI reads nothing until you turn Pro on.", "OpenAI (GPT): summaries, reading what you ask a draft to say, Reply ready’s check,", "Anthropic (Claude): drafts, learning how you write,", "stores none of it", "You choose the accounts", "The AI never sends an email.", "stays on your Mac", "Have your own Claude or OpenAI key"]) await expect(data).toContainText(text);
     await axeBothModes(page, "[data-testid=first-run-pro-data-popover]");
     await page.keyboard.press("Escape");
     await expect(data).toHaveCount(0);
@@ -773,10 +867,10 @@ test.describe("first-run setup: Pro's offer", () => {
     await page.getByTestId("first-run-get-pro").click();
     await expect(step(page)).toHaveAttribute("data-step", "account");
     expect(server.opened).toHaveLength(1);
-    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(5);
+    await expect(dots(page)).toHaveCount(6);
     await page.getByTestId("first-run-back").click();
     await page.getByTestId("first-run-free").click();
-    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(4);
+    await expect(dots(page)).toHaveCount(5);
     // kept over a reload
     await page.reload();
     await addAccount(page);
@@ -902,7 +996,7 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(step(page)).toHaveAttribute("data-step", "account");
     expect(server.opened).toEqual(["https://checkout.creem.io/p/terno-e2e"]);
     // a purchase begun: its confirmation is a step of its own after the account
-    await expect(page.getByTestId("first-run-dots").locator("span")).toHaveCount(5);
+    await expect(dots(page)).toHaveCount(6);
     await addAccount(page);
     await page.getByTestId("imap-submit").click();
     await expect(step(page)).toHaveAttribute("data-step", "confirm");
@@ -941,6 +1035,42 @@ test.describe("first-run setup: Pro's offer", () => {
     await axeBothModes(page, "[data-testid=settings-dialog]");
     await page.getByTestId("plan-manage").click();
     await expect.poll(() => server.opened.at(-1)).toBe(cloud.portalUrl);
+  });
+});
+
+test.describe("first-run setup: Pro bought in it (plan 501)", () => {
+  // a new install hasn't been asked what it opens on (plan 207)
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, firstScreen: null, today: true });
+
+  test("the account step says the checkout is open and nothing's charged; paid, Terno opens on What matters, and doesn't ask what's been answered", async ({ app: page, server }) => {
+    await toPro(page);
+    await expect(page.getByTestId("first-run-checkout")).toHaveCount(0);
+    await page.getByTestId("first-run-get-pro").click();
+    await expect(page.getByTestId("first-run-checkout")).toContainText("Nothing is charged until then.");
+    await expect(page.getByTestId("first-run-next")).toContainText("Then “What matters” fills in");
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveAttribute("data-step", "confirm");
+    server.cloud!.pay();
+    await page.getByTestId("plan-check").click();
+    await expect(page.getByTestId("setup-pro-on")).toBeVisible();
+    await page.getByTestId("first-run-finish").click();
+    await page.getByTestId("pro-welcome-start").click();
+    await expect(page.getByTestId("pro-welcome")).toHaveCount(0);
+    await expect(page.getByTestId("nav-today")).toHaveAttribute("aria-current", /.+/);
+    expect((await settings(server)).firstScreen).toBe("whatMatters");
+    await expect(page.getByTestId("first-screen-question")).toHaveCount(0);
+  });
+
+  test("without Pro, nothing about the first screen is decided, and the account step says no AI reads mail", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-free").click();
+    await expect(page.getByTestId("first-run-checkout")).toHaveCount(0);
+    await expect(page.getByTestId("first-run-next")).toContainText("No AI reads your mail");
+    await addAccount(page);
+    await page.getByTestId("imap-submit").click();
+    await expect(step(page)).toHaveCount(0);
+    expect((await settings(server)).firstScreen).toBeNull();
   });
 });
 
@@ -983,27 +1113,14 @@ test.describe("first-run setup: its moves (plan 306)", () => {
   /** nothing left once it's over: no names, no marker */
   const settled = (page: Page) => page.evaluate(() => document.querySelectorAll("[style*=view-transition-name], [data-setup-move]").length);
 
-  test("the lines, Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
+  test("Split and List, and Pro's examples move inside their picture, then leave nothing behind; a Look choice repaints without remounting the picture", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
     await open(page);
-    const rows = preview(page).getByTestId("thread-row");
-    const heightOf = () => rows.first().evaluate((el) => el.getBoundingClientRect().height);
-    const before = await heightOf();
-    await record(page);
-    await page.getByTestId("first-run-preview-2").click();
-    // each row its own group, nested in the rows' clipping group, for the setup's 240 ms (the owner's exception)
-    /** the recorded lengths of the pseudo-elements whose names match */
-    const lengths = async (name: RegExp) => Object.entries((await moved(page)).pseudo).filter(([k]) => name.test(k)).map(([, v]) => v);
-    await expect.poll(() => lengths(/^::view-transition-group\(setup-row-/)).toEqual(Array(7).fill(240));
-    expect((await moved(page)).marked).toEqual(["lines"]);
-    expect(await lengths(/^::view-transition-group\(setup-(rows|subject-.+|avatar-.+)\)$/)).toHaveLength(15);
-    await expect.poll(() => settled(page)).toBe(0);
-    expect(await heightOf()).toBeGreaterThan(before);
-
-    // the reader leaves, then comes back
+    await goTo(page, "look");
+    // the first pick moves too (a reader named as it left had Chromium drop it): the list widens, then the reader slides back in
     await record(page);
     await page.getByTestId("first-run-layout-list").click();
-    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-old(setup-reader)"]).toBe(240);
+    await expect.poll(async () => (await moved(page)).pseudo["::view-transition-group(setup-list)"]).toBe(240);
     await expect.poll(() => settled(page)).toBe(0);
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await record(page);
@@ -1012,14 +1129,13 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await expect.poll(() => settled(page)).toBe(0);
     await expect(preview(page)).toHaveAttribute("data-layout", "split");
 
-    // the Look step: the same picture, repainted (each choice remounted it, fading in from transparent: the flash)
-    await page.getByTestId("first-run-continue").click();
+    // the same picture, repainted (each choice remounted it, fading in from transparent: the flash)
     await preview(page).evaluate((el) => ((el as unknown as { kept: boolean }).kept = true));
     await record(page);
     await page.getByTestId("first-run-design-graphite").click();
     await expect(preview(page)).toHaveAttribute("data-design", "graphite");
-    await page.getByTestId("theme-card-dracula").click();
-    await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
+    await page.getByTestId("first-run-look-dark").click();
+    await expect(preview(page)).toHaveAttribute("data-mode", "dark");
     expect(await preview(page).evaluate((el) => (el as unknown as { kept?: boolean }).kept === true)).toBe(true);
     expect((await moved(page)).marked).toEqual([]);
 
@@ -1061,17 +1177,14 @@ test.describe("first-run setup: its moves (plan 306)", () => {
   test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {
     await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
     await open(page);
-    const rows = preview(page).getByTestId("thread-row");
-    const before = await rows.first().evaluate((el) => el.getBoundingClientRect().height);
+    await goTo(page, "look");
     await record(page);
-    await page.getByTestId("first-run-preview-2").click();
-    await expect.poll(() => rows.first().evaluate((el) => el.getBoundingClientRect().height)).toBeGreaterThan(before);
     await page.getByTestId("first-run-layout-list").click();
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await page.waitForTimeout(300);
     expect(await moved(page)).toEqual({ marked: [], pseudo: {} });
     // and Pro's tab jumps to the row chosen
-    while ((await step(page).getAttribute("data-step")) !== "pro") await page.getByTestId("first-run-continue").click();
+    await goTo(page, "pro");
     const tab = page.getByTestId("first-run-pro-tab");
     const slides = tab.evaluate(
       (el) =>

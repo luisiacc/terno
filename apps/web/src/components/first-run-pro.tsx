@@ -201,7 +201,8 @@ function Phrases({ text }: { text: string }) {
 
 /**
  * What Free is, under the setup's offer (plan 348's dialog leaves it out: that's opened from Free). The owner
- * (2026-11-28): own keys are named, never priced against Pro; and Free is never belittled.
+ * (2026-11-28): Free is never belittled. Own keys are named where the AI is explained (`ProData`, plan 501), never priced
+ * against Pro: here, the people who tried setup took them for something they were missing.
  */
 export function ProFreeNote() {
   return (
@@ -226,7 +227,11 @@ function ProData({ children }: { children: React.ReactNode }) {
         {/* plan 298: worked out from Pro's routing, so it can't drift from where each job goes */}
         <ProRouting className="grid gap-1" />
         <p>{t("firstRun.pro.data.relay")}</p>
+        {/* plan 501: what the people who tried setup asked: which accounts, whether it sends, and a key of one's own */}
+        <p>{t("firstRun.pro.data.accounts")}</p>
+        <p>{t("firstRun.pro.data.send")}</p>
         <p>{t("firstRun.pro.data.local")}</p>
+        <p className="hairline-t pt-2" data-testid="first-run-pro-own-key">{t("firstRun.pro.data.ownKey")}</p>
       </PopoverContent>
     </Popover>
   );

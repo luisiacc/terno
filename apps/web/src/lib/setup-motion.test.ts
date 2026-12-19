@@ -13,14 +13,13 @@ interface Fake {
 }
 let started: Fake[];
 
-/** a setup picture: two rows with avatars, the list, its rows and the reader; and an app element beside it */
+/** a setup picture: the list, its rows and the reader; and an app element beside it */
 function picture() {
   document.body.innerHTML = `
     <div id="app"><div data-morph="row-1" data-thread-id="1"></div></div>
     <div id="scope" data-setup-scope>
       <section data-setup-morph="list"><div data-setup-morph="rows">
-        <div data-thread-id="1"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
-        <div data-thread-id="2"><span data-row-avatar></span><span data-testid="row-subject"></span></div>
+        <div data-thread-id="1"></div>
       </div></section>
       <section data-setup-morph="reader"></section>
     </div>`;
@@ -37,7 +36,7 @@ function picture() {
 const named = () =>
   [...document.querySelectorAll<HTMLElement>("*")]
     .filter((el) => el.style.getPropertyValue("view-transition-name"))
-    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class"), el.style.getPropertyValue("view-transition-group")].filter(Boolean));
+    .map((el) => [el.style.getPropertyValue("view-transition-name"), el.style.getPropertyValue("view-transition-class")]);
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
@@ -52,7 +51,7 @@ test("motion off, reduced (data-motion off) or paused, no scope, or no element-s
     const scope = picture();
     off();
     const update = vi.fn();
-    setupMove(scope, "lines", update);
+    setupMove(scope, "layout", update);
     expect(update).toHaveBeenCalledOnce();
     expect(started).toEqual([]);
     expect(named()).toEqual([]);
@@ -61,7 +60,7 @@ test("motion off, reduced (data-motion off) or paused, no scope, or no element-s
     document.documentElement.classList.remove("motion-paused");
   }
   const update = vi.fn();
-  setupMove(null, "lines", update);
+  setupMove(null, "layout", update);
   expect(update).toHaveBeenCalledOnce();
   const bare = picture();
   delete (bare as unknown as { startViewTransition?: unknown }).startViewTransition;
@@ -69,38 +68,24 @@ test("motion off, reduced (data-motion off) or paused, no scope, or no element-s
   expect(update).toHaveBeenCalledTimes(2);
 });
 
-test("lines: each row cropped, its avatar and subject gliding, nested in the rows' clipping group, in the picture only (never the app's elements), marked while it runs", async () => {
+test("layout: the list cropped, its rows fading through, the reader named only once the change is in (a leaving one had Chromium drop the move), in the picture only (never the app's elements), marked while it runs", async () => {
   const scope = picture();
   const update = vi.fn();
-  setupMove(scope, "lines", update);
-  expect(named()).toEqual([
-    ["setup-rows", "setup-clip"],
-    ["setup-row-1", "setup-crop", "setup-rows"],
-    ["setup-avatar-1", "setup-glide", "setup-rows"],
-    ["setup-subject-1", "setup-glide", "setup-rows"],
-    ["setup-row-2", "setup-crop", "setup-rows"],
-    ["setup-avatar-2", "setup-glide", "setup-rows"],
-    ["setup-subject-2", "setup-glide", "setup-rows"],
-  ]);
-  expect(scope.dataset.setupMove).toBe("lines");
+  setupMove(scope, "layout", update);
+  const names = [
+    ["setup-list", "setup-crop"],
+    ["setup-rows", "setup-crop setup-through"],
+  ];
+  expect(named()).toEqual(names);
+  expect(scope.dataset.setupMove).toBe("layout");
   // the update runs inside the transition, and what it drew is named after it
   started[0]!.update();
   expect(update).toHaveBeenCalledOnce();
-  expect(named()).toHaveLength(7);
+  expect(named()).toEqual([...names, ["setup-reader", "setup-side"]]);
   started[0]!.finish();
   await settle();
   expect(named()).toEqual([]);
   expect(scope.dataset.setupMove).toBeUndefined();
-});
-
-test("layout: the list cropped, its rows fading through, the reader sliding", () => {
-  const scope = picture();
-  setupMove(scope, "layout", () => {});
-  expect(named()).toEqual([
-    ["setup-list", "setup-crop"],
-    ["setup-rows", "setup-crop setup-through"],
-    ["setup-reader", "setup-side"],
-  ]);
 });
 
 test("pro: the example's own picture moves (nothing inside it is named)", () => {
@@ -113,19 +98,19 @@ test("pro: the example's own picture moves (nothing inside it is named)", () => 
 test("a second choice meanwhile ends the first where it lands; the first's update and end never touch the second's names", async () => {
   const scope = picture();
   const first = vi.fn();
-  setupMove(scope, "lines", first);
+  setupMove(scope, "pro", first);
   setupMove(scope, "layout", () => {});
   expect(started[0]!.skipped).toBe(1);
   // only the second move's names: the first's were cleared, not left to collide
-  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows", "setup-reader"]);
+  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows"]);
   // Codex code review #2: the skipped move's update still runs (its choice stands) before the second's first picture,
   // and leaves the second's names alone
   started[0]!.update();
   expect(first).toHaveBeenCalledOnce();
-  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows", "setup-reader"]);
+  expect(named().map(([n]) => n)).toEqual(["setup-list", "setup-rows"]);
   started[0]!.finish();
   await settle();
-  expect(named()).toHaveLength(3);
+  expect(named()).toHaveLength(2);
   expect(scope.dataset.setupMove).toBe("layout");
   started[1]!.finish();
   await settle();
@@ -148,7 +133,7 @@ test("a transition refused at the start still applies the choice", () => {
     throw new Error("refused");
   };
   const update = vi.fn();
-  setupMove(scope, "lines", update);
+  setupMove(scope, "layout", update);
   expect(update).toHaveBeenCalledOnce();
   expect(named()).toEqual([]);
   expect(scope.dataset.setupMove).toBeUndefined();

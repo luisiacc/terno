@@ -1,4 +1,4 @@
-import type { Address, PreparedReply, ThreadDetail } from "@terno/core";
+import type { Address, PreparedReply, ReplyAnswerKind, ThreadDetail } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -65,9 +65,10 @@ export default function ReplyReady({ threadId }: { threadId: number }) {
 /**
  * The card from props alone (plan 297: the setup step draws it with a sample reply): `everyone` is Reply all's people in
  * words (`replyAllTo`), null where Reply all reaches no one more; `toAll`, Reply all chosen. `all`: a long draft shown
- * whole, kept by the caller (the card comes back as left when a draft opened here is discarded).
+ * whole, kept by the caller (the card comes back as left when a draft opened here is discarded). `picture` (plan 501): in
+ * setup's, its buttons are the picture's, never the stores'.
  */
-export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll }: { shown: Shown; everyone: string | null; toAll: boolean; all?: boolean; onAll?: (all: boolean) => void }) {
+export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll, picture }: { shown: Shown; everyone: string | null; toAll: boolean; all?: boolean; onAll?: (all: boolean) => void; picture?: { onAnswer: (kind: ReplyAnswerKind) => void; onUse: () => void; onDismiss: () => void } }) {
   const { threadId } = shown;
   const writing = shown.phase === "writing";
   // plan 339 (the owner): a reply that turns on their choice isn't written ahead: the card offers the answers, and the one
@@ -132,7 +133,7 @@ export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll }: {
           <span id={`reply-ready-lead-${threadId}`} data-testid="reply-ready-lead" className="text-sm text-muted-foreground">{t("replies.answersLead")}</span>
           <TagGroup data-testid="reply-ready-answers" aria-labelledby={`reply-ready-lead-${threadId}`}>
             {answers.map((a) => (
-              <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => void answerReply(threadId, a)}>
+              <Tag key={a.kind} data-testid={`reply-ready-answer-${a.kind}`} onClick={() => (picture ? picture.onAnswer(a.kind) : void answerReply(threadId, a))}>
                 <PenLine aria-hidden className="size-[1.15em] text-muted-foreground group-hover/button:text-foreground" />
                 {a.label}
               </Tag>
@@ -162,12 +163,13 @@ export function ReplyReadyView({ shown, everyone, toAll, all = false, onAll }: {
             {/* the keycap in the button's own ink, outlined: the field's wash vanished on the primary's fill. Plan 339: a card
                 of answers has nothing written to use: a pill is the way in, and R is a plain reply */}
             {!choosing && (
-              <Button size="sm" data-testid="reply-ready-use" aria-keyshortcuts="r" className="[&_kbd]:bg-transparent [&_kbd]:text-current [&_kbd]:shadow-[inset_0_0_0_1px_color-mix(in_oklab,currentColor_45%,transparent)]" onClick={() => void useReply(threadId)}>
+              <Button size="sm" data-testid="reply-ready-use" aria-keyshortcuts="r" className="[&_kbd]:bg-transparent [&_kbd]:text-current [&_kbd]:shadow-[inset_0_0_0_1px_color-mix(in_oklab,currentColor_45%,transparent)]" onClick={() => (picture ? picture.onUse() : void useReply(threadId))}>
                 {t("replies.use")}
                 <Shortcut keys="r" className="ml-0.5" />
               </Button>
             )}
             <Button size="sm" variant="outline" className="text-foreground" data-testid="reply-ready-dismiss" onClick={async () => {
+              if (picture) return picture.onDismiss();
               await dismissReply(threadId);
               // plan 162 (after ai162-r01): the keys go to the reply bar coming back in its place, never to the page; once
               // the card has gone (Codex review: the dismissal waits for the backend), and only if nothing else took them

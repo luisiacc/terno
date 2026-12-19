@@ -1,9 +1,10 @@
 import type { PlanState } from "@terno/core";
-import type { AppSettings } from "@terno/core/rpc";
+import type { AppSettings, SettingsPatch } from "@terno/core/rpc";
 import { create } from "zustand";
-import { updateAppearance } from "~/lib/appearance";
+import { reconcileSettings, updateAppearance } from "~/lib/appearance";
 import { NO_ATTEMPT, type ConnectAttempt } from "~/lib/connect-attempt";
-import { getApp } from "~/state/app";
+import { client } from "~/rpc/connection";
+import { getApp, setApp } from "~/state/app";
 
 /** Plan 98: where the setup is, kept so a reload resumes it (never lose position). */
 export const STEP_KEY = "terno:first-run";
@@ -11,11 +12,12 @@ export const STEP_KEY = "terno:first-run";
 export const WITHOUT_PRO_KEY = "terno:first-run-without-pro";
 
 /**
- * Plan 297: Pro's offer comes after the look and before the account, where this build can sell it (the owner, 2026-11-28:
+ * Plan 501: what Terno is, on a sample morning that can be tried; then "What matters" on the same morning (where Pro is
+ * sold); then the look. Plan 297: Pro's offer comes after the look and before the account, where this build can sell it (the owner, 2026-11-28:
  * "on the setup step instead, then we reconcile the plan when they connect the first account"). Plan 298: after the
  * account, `confirm` only where Get Pro was pressed: the purchase is confirmed by the owner and Pro starts.
  */
-export const SETUP_STEPS = ["layout", "look", "pro", "account", "confirm"] as const;
+export const SETUP_STEPS = ["welcome", "matters", "look", "pro", "account", "confirm"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 export type SetupPlace = SetupStep | "done";
 
@@ -40,10 +42,10 @@ function write(key: string, value: string | null): void {
 
 const readWithoutPro = () => read(WITHOUT_PRO_KEY) === "1";
 
-/** The old single-step values map onto the steps they were. */
+/** Anything else (the old first step, "layout": plan 501) is the first one. */
 function readPlace(): SetupPlace {
   const v = read(STEP_KEY);
-  return v === "done" || v === "look" || v === "account" || v === "pro" || v === "confirm" ? v : "layout";
+  return v === "done" || (SETUP_STEPS as readonly (string | null)[]).includes(v) ? (v as SetupPlace) : "welcome";
 }
 
 interface SetupState {
@@ -71,8 +73,8 @@ interface SetupState {
   restore: Pick<AppSettings, PreviewedField> | null;
 }
 
-/** what the setup's first two steps can change */
-const PREVIEWED = ["layout", "previewLines", "design", "theme", "lightTheme", "darkTheme"] as const;
+/** what the setup's look step can change (a style brings its colors) */
+const PREVIEWED = ["layout", "design", "theme", "lightTheme", "darkTheme", "uiSounds"] as const;
 type PreviewedField = (typeof PREVIEWED)[number];
 
 /**
@@ -99,6 +101,18 @@ export function confirmsPurchase(plan: Pick<PlanState, "purchase">, withoutPro: 
   return claim === "paid" || (claim === "pending" && !withoutPro);
 }
 
+/**
+ * A setting that isn't the look's (click sounds; the screen Terno opens on), saved as Settings saves it. One that fails stays
+ * as it was, and its control says so by not moving.
+ */
+export async function saveSetting(patch: Pick<SettingsPatch, "uiSounds" | "firstScreen">): Promise<void> {
+  try {
+    setApp({ settings: reconcileSettings(await client.call("settings.update", patch)) });
+  } catch {
+    // (as it was)
+  }
+}
+
 /** The offer answered: passed over, or (Get Pro) taken up again. */
 export function passOffer(withoutPro: boolean): void {
   if (useSetup.getState().preview) return;
@@ -107,7 +121,7 @@ export function passOffer(withoutPro: boolean): void {
 }
 
 /** The steps a preview walks: no account step (the mailbox has its accounts), and Pro's offer whatever the build sells. */
-export const PREVIEW_STEPS: readonly SetupStep[] = ["layout", "look", "pro"];
+export const PREVIEW_STEPS: readonly SetupStep[] = ["welcome", "matters", "look", "pro"];
 
 /**
  * Help → Show Setup Again… (a local build only): the setup from its first step, as a preview. Not over the real setup
@@ -118,7 +132,7 @@ export function previewSetup(): void {
   const settings = getApp().settings;
   if (s.open || s.preview || !settings) return;
   const restore = Object.fromEntries(PREVIEWED.map((k) => [k, settings[k]])) as Pick<AppSettings, PreviewedField>;
-  useSetup.setState({ preview: true, place: "layout", restore });
+  useSetup.setState({ preview: true, place: "welcome", restore });
 }
 
 export function moveSetup(place: SetupPlace): void {
@@ -127,7 +141,11 @@ export function moveSetup(place: SetupPlace): void {
     if (place !== "done" && place !== "account") return void useSetup.setState({ place });
     // a preview's end puts back where the real setup was, as stored, and the look it had (it never reaches the account)
     useSetup.setState({ place: readPlace(), preview: false, restore: null });
-    if (s.restore) void updateAppearance(s.restore);
+    if (s.restore) {
+      const { uiSounds, ...look } = s.restore;
+      void updateAppearance(look);
+      if (uiSounds !== getApp().settings?.uiSounds) void saveSetting({ uiSounds });
+    }
     return;
   }
   write(STEP_KEY, place);

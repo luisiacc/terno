@@ -247,10 +247,10 @@ for (const scheme of ["light", "dark"] as const) {
     // plan 98: a new install's own look (Atelier in its own colors, plan 358)
     test.use({ backendOptions: { empty: true, ownerClaims: true }, design: null, colorScheme: scheme });
 
-    test("setup: layout, style and colors, account", async ({ app: page }) => {
+    test("setup: what Terno is, the look, the account", async ({ app: page }) => {
       const dialog = page.getByTestId("first-run");
       const suffix = scheme === "dark" ? "-dark" : "";
-      for (const step of ["layout", "look", "account"]) {
+      for (const step of ["welcome", "look", "account"]) {
         await expect(dialog).toHaveAttribute("data-step", step);
         await page.evaluate(() => document.fonts.ready);
         await stabilize(page);
@@ -270,9 +270,14 @@ for (const scheme of ["light", "dark"] as const) {
     // plan 297: after the look and before the account, where the build sells Pro
     test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, colorScheme: scheme });
 
-    test("setup: Pro's offer, What matters and Ask", async ({ app: page }) => {
+    test("setup: “What matters”, then Pro's offer with What matters and Ask", async ({ app: page }) => {
       const dialog = page.getByTestId("first-run");
       const suffix = scheme === "dark" ? "-dark" : "";
+      await page.getByTestId("first-run-continue").click();
+      await expect(dialog).toHaveAttribute("data-step", "matters");
+      await page.evaluate(() => document.fonts.ready);
+      await stabilize(page);
+      await expect(page).toHaveScreenshot(`first-run-matters${suffix}.png`);
       await page.getByTestId("first-run-continue").click();
       await page.getByTestId("first-run-continue").click();
       await expect(dialog).toHaveAttribute("data-step", "pro");

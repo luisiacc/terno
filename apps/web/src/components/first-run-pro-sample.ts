@@ -1,9 +1,9 @@
-import { proSampleCast, sampleAt as at, sampleMessage as message, sampleMorning as morning, sampleNoon as noon, SAMPLE_MODEL as MODEL, SAMPLE_YOU_EMAIL } from "@terno/client/first-run-pro-sample";
-import { dayKeyOf, personSince, sortPeopleOpen, sortPersonItems, type AiSummary, type AskSourceRef, type FollowupRow, type MessageDetail, type PeopleList, type PersonItem, type PersonOpen, type PreparedReply, type ThreadSummary, type TodayCounts, type TodayItem } from "@terno/core";
+import { proSampleCast, sampleAt as at, sampleMessage as message, sampleMorning as morning, sampleNoon as noon, SAMPLE_MODEL as MODEL, sampleReply, SAMPLE_YOU_EMAIL } from "@terno/client/first-run-pro-sample";
+import { sampleMailbox, type SampleMailbox } from "@terno/client/first-run-sample";
+import { dayKeyOf, personSince, sortPeopleOpen, sortPersonItems, type AiSummary, type AskSourceRef, type FollowupRow, type MessageDetail, type PeopleList, type PersonItem, type PersonOpen, type ThreadSummary, type TodayItem } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import type { Shown } from "~/lib/replies";
 import { peopleRows, type PeopleRow } from "~/state/people";
-import type { FeedRow } from "~/state/today";
 
 /**
  * Plan 297: the sample mailbox Pro's setup step draws its six examples on: the cast in `@terno/client/first-run-pro-sample`
@@ -17,15 +17,14 @@ export interface ProSample {
   now: number;
   /** your own address: whose messages are yours */
   mine: string[];
-  feed: { counts: TodayCounts; rows: FeedRow[]; threads: Map<number, ThreadSummary> };
+  /** plan 501: the morning setup's first steps show, so the same three emails need you in every picture */
+  matters: SampleMailbox["matters"];
   people: { rows: PeopleRow[]; open: number; everyone: number };
   summary: { thread: ThreadSummary; summary: AiSummary; messages: MessageDetail[]; last: MessageDetail };
   reply: { thread: ThreadSummary; message: MessageDetail; shown: Shown };
   followups: { rows: { thread: ThreadSummary; owed: FollowupRow[] }[]; card: { row: FollowupRow; messages: MessageDetail[] } };
   ask: { question: string; answer: string; sources: AskSourceRef[] };
 }
-
-const MIN = 60_000;
 
 function followup(row: Pick<FollowupRow, "id" | "threadId" | "messageId" | "kind" | "text" | "sentAt" | "dueAt" | "dated" | "state"> & Partial<FollowupRow>, person: { name: string; email: string }): FollowupRow {
   return { rfcMessageId: null, item: 0, quote: null, personName: person.name, personEmail: person.email, deferredUntil: null, inboxState: "none", closedReason: null, closedAt: null, notifiedAt: null, fromScan: false, revision: 1, model: MODEL, provider: "anthropic", createdAt: row.sentAt, ...row };
@@ -74,26 +73,8 @@ export function proSample(now = Date.now()): ProSample {
 
   // Maya's dinner, and the reply waiting for it
   const ask = message(-41, dinner.id, maya, dinner.subject, dinner.lastDate, t("firstRun.sample.1.body"));
-  const prepared: PreparedReply = {
-    rowId: "sample",
-    threadId: dinner.id,
-    sourceStamp: "",
-    generationKey: "",
-    answeringMessageId: ask.id,
-    state: "ready",
-    body: t("firstRun.pro.sample.maya.reply"),
-    // a written reply, not a choice offered as answers (plan 339)
-    answers: [],
-    used: { levels: ["you", "person"], personFromOtherAccount: false, examples: 12, pastConversations: 9, mentions: 0, threadMessages: 1, history: "found", learning: false, inboundSnippetOnly: false, language: getLocale(), languageReason: "thread", provider: "anthropic", model: MODEL, reused: false },
-    checks: null,
-    to: [maya],
-    cc: [],
-    model: MODEL,
-    provider: "anthropic",
-    promptVersion: null,
-    generatedAt: dinner.lastDate + MIN,
-    revision: 1,
-  };
+  // a written reply, not a choice offered as answers (plan 339)
+  const prepared = sampleReply(dinner, ask.id, maya, { body: t("firstRun.pro.sample.maya.reply"), answers: [] });
 
   // Ask: what Lumio's three statements of the last winter come to
   const winter = new Date(now).getMonth() >= 2 ? new Date(now).getFullYear() : new Date(now).getFullYear() - 1;
@@ -112,7 +93,7 @@ export function proSample(now = Date.now()): ProSample {
   return {
     now,
     mine: [SAMPLE_YOU_EMAIL],
-    feed: cast.feed,
+    matters: sampleMailbox(now).matters,
     // (made-up people: no site is ever asked for an icon, plan 297)
     people: { rows: peopleRows(list, "", null, null, "longest").map((r) => (r.kind === "person" ? { ...r, site: false } : r)), open: list.open.length, everyone: list.everyone!.length },
     summary: cast.summary,

@@ -441,7 +441,7 @@
 [data-setup-scope]::view-transition-new(root) {
   animation: none;
 }
-/* a row or a pane resizing: its pictures at their own size, cropped at the top left as the group grows or closes; the
+/* a pane resizing: its pictures at their own size, cropped at the top left as the group grows or closes; the
    lines both pictures share are the same pixels, so they hold still while what differs cross-fades */
 [data-setup-scope]::view-transition-group(.setup-crop) {
   overflow: clip;
@@ -452,10 +452,6 @@
   height: auto;
   object-fit: none;
   object-position: left top;
-}
-/* the lines' rows, avatars and subjects nest in the rows' own group, clipped to the list as the list clips them */
-[data-setup-scope]::view-transition-group-children(.setup-clip) {
-  overflow: clip;
 }
 /* a layout change's rows: the old shape fades evenly and is gone at 45%, the new one comes from 25% (cross-fading them
    whole doubled every word; an ease-out old one was all but gone before the new one started, a blank list) */
@@ -475,28 +471,10 @@
     opacity: 0;
   }
 }
-/* an avatar moves with its row as one picture: two pictures of it in different places would ghost */
-[data-setup-scope]::view-transition-old(.setup-glide) {
-  animation: none;
-  opacity: 0;
-}
-[data-setup-scope]::view-transition-new(.setup-glide) {
-  animation: none;
-}
-/* the reader leaving (Split to List) slides right and fades; coming back, it comes in from there */
-[data-setup-scope]::view-transition-old(.setup-side):only-child {
-  animation-name: setup-side-out;
-  animation-timing-function: var(--motion-ease-drawer);
-}
+/* the reader coming back (List to Split) slides in from the right; leaving, the list widens over it (setup-motion.ts) */
 [data-setup-scope]::view-transition-new(.setup-side):only-child {
   animation-name: setup-side-in;
   animation-timing-function: var(--motion-ease-drawer);
-}
-@keyframes setup-side-out {
-  to {
-    opacity: 0;
-    transform: translateX(32px);
-  }
 }
 @keyframes setup-side-in {
   from {

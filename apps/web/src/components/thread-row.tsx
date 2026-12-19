@@ -210,6 +210,8 @@ type ViewProps = Omit<ThreadRowProps, "showAccount" | "wide" | "review" | "remin
   live?: boolean;
   /** the list's rows press and release (selection); a preview's never do */
   interactive: boolean;
+  /** plan 501: a picture's row that can be pressed (setup's): the press is the picture's, never the list's */
+  onPress?: () => void;
 };
 
 /** What a row says is owed: its line in place of the preview, and the date it's owed by in place of the mail's. */
@@ -425,7 +427,7 @@ function LiveDate({ thread, draw }: { thread: ThreadSummary; draw: (owed: RowOwe
  * A row's markup from explicit state, nothing read from the stores (`live` aside): the list renders it through ThreadRow (its selectors),
  * plan 98's first-run preview and plan 297's setup step with sample mail.
  */
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false }: ViewProps) {
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false, onPress }: ViewProps) {
   // what's owed and a preview's reason: the live row's leaves read them, a preview's are given
   const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} draw={draw} /> : draw(owed, reason));
   const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} draw={draw} /> : draw(owed));
@@ -633,8 +635,6 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
     <span
       className={cn("shrink-0", !line && !big && "self-start mt-0.5", picking && "group/pick relative")}
       data-testid={toggles ? "row-include-avatar" : undefined}
-      // plan 306: setup's picture moves it on its own (it sits centred on a row that grows)
-      data-row-avatar
       onMouseDown={toggles ? (e) => { e.stopPropagation(); e.preventDefault(); e.currentTarget.closest<HTMLElement>("[role=listbox]")?.focus({ preventScroll: true }); } : undefined}
       onClick={toggles ? (e) => { e.stopPropagation(); toggleRow(thread.id); } : undefined}
     >
@@ -752,7 +752,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       data-layout={layout}
       data-wide={(wide && !compact) || undefined}
       onMouseDown={interactive ? (e) => e.button === 0 && pressRow(thread.id, { meta: e.metaKey, ctrl: e.ctrlKey, shift: e.shiftKey }) : undefined}
-      onClick={interactive ? (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && releaseRow(thread.id) : undefined}
+      onClick={interactive ? (e) => !e.metaKey && !e.ctrlKey && !e.shiftKey && releaseRow(thread.id) : onPress}
       className={cn(
         "group/row absolute left-0 w-full cursor-default px-5 select-none",
         "flex flex-col justify-center",

@@ -16,15 +16,18 @@ interface Props {
   className?: string;
   /** the canvas's test id and data attributes */
   data: Record<`data-${string}`, string | undefined>;
+  /** plan 501: a picture that can be tried: what it draws is reached and pressed (its still parts are inert themselves) */
+  live?: boolean;
   children: ReactNode;
 }
 
 /**
  * Plans 98 and 297: a picture of the app drawn at its real sizes, in an appearance of its own ([data-design], [data-theme],
  * its own light or dark, a custom palette's tokens), so it can show a choice the window isn't in, scaled down to fit its
- * panel. Its panes divide its own width, not the window's (--shell-w). Inert and hidden from assistive tech: what it shows is said in words beside it.
+ * panel. Its panes divide its own width, not the window's (--shell-w). Inert and hidden from assistive
+ * tech (what it shows is said in words beside it), unless it's `live`.
  */
-export function PreviewSurface({ width, height, design, theme, base, mode, className, data, children }: Props) {
+export function PreviewSurface({ width, height, design, theme, base, mode, className, data, live = false, children }: Props) {
   const frame = useRef<HTMLDivElement>(null);
   const [fit, setFit] = useState({ scale: 0, h: height.min });
   useLayoutEffect(() => {
@@ -42,7 +45,7 @@ export function PreviewSurface({ width, height, design, theme, base, mode, class
   const custom = theme.id.startsWith(CUSTOM_PREFIX) ? Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) : {};
   return (
     // (not measured yet, it's hidden at its real size, not at none: what's in it may measure itself, as the toolbar does)
-    <div ref={frame} className="relative flex size-full items-center justify-center" aria-hidden inert>
+    <div ref={frame} className="relative flex size-full items-center justify-center" aria-hidden={live ? undefined : true} inert={!live}>
       <div
         {...data}
         data-design={design.id}

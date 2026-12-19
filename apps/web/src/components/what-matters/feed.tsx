@@ -462,6 +462,8 @@ export interface ItemProps {
   face?: Face;
   /** as wide as its words, in the middle of the column (the digest alone under the horizon, `drawn`) */
   centred?: boolean;
+  /** plan 501: in a picture (setup's): a press is the picture's, and the feed's own keys and menu are left alone */
+  picture?: { onOpen: () => void };
 }
 
 /**
@@ -499,7 +501,7 @@ const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0
  * or focus (a ring), Later an icon in the row's end padding, kept at rest too, so nothing moves under the pointer; D, B and
  * the right-click menu as on the list.
  */
-export function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false }: ItemProps) {
+export function Item({ row, sentence, also, meta, when, tone, task, open, cursor = false, later, past, digest = false, face, centred = false, picture }: ItemProps) {
   const textId = useId();
   // plan 244 (the owner): a finished item is faded, plainly apart from what's still to do: its words and its face (grey too),
   // under the pointer as well, never the focus ring. Below AA on purpose, the owner's call: axe skips `data-faded`'s contrast,
@@ -519,9 +521,9 @@ export function Item({ row, sentence, also, meta, when, tone, task, open, cursor
   ) : null;
   return (
     // the right-click menu is the conversation's, its task this row's (plan 210, iteration 2: `menuRow`)
-    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={() => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className={cn("group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected", centred && "mx-auto w-fit max-w-full")}>
+    <div data-thread-id={menuId(row.threadId)} data-row-id={row.id} data-held={row.held || undefined} data-testid="wm-item" onContextMenu={picture ? undefined : () => useToday.setState({ menuRow: row.id })} data-open={open || undefined} data-cursor={cursor || undefined} data-history={past ? true : undefined} data-digest={digest || undefined} data-ahead={(later && !past) || undefined} data-tone={tone} className={cn("group/item relative rounded-xl not-data-open:hover:bg-row-hover data-cursor:bg-row-hover data-open:bg-row-selected", centred && "mx-auto w-fit max-w-full")}>
       {/* tile, sentence, when; in a narrow feed (beside the reader) when goes under the sentence, so the words keep the room */}
-      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={() => placeFeedKeys(row.id)} onClick={() => openItem(row)} className={cn("relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]", centred && "grid-cols-[1.5rem_auto]")}>
+      <button type="button" data-testid="wm-item-open" title={`${sentence}${also ? ` ${also}` : ""}\n${meta}${when ? ` · ${when}` : ""}`} aria-expanded={open} data-faded={faded || undefined} onFocus={picture ? undefined : () => placeFeedKeys(row.id)} onClick={picture ? picture.onOpen : () => openItem(row)} className={cn("relative grid w-full min-w-0 grid-cols-[1.5rem_minmax(0,1fr)_auto] items-start gap-x-3 rounded-xl ps-3 pe-3 py-2.5 text-left text-base outline-none focus-visible:ring-2 focus-visible:ring-ring data-faded:*:opacity-45 @max-md:grid-cols-[1.5rem_minmax(0,1fr)]", centred && "grid-cols-[1.5rem_auto]")}>
         {/* the tile, centred on the words, however many lines they run to (the owner); in a narrow feed, on the sentence and
             the when under it */}
         <span aria-hidden data-testid="wm-tile" className="flex min-h-[1lh] w-6 items-center justify-center self-center @max-md:row-span-2">

@@ -4,14 +4,13 @@ import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight } from "@terno/ui/designs/rows";
 import { AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { taskOf } from "~/lib/dated";
 import { countsLate } from "~/lib/followups";
 import { messageDate } from "~/lib/format";
 import { LIST_TITLE } from "~/lib/list-title";
 import { PANE_TITLE, PANE_TITLE_AFTER, READ_MEASURE, READING_COLUMN } from "~/lib/pane-lines";
-import { todaySentence, todayWhen } from "~/lib/today-sentence";
 import { AiCopyButton } from "./ai-provenance";
 import { AnswerTextView } from "./ask-page";
+import { MattersPane } from "./first-run-matters";
 import type { ProFeature } from "./first-run-pro";
 import type { ProSample } from "./first-run-pro-sample";
 import { OpenHead } from "./message-head";
@@ -21,9 +20,6 @@ import { ReplyReadyView } from "./reply-ready";
 import { FollowupCardView } from "./thread-followups";
 import { debtorOf, owedOf, ThreadRowView } from "./thread-row";
 import { SummaryCardView } from "./thread-summary";
-import { drawn, faceOf, itemWho } from "@terno/client/feed";
-import { COLUMN, Item, LEFT_EDGE } from "./what-matters/feed";
-import { TodayLineView } from "./what-matters/today-line";
 
 /**
  * Plan 297: each of Pro's six drawn by the component that draws it in the app, from the sample's props alone, inside the
@@ -37,39 +33,8 @@ function PaneTitle({ design, children }: { design: DesignDefinition; children: R
   return <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])}>{children}</h1>;
 }
 
-/** What matters' feed (what-matters/feed.tsx): its header, then each item on the feed's column (no headings: plan 324's calm list; no pills, which read the stores). */
-const WhatMatters: ProExample = ({ sample, design }) => {
-  const { now, feed } = sample;
-  return (
-    <section className="flex flex-col pb-4">
-      <header className="shrink-0 pb-2">
-        <div className={cn(COLUMN, LEFT_EDGE)}>
-          <div className="flex h-(--pane-bar) items-center">
-            <PaneTitle design={design}>{t("today.title")}</PaneTitle>
-          </div>
-          <div className="pt-1 pb-3">
-            <TodayLineView counts={feed.counts} />
-          </div>
-        </div>
-      </header>
-      {drawn(feed.rows, false).map((d) => (
-        <div key={d.key} className={cn(COLUMN, "@container py-px")}>
-          {d.type === "item" && d.row.entry ? (
-            (() => {
-              const { row } = d;
-              const entry = row.entry!;
-              const thread = feed.threads.get(row.threadId) ?? entry.thread;
-              const task = taskOf(entry.why, now, thread) ?? undefined;
-              const when = todayWhen(entry, now, row.group);
-              // no sender icons: nothing is asked of the network
-              return <Item row={row} sentence={todaySentence(entry)} also={task?.also} meta={itemWho(thread, task, entry)} when={when.text} tone={when.tone} task={undefined} open={false} later={false} face={{ ...faceOf(thread, task, entry), icon: false }} />;
-            })()
-          ) : null}
-        </div>
-      ))}
-    </section>
-  );
-};
+/** "What matters" on the morning setup's first steps show (plan 501): its lead, the three that need you, the rest in one line. */
+const WhatMatters: ProExample = ({ sample: { now, matters }, design }) => <MattersPane design={design} now={now} counts={matters.counts} rows={matters.rows} threads={matters.threads} automated={matters.automated.length} />;
 
 /** People (people/people-list.tsx): its header, then Open and Everyone, each person's row. */
 const People: ProExample = ({ sample, design }) => {

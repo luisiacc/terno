@@ -3,26 +3,28 @@
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const updateAppearance = vi.fn(async () => null);
-vi.mock("~/lib/appearance", () => ({ updateAppearance }));
-vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {} } }));
+const call = vi.fn(async (_method: string, patch: object) => ({ ...getApp().settings, ...patch }));
+vi.mock("~/lib/appearance", () => ({ updateAppearance, reconcileSettings: (next: unknown) => next }));
+vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {} } }));
 
-const { confirmsPurchase, moveSetup, passOffer, previewSetup, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
+const { confirmsPurchase, moveSetup, passOffer, previewSetup, saveSetting, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
 const { NO_ATTEMPT } = await import("./connect-attempt");
-const { setApp } = await import("~/state/app");
+const { getApp, setApp } = await import("~/state/app");
 
-const LOOK = { layout: "split", previewLines: 2, design: "lumen", theme: "system", lightTheme: "github-light", darkTheme: "github-dark" };
+const LOOK = { layout: "split", design: "lumen", theme: "system", lightTheme: "github-light", darkTheme: "github-dark" };
 
 beforeEach(() => {
   localStorage.setItem(STEP_KEY, "done");
   useSetup.setState({ place: "done", open: false, attempt: NO_ATTEMPT, withoutPro: false, preview: false, restore: null });
-  setApp({ settings: { ...LOOK, density: "comfortable" } as never });
+  setApp({ settings: { ...LOOK, uiSounds: false, density: "comfortable" } as never });
   updateAppearance.mockClear();
+  call.mockClear();
 });
 
 describe("the setup's preview", () => {
   it("starts at the first step, moves without saving, and its end puts the setup and the look back as they were", () => {
     previewSetup();
-    expect(useSetup.getState()).toMatchObject({ preview: true, place: "layout" });
+    expect(useSetup.getState()).toMatchObject({ preview: true, place: "welcome" });
     moveSetup("look");
     moveSetup("pro");
     expect(useSetup.getState().place).toBe("pro");
@@ -31,6 +33,16 @@ describe("the setup's preview", () => {
     expect(useSetup.getState()).toMatchObject({ preview: false, place: "done" });
     expect(localStorage.getItem(STEP_KEY)).toBe("done");
     // the Codex code review #3: the styles and colors picked in it don't stay
+    expect(updateAppearance).toHaveBeenCalledWith(LOOK);
+    expect(call).not.toHaveBeenCalled();
+  });
+
+  it("plan 501: click sounds turned on in it go off again with it", async () => {
+    previewSetup();
+    await saveSetting({ uiSounds: true });
+    expect(getApp().settings!.uiSounds).toBe(true);
+    moveSetup("done");
+    expect(call).toHaveBeenLastCalledWith("settings.update", { uiSounds: false });
     expect(updateAppearance).toHaveBeenCalledWith(LOOK);
   });
 
@@ -56,7 +68,21 @@ describe("the setup's preview", () => {
     previewSetup();
     localStorage.setItem(STEP_KEY, "account");
     window.dispatchEvent(new StorageEvent("storage", { key: STEP_KEY }));
-    expect(useSetup.getState().place).toBe("layout");
+    expect(useSetup.getState().place).toBe("welcome");
+  });
+});
+
+describe("plan 501: the steps", () => {
+  it("a step kept by an older Terno (its first, \"layout\") is the first one now", async () => {
+    localStorage.setItem(STEP_KEY, "layout");
+    window.dispatchEvent(new StorageEvent("storage", { key: STEP_KEY }));
+    expect(useSetup.getState().place).toBe("welcome");
+  });
+
+  it("a setting that can't be saved stays as it was", async () => {
+    call.mockRejectedValueOnce(new Error("no"));
+    await saveSetting({ uiSounds: true });
+    expect(getApp().settings!.uiSounds).toBe(false);
   });
 });
 

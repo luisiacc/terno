@@ -34,7 +34,7 @@ test.describe("Pro's offer", () => {
     await page.getByTestId("pro-offer-get").click();
     const dialog = page.getByTestId("pro-offer-dialog");
     await expect(dialog.getByRole("heading", { name: "Terno is at its best with Pro" })).toBeVisible();
-    await expect(dialog).toContainText("Pro turns on Terno’s AI to keep your inbox calm.");
+    await expect(dialog).toContainText("The email app is free. Pro adds Terno’s AI.");
     await expect(dialog.getByTestId("first-run-pro-features").locator("[data-name]")).toHaveText(["What matters", "People", "Summaries", "Reply ready", "Follow-ups", "Ask your mail"]);
     // the benefits are there for screen readers only (the preview's headline says it)
     expect((await dialog.getByText("Who’s waiting on you, longest first").boundingBox())!.width).toBeLessThanOrEqual(1);

@@ -234,7 +234,7 @@ describe("Add account (plan 259)", () => {
   it("plan 276: the IMAP form is a step after Other mail account; Choose another way goes back with what was typed", async () => {
     await render(<Form />);
     expect(q("imap-email")).toBeNull();
-    expect(q("connect-imap")!.textContent!.trim()).toBe("Other mail account IMAP/SMTP");
+    expect(q("connect-imap")!.textContent!.trim()).toBe("iCloud or other email IMAP");
     await act(async () => q("connect-imap")!.click());
     expect(q("connect-gmail")).toBeNull();
     const email = q<HTMLInputElement>("imap-email")!;

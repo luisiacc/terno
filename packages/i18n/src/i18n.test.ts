@@ -22,6 +22,20 @@ describe("plan 159: one phrase for what waits for your reply", () => {
   });
 });
 
+// the owner (2026-12-18): setup never calls What matters a to-do list, the AI free, or anything calm; and every step of it is in both languages
+describe("plan 501: setup's words", () => {
+  const words = (messages: Record<string, unknown>) => Object.entries(messages).filter(([k]) => /^firstRun\.(welcome|matters|tour|next|look|checkout|pro)\./.test(k) && !k.startsWith("firstRun.pro.sample.") && !k.startsWith("firstRun.tour.maya.")).map(([k, m]) => [k, typeof m === "string" ? m : JSON.stringify(m)] as const);
+  it.each([
+    ["en", { ...en, ...enPc }, /\bto-?do list|\btasks?\b|checklist|\bcalm/i, /\bfree AI\b|AI is free/i],
+    ["es", { ...es, ...esPc }, /lista de tareas|\bpendientes\b|\btareas\b|\bcalma\b/i, /IA (es )?gratis/i],
+  ] as const)("%s", (_, messages, list, free) => {
+    const all = words(messages as Record<string, unknown>);
+    expect(all.length).toBeGreaterThan(60);
+    // (what Ask can be given is a task, and the popover that names the providers says so)
+    expect(all.filter(([k, m]) => !k.startsWith("firstRun.pro.data") && (list.test(m) || free.test(m)))).toEqual([]);
+  });
+});
+
 describe("t", () => {
   it("returns plain messages as they are", () => {
     expect(t("common.cancel")).toBe("Cancel");

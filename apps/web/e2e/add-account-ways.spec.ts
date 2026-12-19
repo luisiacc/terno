@@ -49,7 +49,7 @@ test("Add account: three ways in, then the IMAP form as a step of its own (plan 
   const other = dialog.getByTestId("connect-imap");
   await expect(google).toHaveAccessibleName("Continue with Google");
   await expect(microsoft).toHaveAccessibleName("Continue with Microsoft");
-  await expect(other).toHaveAccessibleName("Other mail account IMAP/SMTP");
+  await expect(other).toHaveAccessibleName("iCloud or other email IMAP");
   await expect(google.locator("[data-provider-mark=Google]")).toBeVisible();
   await expect(microsoft.locator("[data-provider-mark=Microsoft]")).toBeVisible();
   const boxes = await Promise.all([google, microsoft, other].map(async (b) => (await b.boundingBox())!));

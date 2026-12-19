@@ -1,8 +1,8 @@
-import { getLocale, t } from "@terno/i18n";
+import { t } from "@terno/i18n";
 import type { AiSummary, AskSourceRef, PreparedReply, ThreadSummary } from "@terno/core";
 import type { FeedRow } from "./feed";
-import { sampleMailbox } from "./first-run-sample";
-import { proSampleCast, SAMPLE_MODEL, type Person } from "./first-run-pro-sample";
+import { morningEmails, REEL_SENDERS } from "./first-run-sample";
+import { proSampleCast, SAMPLE_MODEL, sampleReply, type Person } from "./first-run-pro-sample";
 
 /**
  * Plan 386: what the phone's intro pages show, the desktop's casts drawn by the phone's real rows: page 1's three Inbox
@@ -36,14 +36,6 @@ export interface ReelRow {
   rowId: FeedRow["id"] | null;
 }
 
-// the reel's senders, by subject (mobile.onboarding.reel.N): names, the same in every language
-const NOISE: Record<number, string> = {
-  1: "Northwind Air", 2: "The Weekly Edit", 4: "Parcelly", 5: "Linkwise", 7: "Fieldnote", 8: "Orbit Bank", 10: "Cartwheel",
-  11: "Planbook", 12: "Pixelpost", 13: "Brightside Gym", 15: "Morning Brief", 16: "Tidy", 17: "Harbor & Co.", 18: "Streamly",
-  20: "Grove Market", 21: "Kiteboard", 22: "Townhall", 23: "Dev Digest", 24: "Seatfinder", 26: "Coinjar", 27: "Notewise",
-  28: "Rideshare", 29: "Bookshelf", 31: "Quill", 32: "Pantry", 33: "Pulse", 34: "Tablemate", 35: "Securo", 36: "Nomad Stays",
-  37: "Audiobox", 38: "Ledgerly", 39: "Postcard", 40: "Wanderly", 41: "Screenwise", 42: "Keyring", 43: "Shopfront",
-};
 // the seven that matter, by the What matters row they're part of (feed's order: Lumio's bill, Maya's dinner, Daniel's
 // question); 3, 6 and 9 are its conversations themselves, with their own subjects
 const MATTERS: Record<number, 0 | 1 | 2> = { 3: 0, 14: 0, 30: 0, 6: 1, 19: 1, 9: 2, 25: 2 };
@@ -61,45 +53,32 @@ const REEL_ORDER = [
 function reelRows(feed: readonly FeedRow[]): ReelRow[] {
   return REEL_ORDER.map((n) => {
     const slot = MATTERS[n];
-    if (slot === undefined) return { id: n, from: NOISE[n]!, subject: t(`mobile.onboarding.reel.${n}` as "mobile.onboarding.reel.1"), unread: true, rowId: null };
+    if (slot === undefined) return { id: n, from: REEL_SENDERS[n]!, subject: t(`firstRun.reel.${n}` as "firstRun.reel.1"), unread: true, rowId: null };
     const row = feed[slot]!;
     const thread = row.entry!.thread;
-    const subject = OWN.has(n) ? thread.subject : t(`mobile.onboarding.reel.${n}` as "mobile.onboarding.reel.1");
+    const subject = OWN.has(n) ? thread.subject : t(`firstRun.reel.${n}` as "firstRun.reel.1");
     return { id: n, from: thread.fromName, subject, unread: true, rowId: row.id };
   });
 }
 
 export function onboardingSample(now = Date.now()): OnboardingSample {
-  const inbox = sampleMailbox(now).threads.slice(0, 3);
+  const { maya, trip: flight, daniel } = morningEmails(now);
+  // Daniel's was read on the phone (page 1's third row)
+  const inbox = [maya, flight, { ...daniel, unread: false }];
   const cast = proSampleCast(now);
   const byId = new Map(cast.feed.rows.map((r) => [r.id, r]));
   // a missed bill, today's dinner, a question waiting on you: the three tones of the feed
   const feed = [cast.items.lumio, cast.items.maya, cast.items.daniel].map((i) => byId.get(i.id)!);
   const dinner = cast.threads.dinner;
   const summary: AiSummary = { threadId: dinner.id, summary: t("firstRun.pro.sample.maya.summary"), items: [], provider: "anthropic", model: SAMPLE_MODEL, generatedAt: dinner.lastDate + 60_000 };
-  const reply: PreparedReply = {
-    rowId: "sample",
-    threadId: dinner.id,
-    sourceStamp: "",
-    generationKey: "",
-    answeringMessageId: -41,
-    state: "ready",
-    // a choice that's yours: the pills, never words written for you (plan 339)
+  // a choice that's yours: the pills, never words written for you (plan 339)
+  const reply = sampleReply(dinner, -41, cast.people.maya, {
     body: null,
     answers: [
       { kind: "yes", label: t("firstRun.pro.sample.maya.yes") },
       { kind: "no", label: t("firstRun.pro.sample.maya.no") },
     ],
-    used: { levels: ["you", "person"], personFromOtherAccount: false, examples: 12, pastConversations: 9, mentions: 0, threadMessages: 1, history: "found", learning: false, inboundSnippetOnly: false, language: getLocale(), languageReason: "thread", provider: "anthropic", model: SAMPLE_MODEL, reused: false },
-    checks: null,
-    to: [cast.people.maya],
-    cc: [],
-    model: SAMPLE_MODEL,
-    provider: "anthropic",
-    promptVersion: null,
-    generatedAt: dinner.lastDate + 60_000,
-    revision: 1,
-  };
+  });
   const reel = reelRows(feed);
   // page 1's own row: the answer's source is the email already seen there, at the same time
   const trip = inbox[1]!;

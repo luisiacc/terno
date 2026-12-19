@@ -277,20 +277,24 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
   return (
     <>
       {/* asked once, for whichever way the account connects; it stays put while the steps change under it */}
-      <div className="flex items-center justify-between gap-3">
-        <Label htmlFor="acc-window">{t("account.window.label")}</Label>
-        <Select value={String(syncWindowDays)} onValueChange={(v) => setPicked(Number(v))} items={windowChoices(generalWindow).map((d) => ({ value: String(d), label: windowLabel(d) }))} disabled={busy !== null}>
-          <SelectTrigger id="acc-window" size="sm" className="min-w-40" data-testid="sync-window-choice">
-            <SelectValue />
-          </SelectTrigger>
-          <SelectContent>
-            {windowChoices(generalWindow).map((d) => (
-              <SelectItem key={d} value={String(d)} data-testid={`sync-window-${d}`}>
-                {windowLabel(d)}
-              </SelectItem>
-            ))}
-          </SelectContent>
-        </Select>
+      <div>
+        <div className="flex items-center justify-between gap-3">
+          <Label htmlFor="acc-window">{t("account.window.label")}</Label>
+          <Select value={String(syncWindowDays)} onValueChange={(v) => setPicked(Number(v))} items={windowChoices(generalWindow).map((d) => ({ value: String(d), label: windowLabel(d) }))} disabled={busy !== null}>
+            <SelectTrigger id="acc-window" size="sm" aria-describedby="acc-window-help" className="min-w-40" data-testid="sync-window-choice">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {windowChoices(generalWindow).map((d) => (
+                <SelectItem key={d} value={String(d)} data-testid={`sync-window-${d}`}>
+                  {windowLabel(d)}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+        {/* plan 501: "the last 180 days" read as the older mail going away */}
+        <p id="acc-window-help" className="mt-1.5 text-xs text-muted-foreground">{t("account.window.older")}</p>
       </div>
       {/* keyed by step: chosen here, the new one comes in as the first run's steps do (one --motion-base fade and a 6 px
           slide from the side it came from, nothing fading out); opened or restored, it's simply there */}

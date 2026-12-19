@@ -59,14 +59,14 @@ describe("page 2's reel (plan 398)", () => {
     }
     // where the stream settles, all seven are in its last thirteen rows
     expect(s.reel.findIndex((r) => r.rowId !== null)).toBeGreaterThanOrEqual(s.reel.length - 13);
-    expect(s.reel.every((r) => r.subject && !r.subject.startsWith("mobile."))).toBe(true);
+    expect(s.reel.every((r) => r.subject && !r.subject.startsWith("firstRun."))).toBe(true);
   });
 
   it("is written in the user's language", () => {
     const english = onboardingSample().reel.map((r) => r.subject);
     setLocale("es", es);
     const spanish = onboardingSample().reel.map((r) => r.subject);
-    expect(spanish.every((x) => x && !x.startsWith("mobile."))).toBe(true);
+    expect(spanish.every((x) => x && !x.startsWith("firstRun."))).toBe(true);
     expect(spanish.filter((x, i) => x !== english[i]).length).toBe(43);
   });
 });

@@ -3,9 +3,10 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { Check, CircleCheck } from "@terno/ui/icons";
+import { todayOffered } from "~/lib/ai";
 import { applyPlan } from "~/lib/pro-account";
 import { client } from "~/rpc/connection";
-import { useApp, type AppState } from "~/state/app";
+import { getApp, navigate, useApp, type AppState } from "~/state/app";
 
 /** the welcome to show: Pro started from a purchase here and not seen yet (its time, which acknowledges it) */
 const dueWelcome = (s: AppState): number | null => (s.plan.plan.tier === "pro" ? (s.plan.purchase?.welcome ?? null) : null);
@@ -53,6 +54,8 @@ export function ProWelcome({ held }: { held: boolean }) {
     closed.current.add(open);
     setOpen(null);
     void client.call("plan.welcomeSeen", { at: open }).then(applyPlan, () => {});
+    // plan 501: bought in setup, where "What matters" was tried: that's where it opens
+    if (getApp().settings?.firstScreen === "whatMatters" && todayOffered(getApp())) navigate({ today: true }, "auto");
   };
   return (
     <Dialog open onOpenChange={(next) => !next && close()}>

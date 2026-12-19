@@ -1,5 +1,5 @@
-import { dayKeyOf, REMIND_MORNING, type AiSummary, type MessageDetail, type ThreadSummary, type TodayCounts, type TodayItem, type TodayWhy } from "@terno/core";
-import { t } from "@terno/i18n";
+import { dayKeyOf, REMIND_MORNING, type AiSummary, type MessageDetail, type PreparedReply, type ThreadSummary, type TodayCounts, type TodayItem, type TodayWhy } from "@terno/core";
+import { getLocale, t } from "@terno/i18n";
 import type { FeedRow } from "./feed";
 
 /**
@@ -53,6 +53,28 @@ export function sampleThread(id: number, from: Person, subject: string, lastDate
 
 export function sampleMessage(id: number, threadId: number, from: Person, subject: string, date: number, body: string, to: Person[] = [sampleYou()]): MessageDetail {
   return { id, threadId, accountId: -1, from, replyTo: [], to, cc: [], subject, date, snippet: body.slice(0, 120), bodyText: body, bodyHtml: null, bodyState: "full", isRead: true, isStarred: false, isSent: from.email === SAMPLE_YOU_EMAIL, hasAttachments: false, rfcMessageId: null, references: [], listId: null, attachments: [] };
+}
+
+/** A reply waiting for a sample email, as the backend sends one: written (`body`), or a choice that's yours (`answers`, plan 339). */
+export function sampleReply(thread: ThreadSummary, answering: number, to: Person, said: Pick<PreparedReply, "body" | "answers">): PreparedReply {
+  return {
+    rowId: "sample",
+    threadId: thread.id,
+    sourceStamp: "",
+    generationKey: "",
+    answeringMessageId: answering,
+    state: "ready",
+    ...said,
+    used: { levels: ["you", "person"], personFromOtherAccount: false, examples: 12, pastConversations: 9, mentions: 0, threadMessages: 1, history: "found", learning: false, inboundSnippetOnly: false, language: getLocale(), languageReason: "thread", provider: "anthropic", model: SAMPLE_MODEL, reused: false },
+    checks: null,
+    to: [to],
+    cc: [],
+    model: SAMPLE_MODEL,
+    provider: "anthropic",
+    promptVersion: null,
+    generatedAt: thread.lastDate + MIN,
+    revision: 1,
+  };
 }
 
 /** A dated item of What matters (its id, what it is, its day), as the backend says it. */

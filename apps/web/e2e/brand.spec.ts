@@ -11,7 +11,7 @@ test.describe("the mark", () => {
   test.use({ backendOptions: { empty: true, ownerClaims: true } });
 
   test("first run greets with the mark; the dialog is still named by its title", async ({ app: page }) => {
-    const dialog = page.getByRole("dialog", { name: "How do you like to read?" });
+    const dialog = page.getByRole("dialog", { name: "Terno is one email app for all your accounts" });
     await expect(dialog).toBeVisible();
     const mark = dialog.getByTestId("first-run-mark");
     await expect(mark).toBeVisible();

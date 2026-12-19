@@ -95,7 +95,7 @@ test.describe("first run", () => {
       await server.backend.server.invoke("settings.update", { ai: { provider: "none" } }, ctx);
       await page.reload();
       const dialog = page.getByTestId("first-run");
-      await expect(dialog).toContainText("How do you like to read?");
+      await expect(dialog).toContainText("Terno is one email app for all your accounts");
       await expect(dialog).not.toContainText("Local (recommended)");
       await page.getByTestId("first-run-continue").click();
       await page.getByTestId("first-run-continue").click();
