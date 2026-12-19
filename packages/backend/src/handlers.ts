@@ -1218,7 +1218,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.refreshFeed": ({ id }) => b.calendar.refreshFeed(id),
     "calendar.schedules": (p) => b.calendar.schedules(p),
     "calendar.organize": (p) => b.calendar.organize(p),
-    "calendar.history": ({ ids, query }) => b.calendar.history(ids, query),
+    "calendar.history": ({ ids, query, continuation }) => b.calendar.history(ids, query, continuation),
     "calendar.exportCalendar": ({ id, roster }) => b.calendar.exportCalendar(id, roster),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),
     "calendar.connect": async ({ accountId }) => {

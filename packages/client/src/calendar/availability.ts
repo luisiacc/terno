@@ -80,3 +80,24 @@ export async function overlapsBusy(rpc: RpcLike, calendars: readonly CalendarInf
   const others = hits.filter((i) => i.eventId !== eventId || (key != null && i.occurrenceKey !== key));
   return busyStretches(others, zone).some((b) => b.startMs < end && b.endMs > start);
 }
+
+/** Intersect the offered times with explicit address lookups. No provider contact on opening a picker. */
+export async function commonTimes(rpc: RpcLike, calendarId: number, addresses: string[], slots: Stretch[]) {
+  if (!slots.length || !addresses.length) return { slots, unknown: [] };
+  const end = slots[slots.length - 1]!.endMs;
+  const busy: Stretch[] = [];
+  for (let startMs = slots[0]!.startMs; startMs < end;) {
+    const endMs = Math.min(startMs + 7 * DAY_MS, end);
+    const rows = await rpc.call("calendar.schedules", { calendarId, addresses, startMs, endMs });
+    const known = new Set<string>();
+    for (const row of rows) {
+      if (!row.busy) continue;
+      known.add(row.email.toLowerCase());
+      busy.push(...row.busy);
+    }
+    const unknown = addresses.filter((email) => !known.has(email.toLowerCase()));
+    if (unknown.length) return { slots: [], unknown };
+    startMs = endMs;
+  }
+  return { slots: slots.filter((s) => !busy.some((b) => s.startMs < b.endMs && b.startMs < s.endMs)), unknown: [] };
+}

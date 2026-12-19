@@ -2,6 +2,8 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
+import { busyStretches, paddedRange } from "@terno/calendar/free";
+import { zonedAt } from "@terno/calendar/zoned";
 import { calendarProtection, normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
@@ -1308,9 +1310,28 @@ export class CalendarService {
       if (!series || cal.id !== home.id || !writable(home) || d.allDay !== series.allDay || start.kind !== series.start.kind ||
         (start.kind === "zoned" && series.start.kind === "zoned" && start.zone !== series.start.zone) ||
         (d.repeat !== undefined && (!d.repeat || !sameRepeat(d.repeat, repeatOf(series.rrule!, series.start)))) || d.guests?.length) throw cannotSplit();
+      const key = target.recurrenceId || p.occurrenceKey || "";
+      const exception = overrides.find((o) => o.recurrenceId === key);
       const next: EventInput = { ...inputOf(series, now), ...fields, id: undefined, uid: this.host.uuid() + "@terno", syncId: this.host.uuid(),
-        start, end, firstMs: startMs, detail: detailOf(series.detail) };
-      const { saves, remove } = splitSeries(series, family, target.recurrenceId || p.occurrenceKey || "", now, next);
+        start, end, firstMs: startMs, detail: detailOf(series.detail, exception) };
+      let selected: EventRecord | undefined;
+      if (exception) {
+        const at = this.occurrenceStart(series, key);
+        if (at === null || startMs !== exception.firstMs || endMs !== instantOf(exception.end)) throw cannotSplit();
+        selected = { ...exception, ...fields, detail: detailOf(exception.detail) };
+        // Keep this occurrence's exceptions on its own row. Only the fields the editor changed become defaults.
+        next.firstMs = at;
+        next.start = timeAt(series.start, at);
+        next.end = timeAt(series.end, at + instantOf(series.end)! - series.firstMs);
+        if (fields.title === exception.title) next.title = series.title;
+        if (fields.location === exception.location) next.location = series.location;
+        if (fields.busy === exception.busy) next.busy = series.busy;
+        for (const field of ["notes", "protection"]) {
+          if (JSON.stringify(selected.detail[field]) === JSON.stringify(exception.detail[field]))
+            next.detail![field] = series.detail[field];
+        }
+      }
+      const { saves, remove } = splitSeries(series, family, key, now, next, selected);
       return (await store.writeEvents(saves, remove))[0]!;
     }
 
@@ -1922,32 +1943,59 @@ export class CalendarService {
     return { ok: true };
   }
 
-  async history(ids: number[], query: string): Promise<CalendarHistory> {
+  // Retain at most one page iterator. A new search supersedes an outstanding one at the next slice.
+  private search?: { cursor: string; key: string; revision: number; pages: AsyncGenerator<CalendarHistory> };
+
+  async history(ids: number[], query: string, cursor?: string): Promise<CalendarHistory> {
     await this.on();
+    const key = JSON.stringify([ids, query]);
+    const previous = this.search;
+    if (cursor && (!previous || previous.cursor !== cursor || previous.key !== key || previous.revision !== this.revision))
+      throw gone();
+    const search = this.search = { key, revision: this.revision, cursor: this.host.uuid(),
+      pages: cursor && previous ? previous.pages : this.historyPages(ids, query) };
+    const page = await search.pages.next();
+    if (this.search !== search || page.done || search.revision !== this.revision) throw gone();
+    if (page.value.more) page.value.cursor = search.cursor;
+    else this.search = undefined;
+    return page.value;
+  }
+
+  private async *historyPages(ids: number[], query: string): AsyncGenerator<CalendarHistory> {
     const words = normalizeText(query).split(/\s+/);
-    const result: CalendarHistory = { matches: [], first: null, last: null, more: false };
-    const matches = result.matches;
+    const empty = (): CalendarHistory => ({ matches: [], first: null, last: null, more: false });
+    const pages = this.search?.pages;
+    let result = empty(), slices = 0;
+    const sorted = () => {
+      result.matches.sort((a, b) => b.startMs - a.startMs || b.eventId - a.eventId);
+      return result;
+    };
     for (const id of new Set(ids)) {
       for await (const page of this.cal.scanEvents(id)) {
+        if (this.search?.pages !== pages) return;
         for (const e of page) {
-          if (e.status === "cancelled" || matches.some((m) => m.eventId === e.id)) continue;
+          if (e.status === "cancelled") continue;
           result.first = Math.min(result.first ?? Infinity, e.firstMs);
           result.last = Math.max(result.last ?? -Infinity, e.firstMs);
           const people = [...guestsOf(e.detail), ...providerGuests(e.detail.attendees)].map((g) => [g.email, g.name].join(" "));
           const haystack = normalizeText([e.title, e.location, e.detail.notes, e.organizer, ...people].join(" "));
           if (!words.every((w) => haystack.includes(w))) continue;
-          matches.push({ eventId: e.id, calendarId: id, title: e.title, startMs: e.firstMs, allDay: e.allDay });
-        }
-        if (matches.length > 25) {
-          matches.sort((a, b) => b.startMs - a.startMs || b.eventId - a.eventId);
-          matches.length = 25;
-          result.more = true;
+          result.matches.push({ eventId: e.id, calendarId: id, title: e.title, startMs: e.firstMs, allDay: e.allDay });
+          if (result.matches.length === 25) {
+            yield { ...sorted(), more: true };
+            result = empty();
+            slices = 0;
+          }
         }
         await this.host.yieldTurn();
+        if (++slices === 32) {
+          yield { ...sorted(), more: true };
+          result = empty();
+          slices = 0;
+        }
       }
     }
-    matches.sort((a, b) => b.startMs - a.startMs || b.eventId - a.eventId);
-    return result;
+    yield sorted();
   }
 
   async exportCalendar(id: number, roster = false) {
@@ -1956,30 +2004,42 @@ export class CalendarService {
       const cal = await this.cal.calendar(id);
       if (!cal) throw gone();
       const events: ReturnType<typeof engineEvent>[] = [];
-      const { locale, catalog } = await mailLocale(this.host);
-      const busyLabel = tIn(locale, catalog, "calendar.field.busy");
-      const alias = new Map<string, string>();
+      if (roster) {
+        // The publishable file contains effective intervals only. No recurrence keys or exception details.
+        const now = this.host.now(), until = now + 90 * DAY_MS;
+        const { locale, catalog } = await mailLocale(this.host);
+        const title = tIn(locale, catalog, "calendar.field.busy");
+        const zone = deviceZone();
+        const range = paddedRange(now, until);
+        await this.extend(range.endMs);
+        const hits = await this.cal.range(range.startMs, range.endMs, [id]);
+        for (const span of busyStretches(hits, zone)) {
+          const start = Math.max(now, span.startMs), end = Math.min(until, span.endMs);
+          if (end <= start) continue;
+          if (events.length >= 5000) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+          const uid = this.host.uuid() + "@terno";
+          events.push({
+            id: uid, calendarId: "", uid, title, start: zonedAt(start, "UTC"), end: zonedAt(end, "UTC"),
+            recurrence: null, recurrenceId: null, busy: true, status: "confirmed", description: null, location: null,
+            organizer: null, attendees: [], alerts: [], sequence: 0, stampMs: null, remoteId: null, etag: null, extra: {},
+          });
+          if (events.length % 64 === 0) await this.host.yieldTurn();
+        }
+        const ics = exportIcs(events, title, now);
+        if (new TextEncoder().encode(ics).length > 1024 * 1024) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+        return { ics, filename: "availability.ics" };
+      }
       let size = 0;
       for await (const page of this.cal.scanEvents(id)) {
         for (const row of page) {
           const event = engineEvent(row);
-          if (roster) {
-            if (!alias.has(event.uid)) alias.set(event.uid, this.host.uuid() + "@terno");
-            event.uid = alias.get(event.uid)!;
-            event.title = busyLabel;
-            event.description = null;
-            event.location = null;
-            event.organizer = null;
-            event.alerts = [];
-            event.extra = {};
-          }
           size += JSON.stringify(event).length;
           if (events.length >= 5000 || size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
           events.push(event);
         }
         await this.host.yieldTurn();
       }
-      const ics = exportIcs(events, roster ? busyLabel : cal.name, this.host.now());
+      const ics = exportIcs(events, cal.name, this.host.now());
       if (new TextEncoder().encode(ics).length > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
       return { ics, filename: icsFilename(cal.name) };
     });

@@ -1,4 +1,7 @@
-import { DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
+import { isValidEmail } from "@terno/core";
+import { Input } from "@terno/ui/components/input";
+import { client } from "~/rpc/connection";
+import { commonTimes, DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
 import { freeTimeText } from "@terno/client/calendar/format";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -47,7 +50,27 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
     setPage(0);
     select([]);
   };
-  const slots = result?.kind === "free" && !result.refreshing ? result.slots : [];
+  const personal = result?.kind === "free" && !result.refreshing ? result.slots : [];
+  const sources = calendars.filter((c) => !c.simulated && c.primary && (c.source === "google" || c.source === "graph"));
+  const [source, chooseSource] = useState<number>();
+  const [emails, changeEmails] = useState("");
+  const [checking, wait] = useState(false);
+  const [checked, show] = useState<{ key: string; slots: Stretch[]; unknown: string[] }>();
+  const account = sources.find((c) => c.id === source);
+  const addresses = [...new Set(emails.trim().toLowerCase().split(/[,;\s]+/).filter(Boolean))];
+  const key = JSON.stringify([source, addresses, request, personal]);
+  const team = checked?.key === key ? checked : null;
+  const slots = addresses.length ? team?.slots ?? [] : personal;
+  const check = async () => {
+    if (!account || checking) return;
+    wait(true);
+    show(undefined);
+    select([]);
+    setPage(0);
+    try { show({ key, ...await commonTimes(client, account.id, addresses, personal) }); }
+    catch { snack.error(t("calendar.scheduleUnavailable")); }
+    finally { wait(false); }
+  };
   const selection = slots.filter((s) => picked.includes(s.startMs));
   const at = Math.min(page, Math.max(0, Math.ceil(slots.length / pageSize) - 1));
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
@@ -56,7 +79,7 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
       select(picked.includes(slot.startMs) ? picked.filter((n) => n !== slot.startMs) : [...picked, slot.startMs]);
     } else {
       close();
-      void newEvent(slot).then((ok) => { if (ok) calendar.goTo(slot.startMs, "day"); });
+      void newEvent(slot, {}, addresses.length ? account?.accountId ?? undefined : undefined).then((ok) => { if (ok) calendar.goTo(slot.startMs, "day"); });
     }
   };
   const current = slots.slice(at * pageSize, (at + 1) * pageSize);
@@ -96,8 +119,21 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
           onCheckedChange={(on) => update({ exclude: on ? request.exclude.filter((id) => id !== c.id) : [...request.exclude, c.id] })} />{c.label}</label>)}
       </PopoverContent>
     </Popover>
+    {(!!sources.length || !!emails) && <div className="flex flex-col gap-2">
+      <Input disabled={checking} aria-label={t("calendar.peopleRooms")} placeholder={t("calendar.peopleRooms")} value={emails}
+        onChange={(e) => { changeEmails(e.target.value); select([]); show(undefined); setPage(0); }} />
+      {!!addresses.length && <>
+        <Choice label={t("calendar.checkWith")} value={account ? String(account.id) : "none"}
+          options={[{ value: "none", label: t("calendar.checkWith") }, ...sources.map((c) => ({ value: String(c.id), label: c.label }))]}
+          onChange={(v) => { chooseSource(Number(v)); select([]); show(undefined); }} />
+        {account && <span className="text-xs text-muted-foreground">{t("calendar.teamLookup", { provider: t(account.source === "google" ? "calendar.provider.google" : "calendar.provider.outlook") })}</span>}
+        <Button size="sm" variant="outline" disabled={!account || checking || !personal.length || addresses.length > 20 || !addresses.every((a) => isValidEmail(a))}
+          onClick={() => void check()}>{t(checking ? "palette.freeTimes.reading" : "calendar.checkSchedules")}</Button>
+      </>}
+    </div>}
     <div className="flex flex-col gap-px border-t border-hairline pt-2" aria-live="polite">
-      {!slots.length && <p className="text-muted-foreground">{t(!result || (result.kind === "free" && result.refreshing) ? "palette.freeTimes.reading" :
+      {!!team?.unknown.length && <p className="text-muted-foreground wrap-anywhere">{t("calendar.teamUnknown")} · {team.unknown.join(", ")}</p>}
+      {!slots.length && (!addresses.length || !personal.length || (team && !team.unknown.length)) && <p className="text-muted-foreground">{t(!result || (result.kind === "free" && result.refreshing) ? "palette.freeTimes.reading" :
         result.kind === "free" ? "calendar.findEmpty" : result.kind === "incomplete" ? "palette.freeTimes.incomplete" : result.kind === "noCalendars" ? "palette.freeTimes.noCalendars" : "palette.freeTimes.failed")}</p>}
       {current.map((s) => <Button key={s.startMs} size="sm" variant="ghost" data-testid="time-option" aria-pressed={draftKey ? picked.includes(s.startMs) : undefined}
         className="justify-start tabular-nums aria-pressed:bg-muted" onClick={() => choose(s)}>{freeTimeText(s)}{draftKey && picked.includes(s.startMs) && <Check className="ml-auto" />}</Button>)}

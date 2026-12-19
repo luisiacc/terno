@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { freeTimes, overlapsBusy } from "./availability";
+import { commonTimes, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -111,4 +111,20 @@ it("includes both private margins in conflict checks, with a half-open end", asy
   expect(await busy("08:15", "08:31")).toBe(true);
   expect(await busy("10:00", "10:15")).toBe(true);
   expect(await busy("10:15", "10:30")).toBe(false);
+});
+
+it("intersects guest and room availability across week boundaries without treating missing replies as free", async () => {
+  const slots = [1, 2, 9].map((day) => ({ startMs: at(day, 9), endMs: at(day, 10) }));
+  const addresses = ["a@example.test", "room@example.test"];
+  const queries: number[] = [];
+  const provider = { call: async (_: string, p: { startMs: number }) => {
+    queries.push(p.startMs);
+    return [{ email: addresses[0], busy: [] }, { email: addresses[1], busy: [
+      { startMs: at(1, 10), endMs: at(1, 11) }, { startMs: at(2, 9), endMs: at(2, 10) },
+    ] }];
+  } } as unknown as Parameters<typeof commonTimes>[0];
+  expect((await commonTimes(provider, 1, addresses, slots)).slots).toEqual([slots[0], slots[2]]);
+  expect(queries).toEqual([at(1, 9), at(8, 9)]);
+  const unknown = "unknown@example.test";
+  expect(await commonTimes(provider, 1, [...addresses, unknown], slots)).toEqual({ slots: [], unknown: [unknown] });
 });

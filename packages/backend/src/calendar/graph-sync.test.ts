@@ -123,7 +123,7 @@ describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
     // a series as Graph expands it: each occurrence its own row of series-1, never a master Terno expands
     expect((await t.backend.store.calendar.eventsByUid(c.id, "series-1")).map((e) => [e.recurrenceId, e.rrule, e.remoteId])).toEqual([["20270104T080000Z", null, "o1"], ["20270111T080000Z", null, "o2"], ["20270118T080000Z", null, "o3"]]);
     expect(await t.backend.store.calendar.eventByRemote(c.id, "l1")).toMatchObject({ uid: "lunch-uid", etag: "ck1", myAnswer: "tentative", start: { kind: "zoned", local: "2027-01-05T13:00:00", zone: "Europe/Paris" }, detail: { notes: "Bring the plan", alerts: [30], attendees: [{ email: "ana@example.org", answer: "accepted" }], graph: { onlineMeeting: { joinUrl: "https://teams.example/x" } } } });
-    expect(c.sync).toEqual({ anchor: "2027-01", deltaLink: "https://graph.test/v1.0/delta1" });
+    expect(c.sync).toEqual({ anchor: "2027-01", mirrorReady: true, deltaLink: "https://graph.test/v1.0/delta1" });
   });
 
   it("then only what changed: removed (deleted or out of the window) and changed; an unchanged changeKey writes nothing; an expired link reads the window again and sweeps", async () => {
@@ -163,7 +163,7 @@ describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
     const g = graph({ pages: [{ items: [lunch], next: "https://graph.test/v1.0/v2" }, { items: [o1] }] });
     expect(await syncGraphEvents(t.host, await t.cal("team"), g.api, { isDefault: false })).toMatchObject({ full: true, changed: 2 });
     expect(g.asked.map((a) => [a.kind, a.calendarId, a.link])).toEqual([["view", "team", null], ["view", "team", "https://graph.test/v1.0/v2"]]);
-    expect((await t.cal("team")).sync).toEqual({ anchor: "2027-01", readAt: NOW });
+    expect((await t.cal("team")).sync).toEqual({ anchor: "2027-01", mirrorReady: false, readAt: NOW });
     // soon after: nothing read
     t.at(NOW + VIEW_EVERY_MS - 1);
     expect(await syncGraphEvents(t.host, await t.cal("team"), g.api, { isDefault: false })).toMatchObject({ changed: 0 });

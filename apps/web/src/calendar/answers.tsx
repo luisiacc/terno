@@ -24,10 +24,10 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
   const [history, setHistory] = useState<{ key: string; data?: CalendarHistory; failed?: boolean }>();
   const key = JSON.stringify([query, [...visible.keys()]]);
   const found = history?.key === key ? history : null;
-  const search = () => {
+  const search = (cursor?: string) => {
     setHistory({ key });
     const finish = (next: typeof history) => setHistory((last) => last?.key === key ? next : last);
-    void client.call("calendar.history", { ids: [...visible.keys()], query }).then((data) => finish({ key, data }), () => finish({ key, failed: true }));
+    void client.call("calendar.history", { ids: [...visible.keys()], query, continuation: cursor }).then((data) => finish({ key, data }), () => finish({ key, failed: true }));
   };
   const question = normalizeText(t("calendar.ask.free"));
   const free = normalizeText(query).split(/\s+/).every((word) => question.includes(word));
@@ -40,12 +40,6 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
         <CommandItem value="calendar-free" data-testid="calendar-ask-free" onSelect={onFree}>
           <Clock /> {t("calendar.ask.free")}
           <CommandDescription>{t("palette.group.freeTimes")}</CommandDescription>
-        </CommandItem>
-      )}
-      {query.trim() && query.length <= 256 && !!visible.size && !found?.data && (
-        <CommandItem value="calendar-history" data-testid="calendar-history" onSelect={search} disabled={!!found && !found.failed}>
-          <CalendarDays />{t(found && !found.failed ? "palette.freeTimes.reading" : "calendar.history")}
-          {found?.failed && <CommandDescription>{t("palette.freeTimes.failed")}</CommandDescription>}
         </CommandItem>
       )}
       {found?.data ? <CommandGroup value="synced-events" heading={found.data.first === null ? t("calendar.history") :
@@ -66,7 +60,9 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
           <CalendarDays /><span className="truncate">{m.title || t("calendar.untitled")}</span>
           <CommandDescription>{visible.get(m.calendarId)} · {dayLong(m.allDay ? dateDay(m.startMs) : m.startMs)}</CommandDescription>
         </CommandItem>)}
-        {(!found.data.matches.length || found.data.more) && <div role="status" className="px-3 py-4 text-sm text-muted-foreground">{t(found.data.more ? "calendar.historyMore" : "calendar.historyEmpty")}</div>}
+        {found.data.cursor ? <CommandItem value="history-next" onSelect={() => search(found.data?.cursor)}>
+          <CalendarDays />{t("calendar.historyMore")}
+        </CommandItem> : !found.data.matches.length && <div role="status" className="px-3 py-4 text-sm text-muted-foreground">{t("calendar.historyEmpty")}</div>}
       </CommandGroup> : <CommandGroup value="calendar-events" heading={rangeTitle("list", range.days, anchor)}>
         {results.map((i) => (
           <CommandItem key={eventKey(i)} value={eventKey(i)} data-testid="calendar-ask-event" onSelect={() => {
@@ -81,6 +77,12 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
         ))}
         {!results.length && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
       </CommandGroup>}
+      {ready && query.trim() && query.length <= 256 && !!visible.size && !found?.data && (
+        <CommandItem value="calendar-history" data-testid="calendar-history" onSelect={() => search()} disabled={!!found && !found.failed}>
+          <CalendarDays />{t(found && !found.failed ? "palette.freeTimes.reading" : "calendar.history")}
+          {found?.failed && <CommandDescription>{t("palette.freeTimes.failed")}</CommandDescription>}
+        </CommandItem>
+      )}
     </>
   );
 }
