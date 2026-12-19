@@ -221,6 +221,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
               {!seriesOnly && <Button size="sm" variant="outline" data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
+              {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t("calendar.scope.future")}</Button>}
               <Button size="sm" variant="outline" data-testid="calendar-scope-all" onClick={() => void answerScope("all")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteAll" : "calendar.scope.all")}</Button>
               <Button size="sm" variant="ghost" onClick={cancelScope}>{t("common.cancel")}</Button>
             </div>

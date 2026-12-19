@@ -1308,9 +1308,9 @@ export const contract = {
   /** plan 475: one event as the editor shows it (an occurrence's key: that occurrence of a series) */
   "calendar.event": m<import("../calendar").CalendarEventView | null>()(z.object({ id, occurrenceKey: z.string().max(64).optional() })),
   /** plan 475: makes an event, or changes one (a series: this occurrence or all of them); with the token its Undo takes */
-  "calendar.save": m<{ event: import("../calendar").CalendarEventView; undo: string; /** a series: the occurrence saved from (or its first, made), in its new times */ occurrenceKey: string | null }>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional(), draft: calendarDraftSchema })),
+  "calendar.save": m<{ event: import("../calendar").CalendarEventView; undo: string; /** a series: the occurrence saved from (or its first, made), in its new times */ occurrenceKey: string | null }>()(z.object({ id: id.optional(), occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "future", "all"]).optional(), draft: calendarDraftSchema })),
   /** plan 475: deletes an event (a series: this occurrence or all of them); the token its Undo takes (null: nothing was there) */
-  "calendar.delete": m<{ undo: string | null }>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "all"]).optional() })),
+  "calendar.delete": m<{ undo: string | null }>()(z.object({ id, occurrenceKey: z.string().max(64).optional(), scope: z.enum(["this", "future", "all"]).optional() })),
   /**
    * plan 475 stage 6: tells an event's guests: its invitations or an update (a CANCEL to anyone taken off), or with
    * `cancel` its cancellation, and then deletes it. How many messages were queued.

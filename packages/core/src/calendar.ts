@@ -128,6 +128,7 @@ export interface CalendarEventView {
   invites: CalendarInvites | null;
   /** plan 475 stage 6: guests can be invited here (an event of the user's own, in a calendar of an account that sends them) */
   canInvite: boolean;
+  canSplit?: boolean;
   /** minutes before the start an alert shows */
   alerts: number[];
   emailAlerts?: number[];
@@ -180,7 +181,7 @@ export interface CalendarEventDraft {
 }
 
 /** Which occurrences a change to a repeating event reaches. */
-export type CalendarScope = "this" | "all";
+export type CalendarScope = "this" | "future" | "all";
 
 /** Plan 475 stages 2–3: the providers whose calendars an account can show (an IMAP account has the Terno calendar). */
 export type CalendarProviderKind = "google" | "outlook";
