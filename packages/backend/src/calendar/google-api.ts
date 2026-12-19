@@ -119,7 +119,8 @@ export interface GoogleCalendarApi {
   remove(calendarId: string, eventId: string, etag: string | null, sendUpdates: SendUpdates, signal?: AbortSignal): Promise<void>;
 }
 
-export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GoogleCalendarApi {
+import type { GoogleBusy } from "./provider-actions";
+export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GoogleCalendarApi & { schedules(body: unknown, signal: AbortSignal): Promise<GoogleBusy> } {
   const root = o.root ?? GOOGLE_CALENDAR_ROOT;
   const now = o.now ?? Date.now;
   const cal = (id: string) => `/calendars/${encodeURIComponent(id)}`;
@@ -170,6 +171,7 @@ export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens
   const str = (v: unknown): string | null => (typeof v === "string" && v ? v : null);
 
   return {
+    schedules: (body, signal) => call("POST", "/freeBusy", { body, signal }),
     async calendarList(pageToken, signal) {
       const r = await call<Record<string, unknown>>("GET", "/users/me/calendarList", { query: { maxResults: String(GOOGLE_CALENDARS_PAGE), pageToken }, signal });
       return { items: list<GoogleCalendarEntry>(r.items), nextPageToken: str(r.nextPageToken) };
@@ -202,7 +204,7 @@ export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens
       return call<GoogleEvent>("POST", `${cal(calendarId)}/events`, { query: { sendUpdates }, body: named, signal });
     },
     patch(calendarId, eventId, body, etag, sendUpdates, signal) {
-      return call<GoogleEvent>("PATCH", ev(calendarId, eventId), { query: { sendUpdates }, body, etag, signal });
+      return call<GoogleEvent>("PATCH", ev(calendarId, eventId), { query: { sendUpdates, ...(body.conferenceData && { conferenceDataVersion: "1" }) }, body, etag, signal });
     },
     async remove(calendarId, eventId, etag, sendUpdates, signal) {
       await call<void>("DELETE", ev(calendarId, eventId), { query: { sendUpdates }, etag, signal, empty: true });

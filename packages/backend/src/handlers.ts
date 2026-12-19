@@ -1191,6 +1191,8 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
+    "calendar.schedules": (p) => b.calendar.schedules(p),
+    "calendar.organize": (p) => b.calendar.organize(p),
     "calendar.history": ({ ids, query }) => b.calendar.history(ids, query),
     "calendar.exportCalendar": ({ id }) => b.calendar.exportCalendar(id),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),

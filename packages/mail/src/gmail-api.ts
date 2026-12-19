@@ -36,6 +36,8 @@ export const GMAIL_SCOPES = ["openid", "email", "profile", "https://www.googleap
  * Plan 475: what connecting a calendar adds to GMAIL_SCOPES (installed apps have no incremental consent, so it's one
  * consent for both). `calendar.events` can't list calendars; the list's read-only scope is narrower than `calendar`.
  */
+/** Optional at consent. A declined schedule lookup must not disconnect existing calendar access. */
+export const GOOGLE_AVAILABILITY_SCOPE = "https://www.googleapis.com/auth/calendar.events.freebusy";
 export const GOOGLE_CALENDAR_SCOPES = ["https://www.googleapis.com/auth/calendar.events", "https://www.googleapis.com/auth/calendar.calendarlist.readonly"];
 
 /** base64url without Buffer (the Gmail API's raw messages) */

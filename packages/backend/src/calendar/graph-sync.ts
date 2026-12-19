@@ -371,12 +371,24 @@ export async function graphSeriesOf(store: Pick<CalendarSyncHost["store"], "sett
 }
 
 /** Outlook's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
+import { graphChanges, graphSchedules } from "./provider-actions";
 export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "outlook",
     accountKind: "outlook",
     // Microsoft's refresh names its scopes: once the calendar is granted, every refresh asks for it beside mail's
     refreshScopes: MICROSOFT_CALENDAR_SCOPES,
+    async schedule(tokens, c, signal) {
+      const api = graphCalendarApi({ fetch: request, tokens, root });
+      if (c.kind === "check") {
+        const time = (ms: number) => ({ dateTime: new Date(ms).toISOString().slice(0, -1), timeZone: "UTC" });
+        const data = await api.schedules({ startTime: time(c.startMs), endTime: time(c.endMs), schedules: c.addresses, availabilityViewInterval: 5 }, signal);
+        return graphSchedules(c, data);
+      }
+      const original = await api.event(c.remoteId, signal);
+      await api.update(c.remoteId, graphChanges(c, original), signal);
+      return [];
+    },
     async manage(host, account, tokens, c, action, name, signal, committed) {
       const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
       const id = c.remoteId;

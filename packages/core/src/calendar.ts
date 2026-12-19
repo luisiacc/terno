@@ -21,6 +21,8 @@ export function calendarProtection(value: unknown): CalendarProtection | undefin
   return { before, after, departure, kind };
 }
 
+export type CalendarSchedules = { email: string; busy: { startMs: number; endMs: number }[] | null }[];
+
 export interface CalendarHistory {
   matches: { eventId: number; calendarId: number; title: string; startMs: number; allDay: boolean }[];
   first: number | null;
@@ -153,6 +155,7 @@ export interface CalendarEventView {
   /** plan 475 stage 6: guests can be invited here (an event of the user's own, in a calendar of an account that sends them) */
   canInvite: boolean;
   canSplit?: boolean;
+  organizerRevision?: string;
   /** minutes before the start an alert shows */
   alerts: number[];
   emailAlerts?: number[];

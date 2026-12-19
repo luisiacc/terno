@@ -18,6 +18,7 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, extraCalendarId, inputOf, isExtraCalendar, ternoCalendarEmail, ternoCalendarId, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { anchorRepeat, deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
+import { OrganizerQueue, staleMeeting } from "./provider-actions";
 import { cannotSplit, splittable, splitSeries } from "./split";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
@@ -222,7 +223,9 @@ export class CalendarService {
     return this.tracked ?? this.host.store.calendar;
   }
 
+  private readonly organizers: OrganizerQueue;
   constructor(private readonly host: CalendarHost) {
+    this.organizers = new OrganizerQueue(host.store.settings, () => host.now());
     this.tracked = host.sync ? host.sync.track(() => host.store.calendar) : null;
     this.outbox = new CalendarOutbox(host.store);
     this.remote = new RemoteCalendars({
@@ -1020,6 +1023,8 @@ export class CalendarService {
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer, ...(g.optional && { optional: true }) })) : providerGuests(e.detail.attendees ?? head.detail.attendees),
       invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
+      ...(cal.source !== "local" && cal.access === "owner" && e.remoteId && e.etag && !e.recurrenceId && !e.rrule &&
+        { organizerRevision: e.etag }),
       canSplit: writable(cal) && splittable(rule, family),
       canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
@@ -1819,6 +1824,33 @@ export class CalendarService {
     const target = calendars.find((c) => c.primary && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
     if (!target) throw new RpcError("NOT_FOUND", L("calendar.noCalendar"));
     return { ...(await this.importIcs(target.id, text)), calendar: target.name };
+  }
+
+  async schedules(p: ParamsOf<"calendar.schedules">) {
+    await this.on();
+    const cal = await this.cal.calendar(p.calendarId);
+    if (!cal || (cal.source !== "google" && cal.source !== "graph")) throw new RpcError("FORBIDDEN", L("calendar.scheduleUnavailable"));
+    return this.remote.schedule(cal, { ...p, addresses: [...new Set(p.addresses.map((s) => s.toLowerCase()))], kind: "check" });
+  }
+
+  async organize(p: ParamsOf<"calendar.organize">): Promise<{ ok: true }> {
+    await this.on();
+    const row = await this.cal.event(p.id);
+    if (!row?.remoteId || !row.etag || row.etag !== p.revision || row.rrule || row.recurrenceId) throw staleMeeting();
+    const cal = await this.writableCalendar(row.calendarId);
+    const account = (await this.host.store.accounts.list()).find((a) => a.id === cal.accountId);
+    if (!account || !cal.remoteId || cal.access !== "owner" || (cal.source !== "google" && cal.source !== "graph")) throw staleMeeting();
+    const guests = [...new Set(p.guests.map((s) => s.toLowerCase()))];
+    const room = p.room?.toLowerCase();
+    if (room && guests.includes(room)) throw staleMeeting();
+    await this.organizers.run(row.syncId, { kind: "organize", calendar: cal.remoteId, remoteId: row.remoteId, revision: row.etag,
+      email: account.email, guests, room, conference: p.conference, requestId: this.host.uuid() }, async (intent) => {
+      const current = await this.cal.event(row.id);
+      if (!current || current.updatedAt !== row.updatedAt || current.etag !== intent.revision || current.syncId !== row.syncId ||
+        await this.outbox.holds([row], cal.id, row.remoteId)) throw staleMeeting();
+      await this.remote.schedule(cal, intent);
+    });
+    return { ok: true };
   }
 
   async history(ids: number[], query: string): Promise<CalendarHistory> {

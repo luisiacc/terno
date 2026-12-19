@@ -33,6 +33,7 @@ import { useApp } from "~/state/app";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
 import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
+import { TeamTime } from "./team-time";
 import { AttendeeMail, DocumentLinks } from "./event-actions";
 import { openThreadFromCalendar } from "./from-mail";
 
@@ -384,6 +385,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </p>
         )}
         {draft.notes && active !== "notes" && <DocumentLinks notes={draft.notes} />}
+        {event && (graph || google) && !home?.simulated && !scopeAsk && !invalid && <TeamTime
+          key={JSON.stringify([event.id, event.organizerRevision, event.start, event.end])} event={event} google={google} />}
         {event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
           accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />}
         {event?.sourceThreadId != null && (

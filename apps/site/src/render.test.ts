@@ -554,7 +554,7 @@ describe("the privacy policy", () => {
       const doc = page(path);
       const google = doc.querySelector("section#google")!;
       expect(google.querySelectorAll("ul > li")).toHaveLength(2);
-      expect([...google.querySelectorAll("code")].map((el) => el.textContent)).toEqual(["gmail.modify", "calendar.calendarlist.readonly", "calendar.events"]);
+      expect([...google.querySelectorAll("code")].map((el) => el.textContent)).toEqual(["gmail.modify", "calendar.calendarlist.readonly", "calendar.events", "calendar.events.freebusy"]);
       expect(google.textContent).toContain(path === "/privacy/" ? "separately" : "por separado");
       expect(doc.body.textContent).toContain("Calendars.ReadWrite");
       expect(doc.body.textContent).not.toMatch(/your contacts|contacts’|other contacts|tus contactos|otros contactos|People API|Photos from Google|Fotos de Google/i);

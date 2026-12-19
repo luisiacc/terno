@@ -325,12 +325,23 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
 }
 
 /** Google's calendars for the sync coordinator (remote.ts): the list, then each shown calendar's events. */
+import { googleChanges, googleSchedules } from "./provider-actions";
 export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapter {
   return {
     provider: "google",
     accountKind: "gmail",
     // Google's refresh grants every scope the account consented to: nothing to name
     refreshScopes: [],
+    async schedule(tokens, c, signal) {
+      const api = googleCalendarApi({ fetch: request, tokens, root });
+      if (c.kind === "check") {
+        const response = await api.schedules({ timeMin: new Date(c.startMs).toISOString(), timeMax: new Date(c.endMs).toISOString(), items: c.addresses.map((id) => ({ id })) }, signal);
+        return googleSchedules(c, response);
+      }
+      const original = await api.event(c.calendar, c.remoteId, signal);
+      await api.patch(c.calendar, c.remoteId, googleChanges(c, original), c.revision, "all", signal);
+      return [];
+    },
     async sync(host, accountId, tokens, signal) {
       const api = googleCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
       let changed = await syncCalendarList(host, accountId, api, signal);
