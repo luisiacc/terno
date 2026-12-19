@@ -169,7 +169,15 @@ Reviewed all 100 articles across `posts-1.ts`, `posts-2.ts`, `posts-batch-{1..5}
 - **Varied titles & openings:** Rewrote all 12 identical `"An Email Workflow for ..."` titles in `posts-batch-5.ts` and varied openings across the 11 provider guides in `posts-batch-4.ts`, also fixing residual `"separate username field"` references in provider guides, a `"Four"` vs. three snippets heading mismatch in `posts-2.ts`, and an `Apple Mail` mention.
 - **Automated regression guard (`render.test.ts`):** Added assertions verifying every rendered blog `<article>` contains zero banned AI clichés, zero prose em-dashes, and zero rival names (including `Apple Mail`).
 
+## Added 2026-12-18: the Raycast Agents guide
 
+The owner, on the day Raycast Agents came out:
 
+> i want to share how to use terno with raycast agents, that way they can read alltheir emails from raycast, lets add a blogpost with steps on how to do this and what they gain by it, so that i can put it on twitter
 
+`connect-raycast-agents-to-email-mcp` (`posts-2.ts`, cluster `agents`), the 101st guide.
 
+- **What can be prefilled:** Raycast documents no link that opens a filled-in connector form, and Terno isn't in its directory. Its form takes a pasted JSON configuration (manual.raycast.com/agents/connectors), and Terno's **Other apps** block in Settings → Agents is one: the name, the transport, the command and the environment fill in from it. The guide also carries a block without `TERNO_USER_DATA`, the same for everyone on the default profile.
+- **Pictures:** `agents-other-detail` is taken by `shots.ts` like the rest. `raycast-connector-light` is Raycast's own dialog, cropped from the owner's screenshot, so no script retakes it, and it has no dark version (the blog shows light only).
+- **Left out:** Raycast's scheduled automations. Its manual doesn't say whether saved approvals apply to a scheduled run, and a run that needs approval is denied.
+- **Codex's review** (6 findings, all fixed): an access level already raised for another agent applies to Raycast too; the levels table names Trash, Spam and forwarding categories; a local model also fills the needs-you list; links come with conversations the agent reads, not every result; an attachment is a file saved for the agent to open; the launcher's steps mention a second profile. Looking at the page also found a link inside bold text shown as raw Markdown (now held by `render.test.ts`) and a command too long for the phone's card.

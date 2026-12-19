@@ -19,7 +19,7 @@ const RAW_POSTS: readonly BlogPost[] = [
 
 const CLUSTER_ORDER = new Map(BLOG_CLUSTERS.map((c, idx) => [c.id, idx]));
 
-/** All 100 published blog articles ordered cleanly by topic cluster (plan 361). */
+/** Every published blog article ordered cleanly by topic cluster (plan 361). */
 export const BLOG_POSTS: readonly BlogPost[] = [...RAW_POSTS].sort(
   (a, b) => (CLUSTER_ORDER.get(a.cluster) ?? 0) - (CLUSTER_ORDER.get(b.cluster) ?? 0),
 );

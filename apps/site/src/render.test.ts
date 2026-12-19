@@ -1627,9 +1627,9 @@ describe("the blog for SEO and AI agents (plan 361)", () => {
     }
   });
 
-  it("ships 100 English-only guides with unique slugs, valid JSON-LD, Markdown mirrors, clean callout bounds and zero banned phrases", () => {
-    expect(BLOG_POSTS).toHaveLength(100);
-    expect(new Set(BLOG_POSTS.map((p) => p.slug)).size).toBe(100);
+  it("ships 101 English-only guides with unique slugs, valid JSON-LD, Markdown mirrors, clean callout bounds and zero banned phrases", () => {
+    expect(BLOG_POSTS).toHaveLength(101);
+    expect(new Set(BLOG_POSTS.map((p) => p.slug)).size).toBe(101);
     const shotDims = shots as Record<string, { width: number; height: number }>;
     const validPaths = new Set([...all.map((r) => r.path), ...texts.map((t) => t.path)]);
     const slugSet = new Set(BLOG_POSTS.map((p) => p.slug));
@@ -1701,6 +1701,8 @@ describe("the blog for SEO and AI agents (plan 361)", () => {
         /\b(leverage|leveraging|unlock|unlocks|effortless|actionable|curated|tailored|high-signal|drowning in|first-class|under the hood|seamless|frictionless|streamline|empower|supercharge|holistic|paramount|delve|tapestry|game-changer|cutting-edge|revolutionize|intermediary)\b/i,
       );
       expect(articleText, `${post.slug} prose em-dash`).not.toContain("—");
+      // a link inside **bold** isn't markup (parts/rich.tsx) and would show as raw Markdown
+      expect(articleText, `${post.slug} raw link`).not.toMatch(/\]\((https?:|\/)/);
       expect(md).toContain(`# ${post.title}`);
     }
   });

@@ -566,6 +566,8 @@ export const en = {
     "ai-account": "Settings → Accounts, one account's AI, both switches off: Use AI with this account (its note: off, its mail is never sent to the AI provider) and Show in “What matters”",
     "storage-detail": "Settings → Storage: 8.0 MB used by Terno on this Mac, with a bar of what each mailbox takes",
     "agents-detail": "Settings → Agents: Allow agents on, What agents can do set to Read only, Claude Code set up with Remove, and Codex and Claude Desktop not set up yet, each with Add",
+    "agents-other-detail": "Settings → Agents → Connect → Other apps: the MCP settings to copy for any other app, a block that names Terno’s command and its profile folder, with a copy button",
+    "raycast-connector": "Raycast Agents’ New MCP Connector form, empty: Name, Transport set to HTTP, URL, HTTP Headers, OAuth Type and Description, the line “Paste a connector’s JSON configuration anywhere in this form to fill it in.”, and the Add Connector button",
     "search-detail": "Search for “hopper ride”: more than 100 results, instantly, with the matching words highlighted",
     "triage-detail": "After filing a newsletter in Reading, Terno offers to file the 84 more from it, and its future mail",
     "filed-detail": "A newsletter just filed in Reading, and under it Terno’s offer to file the 84 more from it, and its future mail",

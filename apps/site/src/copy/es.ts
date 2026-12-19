@@ -497,6 +497,8 @@ export const es: SiteCopy = {
     "ai-account": "Ajustes → Cuentas, la IA de una cuenta, con los dos interruptores desactivados: Usar IA con esta cuenta (su nota: desactivada, su correo nunca se envía al proveedor de IA) y Mostrar en «Lo importante»",
     "storage-detail": "Ajustes → Almacenamiento: 8,0 MB usados por Terno en este Mac, con una barra de lo que ocupa cada buzón",
     "agents-detail": "Ajustes → Agentes: Permitir agentes activado, Qué pueden hacer los agentes en Solo leer, Claude Code configurado con Quitar, y Codex y Claude Desktop aún sin configurar, cada uno con Añadir",
+    "agents-other-detail": "Ajustes → Agentes → Conectar → Otras apps: la configuración MCP que se copia para cualquier otra app, un bloque con el comando de Terno y la carpeta de su perfil, con un botón para copiarlo",
+    "raycast-connector": "El formulario New MCP Connector de Raycast Agents, vacío: nombre, transporte en HTTP, URL, cabeceras HTTP, tipo de OAuth y descripción, la línea que dice que se puede pegar la configuración JSON en cualquier parte del formulario, y el botón Add Connector",
     "search-detail": "Búsqueda de «hopper ride»: más de 100 resultados, al instante, con las palabras encontradas resaltadas",
     "triage-detail": "Tras clasificar un boletín en Reading, Terno ofrece clasificar los otros 84, y su correo futuro",
     "filed-detail": "Un boletín recién clasificado en Reading y, debajo, la oferta de Terno de clasificar los otros 84, y su correo futuro",
