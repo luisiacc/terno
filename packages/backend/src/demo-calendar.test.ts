@@ -178,6 +178,23 @@ it("can show five simultaneous starts when Tuesday's next-day handoff falls in t
   expect(concurrent.filter((e) => e.startMs === start)).toHaveLength(5);
 });
 
+it("keeps added demo calendars offline across restarts and protects shared calendars", async () => {
+  const { b, reopen } = await profile();
+  await seedDemoCalendar(b);
+  const { calendars } = await b.calendar.state();
+  const studio = calendars.find((c) => c.name === "Acme Studio")!;
+  const shared = calendars.find((c) => c.name === "Team calendar")!;
+  expect(shared.deleteKey).toBeUndefined();
+  await expect(b.calendar.manageCalendar("delete", { id: shared.id, key: (await b.store.calendar.calendar(shared.id))!.syncId, name: shared.name })).rejects.toThrow();
+  await b.calendar.manageCalendar("create", { id: studio.id, key: studio.createKey!, name: "Release" });
+  const next = await reopen();
+  await seedDemoCalendar(next);
+  const added = (await next.calendar.state()).calendars.find((c) => c.name === "Release")!;
+  expect(added).toMatchObject({ accountId: studio.accountId, primary: false, simulated: true, writable: true });
+  await next.calendar.manageCalendar("delete", { id: added.id, key: added.deleteKey!, name: added.name });
+  expect((await next.calendar.state()).calendars).toEqual(calendars);
+});
+
 it("simulates three Gmail accounts offline, keeps one Terno calendar and never sends or alerts", async () => {
   const { b, reopen } = await profile();
   const kinds = (await b.store.accounts.list()).map((a) => a.kind);

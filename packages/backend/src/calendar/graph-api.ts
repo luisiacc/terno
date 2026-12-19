@@ -122,7 +122,11 @@ export interface GraphCalendarApi {
 const INSTANCES_MAX = 50;
 const RESPOND: Readonly<Record<"accepted" | "tentative" | "declined", string>> = { accepted: "accept", tentative: "tentativelyAccept", declined: "decline" };
 
-export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GraphCalendarApi {
+export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GraphCalendarApi & {
+  calendar(id: string, signal: AbortSignal): Promise<GraphCalendarEntry>;
+  createCalendar(name: string, signal: AbortSignal): Promise<GraphCalendarEntry>;
+  deleteCalendar(id: string, signal: AbortSignal): Promise<void>;
+} {
   const root = (o.root ?? GRAPH_ROOT).replace(/\/$/, "");
   const base = new URL(root);
   const now = o.now ?? Date.now;
@@ -203,6 +207,9 @@ export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens;
   };
 
   return {
+    calendar: (id, signal) => call("GET", `/me/calendars/${enc(id)}`, { signal }),
+    createCalendar: (name, signal) => call("POST", "/me/calendars", { body: { name }, signal }),
+    deleteCalendar: (id, signal) => call("DELETE", `/me/calendars/${enc(id)}`, { signal, empty: true }),
     async calendars(next, signal) {
       return pageOf<GraphCalendarEntry>(await call("GET", next ?? "/me/calendars", { signal }));
     },

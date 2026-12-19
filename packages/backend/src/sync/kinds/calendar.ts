@@ -4,7 +4,7 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { CalendarRecord, CalendarStore, EventInput, EventRecord, MailStore, SyncMirrorWrite, SyncOutboxEntry, SyncOutboxRef, SyncRecord } from "@terno/store";
 import { canonicalJson, normalizeAddress } from "@terno/sync";
-import { ternoCalendarEmail, writeSeries } from "../../calendar/family";
+import { isExtraCalendar, ternoCalendarEmail, writeSeries } from "../../calendar/family";
 import { appliedRevision, DISMISSED_MAX } from "../../calendar/scheduling";
 import type { DevicesCalendar } from "../devices";
 import { calendarMetaScope, calendarScope } from "../devices";
@@ -143,6 +143,7 @@ function readRev(kind: string, key: string, rev: string, hlc: string, value: str
   if (!str(v.by)) return null;
   let content: Content | null = null;
   if (kind === CAL_KIND) {
+    if (v.d === true && isExtraCalendar(parseKey(kind, key)?.fam.cal ?? "")) content = { deleted: true };
     const c = v.c;
     if (isObject(c) && str(c.name) && strOrNull(c.color) && strOrNull(c.zone)) content = { props: { name: c.name, color: c.color, zone: c.zone } };
   } else {
@@ -396,12 +397,16 @@ export class CalendarSync implements DevicesCalendar {
       extendInstances: (eventId, instances, expandedTo) => store().extendInstances(eventId, instances, expandedTo),
       range: (fromMs, toMs, calendarIds) => store().range(fromMs, toMs, calendarIds),
       seriesToExtend: (beforeMs, limit) => store().seriesToExtend(beforeMs, limit),
-      // a calendar removed is this device's own doing (an account gone): never synced, its events stay elsewhere
-      removeCalendar: (id) => store().removeCalendar(id),
+      removeCalendar: async (id) => {
+        const c = (await locals()).get(id);
+        if (!c || c.primary || !isExtraCalendar(c.syncId)) return store().removeCalendar(id);
+        await touched([{ kind: CAL_KIND, cal: c.syncId }], () => store().removeCalendar(id));
+      },
       createCalendar: async (input) => {
         if (input.source !== "local") return store().createCalendar(input);
         await this.load();
         const fam: Fam = { kind: CAL_KIND, cal: input.syncId };
+        if (isExtraCalendar(input.syncId)) return (await touched([fam], () => store().createCalendar(input))) as CalendarRecord;
         if (this.has(K.seeded) && !this.dirty(fam)) await this.writeMeta([{ k: K.dirty(famId(fam)), v: JOIN }]);
         const cal = await store().createCalendar(input);
         // Account defaults must see the shared name before they can be published, even after pairing.
@@ -599,7 +604,7 @@ export class CalendarSync implements DevicesCalendar {
     if (distinct.size <= 1 || fam.kind === CAL_KIND) {
       if (had) await this.writeMeta([{ k: K.conflict(id), v: null }]);
       if (!tips.length) return;
-      const win = newest(tips);
+      const win = (fam.kind === CAL_KIND && isExtraCalendar(fam.cal) && tips.find((t) => "deleted" in t.content)) || newest(tips);
       if ((await this.localText(fam)) !== win.text) await this.apply(fam, win.content);
       else await this.dismissMissing(fam, win.content);
       return;
@@ -890,7 +895,7 @@ export class CalendarSync implements DevicesCalendar {
   /** what's here of a family (null: its calendar isn't a Terno one here) */
   private async localContent(fam: Fam): Promise<Content | null> {
     const cal = await this.calendarOf(fam.cal);
-    if (!cal) return null;
+    if (!cal) return fam.kind === CAL_KIND && isExtraCalendar(fam.cal) ? { deleted: true } : null;
     if (fam.kind === CAL_KIND) return { props: propsOf(cal) };
     const rows = await this.host.store.calendar.eventsByUid(cal.id, fam.uid);
     return rows.length ? { rows: rows.map(rowOf) } : { deleted: true };
@@ -929,6 +934,7 @@ export class CalendarSync implements DevicesCalendar {
     const now = this.host.now();
     const cal = await this.calendarOf(fam.cal);
     if (fam.kind === CAL_KIND) {
+      if ("deleted" in content && cal && !cal.primary && isExtraCalendar(fam.cal)) await store.removeCalendar(cal.id);
       if (!("props" in content)) return;
       if (cal) await store.updateCalendar(cal.id, { ...content.props, now });
       else await this.makeCalendar(fam.cal, content.props);
@@ -955,10 +961,11 @@ export class CalendarSync implements DevicesCalendar {
   private async makeCalendar(syncId: string, props: CalProps): Promise<void> {
     const store = this.host.store.calendar;
     const email = ternoCalendarEmail(syncId);
+    const primary = !isExtraCalendar(syncId);
     const [accounts, calendars] = await Promise.all([this.host.store.accounts.list(), store.calendars()]);
     const local = calendars.filter((c) => c.source === "local");
-    const account = email ? accounts.find((a) => a.kind === "imap" && normalizeAddress(a.email) === email && !local.some((c) => c.accountId === a.id)) : undefined;
-    await store.createCalendar({ syncId, accountId: account?.id ?? null, source: "local", ...props, primary: true, position: local.length, now: this.host.now() });
+    const account = email ? accounts.find((a) => a.kind === "imap" && normalizeAddress(a.email) === email && (!primary || !local.some((c) => c.primary && c.accountId === a.id))) : undefined;
+    await store.createCalendar({ syncId, accountId: account?.id ?? null, source: "local", ...props, primary, position: local.length, now: this.host.now() });
   }
 
   // ───────────────────────────── acknowledging, compacting ─────────────────────────────

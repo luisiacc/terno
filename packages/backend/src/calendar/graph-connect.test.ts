@@ -20,10 +20,12 @@ const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => { for (const cleanup of cleanups.splice(0).reverse()) await cleanup(); });
 
 /** A synthetic Graph: the default calendar, one event in its window. */
-async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: string[]; prefer: string[] }> {
+async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: string[]; prefer: string[]; rights: { canEdit: boolean; deletes: number } }> {
   const asked: string[] = [];
   const tokens: string[] = [];
   const prefer: string[] = [];
+  const rights = { canEdit: true, deletes: 0 };
+  let extra: { id: string; name: string; isDefaultCalendar: boolean; canEdit: boolean; owner: { address: string } } | undefined;
   let root = "";
   const server: Server = createServer((req, res) => {
     const url = new URL(req.url!, "http://x");
@@ -31,7 +33,27 @@ async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: str
     tokens.push(String(req.headers.authorization));
     prefer.push(String(req.headers.prefer));
     res.setHeader("content-type", "application/json");
-    if (url.pathname === "/v1.0/me/calendars") return void res.end(JSON.stringify({ value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, canShare: true, owner: { address: "sam@outlook.com" } }] }));
+    if (url.pathname === "/v1.0/me/calendars" && req.method === "POST") {
+      let body = "";
+      req.on("data", (chunk) => { body += chunk; });
+      req.on("end", () => {
+        extra = { id: "secondary", name: JSON.parse(body).name, isDefaultCalendar: false, canEdit: true, owner: { address: "sam@outlook.com" } };
+        res.statusCode = 201;
+        res.end(JSON.stringify(extra));
+      });
+      return;
+    }
+    if (url.pathname === "/v1.0/me/calendars/secondary") {
+      if (req.method === "DELETE") {
+        rights.deletes++;
+        extra = undefined;
+        res.statusCode = 204;
+        return void res.end();
+      }
+      return void res.end(JSON.stringify({ ...extra, canEdit: rights.canEdit }));
+    }
+    if (url.pathname === "/v1.0/me/calendars/secondary/calendarView") return void res.end(JSON.stringify({ value: [] }));
+    if (url.pathname === "/v1.0/me/calendars") return void res.end(JSON.stringify({ value: [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, canShare: true, owner: { address: "sam@outlook.com" } }, ...(extra ? [extra] : [])] }));
     if (url.pathname === "/v1.0/me/calendarView/delta") return void res.end(JSON.stringify({ value: [{ id: "e1", iCalUId: "e1-uid", changeKey: "ck", type: "singleInstance", subject: "Standup", start: { dateTime: "2027-02-01T09:00:00.0000000", timeZone: "UTC" }, end: { dateTime: "2027-02-01T09:15:00.0000000", timeZone: "UTC" }, originalStartTimeZone: "UTC" }], "@odata.deltaLink": `${root}/me/calendarView/delta?$deltatoken=d1` }));
     res.statusCode = 404;
     res.end("{}");
@@ -39,7 +61,7 @@ async function fakeGraph(): Promise<{ root: string; asked: string[]; tokens: str
   await new Promise<void>((r) => server.listen(0, "127.0.0.1", r));
   cleanups.push(() => new Promise((r) => server.close(() => r())));
   root = `http://127.0.0.1:${(server.address() as AddressInfo).port}/v1.0`;
-  return { root, asked, tokens, prefer };
+  return { root, asked, tokens, prefer, rights };
 }
 
 async function setup() {
@@ -72,6 +94,26 @@ const until = async (check: () => Promise<boolean>) => {
 };
 
 describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
+  it("creates and deletes in Outlook, checking fresh rights before deletion", async () => {
+    const t = await setup();
+    t.refreshTo("with-calendar");
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    const list = async () => (await t.client.call("calendar.state", {})).calendars.filter((c) => c.source === "graph");
+    await until(async () => !!(await list())[0]?.createKey);
+    const parent = (await list())[0]!;
+    expect(parent.deleteKey).toBeUndefined();
+    expect(await t.client.call("calendar.createCalendar", { id: parent.id, key: parent.createKey!, name: "Travel" })).toEqual({ refreshed: true });
+    const child = (await list()).find((c) => c.name === "Travel")!;
+    const remove = { id: child.id, key: child.deleteKey!, name: child.name };
+    t.graph.rights.canEdit = false;
+    await expect(t.client.call("calendar.deleteCalendar", remove)).rejects.toThrow();
+    expect(t.graph.rights.deletes).toBe(0);
+    t.graph.rights.canEdit = true;
+    expect(await t.client.call("calendar.deleteCalendar", remove)).toEqual({ refreshed: true });
+    expect(t.graph.rights.deletes).toBe(1);
+    expect(await list()).toEqual([parent]);
+  });
+
   it("one consent for mail and the calendar: granted, the account's calendars are read with its own tokens (in UTC, immutable ids) and changeable here", async () => {
     const t = await setup();
     expect(t.connect.mock.calls[0]![0]).not.toHaveProperty("calendar");

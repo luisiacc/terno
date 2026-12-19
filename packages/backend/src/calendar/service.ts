@@ -15,7 +15,7 @@ import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand } from "./expand";
 import { mailLocale } from "../mail-locale";
 import { appliedRevision, compareRevision, DISMISSED_MAX, keepPersonal, planCancel, planRequest, withOccurrenceStarts, type Incoming, type Gone, type Plan, type Revision } from "./scheduling";
 import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
-import { asRecord, inputOf, ternoCalendarId, withInstances, writeSeries } from "./family";
+import { asRecord, extraCalendarId, inputOf, isExtraCalendar, ternoCalendarEmail, ternoCalendarId, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { anchorRepeat, deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
@@ -269,6 +269,7 @@ export class CalendarService {
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
       ...(simulated && { simulated }), ...(shared && { shared }),
+      ...this.management(c, account),
       ...(sharing && { sharing }),
       name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable,
     };
@@ -279,6 +280,7 @@ export class CalendarService {
    * to, whose account is connected and whose provider takes changes from Terno (stages 2–3).
    */
   private editable(c: CalendarRecord): boolean {
+    if (this.removing.has(c.id)) return false;
     if (c.source === "local") return writable(c);
     return (c.access === "owner" || c.access === "writer") && this.remote.canWrite(c);
   }
@@ -536,14 +538,21 @@ export class CalendarService {
     const now = this.host.now();
     let made = false;
     for (const a of accounts) {
-      if (a.kind !== "imap" || local.some((c) => c.accountId === a.id)) continue;
+      if (a.kind !== "imap") continue;
+      for (const child of local) {
+        if (child.accountId === null && isExtraCalendar(child.syncId) && ternoCalendarEmail(child.syncId) === ternoCalendarEmail(ternoCalendarId(a.email))) {
+          await this.cal.updateCalendar(child.id, { accountId: a.id, now });
+          made = true;
+        }
+      }
+      if (local.some((c) => c.primary && c.accountId === a.id)) continue;
       const syncId = ternoCalendarId(a.email);
       const unbound = local.find((c) => c.accountId === null && c.syncId === syncId);
       if (unbound) await this.cal.updateCalendar(unbound.id, { accountId: a.id, now });
       else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.displayName.trim() || a.email, primary: true, zone: deviceZone(), position: local.length, now });
       made = true;
     }
-    if (!made && local.length === 0) {
+    if (!made && !local.some((c) => c.primary)) {
       const { locale, catalog } = await mailLocale(this.host);
       await this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now });
       made = true;
@@ -774,12 +783,85 @@ export class CalendarService {
 
   /** The Terno calendar changes kept from a provider's go to: the account's, else the default one, else one made now. */
   private async keepingCalendar(accountId: number | null): Promise<CalendarRecord> {
-    const local = (await this.cal.calendars()).filter((c) => c.source === "local");
+    const local = (await this.cal.calendars()).filter((c) => c.source === "local" && c.primary);
     const found = local.find((c) => accountId !== null && c.accountId === accountId) ?? local.find((c) => c.accountId === null && c.primary) ?? local[0];
     if (found) return found;
     const { locale, catalog } = await mailLocale(this.host);
     // stage 5: the calendar of no account, the same one on every device (Astra's review, 10)
     return this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
+  }
+
+  private readonly removing = new Set<number>();
+
+  private management(c: CalendarRecord, account?: Account): Pick<CalendarInfo, "createKey" | "deleteKey"> {
+    if (c.access !== "owner" || this.removing.has(c.id)) return {};
+    if (c.source === "local") {
+      if (c.primary && c.syncId === ternoCalendarId(account?.email ?? null)) return { createKey: c.syncId };
+      if (!c.primary && (isExtraCalendar(c.syncId) || this.simulated.has(c.id))) return { deleteKey: c.syncId };
+    }
+    if (account && this.remote.canManage(c, account)) {
+      if (c.primary) return { createKey: c.syncId };
+      if (c.sync.canDelete === true) return { deleteKey: c.syncId };
+    }
+    return {};
+  }
+
+  private async pendingCalendarWork(c: CalendarRecord): Promise<boolean> {
+    if (c.source !== "local") {
+      const o = await this.outbox.read();
+      const pending = [...o.deletes, ...o.unmade];
+      if (pending.some((d) => d.calendarId === c.id)) return true;
+      const ids = new Set([...o.saves, ...o.theirs, ...o.conflicts, ...o.forced, ...o.tried.map((t) => t.id), ...pending.flatMap((d) => d.after ?? [])]);
+      for (const id of ids) if ((await this.cal.event(id))?.calendarId === c.id) return true;
+      return false;
+    }
+    for (const [i, key] of (await this.cal.eventKeys(c.id)).entries()) {
+      if (i % 50 === 49) await this.host.yieldTurn();
+      const row = await this.cal.event(key.id);
+      const sent = row && sentOf(row.detail);
+      if (!sent) continue;
+      const parts = [...sent.parts, ...Object.values(sent.told ?? {})];
+      const delivery = await this.deliveries(parts);
+      if (parts.some((p) => delivery(p) === "sending" || delivery(p) === "uncertain")) return true;
+    }
+    return false;
+  }
+
+  async manageCalendar(action: "create" | "delete", p: ParamsOf<"calendar.createCalendar">): Promise<{ refreshed: boolean }> {
+    await this.on();
+    const remote = await this.serial(async () => {
+      const c = await this.cal.calendar(p.id);
+      if (!c || c.syncId !== p.key || (action === "delete" && c.name !== p.name)) throw gone();
+      const account = c.accountId === null ? undefined : await this.host.store.accounts.get(c.accountId) ?? undefined;
+      const allowed = this.management(c, account);
+      if (!(action === "create" ? allowed.createKey : allowed.deleteKey)) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
+      if (action === "delete" && await this.pendingCalendarWork(c)) throw new RpcError("FORBIDDEN", L("calendar.manage.pending"));
+      if (c.source !== "local") {
+        if (action === "delete") this.removing.add(c.id);
+        return c;
+      }
+      if (action === "create") {
+        const made = await this.cal.createCalendar({
+          syncId: extraCalendarId(c.syncId, this.host.uuid()), source: "local", accountId: c.accountId,
+          name: p.name, primary: false, zone: c.zone ?? deviceZone(), position: (await this.cal.calendars()).length, now: this.host.now(),
+        });
+        if (this.simulated.has(c.id)) this.simulated.add(made.id);
+      } else {
+        await this.cal.removeCalendar(c.id);
+        this.simulated.delete(c.id);
+      }
+      return null;
+    });
+    if (!remote) {
+      await this.changed();
+      return { refreshed: true };
+    }
+    try {
+      return { refreshed: await this.remote.manage(remote, action, p.name) };
+    } finally {
+      if (action === "delete") this.removing.delete(remote.id);
+      await this.changed();
+    }
   }
 
   /** Apply the sidebar selection in one turn and publish a single refreshed range. */
@@ -1416,9 +1498,12 @@ export class CalendarService {
       if (!inv || inv.method !== "REPLY") return false;
       const account = await this.host.store.accounts.get(p.accountId);
       if (!account || account.kind !== "imap") return false;
-      const cal = (await this.cal.calendars()).find((c) => c.accountId === p.accountId && c.source === "local");
-      if (!cal) return false;
-      const family = await this.cal.eventsByUid(cal.id, inv.uid);
+      let family: EventRecord[] = [];
+      for (const c of await this.cal.calendars()) {
+        if (c.accountId !== p.accountId || !writable(c)) continue;
+        family = await this.cal.eventsByUid(c.id, inv.uid);
+        if (family.length) break;
+      }
       const head = headOf(family);
       if (!head || head.organizer?.toLowerCase() !== account.email.toLowerCase()) return false;
       const whole = inv.events.find((e) => e.recurrenceId === null);
@@ -1543,7 +1628,7 @@ export class CalendarService {
     const live = () => !this.stopped && generation === this.generation;
     const changed = await this.serial(async () => {
       if (!live() || !(await this.host.enabled())) return 0;
-      const cal = (await this.cal.calendars()).find((c) => c.source === "local" && c.accountId === p.accountId);
+      const cal = (await this.cal.calendars()).find((c) => c.source === "local" && c.primary && c.accountId === p.accountId);
       if (!cal) return 0;
       return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId, live) : this.applyRequest(cal, p, live);
     });
@@ -1665,7 +1750,7 @@ export class CalendarService {
     }
     text += decoder.decode();
     const calendars = (await store.calendar.calendars()).filter(writable);
-    const target = calendars.find((c) => c.source === "local" && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
+    const target = calendars.find((c) => c.primary && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
     if (!target) throw new RpcError("NOT_FOUND", L("calendar.noCalendar"));
     return { ...(await this.importIcs(target.id, text)), calendar: target.name };
   }

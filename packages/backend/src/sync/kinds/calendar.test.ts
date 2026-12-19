@@ -143,6 +143,32 @@ async function two(o: { b?: string[]; members?: { list: string[] } } = {}) {
 const revisions = (share: FakeShare, kind = CAL_EVENT_KIND) => share.ofKind(kind).length;
 
 describe("plan 475 stage 5: the Terno calendar between a SQLite device and an IndexedDB one", () => {
+  it("syncs a secondary and its removal independently of the account default", async () => {
+    const { A, B } = await two();
+    const calendars = async (d: typeof A) => (await d.client.call("calendar.state", {})).calendars;
+    const parent = (await calendars(A))[0]!;
+    const target = { id: parent.id, key: parent.createKey!, name: "Travel" };
+    await expect(A.client.call("calendar.createCalendar", { ...target, name: " " })).rejects.toThrow();
+    await expect(A.client.call("calendar.deleteCalendar", { ...target, name: parent.name })).rejects.toThrow();
+    await A.client.call("calendar.createCalendar", target);
+    await A.send();
+    await B.pull();
+    const child = (await calendars(B)).find((c) => c.name === target.name)!;
+    expect(child).toMatchObject({ primary: false, accountId: (await calendars(B))[0]!.accountId });
+    const remove = { id: child.id, key: child.deleteKey!, name: child.name };
+    await B.client.call("calendar.save", { draft: { ...await B.draft(), calendarId: child.id } });
+    await B.send();
+    await A.pull();
+    expect(await A.titles()).toContain("Design review");
+    await expect(B.client.call("calendar.deleteCalendar", { ...remove, key: parent.createKey! })).rejects.toThrow();
+    await expect(B.client.call("calendar.deleteCalendar", { ...remove, name: "Old" })).rejects.toThrow();
+    await B.client.call("calendar.deleteCalendar", remove);
+    await B.send();
+    await A.pull();
+    expect(await calendars(A)).toEqual([parent]);
+    expect(await A.titles()).toEqual([]);
+  });
+
   it("the Terno calendar of one address is one on both (its id is the address); an event made, changed and deleted on one follows on the other", async () => {
     const { share, A, B } = await two();
     // one calendar each, the same one; B joined after A, so the name it made isn't recorded over the account's (Astra's review, 10)

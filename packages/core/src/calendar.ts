@@ -15,6 +15,9 @@ export interface CalendarInfo {
   /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
   shared?: boolean;
   name: string;
+  /** Stable target for adding under a primary or deleting an owned secondary. */
+  createKey?: string;
+  deleteKey?: string;
   /** Available only on connected calendars with explicit sharing rights. */
   sharing?: { provider: "google"; calendarId: string } | { provider: "outlook"; tenant: "consumers" | "organizations" };
   /** A named calendar color, null for the automatic color. */

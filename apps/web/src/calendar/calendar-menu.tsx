@@ -6,7 +6,7 @@ import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
   ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
-import { ExternalLink, Eye, Layers } from "@terno/ui/icons";
+import { ExternalLink, Eye, Layers, Plus, Trash2 } from "@terno/ui/icons";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { replayMenu } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
@@ -15,6 +15,7 @@ import { setApp, useApp } from "~/state/app";
 import { calendarPaint } from "./calendar-colors";
 import type { DisplayCalendar } from "./calendar-groups";
 import { setCalendarVisibility, updateCalendar, type CalendarSelection } from "./calendar-preferences";
+import type { CalendarAction } from "./calendar-management";
 import { sharingLink } from "./sharing-link";
 
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
@@ -34,7 +35,8 @@ function moveInPalette(e: KeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
-export function CalendarMenu({ calendars, accounts, children }: {
+export function CalendarMenu({ calendars, accounts, parents, manage, children }: {
+  parents: readonly DisplayCalendar[]; manage: (request: CalendarAction) => void;
   calendars: readonly DisplayCalendar[]; accounts: readonly Account[]; children: ReactNode;
 }) {
   const [selection, setSelection] = useState<CalendarSelection>(null);
@@ -43,6 +45,7 @@ export function CalendarMenu({ calendars, accounts, children }: {
   const group = selection && typeof selection === "object" ? calendars.filter((c) => c.accountId === selection.accountId) : [];
   const label = target?.label ?? (group.length > 1 ? group[0]!.accountName : undefined);
   const open = label !== undefined;
+  const parent = parents.find((c) => c.accountId === (target ? target.accountId : group[0]?.accountId));
   const account = target?.sharing && accounts.find((a) => a.id === target.accountId);
   const sharing = target?.sharing && account && !account.syncState.authRequired && sharingLink(target.sharing, account.email);
   useEffect(() => {
@@ -87,6 +90,12 @@ export function CalendarMenu({ calendars, accounts, children }: {
         </ContextMenuItem>}
         {open && calendars.some((c) => !c.visible) && <ContextMenuItem onClick={() => setCalendarVisibility(calendars, null)}>
           <Layers />{t("calendar.showAll")}
+        </ContextMenuItem>}
+        {parent && <ContextMenuItem onClick={() => manage({ action: "add", calendar: parent })}>
+          <Plus />{t("calendar.manage.add")}
+        </ContextMenuItem>}
+        {target?.deleteKey && <ContextMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: target })}>
+          <Trash2 />{t("calendar.manage.delete")}
         </ContextMenuItem>}
         {target && <>
           {sharing && <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => openLink(sharing)}>

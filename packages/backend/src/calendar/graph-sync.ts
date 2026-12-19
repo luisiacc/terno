@@ -104,16 +104,17 @@ export async function syncGraphCalendars(host: CalendarSyncHost, accountId: numb
       if (!c || !c.remoteId || listed.has(c.remoteId)) continue;
       listed.add(c.remoteId);
       const canShare = c.access === "owner" && entry.canShare === true;
+      const canDelete = c.access === "owner" && entry.canEdit === true && entry.isDefaultCalendar === false;
       const was = byRemote.get(c.remoteId);
       if (!was) {
         const made = await store.createCalendar({ syncId: host.uuid(), accountId, source: "graph", remoteId: c.remoteId, name: c.name, access: c.access === "unknown" ? "reader" : c.access, primary: c.primary, visible: c.visible, position: c.position, now });
-        if (canShare) await store.updateCalendar(made.id, { sync: { canShare }, now });
+        if (canShare || canDelete) await store.updateCalendar(made.id, { sync: { canShare, canDelete }, now });
         changed = true;
         continue;
       }
       const access = c.access === "unknown" ? was.access : c.access;
-      if (was.name !== c.name || was.access !== access || (was.sync.canShare === true) !== canShare) {
-        await store.updateCalendar(was.id, { name: c.name, sync: { ...was.sync, canShare }, ...(access !== "unknown" && { access }), now });
+      if (was.name !== c.name || was.access !== access || (was.sync.canShare === true) !== canShare || (was.sync.canDelete === true) !== canDelete) {
+        await store.updateCalendar(was.id, { name: c.name, sync: { ...was.sync, canShare, canDelete }, ...(access !== "unknown" && { access }), now });
         changed = true;
       }
     }
@@ -376,6 +377,30 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
     accountKind: "outlook",
     // Microsoft's refresh names its scopes: once the calendar is granted, every refresh asks for it beside mail's
     refreshScopes: MICROSOFT_CALENDAR_SCOPES,
+    async manage(host, account, tokens, c, action, name, signal) {
+      const api = graphCalendarApi({ fetch: request, tokens, root, now: () => host.now() });
+      let id = c.remoteId;
+      if (action === "delete") {
+        if (!id) throw new GraphCalendarError("refused", 403, null);
+        const entry = await api.calendar(id, signal);
+        const fresh = calendarFromGraph(entry, { accountId: account.id, accountEmail: account.email, position: 0 });
+        if (!host.live() || fresh?.remoteId !== id || fresh.name !== name || fresh.access !== "owner" || entry.canEdit !== true || entry.isDefaultCalendar !== false) {
+          throw new GraphCalendarError("refused", 403, null);
+        }
+        await api.deleteCalendar(id, signal);
+      } else {
+        const created = await api.createCalendar(name, signal);
+        id = typeof created.id === "string" ? created.id : null;
+      }
+      // A successful write must never be repeated because the follow-up read failed.
+      try {
+        await syncGraphCalendars(host, account.id, account.email, api, signal);
+        const exists = (await host.store.calendar.calendars()).some((row) => row.source === "graph" && row.accountId === account.id && row.remoteId === id);
+        return !!id && host.live() && exists === (action === "create");
+      } catch {
+        return false;
+      }
+    },
     async sync(host, accountId, tokens, signal) {
       const account = await host.store.accounts.get(accountId);
       if (!account) return { changed: false, more: false };
