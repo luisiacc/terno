@@ -395,7 +395,7 @@ export function FirstRun() {
             {/* the account step goes on by connecting (it keeps no Continue, plan 297 rev. 2) */}
             {index < STEPS.length - 1 && step !== "pro" && step !== "account" && (
               <Button onClick={() => go(STEPS[index + 1]!)} data-testid="first-run-continue">
-                {t(step === "welcome" && STEPS[index + 1] === "matters" ? "firstRun.welcome.show" : "common.continue")}
+                {t("common.continue")}
               </Button>
             )}
           </div>

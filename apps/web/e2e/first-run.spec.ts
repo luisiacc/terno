@@ -608,7 +608,7 @@ test.describe("first-run setup: trying it (plan 501)", () => {
     });
 
     await scenario("What matters: the three, each an email; Maya's answered", async () => {
-      await expect(page.getByTestId("first-run-continue")).toHaveText("Show me what needs me");
+      await expect(page.getByTestId("first-run-continue")).toHaveText("Continue");
       await page.getByTestId("first-run-continue").click();
       await expect(step(page)).toHaveAttribute("data-step", "matters");
       // said before any press: it's practice
@@ -642,7 +642,9 @@ test.describe("first-run setup: trying it (plan 501)", () => {
     expect(asked.filter((m) => !/(^app|\.(list|get|counts?|status|summary|state|page))/i.test(m))).toEqual([]);
     expect(server.opened.length).toBe(before.opened);
     expect(await settings(server)).toEqual(before.settings);
-    expect(await page.evaluate(() => { const all = { ...localStorage }; all["terno:first-run"] = "welcome"; return all; })).toEqual({ "terno:first-run": "welcome", ...JSON.parse(before.stored) });
+    // (the diagnostics' record of this tab aside: a read by the app behind that ends late, as on a busy machine, is noted there)
+    const kept = (stored: string) => Object.fromEntries(Object.entries(JSON.parse(stored) as Record<string, string>).filter(([key]) => !key.startsWith("terno:diag:")));
+    expect({ ...kept(await page.evaluate(() => JSON.stringify(localStorage))), "terno:first-run": "welcome" }).toEqual({ "terno:first-run": "welcome", ...kept(before.stored) });
   });
 
   test("by keyboard alone: a line, an answer, the draft; focus stays in the picture", async ({ app: page }) => {

@@ -1595,7 +1595,6 @@ const en = {
   "firstRun.welcome.ai": "Terno’s AI can pick out those few for you.",
   "firstRun.welcome.note": "The email app is free and keeps your mailbox on your Mac. The AI is optional, part of Terno Pro, the paid plan. Until you turn it on, no AI reads your mail.",
   "firstRun.welcome.notePlain": "The email app is free and keeps your mailbox on your Mac. Until you turn AI on, no AI reads your mail.",
-  "firstRun.welcome.show": "Show me what needs me",
   "firstRun.matters.title": "“What matters” shows only the email that needs you",
   "firstRun.matters.description": "Terno read this morning’s 43 sample emails. Three need you: a bill to pay, and two people waiting for an answer.",
   "firstRun.matters.each": "Each of the three is an email you got.",

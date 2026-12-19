@@ -148,6 +148,10 @@ The re-check found four more: a checkout opened in Settings over the setup isn't
 opened after it; an invitation still up in another window closes when this one has answered; in Spanish the relay keeps none of
 "that text" (it keeps usage, for billing).
 
+## The first step's button (the owner, 2026-12-19)
+
+"Show me what needs me" could annoy people into skipping setup: it's "Continue", as on the other steps, in both languages.
+
 ## TypeSafe AI's data terms (read 2026-12-18)
 
 Their [customer agreement](https://typesafe.ai/legal/mca) includes their [data processing addendum](https://typesafe.ai/legal/data-processing)

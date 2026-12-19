@@ -1579,7 +1579,6 @@ const es = {
   "firstRun.welcome.ai": "La IA de Terno puede encontrarte esos pocos.",
   "firstRun.welcome.note": "La app de correo es gratis y guarda tu buzón en tu Mac. La IA es opcional, parte de Terno Pro, el plan de pago. Mientras no la actives, ninguna IA lee tu correo.",
   "firstRun.welcome.notePlain": "La app de correo es gratis y guarda tu buzón en tu Mac. Mientras no actives la IA, ninguna lee tu correo.",
-  "firstRun.welcome.show": "Ver lo que me necesita",
   "firstRun.matters.title": "«Lo importante» muestra solo los correos que te necesitan",
   "firstRun.matters.description": "Terno leyó los 43 correos de ejemplo de esta mañana. Tres te necesitan: una factura por pagar y dos personas que esperan respuesta.",
   "firstRun.matters.each": "Cada uno de los tres es un correo que recibiste.",
