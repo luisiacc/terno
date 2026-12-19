@@ -71,3 +71,23 @@ test("a roster can be replaced and revoked at the same address, and personal eve
   assert.throws(() => store.roster(saved.id));
   store.close();
 });
+
+test("revocation withdraws the link and pending requests without double-booking confirmed time", (t) => {
+  let now = 0;
+  const store = publications(":memory:", () => now);
+  t.after(store.close);
+  const one = store.publish(file, expires);
+  const other = store.publish(file, expires);
+  const request = { action: "request", contact: "demo@example.org", ...one };
+  const { secret } = store.visitor({ ...request, startMs: slots[0].startMs });
+  store.visitor({ ...request, startMs: slots[1].startMs });
+  const [row] = store.requests(one.id);
+  store.decide(one.id, row.request, 1, true);
+  store.revoke(one.id);
+  assert.throws(() => store.visitor({ action: "view", id: one.id, secret }));
+  assert.throws(() => store.publish(file, expires, one));
+  assert.deepEqual(store.visitor({ action: "view", id: other.id }).slots, slots.slice(1));
+  assert.equal(store.requests(one.id).length, 1);
+  now = slots[0].endMs;
+  assert.equal(store.requests(one.id).length, 0);
+});

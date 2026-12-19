@@ -31,7 +31,7 @@ export function publications(file, now = Date.now) {
     }
   }
   function offer(id) {
-    const row = db.prepare("SELECT * FROM offers WHERE id=?").get(id);
+    const row = db.prepare("SELECT * FROM offers WHERE id=? AND payload IS NOT NULL").get(id);
     valid(row);
     return { ...JSON.parse(row.payload), revision: row.revision, expires: row.expires };
   }
@@ -81,7 +81,15 @@ export function publications(file, now = Date.now) {
         return result;
       });
     },
-    revoke: (id) => transaction(() => db.prepare("DELETE FROM offers WHERE id=?").run(id).changes),
+    revoke(id) {
+      return transaction((at) => {
+        // Retire the public link immediately. The organizer can still release confirmed time.
+        db.prepare("DELETE FROM claims WHERE offer=? AND (confirmed=0 OR ends<=?)").run(id, at);
+        const { last } = db.prepare("SELECT MAX(ends) AS last FROM claims WHERE offer=?").get(id);
+        if (!last) return db.prepare("DELETE FROM offers WHERE id=?").run(id).changes;
+        return db.prepare("UPDATE offers SET payload=NULL, expires=? WHERE id=? AND payload IS NOT NULL").run(last, id).changes;
+      });
+    },
     roster(id) {
       return transaction(() => {
         const plan = offer(id);
