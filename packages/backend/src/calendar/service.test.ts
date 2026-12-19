@@ -832,6 +832,51 @@ describe("as organizer (plan 475 stage 6)", () => {
     expect(allDay!.text).toContain("Tuesday, January 5, 2027 – Wednesday, January 6, 2027");
   });
 
+  it("protects another editor and pending invitations, and routes replies past an imported copy", async () => {
+    const t = await setup();
+    const list = async () => (await t.client.call("calendar.state", {})).calendars;
+    const primary = (await list())[0]!;
+    await t.client.call("calendar.createCalendar", { id: primary.id, key: primary.createKey!, name: "Club" });
+    const child = (await list()).find((c) => c.name === "Club")!;
+    const remove = () => t.client.call("calendar.deleteCalendar", { id: child.id, key: child.deleteKey!, name: child.name });
+    const other = t.pair("renderer");
+    await other.call("calendar.editingCalendars", { ids: [child.id] });
+    await expect(remove()).rejects.toThrow(/editing/);
+    await other.call("calendar.editingCalendars", { ids: [] });
+    other.close();
+    const e = await t.save({ draft: await t.draft({ calendarId: child.id, guests: guests.slice(0, 1) }) });
+    await t.client.call("calendar.tellGuests", { id: e.id });
+    await expect(remove()).rejects.toThrow(/pending/);
+    const ics = (await sends(t))[0]!.calendar!.ics;
+    await t.client.call("calendar.import", { calendarId: primary.id, ics });
+    expect(await t.backend.store.calendar.eventsByUid(primary.id, e.uid)).toHaveLength(1);
+    await deliverReply(t, "club", reply({ uid: e.uid, attendee: "ana@example.org", partstat: "ACCEPTED" }), "ana@example.org");
+    expect((await t.client.call("calendar.event", { id: e.id }))!.attendees[0]!.answer).toBe("accepted");
+  });
+
+  it("applies organizer updates and cancellations in the calendar an invitation moved to", async () => {
+    const t = await setup();
+    const list = async () => (await t.client.call("calendar.state", {})).calendars;
+    const primary = (await list())[0]!;
+    await t.client.call("calendar.createCalendar", { id: primary.id, key: primary.createKey!, name: "Club" });
+    const child = (await list()).find((c) => c.name === "Club")!;
+    await t.backend.store.sync.ingest([msg({ accountId: t.accounts[0]!, providerMsgId: "m", rfcMessageId: "m@x", subject: "Standup", date: NOW - 3_600_000 })], { applyFilters: false, now: NOW, classifier: null });
+    const messageId = (await t.backend.store.debug.snapshot()).messages.find((m) => m.providerMsgId === "m")!.id as number;
+    const invite = (method: "REQUEST" | "CANCEL", seq: number) => t.backend.calendar.fromInvitation({
+      accountId: t.accounts[0]!, method, answer: "accepted", answeredInstance: false, organizer: "ana@example.org", messageId,
+      ics: `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:${method}\r\nBEGIN:VEVENT\r\nUID:club-invite\r\nDTSTAMP:20270104T130000Z\r\nSEQUENCE:${seq}\r\nDTSTART:20270105T080000Z\r\nDTEND:20270105T090000Z\r\nSUMMARY:Club ${seq}\r\nORGANIZER:mailto:ana@example.org\r\nATTENDEE:mailto:sam0@example.com\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`,
+    });
+    const read = (id: number) => t.backend.store.calendar.eventsByUid(id, "club-invite");
+    await invite("REQUEST", 1);
+    const event = (await read(primary.id))[0]!;
+    await t.save({ id: event.id, draft: await t.draft({ calendarId: child.id }) });
+    await invite("REQUEST", 2);
+    expect((await read(child.id))[0]?.title).toBe("Club 2");
+    expect(await read(primary.id)).toHaveLength(0);
+    await invite("CANCEL", 3);
+    expect((await read(child.id))[0]?.status).toBe("cancelled");
+  });
+
   it("a guest's answer, read in the conversation, is kept; one from someone else, or older than what was sent, isn't", async () => {
     const t = await setup();
     const e = await t.save({ draft: await t.draft({ guests: guests.slice(0, 2) }) });

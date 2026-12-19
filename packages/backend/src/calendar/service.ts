@@ -791,6 +791,17 @@ export class CalendarService {
     return this.cal.createCalendar({ syncId: ternoCalendarId(null), accountId: null, source: "local", name: tIn(locale, catalog, "calendar.defaultName"), primary: true, zone: deviceZone(), now: this.host.now() });
   }
 
+  private readonly editors = new Map<string, Set<number>>();
+
+  editingCalendars(client: string, ids: number[]): void {
+    if (ids.length) this.editors.set(client, new Set(ids));
+    else this.editors.delete(client);
+  }
+
+  calendarOpen(id: number): boolean {
+    return [...this.editors.values()].some((ids) => ids.has(id));
+  }
+
   private readonly removing = new Set<number>();
 
   private management(c: CalendarRecord, account?: Account): Pick<CalendarInfo, "createKey" | "deleteKey"> {
@@ -836,6 +847,7 @@ export class CalendarService {
       const allowed = this.management(c, account);
       if (!(action === "create" ? allowed.createKey : allowed.deleteKey)) throw new RpcError("FORBIDDEN", L("calendar.refused.readonly"));
       if (action === "delete" && await this.pendingCalendarWork(c)) throw new RpcError("FORBIDDEN", L("calendar.manage.pending"));
+      if (action === "delete" && this.calendarOpen(c.id)) throw new RpcError("FORBIDDEN", L("calendar.manage.editing"));
       if (c.source !== "local") {
         if (action === "delete") this.removing.add(c.id);
         return c;
@@ -1498,24 +1510,24 @@ export class CalendarService {
       if (!inv || inv.method !== "REPLY") return false;
       const account = await this.host.store.accounts.get(p.accountId);
       if (!account || account.kind !== "imap") return false;
-      let family: EventRecord[] = [];
-      for (const c of await this.cal.calendars()) {
-        if (c.accountId !== p.accountId || !writable(c)) continue;
-        family = await this.cal.eventsByUid(c.id, inv.uid);
-        if (family.length) break;
-      }
-      const head = headOf(family);
-      if (!head || head.organizer?.toLowerCase() !== account.email.toLowerCase()) return false;
       const whole = inv.events.find((e) => e.recurrenceId === null);
       const attendee = whole?.attendees.length === 1 ? whole.attendees[0]! : null;
       const answer = attendee ? ANSWER_IN[attendee.partstat] : undefined;
       if (!whole || !attendee?.email || !answer) return false;
-      const guests = applyReply({ head, organizer: account.email, from: p.from, replyOrganizer: whole.organizer?.email ?? null, organizers: whole.organizers, attendee: attendee.email, answer, sequence: whole.sequence, stampMs: stampMs(whole.stamp) });
-      if (!guests || !live()) return false;
-      const now = this.host.now();
-      const input = { ...inputOf(head, now), detail: { ...head.detail, guests } };
-      await this.cal.writeEvents([withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
-      return true;
+      for (const c of await this.cal.calendars()) {
+        if (c.accountId !== p.accountId || !writable(c)) continue;
+        const family = await this.cal.eventsByUid(c.id, inv.uid);
+        const head = headOf(family);
+        if (!head || head.organizer?.toLowerCase() !== account.email.toLowerCase()) continue;
+        const guests = applyReply({ head, organizer: account.email, from: p.from, replyOrganizer: whole.organizer?.email ?? null, organizers: whole.organizers, attendee: attendee.email, answer, sequence: whole.sequence, stampMs: stampMs(whole.stamp) });
+        if (!guests) continue;
+        if (!live()) return false;
+        const now = this.host.now();
+        const input = { ...inputOf(head, now), detail: { ...head.detail, guests } };
+        await this.cal.writeEvents([withInstances(input, family.filter((o) => o.recurrenceId !== ""), now)]);
+        return true;
+      }
+      return false;
     });
     if (changed) await this.changed();
   }
@@ -1628,7 +1640,19 @@ export class CalendarService {
     const live = () => !this.stopped && generation === this.generation;
     const changed = await this.serial(async () => {
       if (!live() || !(await this.host.enabled())) return 0;
-      const cal = (await this.cal.calendars()).find((c) => c.source === "local" && c.primary && c.accountId === p.accountId);
+      const homes = (await this.cal.calendars()).filter((c) => writable(c) && c.accountId === p.accountId);
+      let cal = homes.find((c) => c.primary);
+      const uid = homes.length > 1 && parseInvitation(p.ics)?.uid;
+      const organizer = p.organizer?.replace(/^mailto:/i, "").toLowerCase();
+      if (uid && organizer) {
+        for (const home of homes) {
+          const stored = await this.cal.eventsByUid(home.id, uid);
+          if (CalendarService.organizerOf(stored) === organizer && stored.some((e) => e.detail.invitation)) {
+            cal = home;
+            break;
+          }
+        }
+      }
       if (!cal) return 0;
       return p.method === "CANCEL" ? this.applyCancel(cal, p.ics, p.organizer, p.messageId, live) : this.applyRequest(cal, p, live);
     });

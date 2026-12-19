@@ -1204,6 +1204,10 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.delete": (p) => b.calendar.delete(p),
     "calendar.undo": ({ token }) => b.calendar.undo(token),
     "calendar.tellGuests": (p) => b.calendar.tellGuests(p),
+    "calendar.editingCalendars": ({ ids }, ctx) => {
+      b.calendar.editingCalendars(ctx.clientId, ids);
+      return { ok: true as const };
+    },
     "calendar.createCalendar": (p) => b.calendar.manageCalendar("create", p),
     "calendar.deleteCalendar": (p) => b.calendar.manageCalendar("delete", p),
     "calendar.setVisibility": ({ ids, only }) => b.calendar.setVisibility(ids, only),
