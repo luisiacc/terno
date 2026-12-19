@@ -122,7 +122,9 @@ export interface GraphCalendarApi {
 const INSTANCES_MAX = 50;
 const RESPOND: Readonly<Record<"accepted" | "tentative" | "declined", string>> = { accepted: "accept", tentative: "tentativelyAccept", declined: "decline" };
 
+import type { GraphBusy } from "./provider-actions";
 export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GraphCalendarApi & {
+  schedules(body: unknown, signal: AbortSignal): Promise<GraphBusy>;
   calendar(id: string, signal: AbortSignal): Promise<GraphCalendarEntry>;
   createCalendar(name: string, signal: AbortSignal): Promise<GraphCalendarEntry>;
   deleteCalendar(id: string, signal: AbortSignal): Promise<void>;
@@ -207,6 +209,7 @@ export function graphCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens;
   };
 
   return {
+    schedules: (body, signal) => call("POST", "/me/calendar/getSchedule", { body, signal }),
     calendar: (id, signal) => call("GET", `/me/calendars/${enc(id)}`, { signal }),
     createCalendar: (name, signal) => call("POST", "/me/calendars", { body: { name }, signal }),
     deleteCalendar: (id, signal) => call("DELETE", `/me/calendars/${enc(id)}`, { signal, empty: true }),

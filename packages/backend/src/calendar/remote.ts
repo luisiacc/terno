@@ -8,6 +8,8 @@
 // - in the background, every ~15 minutes on the same tick, so an alert set elsewhere still fires;
 // - and nothing at all while Calendar is off or no account is connected.
 
+import type { CalendarSchedules } from "@terno/core";
+import type { ProviderAction } from "./provider-actions";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 import type { AttendeeAnswer } from "@terno/calendar/model";
@@ -49,6 +51,7 @@ export interface RemoteAdapter {
   readonly accountKind: Account["kind"];
   /** the scopes a refresh asks beyond mail's once the calendar is granted (Microsoft names them; Google grants all) */
   readonly refreshScopes: readonly string[];
+  schedule?(tokens: GoogleTokens, command: ProviderAction, signal: AbortSignal): Promise<CalendarSchedules>;
   /** brings the account's calendars up to date; `more`: pages left for another pass */
   sync(host: GoogleSyncHost, accountId: number, tokens: GoogleTokens, signal: AbortSignal): Promise<{ changed: boolean; more: boolean }>;
   manage?(host: GoogleSyncHost, account: Account, tokens: GoogleTokens, c: CalendarRecord, action: "create" | "delete", name: string, signal: AbortSignal, committed: () => void): Promise<boolean>;
@@ -257,6 +260,26 @@ export class RemoteCalendars {
    * Answers an invitation in the account's calendar (its copy here takes the answer), then reads the account. A refusal
    * there is the calendar's grant, never mail's status; every failure is thrown as a `RemoteAnswerError`.
    */
+  async schedule(calendar: CalendarRecord, command: ProviderAction): Promise<CalendarSchedules> {
+    const id = calendar.accountId;
+    if (id === null || (await this.load()).get(id)?.state !== "granted") throw new RpcError("FORBIDDEN", L("calendar.scheduleUnavailable"));
+    const { signal, done } = this.signalFor(id);
+    try {
+      const account = (await this.host.accounts()).find((a) => a.id === id);
+      const adapter = account && this.adapterFor(account);
+      const tokens = await this.host.tokens(id);
+      const current = await this.host.store.calendar.calendar(calendar.id);
+      if (!adapter?.schedule || !tokens || current?.syncId !== calendar.syncId || signal.aborted ||
+        this.grantOf(id) !== "granted" || !(await this.host.enabled())) throw new RpcError("FORBIDDEN", L("calendar.scheduleUnavailable"));
+      const result = await adapter.schedule(tokens, command, signal);
+      if (command.kind === "organize") void this.sync(id, true);
+      return result;
+    } catch (error) {
+      if (error instanceof RpcError) throw error;
+      throw new RpcError("FORBIDDEN", L(command.kind === "organize" ? "calendar.scheduleUncertain" : "calendar.scheduleUnavailable"));
+    } finally { done(); }
+  }
+
   async answer(accountId: number, a: RemoteAnswer): Promise<void> {
     const { signal, done } = this.signalFor(accountId);
     try {
