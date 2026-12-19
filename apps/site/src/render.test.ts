@@ -560,8 +560,8 @@ describe("the privacy policy", () => {
 
   it("plan 363: the website section says downloads are counted, apart and without anything that tells people apart; dated", () => {
     for (const [path, counts, nothing, date] of [
-      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 8, 2026"],
-      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 8 de diciembre de 2026"],
+      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 19, 2026"],
+      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 19 de diciembre de 2026"],
     ] as const) {
       const site = page(path).querySelector("section#site")!.textContent!;
       expect(site).toMatch(counts);
@@ -1080,9 +1080,9 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
         expect(c.trust.code, where).toContain("Business Source License");
         // the twelfth round: Pro's providers named, their terms that don't train on your mail; local AI tools only while
         // Terno is open (the app's own Allow agents line); the picture an account with its AI switched off
-        // (Codex review: the no-training terms are Anthropic's and OpenAI's, said of them; "running", as closing the last
+        // (Codex review: the no-training terms are Anthropic's, OpenAI's and TypeSafe AI's, said of them; "running", as closing the last
         // window leaves Terno running)
-        expect(c.trust.rows.pro.text, where).toMatch(lang === "es" ? /Anthropic y OpenAI no entrenan con él/ : /Anthropic and OpenAI don’t train on it/);
+        expect(c.trust.rows.pro.text, where).toMatch(lang === "es" ? /Anthropic, OpenAI y TypeSafe AI no entrenan con él/ : /Anthropic, OpenAI and TypeSafe AI don’t train on it/);
         expect(c.trust.rows.agents.text, where).toMatch(lang === "es" ? /solo con Terno en marcha/ : /only while Terno is running/);
         expect(c.trust.rows.agents.label, where).toBe(lang === "es" ? "Herramientas de IA locales" : "Local AI tools");
         if (design === "lumen") expect([...trust.querySelectorAll(`img[src^="/shots/${CALM_TRUST.shot}-"]`)].map((i) => i.getAttribute("data-mode")), where).toEqual(["light", "dark"]);
@@ -1317,6 +1317,11 @@ describe("the Privacy and Terms pages say what the app does (plan 341, Codex's r
         const day = new Intl.DateTimeFormat(locale, { dateStyle: "long", timeZone: "UTC" }).format(new Date(`${POLICY_DATES[page]}T00:00:00Z`));
         expect(COPY[lang].pages[page].updated, `${lang} ${page}`).toBe(`${words}${day}`);
       }
+  });
+
+  it("the no-training line names every provider Pro's AI uses, TypeSafe AI too (plan 501: its data processing addendum, 2.7)", () => {
+    expect(text("/privacy/")).toContain("Anthropic’s, OpenAI’s and TypeSafe AI’s say they don’t train their models on it");
+    expect(text("/es/privacy/")).toContain("las de Anthropic, OpenAI y TypeSafe AI dicen que no entrenan sus modelos con ello");
   });
 
   it("plan 462: the Terms' Price point changed with Pro's price (plan 459, 2026-12-14), so the Terms are dated no earlier", () => {

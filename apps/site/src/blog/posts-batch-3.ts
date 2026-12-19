@@ -527,7 +527,7 @@ export const POSTS_BATCH_3: readonly BlogPost[] = [
       name: "ai-account",
       caption: "Settings → Accounts lets you switch off AI for any sensitive mailbox while keeping it on for work.",
     },
-    tldr: "With AI off, nothing in your mailbox ever goes to an AI provider. When you turn on Terno Pro or add your own key, each AI feature sends only the short text it needs, never attachments, images, Spam, or Trash. Terno Pro routes requests through a zero-retention relay to Anthropic, OpenAI, or TypeSafe AI, and Anthropic and OpenAI do not train on API data.",
+    tldr: "With AI off, nothing in your mailbox ever goes to an AI provider. When you turn on Terno Pro or add your own key, each AI feature sends only the short text it needs, never attachments, images, Spam, or Trash. Terno Pro routes requests through a zero-retention relay to Anthropic, OpenAI, or TypeSafe AI, none of which train on API data.",
     sections: [
       {
         id: "nothing-runs-until-enabled",
@@ -570,7 +570,7 @@ export const POSTS_BATCH_3: readonly BlogPost[] = [
           {
             type: "ul",
             items: [
-              "**Terno Pro (`cloud.terno.app` zero-retention relay):** requests pass through Terno’s relay to Anthropic (drafts, tone notes, Ask your mail, typed actions, filters), OpenAI (summaries, What matters, follow-ups, digest), or TypeSafe AI (category sorting). Terno’s server never stores message content or writes it to logs, recording only anonymous timing and token totals for billing limits. Under their API terms, Anthropic and OpenAI do not train models on API data.",
+              "**Terno Pro (`cloud.terno.app` zero-retention relay):** requests pass through Terno’s relay to Anthropic (drafts, tone notes, Ask your mail, typed actions, filters), OpenAI (summaries, What matters, follow-ups, digest), or TypeSafe AI (category sorting). Terno’s server never stores message content or writes it to logs, recording only anonymous timing and token totals for billing limits. Under their API terms, Anthropic, OpenAI, and TypeSafe AI do not train models on API data.",
               "**Your own API key:** in `Settings → AI`, requests go straight from your computer to Anthropic, OpenAI, or an OpenAI-compatible provider under your own terms. Nothing passes through Terno’s server. If you have Terno Pro enabled, Terno AI takes precedence unless you turn it off.",
               "**Local model (Ollama or LM Studio):** everything stays on your own machine and no mail crosses the internet for AI, unless you separately enable TypeSafe AI category sorting. Quality depends on the local model you pick.",
             ],

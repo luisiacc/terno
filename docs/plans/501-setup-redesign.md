@@ -153,4 +153,6 @@ opened after it; an invitation still up in another window closes when this one h
 Their [customer agreement](https://typesafe.ai/legal/mca) includes their [data processing addendum](https://typesafe.ai/legal/data-processing)
 by reference (both last updated 2026-12-17). Its section 2.7: no training on customer personal data without the customer's consent.
 So the relay's line names them beside Anthropic and OpenAI. What they keep has no stated period unless
-[zero data retention](https://typesafe.ai/legal/zdr) is on for the account, which is asked for; until it is, no copy may say they keep nothing.
+[zero data retention](https://typesafe.ai/legal/zdr) is on for the account, which is asked for. The owner
+turned it on for Terno's account (said 2026-12-19). It covers what Pro sends through the relay, not a person's own TypeSafe AI key,
+so no copy says they keep nothing without saying which. The site's no-training lines name them too.

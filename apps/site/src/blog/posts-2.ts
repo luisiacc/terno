@@ -521,7 +521,7 @@ export const POSTS_PART_2: readonly BlogPost[] = [
               "**Mail sync:** connects directly from your computer to your mail servers (Gmail, Outlook, iCloud, or IMAP/SMTP).",
               "**Remote mail images:** blocked by default so tracking pixels cannot report when you opened an email, unless you load them per message or turn them on.",
               "**Website icons, updates, and Pro pricing:** Terno checks for app updates and Pro pricing. It also fetches a company’s favicon straight from its own website (one request per domain, cached locally, never in Spam, and optional in `Settings → Appearance`).",
-              "**Terno Pro AI (optional):** with Terno Pro, each AI feature sends only the text it needs to Anthropic, OpenAI, or TypeSafe AI through Terno’s zero-retention relay. Under their API terms, Anthropic and OpenAI do not train on it. You can also turn off **Use AI with this account** for any account in `Settings → Accounts`.",
+              "**Terno Pro AI (optional):** with Terno Pro, each AI feature sends only the text it needs to Anthropic, OpenAI, or TypeSafe AI through Terno’s zero-retention relay. Under their API terms, Anthropic, OpenAI, and TypeSafe AI do not train on it. You can also turn off **Use AI with this account** for any account in `Settings → Accounts`.",
               "**Local AI or own keys:** without Pro, point `Settings → AI` at Ollama or LM Studio on your own machine, or add your own Anthropic or OpenAI key. A local model sends no mail to cloud AI unless you separately turn on TypeSafe AI categorization.",
               "**Local MCP agents:** connected tools like Claude Code read through Terno only while Terno is open, starting **Read only**.",
             ],
