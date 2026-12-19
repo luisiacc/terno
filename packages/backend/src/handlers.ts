@@ -1191,6 +1191,8 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
+    "calendar.subscribe": (p) => b.calendar.subscribe(p),
+    "calendar.refreshFeed": ({ id }) => b.calendar.refreshFeed(id),
     "calendar.schedules": (p) => b.calendar.schedules(p),
     "calendar.organize": (p) => b.calendar.organize(p),
     "calendar.history": ({ ids, query }) => b.calendar.history(ids, query),
@@ -1207,6 +1209,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     "calendar.showing": ({ showing }, ctx) => {
       b.calendar.remote.show(ctx.clientId, showing);
+      if (showing) void b.calendar.refreshSubscriptions().catch(() => {});
       return { ok: true as const };
     },
     "calendar.resolve": async ({ id, keep }) => {

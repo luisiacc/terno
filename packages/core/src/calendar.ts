@@ -4,7 +4,7 @@
 /** A time as written: a wall time in a region, a floating wall time (the device's zone), or a date (all-day). */
 export type CalendarTime = { kind: "zoned"; local: string; zone: string } | { kind: "floating"; local: string } | { kind: "date"; date: string };
 
-export type CalendarSourceKind = "local" | "google" | "graph" | "unknown";
+export type CalendarSourceKind = "local" | "google" | "graph" | "feed" | "unknown";
 
 export interface CalendarProtection {
   before: number;
@@ -36,6 +36,7 @@ export interface CalendarInfo {
   accountId: number | null;
   source: CalendarSourceKind;
   simulated?: boolean;
+  feedCheckedAt?: number;
   /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
   shared?: boolean;
   name: string;

@@ -32,12 +32,14 @@ export function CalendarManagement({ request, parents, close }: {
 }) {
   const [id, setId] = useState(request.calendar.id);
   const [name, setName] = useState("");
+  const [subscribe, setSubscribe] = useState(false);
+  const [url, setUrl] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const input = useRef<HTMLInputElement>(null);
   const accounts = useApp((s) => s.accounts);
   const parent = parents.find((c) => c.id === id);
-  const google = parent?.sharing?.provider === "google";
+  const google = !subscribe && parent?.sharing?.provider === "google";
   useEffect(() => useApp.subscribe((s, prev) => {
     if (s.spaceId !== prev.spaceId || spaceKey(s) !== spaceKey(prev)) close();
   }), [close]);
@@ -46,7 +48,7 @@ export function CalendarManagement({ request, parents, close }: {
     const c = request.calendar;
     return <ConfirmDialog open onOpenChange={(open) => { if (!open) close(); }} finalFocus={finalFocus} testId="calendar-delete-dialog"
       title={t("calendar.manage.confirm", { name: c.rowName, account: accountName(c) })}
-      description={t("calendar.manage.warning")} confirm={t("calendar.manage.delete")}
+      description={t(c.source === "feed" ? "calendar.feedRemove" : "calendar.manage.warning")} confirm={t(c.source === "feed" ? "calendar.unsubscribe" : "calendar.manage.delete")}
       onConfirm={async () => {
         if (!c.deleteKey || editingCalendar(c.id)) {
           snack.error(t("calendar.manage.editing"));
@@ -67,10 +69,15 @@ export function CalendarManagement({ request, parents, close }: {
       close();
       return;
     }
-    if (!parent.createKey || !name.trim()) return;
+    if ((!subscribe && !parent.createKey) || !name.trim()) return;
     setBusy(true);
     try {
-      const result = await client.call("calendar.createCalendar", { id, key: parent.createKey, name });
+      if (subscribe) {
+        await client.call("calendar.subscribe", { parentId: parent.id, name, url });
+        close();
+        return;
+      }
+      const result = await client.call("calendar.createCalendar", { id, key: parent.createKey!, name });
       if (!result.refreshed) snack(t("calendar.manage.refresh"));
       close();
     } catch (e) {
@@ -94,11 +101,17 @@ export function CalendarManagement({ request, parents, close }: {
         {!google && <label className="flex flex-col gap-1.5 text-sm font-medium">{t("calendar.manage.name")}
           <Input ref={input} maxLength={200} disabled={busy} value={name} onChange={(e) => { setName(e.target.value); setError(""); }} />
         </label>}
+        {subscribe && <label className="flex flex-col gap-1.5 text-sm font-medium">{t("calendar.feedUrl")}
+          <Input type="url" autoComplete="off" spellCheck={false} maxLength={2048} required value={url} placeholder="https://…" disabled={busy} onChange={(e) => setUrl(e.target.value)} />
+          <span className="text-xs font-normal text-muted-foreground">{t("calendar.feedHint")}</span>
+        </label>}
+        <Button type="button" variant="link" className="self-start px-0" size="sm" disabled={busy}
+          onClick={() => { setSubscribe(!subscribe); setError(""); }}>{t(subscribe ? "calendar.manage.add" : "calendar.subscribe")}</Button>
         {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
         <DialogFooter>
           <Button type="button" variant="outline" disabled={busy} onClick={close}>{t("common.cancel")}</Button>
-          <Button type="submit" disabled={busy || !parent || (!google && !name.trim())}>
-            {google ? <><ExternalLink />{t("calendar.manage.google")}</> : t("calendar.manage.add")}
+          <Button type="submit" disabled={busy || !parent || (!google && !name.trim()) || (subscribe && !url.trim())}>
+            {subscribe ? t("calendar.subscribe") : google ? <><ExternalLink />{t("calendar.manage.google")}</> : t("calendar.manage.add")}
           </Button>
         </DialogFooter>
       </form>

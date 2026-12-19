@@ -1362,6 +1362,8 @@ export const contract = {
   /** plan 475: a message's calendar file added to the account's own calendar (else the first that takes events) */
   "calendar.importFile": m<{ added: number; skipped: number; calendar: string }>()(assetRequest, { timeoutMs: 60_000 }),
   /** plan 475: an event as an .ics file */
+  "calendar.subscribe": m<{ ok: true }>()(z.object({ parentId: id, name: z.string().trim().min(1).max(200), url: z.string().trim().max(2048) }), { timeoutMs: 60_000 }),
+  "calendar.refreshFeed": m<{ ok: true }>()(z.object({ id }), { timeoutMs: 60_000 }),
   "calendar.schedules": m<import("../calendar").CalendarSchedules>()(z.object({ calendarId: id, addresses: z.array(z.string().trim().email().max(320)).min(1).max(20), startMs: z.number().int(), endMs: z.number().int() }).refine((r) => r.endMs > r.startMs && r.endMs - r.startMs <= 7 * 86400000), { timeoutMs: 60_000 }),
   "calendar.organize": m<{ ok: true }>()(z.object({ id, revision: z.string().min(1).max(2048), conference: z.boolean(), guests: z.array(z.string().trim().email().max(320)).max(19), room: z.string().trim().email().max(320).optional() }).refine((r) => r.conference || r.guests.length || r.room), { timeoutMs: 90_000 }),
   "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
