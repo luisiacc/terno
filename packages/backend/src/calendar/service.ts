@@ -897,9 +897,11 @@ export class CalendarService {
       await this.serial(async () => {
         const scope = new Set(ids);
         const rows = (await this.cal.calendars()).filter((c) => scope.has(c.id));
-        const selected = (c: CalendarRecord) => only === null || (typeof only === "number" ? c.id === only : c.accountId === only.accountId);
+        const subset = only && typeof only === "object" && "ids" in only ? new Set(only.ids) : null;
+        const selected = (c: CalendarRecord) => only === null || (typeof only === "number" ? c.id === only :
+          "ids" in only ? subset!.has(c.id) : c.accountId === only.accountId);
         // A provider sync may have removed members since the group menu opened.
-        if (only !== null && rows.filter(selected).length < (typeof only === "number" ? 1 : 2)) throw gone();
+        if (only !== null && rows.filter(selected).length < (subset?.size ?? (typeof only === "number" ? 1 : 2))) throw gone();
         const now = this.host.now();
         let writes = 0;
         // Show every selected calendar before hiding others in case a write fails.

@@ -78,6 +78,7 @@
     "./today-sentence": "./src/today-sentence.ts",
     "./undo": "./src/undo.ts",
     "./when": "./src/when.ts",
+    "./calendar/quick-entry": "./src/calendar/quick-entry.ts",
     "./calendar/colors": "./src/calendar/colors.ts",
     "./calendar/view": "./src/calendar/view.ts",
     "./calendar/engine": "./src/calendar/engine.ts",

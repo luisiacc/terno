@@ -51,7 +51,7 @@ export function ZoneEditor({ draft, writable, stage }: { draft: CalendarEventDra
   </>;
 }
 
-function ZonePicker({ label, zones, value, disabled, pick }: { label: string; zones: string[]; value: string; disabled: boolean; pick: (zone: string) => void }) {
+export function ZonePicker({ label, zones, value, disabled, pick }: { label: string; zones: string[]; value: string; disabled: boolean; pick: (zone: string) => void }) {
   const [query, setQuery] = useState("");
   const [scroll, setScroll] = useState<HTMLDivElement | null>(null);
   const shown = useMemo(() => zones.filter((z) => display(z).toLowerCase().includes(display(query).trim().toLowerCase())), [zones, query]);

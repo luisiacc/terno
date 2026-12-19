@@ -1,0 +1,14 @@
+import { expect, it } from "vitest";
+import { quickEntry } from "./quick-entry";
+
+it("suggests a slot and an optional place in English and Spanish, without guessing invalid dates", () => {
+  const parse = (title: string) => quickEntry(title, new Date(2027, 0, 4).getTime(), "Europe/Madrid");
+  expect(parse("Strategy call with Elena tomorrow 2pm-3pm at Blue Bottle")).toMatchObject({
+    title: "Strategy call with Elena", location: "Blue Bottle", start: { local: "2027-01-05T14:00" }, end: { local: "2027-01-05T15:00" },
+  });
+  expect(parse("Travel tue 4:45am 45 min")?.end).toMatchObject({ local: "2027-01-05T05:30" });
+  expect(parse("Viaje mañana a las 23:30 1 hora en Madrid")?.end).toMatchObject({ local: "2027-01-06T00:30" });
+  expect(parse("Lunch today 12-1pm")?.start).toMatchObject({ local: "2027-01-04T12:00" });
+  expect(parse("Event today 25:30")).toBeNull();
+  expect(parse("Project 22")).toBeNull();
+});
