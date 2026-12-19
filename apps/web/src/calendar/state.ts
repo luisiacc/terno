@@ -150,6 +150,7 @@ export function editingCalendar(id: number) {
 }
 
 // Only changes of calendar reach the backend. Keystrokes and draft contents stay in the editor.
+let offEditorAttach: (() => void) | undefined;
 function reportEditors() {
   const ids = new Set<number>();
   for (const { editing } of [useEditing.getState(), ...suspended]) {
@@ -157,12 +158,16 @@ function reportEditors() {
     ids.add(editing.draft.calendarId);
     if (editing.event) ids.add(editing.event.calendarId);
   }
+  if (ids.size) offEditorAttach ??= client.onAttach(reportEditors);
+  else {
+    offEditorAttach?.();
+    offEditorAttach = undefined;
+  }
   void client.call("calendar.editingCalendars", { ids: [...ids] }).catch(() => {});
 }
 useEditing.subscribe(({ editing }, { editing: was }) => {
   if (editing?.draft.calendarId !== was?.draft.calendarId || editing?.event?.calendarId !== was?.event?.calendarId) reportEditors();
 });
-client.onAttach(() => { if (useEditing.getState().editing || suspended.length) reportEditors(); });
 
 function outsideSpace({ editing: e }: EditingState): boolean {
   if (!e) return false;
