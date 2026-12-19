@@ -6,7 +6,11 @@ import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
   ContextMenuRadioItem, ContextMenuSeparator, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
-import { ExternalLink, Eye, Layers, Plus, Trash2 } from "@terno/ui/icons";
+import { importFeedback } from "@terno/client/calendar/format";
+import { saveBlob } from "~/lib/attachments";
+import { client } from "~/rpc/connection";
+import { snack } from "~/lib/snack";
+import { FileDown, ExternalLink, Eye, Layers, Plus, Trash2 } from "@terno/ui/icons";
 import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { replayMenu } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
@@ -21,6 +25,32 @@ import { sharingLink } from "./sharing-link";
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
 
 // Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
+async function saveCalendar(id: number) {
+  try {
+    const { filename, ics } = await client.call("calendar.exportCalendar", { id });
+    saveBlob(new Blob([ics], { type: "text/calendar;charset=utf-8" }), filename);
+  } catch (e) {
+    snack.error(e instanceof Error ? e.message : t("calendar.exportFailed"));
+  }
+}
+
+function importFile(target: DisplayCalendar) {
+  const file = document.createElement("input");
+  file.type = "file";
+  file.accept = ".ics,text/calendar";
+  file.onchange = async () => {
+    const source = file.files?.[0];
+    if (!source) return;
+    if (source.size > 5 * 1024 * 1024) return void snack.error(t("settings.calendar.importTooBig"));
+    try {
+      snack(importFeedback(await client.call("calendar.import", { calendarId: target.id, ics: await source.text() }), target.label));
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    }
+  };
+  file.click();
+}
+
 function moveInPalette(e: KeyboardEvent<HTMLElement>) {
   if (e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return;
   const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key];
@@ -94,6 +124,8 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
         {parent && <ContextMenuItem onClick={() => manage({ action: "add", calendar: parent })}>
           <Plus />{t("calendar.manage.add")}
         </ContextMenuItem>}
+        {target && <ContextMenuItem onClick={() => void saveCalendar(target.id)}><FileDown />{t("calendar.exportCalendar")}</ContextMenuItem>}
+        {target?.writable && target.source === "local" && <ContextMenuItem onClick={() => importFile(target)}>{t("settings.calendar.importButton")}</ContextMenuItem>}
         {target?.deleteKey && <ContextMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: target })}>
           <Trash2 />{t("calendar.manage.delete")}
         </ContextMenuItem>}

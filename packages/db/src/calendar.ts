@@ -25,6 +25,14 @@ export function sqlCalendarRows(db: Db): CalendarRows {
     eventByKey: (calendarId, uid, recurrenceId) => db.get<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ?`, calendarId, uid, recurrenceId),
     eventsByUid: (calendarId, uid) => db.all<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND uid = ? ORDER BY recurrence_id`, calendarId, uid),
     eventByRemote: (calendarId, remoteId) => db.get<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND remote_id = ?`, calendarId, remoteId),
+    scanEvents(calendarId, limit) {
+      let after = 0;
+      return () => {
+        const rows = db.all<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND id > ? ORDER BY id LIMIT ?`, calendarId, after, limit);
+        after = rows.at(-1)?.id ?? after;
+        return rows;
+      };
+    },
     eventKeys: (calendarId) => db.all<Pick<EventRow, "id" | "uid" | "recurrence_id" | "remote_id">>("SELECT id, uid, recurrence_id, remote_id FROM cal_events WHERE calendar_id = ? ORDER BY id", calendarId),
     insertEvent: (r) => Number(db.run(`INSERT INTO cal_events (${EV_COLS.join(", ")}) VALUES (${EV_COLS.map(() => "?").join(",")})`, ...eventValues(r)).lastInsertRowid),
     putEvent: (r) => { db.run(`UPDATE cal_events SET ${EV_COLS.map((c) => `${c} = ?`).join(", ")} WHERE id = ?`, ...eventValues(r), r.id); },

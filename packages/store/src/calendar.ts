@@ -244,6 +244,8 @@ export interface CalendarStore {
   /** a provider's event by its id there (a deletion a sync reads may name nothing else) */
   eventByRemote(calendarId: number, remoteId: string): Promise<EventRecord | null>;
   /** every event of a calendar, by its keys alone (a full sync's sweep of what the provider no longer has) */
+  /** A live walk in small pages. Serialize against writes for a consistent export. */
+  scanEvents(calendarId: number): AsyncIterable<EventRecord[]>;
   eventKeys(calendarId: number): Promise<EventKey[]>;
   /**
    * Saves an event and, in the same transaction, its instances (`instances`: replaces them all, up to `expandedTo`;
@@ -275,6 +277,7 @@ export interface CalendarRows {
   eventByKey(calendarId: number, uid: string, recurrenceId: string): EventRow | undefined;
   eventsByUid(calendarId: number, uid: string): EventRow[];
   eventByRemote(calendarId: number, remoteId: string): EventRow | undefined;
+  scanEvents(calendarId: number, limit: number): () => EventRow[];
   eventKeys(calendarId: number): Pick<EventRow, "id" | "uid" | "recurrence_id" | "remote_id">[];
   insertEvent(row: Omit<EventRow, "id">): number;
   putEvent(row: EventRow): void;
@@ -510,6 +513,14 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
     event: (id) => read((r) => { const row = r.event(id); return row ? toEventRecord(row) : null; }),
     eventsByUid: (calendarId, uid) => read((r) => r.eventsByUid(calendarId, uid).flatMap((row) => toEventRecord(row) ?? [])),
     eventByRemote: (calendarId, remoteId) => read((r) => { const row = r.eventByRemote(calendarId, remoteId); return row ? toEventRecord(row) : null; }),
+    async *scanEvents(calendarId) {
+      const next = await read((r) => r.scanEvents(calendarId, 64));
+      for (;;) {
+        const rows = await read(next);
+        if (!rows.length) break;
+        yield rows.flatMap((row) => toEventRecord(row) ?? []);
+      }
+    },
     eventKeys: (calendarId) => read((r) => r.eventKeys(calendarId).map((k) => ({ id: k.id, uid: k.uid, recurrenceId: k.recurrence_id, remoteId: k.remote_id }))),
     saveEvent: (input, instances, expandedTo) => write((r) => saveEventRows(r, input, instances, expandedTo)),
     extendInstances: (eventId, instances, expandedTo) => write((r) => extendInstanceRows(r, eventId, instances, expandedTo)),

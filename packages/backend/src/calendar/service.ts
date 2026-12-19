@@ -2,7 +2,7 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
+import { normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError, type ParamsOf } from "@terno/core/rpc";
@@ -1806,6 +1806,56 @@ export class CalendarService {
     const target = calendars.find((c) => c.primary && c.accountId === accountId) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0];
     if (!target) throw new RpcError("NOT_FOUND", L("calendar.noCalendar"));
     return { ...(await this.importIcs(target.id, text)), calendar: target.name };
+  }
+
+  async history(ids: number[], query: string): Promise<CalendarHistory> {
+    await this.on();
+    const words = normalizeText(query).split(/\s+/);
+    const result: CalendarHistory = { matches: [], first: null, last: null, more: false };
+    const matches = result.matches;
+    for (const id of new Set(ids)) {
+      for await (const page of this.cal.scanEvents(id)) {
+        for (const e of page) {
+          if (e.status === "cancelled" || matches.some((m) => m.eventId === e.id)) continue;
+          result.first = Math.min(result.first ?? Infinity, e.firstMs);
+          result.last = Math.max(result.last ?? -Infinity, e.firstMs);
+          const people = [...guestsOf(e.detail), ...providerGuests(e.detail.attendees)].map((g) => [g.email, g.name].join(" "));
+          const haystack = normalizeText([e.title, e.location, e.detail.notes, e.organizer, ...people].join(" "));
+          if (!words.every((w) => haystack.includes(w))) continue;
+          matches.push({ eventId: e.id, calendarId: id, title: e.title, startMs: e.firstMs, allDay: e.allDay });
+        }
+        if (matches.length > 25) {
+          matches.sort((a, b) => b.startMs - a.startMs || b.eventId - a.eventId);
+          matches.length = 25;
+          result.more = true;
+        }
+        await this.host.yieldTurn();
+      }
+    }
+    matches.sort((a, b) => b.startMs - a.startMs || b.eventId - a.eventId);
+    return result;
+  }
+
+  async exportCalendar(id: number) {
+    await this.on();
+    return this.serial(async () => {
+      const cal = await this.cal.calendar(id);
+      if (!cal) throw gone();
+      const events: ReturnType<typeof engineEvent>[] = [];
+      let size = 0;
+      for await (const page of this.cal.scanEvents(id)) {
+        for (const row of page) {
+          const event = engineEvent(row);
+          size += JSON.stringify(event).length;
+          if (events.length >= 5000 || size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+          events.push(event);
+        }
+        await this.host.yieldTurn();
+      }
+      const ics = exportIcs(events, cal.name, this.host.now());
+      if (new TextEncoder().encode(ics).length > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+      return { ics, filename: icsFilename(cal.name) };
+    });
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */

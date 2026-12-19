@@ -1300,3 +1300,17 @@ it("splits a counted series atomically, keeps later overrides, and undoes either
   await expect(t.client.call("calendar.delete", { id: s.id, scope: "future", occurrenceKey: "20270215T080000Z" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
   expect(await rows()).toHaveLength(4);
 });
+
+it("searches synced notes, guests and locations outside the displayed range, and exports the selected calendar", async () => {
+  const t = await setup({ kinds: ["imap", "imap"] });
+  const calendarId = await t.calendarId();
+  const other = (await t.client.call("calendar.state", {})).calendars[1]!.id;
+  const draft = await t.draft({ title: "Review", location: "Café", notes: "special instructions", guests: [{ email: "case@example.org", name: "Case" }] });
+  const saved = await t.save({ draft });
+  await t.save({ draft: { ...draft, calendarId: other, title: "Private" } });
+  const result = await t.client.call("calendar.history", { ids: [calendarId], query: "review cafe special case@example.org" });
+  expect(result.matches.map((m) => m.eventId)).toEqual([saved.id]);
+  const file = await t.client.call("calendar.exportCalendar", { id: calendarId });
+  expect(file.ics).toContain("SUMMARY:Review");
+  expect(file.ics).not.toContain("Private");
+});
