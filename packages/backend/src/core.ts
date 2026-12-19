@@ -1228,6 +1228,7 @@ export class BackendCore {
         this.agentWaits.disconnected(ctx.clientId);
         this.agentSearches.disconnected(ctx.clientId);
         this.codeWatch.disconnected(ctx.clientId);
+        this.calendar.editingCalendars(ctx.clientId, []);
         this.calendar.remote.forget(ctx.clientId);
       },
     });
