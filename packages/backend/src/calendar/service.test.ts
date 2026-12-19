@@ -1363,6 +1363,11 @@ it("publishes only busy occurrences and preserves private buffers on reimport", 
   await t.client.call("calendar.delete", { id: s.id, scope: "this", occurrenceKey: rows[2]!.occurrenceKey });
   const { ics } = await t.client.call("calendar.exportCalendar", { id: s.calendarId, roster: true });
   expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
+  expect(ics).toContain("DTSTART:20270105T073000Z");
+  expect(ics).toContain("DTEND:20270105T091500Z");
+  const copy = await setup();
+  await copy.client.call("calendar.import", { calendarId: await copy.calendarId(), ics });
+  expect(await copy.range(NOW, NOW + 7 * 86400000)).toMatchObject([{ startMs: Date.UTC(2027, 0, 5, 7, 30), endMs: Date.UTC(2027, 0, 5, 9, 15) }]);
   expect(ics).not.toMatch(/private|Design review|ORGANIZER|ATTENDEE|VALARM|RRULE|EXDATE|RECURRENCE-ID/);
   const file = await t.client.call("calendar.exportCalendar", { id: s.calendarId });
   await t.client.call("calendar.import", { calendarId: s.calendarId, ics: file.ics.replace(/SEQUENCE:\d+/g, "SEQUENCE:10").replace("Design review", "Revised") });
@@ -1383,4 +1388,39 @@ it("continues a bounded history search without losing rows, and expires supersed
   const again = await search();
   await search();
   await expect(search(again.cursor)).rejects.toMatchObject({ code: "NOT_FOUND" });
+});
+
+it("keeps the last good subscription through a failed refresh and never exposes its address in state", async () => {
+  const t = await setup();
+  const parentId = await t.calendarId();
+  let body = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:roster", "DTSTART:20270105T080000Z",
+    "DTEND:20270105T090000Z", "SUMMARY:Day shift", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  const request = vi.spyOn(t.backend.net, "fetchFor").mockImplementation((purpose) => {
+    expect(purpose).toBe("calendar-feed");
+    return async () => new Response(body);
+  });
+  try {
+    const query = { parentId, name: "Shifts", url: "https://feed.example.test/roster.ics" };
+    await t.client.call("calendar.subscribe", query);
+    const state = await t.client.call("calendar.state", {});
+    const feed = state.calendars.find((c) => c.source === "feed")!;
+    await t.backend.calendar.accountsChanged();
+    expect((await t.client.call("calendar.state", {})).calendars.some((c) => c.id === feed.id)).toBe(true);
+    expect(feed).toMatchObject({ name: "Shifts", writable: false, feedCheckedAt: NOW });
+    expect(JSON.stringify(state)).not.toContain(query.url);
+    const rows = () => t.range(NOW, NOW + 7 * 86400000);
+    expect((await rows()).map((e) => e.title)).toEqual(["Day shift"]);
+    const original = body;
+    body = "BEGIN:VCALENDAR";
+    await expect(t.client.call("calendar.refreshFeed", { id: feed.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await rows()).map((e) => e.title)).toEqual(["Day shift"]);
+    body = original.replace("SUMMARY", "RRULE:FREQ=SECONDLY;INTERVAL=86400;COUNT=5\r\nSUMMARY");
+    await expect(t.client.call("calendar.refreshFeed", { id: feed.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+    expect((await rows()).map((e) => e.title)).toEqual(["Day shift"]);
+    body = original.replace("Day shift", "Early shift");
+    await t.client.call("calendar.refreshFeed", { id: feed.id });
+    expect((await rows()).map((e) => e.title)).toEqual(["Early shift"]);
+    await t.client.call("calendar.deleteCalendar", { id: feed.id, key: feed.deleteKey!, name: feed.name });
+    expect(await rows()).toEqual([]);
+  } finally { request.mockRestore(); }
 });

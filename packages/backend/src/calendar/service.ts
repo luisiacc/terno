@@ -3,7 +3,6 @@
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
 import { busyStretches, paddedRange } from "@terno/calendar/free";
-import { zonedAt } from "@terno/calendar/zoned";
 import { calendarProtection, normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
@@ -113,6 +112,7 @@ const invalid = () => new RpcError("BAD_REQUEST", L("calendar.refused.invalid"))
 const gone = () => new RpcError("NOT_FOUND", L("calendar.refused.gone"));
 const whichOccurrences = () => new RpcError("STALE", L("calendar.refused.whichOccurrences"));
 
+const providerMirror = (c: CalendarRecord) => c.source === "graph" || c.source === "google";
 const writable = (c: CalendarRecord) => c.source === "local" && (c.access === "owner" || c.access === "writer");
 
 const sameTime = (a: EventTimeValue, b: EventTimeValue) => JSON.stringify(a) === JSON.stringify(b);
@@ -535,7 +535,7 @@ export class CalendarService {
     // calendar's sake), what hadn't reached the provider kept (Astra's stage 2 review #11)
     const dropped = await this.serial(async () => {
       const accounts = new Set((await this.host.store.accounts.list()).map((a) => a.id));
-      const orphans = (await this.cal.calendars()).filter((c) => c.source !== "local" && (c.accountId === null || !accounts.has(c.accountId)));
+      const orphans = (await this.cal.calendars()).filter((c) => providerMirror(c) && (c.accountId === null || !accounts.has(c.accountId)));
       await this.dropMirrors(orphans, null);
       return orphans.length > 0;
     });
@@ -649,7 +649,7 @@ export class CalendarService {
     const answered = await graphSeriesOf(this.host.store, accountId, uid);
     const series = answered?.series ?? null;
     for (const cal of await store.calendars()) {
-      if (cal.accountId !== accountId || cal.source === "local") continue;
+      if (cal.accountId !== accountId || !providerMirror(cal)) continue;
       let rows = await store.eventsByUid(cal.id, uid);
       if (!rows.length && series && cal.source === "graph") rows = await store.eventsByUid(cal.id, series);
       const master = rows.find((r) => r.recurrenceId === "");
@@ -689,7 +689,7 @@ export class CalendarService {
    */
   private async wantsBackground(accountId: number): Promise<boolean> {
     const store = this.cal;
-    const calendars = (await store.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
+    const calendars = (await store.calendars()).filter((c) => c.accountId === accountId && providerMirror(c));
     const ids = new Set(calendars.map((c) => c.id));
     const o = await this.outbox.read();
     if (o.deletes.some((d) => ids.has(d.calendarId)) || o.unmade.some((u) => ids.has(u.calendarId))) return true;
@@ -734,7 +734,7 @@ export class CalendarService {
     await this.on();
     await this.remote.setGrant(accountId, null);
     const kept = await this.serial(async () => {
-      const going = (await this.cal.calendars()).filter((c) => c.accountId === accountId && c.source !== "local");
+      const going = (await this.cal.calendars()).filter((c) => c.accountId === accountId && providerMirror(c));
       return this.dropMirrors(going, accountId);
     });
     await this.changed();
@@ -2035,13 +2035,14 @@ export class CalendarService {
         const range = paddedRange(now, until);
         await this.extend(range.endMs);
         const hits = await this.cal.range(range.startMs, range.endMs, [id]);
+        const utc = (ms: number) => ({ kind: "zoned" as const, local: new Date(ms).toISOString().slice(0, 19), zone: "UTC" });
         for (const span of busyStretches(hits, zone)) {
           const start = Math.max(now, span.startMs), end = Math.min(until, span.endMs);
           if (end <= start) continue;
           if (events.length >= 5000) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
           const uid = this.host.uuid() + "@terno";
           events.push({
-            id: uid, calendarId: "", uid, title, start: zonedAt(start, "UTC"), end: zonedAt(end, "UTC"),
+            id: uid, calendarId: "", uid, title, start: utc(start), end: utc(end),
             recurrence: null, recurrenceId: null, busy: true, status: "confirmed", description: null, location: null,
             organizer: null, attendees: [], alerts: [], sequence: 0, stampMs: null, remoteId: null, etag: null, extra: {},
           });

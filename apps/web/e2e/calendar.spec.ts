@@ -1433,7 +1433,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
       await settle();
       expect((await card.boundingBox())!.y).toBe(beforeCollapse);
     } else {
-      const fields = ["repeat", "alert", "busy", "visibility"];
+      const fields = ["repeat", "alert", "busy", "buffer-before", "buffer-after", "visibility"];
       for (const id of fields) {
         await page.keyboard.press("Tab");
         const control = page.getByTestId(`calendar-${id}`);

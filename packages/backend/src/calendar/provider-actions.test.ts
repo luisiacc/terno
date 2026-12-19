@@ -64,3 +64,11 @@ it("creates a private Google block and limits opted-in declines to new invitatio
   expect(bodies[0]).toMatchObject({ id: "abcd01234", visibility: "private", outOfOfficeProperties: { autoDeclineMode: "declineNone" } });
   expect(bodies[1]).toMatchObject({ eventType: "focusTime", focusTimeProperties: { autoDeclineMode: "declineOnlyNewConflictingInvitations" } });
 });
+
+it("never marks an organizer command sent when authorization fails before transport", async () => {
+  const mark = vi.fn();
+  const google = googleAdapter(async () => Response.json({ etag: "v1", organizer: { self: true } }));
+  const auth = { token: vi.fn().mockResolvedValueOnce("synthetic").mockRejectedValueOnce(new Error("offline")), invalidate() {} };
+  await expect(google.schedule!(auth, command, new AbortController().signal, mark)).rejects.toThrow("offline");
+  expect(mark).not.toHaveBeenCalled();
+});

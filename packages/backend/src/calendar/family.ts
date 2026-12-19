@@ -70,9 +70,10 @@ export function asRecord(input: EventInput, id: number): EventRecord {
 }
 
 /** A save with its instances: a series expanded around its overrides' slots up to its first horizon; `lone`, an override's own. */
-export function withInstances(input: EventInput, overrides: readonly EventRecord[], now: number, lone = false): EventSave {
+export function withInstances(input: EventInput, overrides: readonly EventRecord[], now: number, lone = false, onUnsupported?: () => never): EventSave {
   const me = asRecord(input, input.id ?? 0);
   const r = lone ? expand(null, [me], -8.64e15, EXPANDED_ALL) : expand(me, overrides, me.firstMs, firstHorizon(me, now));
+  if (!r && onUnsupported) onUnsupported();
   // a rule this build can't expand: its first occurrence alone, never nothing
   if (!r) return { input, instances: [{ occurrenceKey: "first", startMs: me.firstMs, endMs: Math.max(me.firstMs, instantOf(me.end) ?? me.firstMs), allDay: me.allDay }], expandedTo: EXPANDED_ALL };
   return { input, instances: r.byEvent.get(me.id) ?? [], expandedTo: lone ? null : r.expandedTo };

@@ -45,9 +45,9 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
           {state.sync && <HeldRow sync={state.sync} />}
         </SettingsGroup>
       )}
-      {settings.calendarEnabled && calendars.some((c) => c.writable && c.source === "local") && (
+      {settings.calendarEnabled && calendars.some((c) => c.writable && (c.source === "local" || c.simulated)) && (
         <SettingsGroup>
-          <ImportRow calendars={calendars.filter((c) => c.writable && c.source === "local")} />
+          <ImportRow calendars={calendars.filter((c) => c.writable && (c.source === "local" || c.simulated))} />
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
