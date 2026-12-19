@@ -3,6 +3,7 @@
 // same answers. Descriptive values (a source, a status, an answer, an access) are checked here, never by the schema
 // (plan 267): one this build doesn't know reads as "unknown".
 
+import { calendarProtection, type CalendarProtection } from "@terno/core";
 import { L } from "@terno/i18n";
 import { RpcError } from "@terno/core/rpc";
 
@@ -161,6 +162,7 @@ export interface RangeHit extends InstanceRecord {
   status: EventStatus;
   myAnswer: EventAnswer | null;
   busy: boolean;
+  protection?: CalendarProtection;
   /** a series' instance */
   recurring: boolean;
 }
@@ -493,6 +495,7 @@ export function rangeRows(rows: CalendarRows, fromMs: number, toMs: number, cale
       status,
       myAnswer: e.my_answer === null ? null : known(EVENT_ANSWERS, e.my_answer),
       busy: e.busy === 1,
+      ...(e.detail_json.includes('"protection":') && { protection: calendarProtection(safeJson(e.detail_json).protection) }),
       recurring: e.rrule !== null || e.recurrence_id !== "",
     });
   }

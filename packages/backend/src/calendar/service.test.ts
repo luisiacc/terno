@@ -1314,3 +1314,21 @@ it("searches synced notes, guests and locations outside the displayed range, and
   expect(file.ics).toContain("SUMMARY:Review");
   expect(file.ics).not.toContain("Private");
 });
+
+it("moves travel and feedback reservations with an event, restores them on undo, and omits them from exported invitations", async () => {
+  const t = await setup();
+  const protection = { before: 30, after: 15, kind: "focus" as const, departure: true };
+  const first = await t.save({ draft: await t.draft({ protection }) });
+  expect(first.protection).toEqual(protection);
+  const range = () => t.range(madrid("2027-01-05T00:00"), madrid("2027-01-06T00:00"));
+  expect((await range())[0]!.protection).toEqual(protection);
+  const later = await t.client.call("calendar.save", { id: first.id, draft: await t.draft({
+    start: { kind: "zoned", zone: "Europe/Madrid", local: "2027-01-05T11:00" },
+    end: { kind: "zoned", zone: "Europe/Madrid", local: "2027-01-05T12:00" },
+  }) });
+  expect((await range())[0]).toMatchObject({ protection, startMs: madrid("2027-01-05T11:00") });
+  await t.client.call("calendar.undo", { token: later.undo });
+  expect((await range())[0]).toMatchObject({ protection, startMs: madrid("2027-01-05T09:00") });
+  const { ics } = await t.client.call("calendar.exportCalendar", { id: first.calendarId });
+  expect(ics).not.toMatch(/focus|departure|VALARM|protection/i);
+});

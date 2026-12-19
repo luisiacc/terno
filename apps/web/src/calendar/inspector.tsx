@@ -140,7 +140,12 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   );
   const glyph = "size-4 shrink-0 text-muted-foreground";
   const guestNames = participants.slice(0, 2).map((g) => g.name || g.email).join(", ");
+  const protection = draft.protection ?? { kind: "busy" as const, before: 0, after: 0, departure: false };
+  const local = home?.source === "local";
   const schedule = [
+    local && protection.kind !== "busy" && t(`calendar.field.${protection.kind}`),
+    local && !draft.allDay && protection.before > 0 && t("calendar.travelSummary", { minutes: protection.before }),
+    local && !draft.allDay && protection.after > 0 && t("calendar.afterSummary", { minutes: protection.after }),
     draft.repeat || (draft.repeat === undefined && event?.rrule) ? repeatSummary(draft, event?.rrule ?? null) : null,
     draft.alerts?.length || draft.emailAlerts?.length ? reminderSummary(draft) : null,
     draft.busy === false ? t("calendar.field.free") : null,
@@ -346,10 +351,22 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                     }} />}
                 </Field>
                 <Field label={t("calendar.field.showAs")}>
-                  {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : "busy"} disabled={!writable}
-                    testId="calendar-busy" onChange={(v) => set({ busy: v === "busy" })}
-                    options={([ "busy", "free" ] as const).map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
+                  {(id) => <Choice id={id} label={t("calendar.field.showAs")} value={draft.busy === false ? "free" : local ? protection.kind : "busy"} disabled={!writable}
+                    testId="calendar-busy" onChange={(v) => set({ busy: v !== "free", protection: v === "free" || !local ? null : { ...protection, kind: v } })}
+                    options={(["busy", "free", "focus", "away"] as const).filter((v) => local || v === "busy" || v === "free").map((value) => ({ value, label: t(`calendar.field.${value}`) }))} />}
                 </Field>
+                {local && draft.busy !== false && !draft.allDay && <>
+                  {(["before", "after"] as const).map((side) => <Field key={side} label={t(`calendar.block.${side}`)}>
+                    {(id) => <Choice id={id} label={t(`calendar.block.${side}`)} value={String(protection[side])} disabled={!writable}
+                      options={[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: n + " min" }))}
+                      onChange={(v) => set({ protection: { ...protection, [side]: Number(v) } })} />}
+                  </Field>)}
+                  {protection.before > 0 && <label className="col-start-2 flex items-center gap-2 text-xs">
+                    <Checkbox checked={protection.departure} onCheckedChange={(departure) => set({ protection: { ...protection, departure } })} />
+                    {t("calendar.departure")}
+                  </label>}
+                </>}
+                {local && (protection.kind !== "busy" || protection.before > 0 || protection.after > 0) && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.privateBlock")}</p>}
                 {!graph && <Field label={t("calendar.field.visibility")}>
                   {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
                     testId="calendar-visibility" onChange={(visibility) => set({ visibility })}

@@ -17,7 +17,7 @@ function read(key: string): Saved[] {
   } catch { return []; }
 }
 
-export function CalendarSets({ calendars }: { calendars: DisplayCalendar[] }) {
+export function CalendarSets({ calendars }: { calendars: readonly DisplayCalendar[] }) {
   const [open, show] = useState(false);
   const key = "terno.calendar.sets." + [...new Set(calendars.map((c) => c.accountId))].sort().join(".");
   return <Popover open={open} onOpenChange={show}>
@@ -28,7 +28,7 @@ export function CalendarSets({ calendars }: { calendars: DisplayCalendar[] }) {
   </Popover>;
 }
 
-function SavedSets({ storage, calendars, close }: { storage: string; calendars: DisplayCalendar[]; close(): void }) {
+function SavedSets({ storage, calendars, close }: { storage: string; calendars: readonly DisplayCalendar[]; close(): void }) {
   const [sets, set] = useState(() => read(storage));
   const [name, rename] = useState("");
   const ids = calendars.filter((c) => c.visible).map((c) => c.id);

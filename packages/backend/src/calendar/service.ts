@@ -2,7 +2,7 @@
 // there's none), saves events with their instances (a series expanded up to a horizon, extended as views read past it),
 // and tells the windows when anything changed. Nothing runs while Calendar is off: no timer, no read, no write.
 
-import { normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
+import { calendarProtection, normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError, type ParamsOf } from "@terno/core/rpc";
@@ -122,6 +122,14 @@ const onlineMeeting = (cal: CalendarRecord, family: readonly EventRecord[]) => c
  * an occurrence whose series isn't here (Outlook's) alone; its siblings' are theirs (Astra's Outlook review #7).
  */
 const conflictScope = (family: readonly EventRecord[], row: EventRecord): readonly EventRecord[] => (family.some((e) => e.recurrenceId === "") ? family : family.filter((e) => e.id === row.id));
+
+function reminderLeads(event?: EventRecord | null) {
+  if (!event || event.detail.demoSample) return [];
+  const leads = alertsOf(event.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS);
+  const block = calendarProtection(event.detail.protection);
+  if (!event.allDay && block?.departure && block.before && !leads.includes(block.before)) leads.push(block.before);
+  return leads;
+}
 
 const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
@@ -358,7 +366,7 @@ export class CalendarService {
       if (h.status === "cancelled" || h.myAnswer === "declined") continue;
       if (!leads.has(h.eventId)) {
         const e = await store.calendar.event(h.eventId);
-        leads.set(h.eventId, e?.detail.demoSample ? [] : alertsOf(e?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
+        leads.set(h.eventId, reminderLeads(e));
       }
       const start = h.allDay ? localDay(h.startMs) : h.startMs;
       for (const m of leads.get(h.eventId)!) {
@@ -687,7 +695,7 @@ export class CalendarService {
     const leads = new Map<number, number[]>();
     for (const h of await store.range(now, until + ALERT_LEAD_MAX_MS, shown)) {
       if (h.status === "cancelled" || h.myAnswer === "declined") continue;
-      if (!leads.has(h.eventId)) leads.set(h.eventId, alertsOf((await store.event(h.eventId))?.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS));
+      if (!leads.has(h.eventId)) leads.set(h.eventId, reminderLeads(await store.event(h.eventId)));
       const start = h.allDay ? localDay(h.startMs) : h.startMs;
       if (leads.get(h.eventId)!.some((m) => start - m * 60_000 > now && start - m * 60_000 <= until)) return true;
     }
@@ -940,7 +948,7 @@ export class CalendarService {
     await this.on();
     await this.serial(() => this.extend(toMs));
     const hits = await this.cal.range(fromMs, toMs, calendarIds);
-    return hits.map((h) => ({ eventId: h.eventId, occurrenceKey: h.occurrenceKey, calendarId: h.calendarId, startMs: h.startMs, endMs: h.endMs, allDay: h.allDay, title: h.title, location: h.location, status: h.status, myAnswer: h.myAnswer, busy: h.busy, recurring: h.recurring }));
+    return hits.map((h) => ({ eventId: h.eventId, occurrenceKey: h.occurrenceKey, calendarId: h.calendarId, startMs: h.startMs, endMs: h.endMs, allDay: h.allDay, title: h.title, location: h.location, status: h.status, myAnswer: h.myAnswer, busy: h.busy, ...(h.protection && { protection: h.protection }), recurring: h.recurring }));
   }
 
   private async extend(toMs: number): Promise<void> {
@@ -1008,6 +1016,7 @@ export class CalendarService {
       status: e.status,
       myAnswer: e.myAnswer,
       busy: e.busy,
+      protection: calendarProtection(e.detail.protection),
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer, ...(g.optional && { optional: true }) })) : providerGuests(e.detail.attendees ?? head.detail.attendees),
       invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
@@ -1228,7 +1237,9 @@ export class CalendarService {
       const meetingUrl = d.meetingUrl === undefined || (exception && (exception.detail.meetingUrl ?? null) === (link?.href ?? null))
         ? was.meetingUrl : link?.href;
       if ((calendarDescription({ notes, meetingUrl })?.length ?? 0) > CALENDAR_NOTES_MAX) throw new RpcError("BAD_REQUEST", L("calendar.link.tooLong"));
-      return { ...was, notes, meetingUrl, alerts,
+      const protection = cal.source === "local" && fields.busy
+        ? calendarProtection(d.protection === undefined ? was.protection : d.protection) : undefined;
+      return { ...was, notes, meetingUrl, alerts, protection,
         ...(google && { emailAlerts }),
         ...(cal.source !== "graph" && visibility && (visibility !== "default" || eventVisibility(was) !== "default" || !!was.visibility) && { visibility }),
       };
@@ -1309,7 +1320,7 @@ export class CalendarService {
       const was = overrides.find((o) => o.recurrenceId === key);
       const recurrenceTime = timeOfKey(key);
       if (!recurrenceTime) throw invalid();
-      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, meetingUrl: series.detail.meetingUrl, alerts: series.detail.alerts, visibility: series.detail.visibility, emailAlerts: series.detail.emailAlerts, demoSample: series.detail.demoSample }), recurrenceTime }), now };
+      const input: EventInput = { ...(was ? inputOf(was, now) : { syncId: this.host.uuid(), calendarId: series.calendarId, uid: series.uid, recurrenceId: key, sourceMessageId: series.sourceMessageId, now }), start, end, allDay: d.allDay, firstMs: startMs, rrule: null, untilMs: null, ...fields, detail: detailOf({ ...(was?.detail ?? { notes: series.detail.notes, protection: series.detail.protection, meetingUrl: series.detail.meetingUrl, alerts: series.detail.alerts, visibility: series.detail.visibility, emailAlerts: series.detail.emailAlerts, demoSample: series.detail.demoSample }), recurrenceTime }), now };
       const others = overrides.filter((o) => o.recurrenceId !== key);
       // the guests are the whole series': one occurrence never changes them (Astra's stage 6 review #5)
       const ownSeries = sender !== null && (series.organizer === null || series.organizer.toLowerCase() === sender.email.toLowerCase());

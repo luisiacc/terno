@@ -6,6 +6,21 @@ export type CalendarTime = { kind: "zoned"; local: string; zone: string } | { ki
 
 export type CalendarSourceKind = "local" | "google" | "graph" | "unknown";
 
+export interface CalendarProtection {
+  before: number;
+  after: number;
+  departure: boolean;
+  kind: "busy" | "focus" | "away";
+}
+
+export function calendarProtection(value: unknown): CalendarProtection | undefined {
+  if (!value || typeof value !== "object") return;
+  const { before, after, departure, kind } = value as CalendarProtection;
+  if (![before, after].every((n) => Number.isInteger(n) && n >= 0 && n <= 240) || typeof departure !== "boolean" ||
+    !(kind === "busy" || kind === "focus" || kind === "away")) return;
+  return { before, after, departure, kind };
+}
+
 export interface CalendarHistory {
   matches: { eventId: number; calendarId: number; title: string; startMs: number; allDay: boolean }[];
   first: number | null;
@@ -51,6 +66,7 @@ export interface CalendarInstance {
   status: CalendarEventStatus;
   myAnswer: CalendarAnswer | null;
   busy: boolean;
+  protection?: CalendarProtection;
   recurring: boolean;
 }
 
@@ -129,6 +145,7 @@ export interface CalendarEventView {
   status: CalendarEventStatus;
   myAnswer: CalendarAnswer | null;
   busy: boolean;
+  protection?: CalendarProtection;
   organizer: string | null;
   attendees: CalendarAttendee[];
   /** plan 475 stage 6: the guests' state of an event the user organizes (null: no guests and nothing sent) */
@@ -182,6 +199,7 @@ export interface CalendarEventDraft {
   emailAlerts?: number[];
   visibility?: CalendarVisibility;
   busy?: boolean;
+  protection?: CalendarProtection | null;
   sourceMessageId?: number | null;
   /** plan 475 stage 6: the guests (undefined: as they are); saving never tells them */
   guests?: CalendarGuest[];
