@@ -18,6 +18,7 @@ import { exportIcs, icsFilename, importInput, readIcal } from "./transfer";
 import { asRecord, extraCalendarId, inputOf, isExtraCalendar, ternoCalendarEmail, ternoCalendarId, withInstances, writeSeries } from "./family";
 import { applyReply, cancelSend, familyRevision, guestsOf, headOf, inviteSend, inviteState, normalGuests, overall, retryable, sameGuests, sentOf, shownNow, type Delivery, type Organizer, type Sending, type Sent, type Shown, toldAfter } from "./organizer";
 import { anchorRepeat, deviceZone, instantOf, repeatOf, ruleOf, storedTime, timeAt, timeOfKey, untilOf } from "./times";
+import { cannotSplit, splittable, splitSeries } from "./split";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
 import { graphSeriesOf } from "./graph-sync";
@@ -1008,6 +1009,7 @@ export class CalendarService {
       organizer: e.organizer,
       attendees: ours ? guestsOf(head.detail).map((g) => ({ email: g.email, name: g.name, answer: g.answer, ...(g.optional && { optional: true }) })) : providerGuests(e.detail.attendees ?? head.detail.attendees),
       invites: state ? { state, sentTo: sent?.to ?? [], from: sender!.email, revision: familyRevision(family), ops: parts.flatMap((p) => (p.op ? [p.op] : [])), again: parts.some((p) => retryable(delivered(p))) } : null,
+      canSplit: writable(cal) && splittable(rule, family),
       canInvite: ours && writable(cal),
       alerts: alertsOf(e.detail.alerts),
       ...(cal.source === "google" || this.simulated.has(cal.id) ? {
@@ -1274,6 +1276,16 @@ export class CalendarService {
     const overrides = family.filter((e) => e.recurrenceId !== "");
     const series = master?.rrule ? master : null;
 
+    if (p.scope === "future") {
+      if (!series || cal.id !== home.id || !writable(home) || d.allDay !== series.allDay || start.kind !== series.start.kind ||
+        (start.kind === "zoned" && series.start.kind === "zoned" && start.zone !== series.start.zone) ||
+        (d.repeat !== undefined && (!d.repeat || !sameRepeat(d.repeat, repeatOf(series.rrule!, series.start)))) || d.guests?.length) throw cannotSplit();
+      const next: EventInput = { ...inputOf(series, now), ...fields, id: undefined, uid: this.host.uuid() + "@terno", syncId: this.host.uuid(),
+        start, end, firstMs: startMs, detail: detailOf(series.detail) };
+      const { saves, remove } = splitSeries(series, family, target.recurrenceId || p.occurrenceKey || "", now, next);
+      return (await store.writeEvents(saves, remove))[0]!;
+    }
+
     // an occurrence whose series isn't here (Outlook gives occurrences, never their series; an invitation to one
     // occurrence): changed on its own, its siblings as they are; to another calendar, an event of its own there
     if (!series && target.recurrenceId !== "") {
@@ -1367,6 +1379,12 @@ export class CalendarService {
       const family = await store.eventsByUid(target.calendarId, target.uid);
       await this.assertEventEditable(cal, family);
       const master = family.find((e) => e.recurrenceId === "" && e.rrule) ?? null;
+      if (p.scope === "future") {
+        if (!master || !writable(cal)) throw cannotSplit();
+        const { saves, remove } = splitSeries(master, family, target.recurrenceId || p.occurrenceKey || "", now);
+        await store.writeEvents(saves, remove);
+        return this.remember(family, []);
+      }
       // an occurrence whose series isn't here: deleted on its own (Outlook deletes that occurrence alone)
       if (!master && target.recurrenceId !== "") {
         await store.writeEvents([], [target.id]);

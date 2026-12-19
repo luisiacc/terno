@@ -1275,3 +1275,28 @@ it("keeps a meeting separate from notes and the room across saves, export and re
   await expect(t.save({ id, draft: { ...draft, notes: "A".repeat(20000) } })).rejects.toMatchObject({ message: "Shorten the notes or meeting link to save this event." });
   await expect(t.save({ id, draft: { ...draft, meetingUrl: "javascript:alert(1)" } })).rejects.toMatchObject({ code: "BAD_REQUEST" });
 });
+
+it("splits a counted series atomically, keeps later overrides, and undoes either a split or a cut", async () => {
+  const t = await setup();
+  const s = await t.save({ draft: await t.draft({ repeat: { freq: "weekly", interval: 1, count: 4 } }) });
+  const rows = () => t.range(madrid("2027-01-04T00:00"), madrid("2027-03-01T00:00"));
+  const original = await rows();
+  const change = async (index: number, scope: "this" | "future", title: string) => {
+    const occurrenceKey = original[index]!.occurrenceKey;
+    const view = (await t.client.call("calendar.event", { id: s.id, occurrenceKey }))!;
+    return t.client.call("calendar.save", { id: s.id, scope, occurrenceKey, draft: await t.draft({ title, start: view.start, end: view.end }) });
+  };
+  await change(2, "this", "Special");
+  const before = await rows();
+  const split = await change(1, "future", "Night");
+  expect((await rows()).map((x) => x.title)).toEqual(["Design review", "Night", "Special", "Night"]);
+  expect(split.event.uid).not.toBe(s.uid);
+  await t.client.call("calendar.undo", { token: split.undo });
+  expect(await rows()).toEqual(before);
+  const cut = await t.client.call("calendar.delete", { id: s.id, scope: "future", occurrenceKey: original[1]!.occurrenceKey });
+  expect(await rows()).toHaveLength(1);
+  await t.client.call("calendar.undo", { token: cut.undo! });
+  expect((await rows()).map((x) => x.title)).toEqual(before.map((x) => x.title));
+  await expect(t.client.call("calendar.delete", { id: s.id, scope: "future", occurrenceKey: "20270215T080000Z" })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+  expect(await rows()).toHaveLength(4);
+});
