@@ -147,3 +147,10 @@ opened in between, in front of Pro's welcome. The invitation waits for the plan 
 The re-check found four more: a checkout opened in Settings over the setup isn't setup's; setup's isn't forgotten when another is
 opened after it; an invitation still up in another window closes when this one has answered; in Spanish the relay keeps none of
 "that text" (it keeps usage, for billing).
+
+## TypeSafe AI's data terms (read 2026-12-18)
+
+Their [customer agreement](https://typesafe.ai/legal/mca) includes their [data processing addendum](https://typesafe.ai/legal/data-processing)
+by reference (both last updated 2026-12-17). Its section 2.7: no training on customer personal data without the customer's consent.
+So the relay's line names them beside Anthropic and OpenAI. What they keep has no stated period unless
+[zero data retention](https://typesafe.ai/legal/zdr) is on for the account, which is asked for; until it is, no copy may say they keep nothing.

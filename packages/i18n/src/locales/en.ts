@@ -1775,7 +1775,7 @@ const en = {
   "firstRun.pro.data.accounts": "You choose the accounts: keep AI off for your work email, say, in Settings → Accounts.",
   "firstRun.pro.data.send": "The AI never sends an email. It writes drafts, and you send them.",
   "firstRun.pro.data.ownKey": "Have your own Claude or OpenAI key, or a model on your Mac? Add it in Settings → AI, without Pro.",
-  "firstRun.pro.data.relay": "Only the text a feature needs from a conversation is sent. Terno’s relay passes it on and stores none of it, and Anthropic’s and OpenAI’s API terms say they don’t train their models on it.",
+  "firstRun.pro.data.relay": "Only the text a feature needs from a conversation is sent. Terno’s relay passes it on and stores none of it, and the API terms of Anthropic, OpenAI and TypeSafe AI say they don’t train their models on it.",
   "firstRun.pro.data.local": "Everything else stays on your Mac: your mailbox, search and settings.",
   "firstRun.pro.continueFree": "Continue without Pro",
   "firstRun.pro.sampleNote": "Sample mail. With Pro, your inbox works this way as soon as you connect.",

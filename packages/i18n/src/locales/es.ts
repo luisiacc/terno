@@ -1758,7 +1758,7 @@ const es = {
   "firstRun.pro.data.accounts": "Tú eliges las cuentas: deja la IA desactivada para tu correo del trabajo, por ejemplo, en Ajustes → Cuentas.",
   "firstRun.pro.data.send": "La IA nunca envía un correo. Escribe borradores y tú los envías.",
   "firstRun.pro.data.ownKey": "¿Tienes tu propia clave de Claude u OpenAI, o un modelo en tu Mac? Añádela en Ajustes → IA, sin Pro.",
-  "firstRun.pro.data.relay": "Solo se envía el texto que una función necesita de una conversación. El relé de Terno lo pasa sin guardarlo, y las condiciones de la API de Anthropic y OpenAI dicen que no entrenan sus modelos con él.",
+  "firstRun.pro.data.relay": "Solo se envía el texto que una función necesita de una conversación. El relé de Terno lo pasa sin guardarlo, y las condiciones de la API de Anthropic, OpenAI y TypeSafe AI dicen que no entrenan sus modelos con él.",
   "firstRun.pro.data.local": "Todo lo demás se queda en tu Mac: tu buzón, la búsqueda y los ajustes.",
   "firstRun.pro.continueFree": "Seguir sin Pro",
   "firstRun.pro.sampleNote": "Correo de ejemplo. Con Pro, tu bandeja funciona así en cuanto la conectes.",
