@@ -1,4 +1,5 @@
 import { answerSentences, cleanAnswer, type AskTurn } from "@terno/core";
+import { linksIn } from "@terno/richtext/links";
 
 /** A run of an answer: plain text, or a citation with the word it follows and the punctuation after it, which never part. */
 export type AnswerRun = { text: string } | { lead: string; cites: number[]; trail: string };
@@ -103,4 +104,22 @@ export const unlinkedClaims = (turn: Pick<AskTurn, "answer" | "status">): boolea
  */
 export function markedSentences(text: string, marked: boolean): { text: string; unlinked: boolean }[] {
   return answerSentences(text).map((s) => ({ text: s.text, unlinked: marked && s.claim && !s.linked }));
+}
+
+/**
+ * Plan 499: an answer's words with its web links apart: only words that spell one of `links` exactly (the turn's
+ * `checks.links`: those in the mail it read). Any other address, a piece of one, and every email address stay words; with
+ * no `links` (a stopped answer, one from before) there are none.
+ */
+export function linkParts(text: string, links: readonly string[] | undefined): { text: string; href: string | null }[] {
+  const parts: { text: string; href: string | null }[] = [];
+  let at = 0;
+  for (const link of links?.length ? linksIn(text) : []) {
+    if (!links!.includes(link.href)) continue;
+    if (link.start > at) parts.push({ text: text.slice(at, link.start), href: null });
+    parts.push({ text: text.slice(link.start, link.end), href: link.href });
+    at = link.end;
+  }
+  if (at < text.length) parts.push({ text: text.slice(at), href: null });
+  return parts;
 }

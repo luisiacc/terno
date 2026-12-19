@@ -251,6 +251,21 @@ describe("Ask's answer and its sources", () => {
     expect(host.querySelector("[data-testid=pinned-ask-source]")!.textContent).toContain("Your December statement");
   });
 
+  it("a web link found in the mail opens outside; one no source holds, or in an answer never checked, is words (plan 499)", async () => {
+    const opened = vi.spyOn(window, "open").mockReturnValue(null);
+    const text = "Pay at https://lumio.example/pay [1]. Or at https://evil.example/pay [1].";
+    const answer = (links?: readonly string[]) => <AnswerTextView text={text} sources={sources} queries={[]} views={{}} visited={new Set()} links={links} />;
+    const links = () => [...host.querySelectorAll<HTMLAnchorElement>("[data-testid=ask-link]")];
+    await draw(answer(["https://lumio.example/pay"]));
+    expect(links().map((a) => a.textContent)).toEqual(["https://lumio.example/pay"]);
+    links()[0]!.click();
+    expect(opened).toHaveBeenCalledWith("https://lumio.example/pay", "_blank", "noopener,noreferrer");
+    opened.mockRestore();
+    await draw(answer());
+    expect(links()).toEqual([]);
+    expect(host.textContent).toContain("https://lumio.example/pay");
+  });
+
   it("a gone source's citation is its number alone", async () => {
     await draw(<AnswerTextView text="It was €198.10 [1]." sources={sources} queries={[]} views={{ [-71]: { state: "gone" } }} visited={new Set()} />);
     expect(host.querySelector("[data-testid=ask-citation]")).toBeNull();

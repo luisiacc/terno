@@ -32,7 +32,6 @@ One linear pass over what was pasted or written, once; nothing per keystroke. `a
 ## Out of scope
 
 - Bare domains.
-- Ask's answers: plan 141 keeps their URLs as plain text on purpose, so a phishing link quoted from mail isn't one click away.
 - The phone: its composer is plain text, whose links are made on sending.
 
 ## Codex review (plan and code, one round)
@@ -42,3 +41,20 @@ Nothing on slice depths, marks, undo, fill positions, gaps, snippets, kept draft
 1. A URL whose end is in fixed-width text right against it (`https://example.com/<code>path</code>`): the live links (plan 39) carry the link over both, as they do while typing. It goes where the whole text says.
 2. A gap inside a URL that was typed with nothing after it (so never linked), filled by AI: the address stays words until a space is typed after it. With a space after it, it was a link already and follows the fill.
 3. A URL pasted alone loses its formatting: plan 39's paste-a-URL path, unchanged here.
+
+## Ask's answers (second request)
+
+> yes, link them in Ask's answers too
+
+Plan 141 kept URLs in answers as plain text, so a phishing link quoted from mail wasn't one click away. The owner chose links, for addresses that really are in the mail the answer read:
+
+- `quotedLinks` (`packages/backend/src/ask.ts`): when an answer is done, the web links in the mail it read that it may quote go into the turn's `checks.links`, each exactly as the mail has it.
+- `linkParts(text, links)` (`@terno/client/ask-citations`, for the desktop, the pinned answer and the phone) draws words as a link only when they spell one of those exactly, whole and in the same case. So an address the model made up, or one carrying anything the mail's didn't (a code a hostile mail asked it to append), stays words, however it is written. Email addresses stay words.
+- A stopped answer, one still streaming, and answers from before this have no `checks.links`, so no links.
+- A click opens the browser (`openLink`; the phone's `Linking`). A quoted phishing link is as clickable as in the mail itself.
+
+Tests: `quotedLinks` through a real question and a kept turn, `linkParts`, the answer drawn on the desktop and on the phone.
+
+**Codex review of this part.** The first version linked every address the invented-specifics check hadn't refused. Codex found six ways past it (the refusal list is cut at 20, older answers never had `www.` checked, the check matches part of an address and ignores case, and emphasis marks and bold split an address differently when checked and when drawn) and one false refusal. Allowing only exact matches, kept with the answer, closes them all.
+
+A second pass on the exact version found three more, fixed: an email read in part can be cut inside an address, so a link where a passage ends is looked for in the whole email first; bold around an address made the invented-specifics check warn about it; and the link is drawn in `--link`, blue on every palette (Graphite's primary is the text's own ink). Left as it is: an address with bold in the middle of it can link its first part, when that part alone is an address in the mail.

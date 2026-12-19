@@ -311,6 +311,10 @@ export interface AskTurnWrite {
   clearGeneration: number;
 }
 
+/** plan 499: the links a kept answer can have, and the longest */
+const ASK_LINKS_MAX = 20;
+const ASK_LINK_MAX = 2000;
+
 const headerOf = (value: string) => clipped(value, ASK_SOURCE_HEADER_MAX);
 
 export function boundedTurn(w: AskTurnWrite): { title: string; question: string; answer: string | null; sourcesJson: string; queriesJson: string; checksJson: string; accountIdsJson: string } {
@@ -319,6 +323,9 @@ export function boundedTurn(w: AskTurnWrite): { title: string; question: string;
   // a plan too long to keep isn't kept: Ask again plans afresh
   if (queries.length > ASK_QUERIES_JSON_MAX) queries = "[]";
   const checks: AskCheck = { unlinked: w.checks.unlinked, unsupported: w.checks.unsupported.slice(0, 20).map((s) => clipped(s, 200)) };
+  // (plan 499: a long address goes rather than being cut, which would be another one)
+  const links = (w.checks.links ?? []).filter((l) => l.length <= ASK_LINK_MAX).slice(0, ASK_LINKS_MAX);
+  if (links.length) checks.links = links;
   return {
     title: clipped(w.question, ASK_TITLE_MAX),
     question: clipped(w.question, ASK_TITLE_MAX * 5),

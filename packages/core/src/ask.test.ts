@@ -58,6 +58,8 @@ describe("the answer's checks (plan 141 revision 6)", () => {
   it("brackets are looked in, citations aren't numbers; an invented link or address is named", () => {
     expect(askSpecifics("Code [4921]. [m1] [2]", ["nothing"])).toEqual(["4921"]);
     expect(askSpecifics("Go to https://evil.test/a and write to a@evil.test.", ["https://good.test b@good.test"])).toEqual(["https://evil.test/a", "a@evil.test"]);
+    // bold around it isn't part of it (Codex review of plan 499)
+    expect(askSpecifics("Go to **https://good.test/a**.", ["https://good.test/a"])).toEqual([]);
   });
 });
 

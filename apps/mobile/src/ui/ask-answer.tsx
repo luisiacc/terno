@@ -1,9 +1,9 @@
-import { unlinkedClaims } from "@terno/client/ask-citations";
+import { linkParts, unlinkedClaims } from "@terno/client/ask-citations";
 import { sourcesOf, type AskRunning } from "@terno/client/ask-session";
 import { answerWithoutCitations, cleanAnswer, type AskTurn } from "@terno/core";
 import { formatNumber, t } from "@terno/i18n";
 import { memo, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { ActivityIndicator, Platform, Pressable, StyleSheet, Text, View } from "react-native";
+import { ActivityIndicator, Linking, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { lookingSaid, runningTrail } from "../lib/ask";
 import { useCopied } from "../lib/copy";
 import { answerPieces, LIVE_TICK_MS, liveBlocks, liveDone, liveMoving, livePieces, liveStep, liveText, revealsIn, type Live, type Reveal } from "../lib/live-answer";
@@ -31,7 +31,7 @@ export function Answer({ turn, onCite }: { turn: AskTurn; onCite: (n: number) =>
   const copyAnswer = () => copy(answerWithoutCitations(text));
   return (
     <View style={styles.answer}>
-      <Blocks text={text} selectable line={(words) => <Runs text={words} onCite={onCite} count={count} />} />
+      <Blocks text={text} selectable line={(words) => <Runs text={words} onCite={onCite} count={count} links={turn.checks.links} />} />
       <View style={styles.foot}>
         <Text style={[type.footnote, styles.footText, { color: p.snippet }]}>
           {stopped && t("mobile.ask.stoppedLine")}
@@ -85,8 +85,8 @@ function Blocks({ text, selectable, line }: { text: string; selectable?: boolean
   );
 }
 
-/** a paragraph's words, its bold and its citation marks, each opening its source (`answerPieces`) */
-function Runs({ text, onCite, count }: { text: string; onCite: (n: number) => void; count: number }) {
+/** a paragraph's words, its bold, its web links (plan 499: those found in its mail) and its citation marks, each opening its source (`answerPieces`) */
+function Runs({ text, onCite, count, links }: { text: string; onCite: (n: number) => void; count: number; links: readonly string[] | undefined }) {
   const p = usePalette();
   return answerPieces(text, count).map((piece, i) =>
     "cites" in piece ? (
@@ -95,12 +95,20 @@ function Runs({ text, onCite, count }: { text: string; onCite: (n: number) => vo
           {`[${formatNumber(n)}]`}
         </Text>
       ))
-    ) : piece.bold ? (
-      <Text key={i} style={styles.bold}>
-        {piece.text}
-      </Text>
     ) : (
-      piece.text
+      linkParts(piece.text, links).map((part, j) =>
+        part.href ? (
+          <Text key={`${i}:${j}`} accessibilityRole="link" onPress={() => void Linking.openURL(part.href!).catch(() => {})} style={[piece.bold && styles.bold, { color: p.accent }]}>
+            {part.text}
+          </Text>
+        ) : piece.bold ? (
+          <Text key={`${i}:${j}`} style={styles.bold}>
+            {part.text}
+          </Text>
+        ) : (
+          part.text
+        ),
+      )
     ),
   );
 }

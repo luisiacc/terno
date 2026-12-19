@@ -96,6 +96,8 @@ export interface AskCheck {
   unlinked: boolean;
   /** a specific in the answer that no source holds: said, never hidden */
   unsupported: string[];
+  /** plan 499: where the web links that are in the mail it read go, exactly (`AskTurn.answer` draws only these as links); absent: none, or an answer from before */
+  links?: string[];
 }
 
 export interface AskTurn {
@@ -458,7 +460,7 @@ export function askSpecifics(answer: string, sources: readonly string[], citatio
   const withoutDates = stripDates(clean);
   for (const n of numbersIn(withoutDates)) if (!sourceNumbers.has(n)) miss(n);
   const lowered = source.toLowerCase();
-  for (const url of clean.match(/\bhttps?:\/\/[^\s<>"')\]]+/gi) ?? []) if (!lowered.includes(url.replace(/[.,;:!?]+$/, "").toLowerCase())) miss(url.replace(/[.,;:!?]+$/, ""));
+  for (const url of clean.match(/\bhttps?:\/\/[^\s<>"')\]]+/gi) ?? []) if (!lowered.includes(url.replace(/[.,;:!?*]+$/, "").toLowerCase())) miss(url.replace(/[.,;:!?*]+$/, ""));
   for (const mail of clean.match(/[\w.+-]+@[\w-]+(?:\.[\w-]+)+/g) ?? []) if (!lowered.includes(mail.toLowerCase())) miss(mail);
   return out;
 }

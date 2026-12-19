@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Ask's streaming answer, rendered: what Reduce Motion leaves when it's turned off part-way (plan 438) */
 const h = vi.hoisted(() => ({ reduced: false }));
-type P = { children?: ReactNode; style?: unknown };
+type P = { children?: ReactNode; style?: unknown; onPress?: () => void };
+const openURL = vi.hoisted(() => vi.fn(async () => {}));
 const ink = (style: unknown): string | undefined => {
   const all = [style].flat(9) as ({ color?: string } | null | false | undefined)[];
   return all.reduce<string | undefined>((c, s) => (s && s.color ? s.color : c), undefined);
@@ -14,10 +15,11 @@ vi.mock("react-native", async () => {
   const { createElement: el } = await import("react");
   return {
     ActivityIndicator: () => el("i", null),
+    Linking: { openURL },
     Platform: { OS: "ios", select: (o: { ios?: unknown; default?: unknown }) => o.ios ?? o.default },
     Pressable: (p: P) => el("button", null, p.children as ReactNode),
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
-    Text: (p: P) => el("span", { "data-ink": ink(p.style) }, p.children as ReactNode),
+    Text: (p: P) => el("span", { "data-ink": ink(p.style), onClick: p.onPress }, p.children as ReactNode),
     View: (p: P) => el("div", null, p.children as ReactNode),
   };
 });
@@ -28,7 +30,7 @@ vi.mock("./icon", () => ({ Icon: () => null }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
 vi.mock("../lib/copy", () => ({ useCopied: () => ({ said: null, copy: () => {} }) }));
 
-const { Working } = await import("./ask-answer");
+const { Answer, Working } = await import("./ask-answer");
 
 let root: Root;
 let host: HTMLDivElement;
@@ -41,10 +43,12 @@ beforeEach(() => {
   vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
+  document.body.append(host);
   root = createRoot(host);
 });
 afterEach(() => {
   act(() => root.unmount());
+  host.remove();
   vi.useRealTimers();
   h.reduced = false;
 });
@@ -69,5 +73,16 @@ describe("the streaming answer and Reduce Motion (plan 438)", () => {
     expect(faint()).toEqual([]);
     expect(host.textContent).toContain("Your flight leaves on Monday.");
     expect(vi.getTimerCount()).toBe(0);
+  });
+});
+
+describe("a finished answer's web links (plan 499)", () => {
+  it("one found in the mail opens the browser; one no source holds is words", () => {
+    const turn = { id: 1, conversationId: 1, kind: "question", question: "Where?", answer: "Pay at https://lumio.example/pay or https://evil.example/pay", status: "answered", sources: [], queries: [], model: null, provider: null, createdAt: 1, checks: { unlinked: false, unsupported: [], links: ["https://lumio.example/pay"] } } as unknown as Parameters<typeof Answer>[0]["turn"];
+    act(() => root.render(createElement(Answer, { turn, onCite: () => {} })));
+    const links = [...host.querySelectorAll("span")].filter((s) => s.dataset.ink === "#0000ff");
+    expect(links.map((l) => l.textContent)).toEqual(["https://lumio.example/pay"]);
+    act(() => links[0]!.dispatchEvent(new MouseEvent("click", { bubbles: true })));
+    expect(openURL).toHaveBeenCalledWith("https://lumio.example/pay");
   });
 });

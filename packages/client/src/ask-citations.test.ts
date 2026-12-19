@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { answerBlocks, boldParts, citationRuns, markedSentences, unlinkedClaims } from "./ask-citations";
+import { answerBlocks, boldParts, citationRuns, linkParts, markedSentences, unlinkedClaims } from "./ask-citations";
 
 describe("an answer's citations keep to their words (plan 161)", () => {
   it("binds a marker to the word before it and the punctuation after, the model's space gone", () => {
@@ -55,5 +55,30 @@ describe("claims no source backs (plan 162; the phone's, Astra's review of plan 
       { text: "Thanks!", unlinked: false },
     ]);
     expect(markedSentences(answer, false).some((s) => s.unlinked)).toBe(false);
+  });
+});
+
+describe("an answer's web links (plan 499)", () => {
+  const hrefs = (text: string, links?: readonly string[]) => linkParts(text, links).flatMap((p) => p.href ?? []);
+
+  it("links what's in the mail, the words around it as they were; an email address stays words", () => {
+    expect(linkParts("Pay at https://a.test/x, or www.b.test. Ask ana@c.test", ["https://a.test/x", "https://www.b.test"])).toEqual([
+      { text: "Pay at ", href: null },
+      { text: "https://a.test/x", href: "https://a.test/x" },
+      { text: ", or ", href: null },
+      { text: "www.b.test", href: "https://www.b.test" },
+      { text: ". Ask ana@c.test", href: null },
+    ]);
+  });
+
+  it("only exactly that: not more of it, less of it, its other case, or a mark the mail's didn't have (Codex review)", () => {
+    const links = ["https://a.test/pay/April"];
+    for (const other of ["https://a.test/pay", "https://a.test/pay/april", "https://a.test/pay/April*", "https://a.test/pay/April'code", "https://a.test/pay/April/code", "https://evil.test", "www.a.test"]) expect(hrefs(`See ${other} now`, links), other).toEqual([]);
+    expect(hrefs("_https://evil.test/report_", links)).toEqual([]);
+    expect(hrefs("https://a.test/payment or https://a.test/pay/April", links)).toEqual(links);
+  });
+
+  it("an answer with none checked has none: stopped, or from before", () => {
+    expect(linkParts("https://a.test", undefined)).toEqual([{ text: "https://a.test", href: null }]);
   });
 });

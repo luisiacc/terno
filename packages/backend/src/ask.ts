@@ -34,6 +34,7 @@ import { RpcError, type ParsedParamsOf } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { ProviderQuery } from "@terno/mail";
 import { ASK_MAX_CHARS, ASK_MESSAGES_MAX, type AskConversationCopy, type AskSource } from "@terno/store";
+import { linksIn } from "@terno/richtext/links";
 import { toRpcError } from "./ai-service";
 import type { BackendCore as Backend } from "./core";
 import { readSettings } from "./settings";
@@ -159,6 +160,32 @@ const refOf = (m: AskSource): AskSourceRef => ({ messageId: m.messageId, threadI
 
 /** What a turn's words may honestly come from: the text sent, and each message's own header. */
 const authorized = (material: readonly AskMaterial[]): string[] => material.flatMap((m) => [m.text, m.from, m.subject, m.date]);
+
+/** what follows a link at the end of a stretch of an email read in part (`GAP`, or the passage's end), where a cut may have left half of it */
+const AT_CUT = /^[^\s…]*\s*(?:…|$)/;
+
+/**
+ * Plan 499: the web links in the mail an answer read that it may quote, as they stand there (`linksIn`, the composer's and
+ * the reader's own reading). The answer's words are drawn as a link only where they spell one of these exactly, so one
+ * the model made up, or that carries anything the mail's didn't, is words whatever it looks like. One that ends where a
+ * passage was cut is looked for in the `whole` email (Codex review: half an address is another address).
+ */
+async function quotedLinks(answer: string, material: readonly AskMaterial[], whole: (m: AskMaterial) => Promise<string | null>): Promise<string[]> {
+  if (!/https?:|www\./i.test(answer)) return [];
+  const found = new Set<string>();
+  for (const m of material) {
+    let full: Set<string> | null = null;
+    for (const { href, end } of linksIn(m.text)) {
+      if (found.has(href) || !/^https?:/i.test(href) || !answer.includes(href.replace(/^https?:\/\//i, ""))) continue;
+      if (m.part && AT_CUT.test(m.text.slice(end, end + 50))) {
+        full ??= new Set(linksIn((await whole(m)) ?? "").map((l) => l.href));
+        if (!full.has(href)) continue;
+      }
+      found.add(href);
+    }
+  }
+  return [...found];
+}
 
 /** What a reading is: the threads in rank order, the searches that found them, and whether a search stopped at its limit. */
 interface Reading {
@@ -508,6 +535,11 @@ export class AskService {
     const bySource = new Map(material.map((m) => [m.label, [m.text, m.from, m.subject, m.date].join("\n")]));
     // a bracketed number the model wrote past its sources links nothing (Codex review)
     const checks: AskCheck = { unlinked: answered !== "not_found" && (resolved.dropped > 0 || hasUnlinkedSentence(withoutStrayCitations(resolved.text, resolved.cited.length))), unsupported: answered === "not_found" ? [] : [...askSpecifics(resolved.text, [...authorized(material), String(reading.threadIds.length), ...result.calculations.map((c) => c.result)], resolved.cited.length), ...askOperandsMissing(result.calculations.flatMap((c) => c.operands), authorized(material), bySource)] };
+    const links = answered === "not_found" ? [] : await quotedLinks(resolved.text, material, async (m) => {
+      const { messageId, threadId } = passages.messages[labels.get(m.label)!]!;
+      return (await store.threads.get(threadId))?.messages.find((x) => x.id === messageId)?.bodyText ?? null;
+    });
+    if (links.length) checks.links = links;
     // a count's and a sum's messages are its sources, cited in words or not
     const counted = result.calculations.flatMap((c) => c.labels).flatMap((label) => labels.get(label) ?? []);
     const sources = answered === "not_found" ? [] : [...new Set([...resolved.cited, ...counted])].map((i) => refOf(passages.messages[i]!));

@@ -186,7 +186,7 @@ describe("from a question to an answer", () => {
     expect(model.answers).toHaveLength(0);
   });
 
-  it("a citation to m99 goes and the answer says part isn't linked; an invented digit gets its line; a URL stays plain text", async () => {
+  it("a citation to m99 goes and the answer says part isn't linked; an invented digit gets its line, an invented URL too", async () => {
     const { model, put, ask } = await setup();
     await put();
     model.answer = () => ({ text: "Code 4921 [m99]. See https://evil.test/x [m1].\n<status>partial</status>", stop: "end" });
@@ -195,6 +195,32 @@ describe("from a question to an answer", () => {
     expect(r.turn!.answer).toBe("Code 4921. See https://evil.test/x [1].");
     expect(r.turn!.checks.unlinked).toBe(true);
     expect(r.turn!.checks.unsupported).toEqual(["4921", "https://evil.test/x"]);
+  });
+
+  it("keeps with the answer the web links that are in its mail, exactly, and no other (plan 499)", async () => {
+    const { model, put, ask } = await setup();
+    await put({ bodyText: "Your lease renews on 1 March 2027. Sign at https://greenway.test/sign/April?id=7, or www.greenway.test. Write to office@greenway.test. Not asked for: https://greenway.test/terms" });
+    model.answer = () => ({ text: "Sign at https://greenway.test/sign/April?id=7 [m1], or **www.greenway.test** [m1]. Or https://greenway.test/sign/April?id=7&code=4921, or https://greenway.test/sign/april?id=7, or https://evil.test/x, or office@greenway.test [m1].\n<status>answered</status>", stop: "end" });
+    const turn = done(await ask()).turn!;
+    expect(turn.checks.links).toEqual(["https://greenway.test/sign/April?id=7", "https://www.greenway.test"]);
+    // a flood of invented specifics takes none of it away, nor adds any
+    model.answer = () => ({ text: `${Array.from({ length: 30 }, (_, i) => 7000 + i).join(" ")} https://evil.test/x and https://greenway.test/terms [m1].\n<status>partial</status>`, stop: "end" });
+    expect(done(await ask()).turn!.checks.links).toEqual(["https://greenway.test/terms"]);
+  });
+
+  it("half an address, where an email read in part was cut, is no link; a whole one there is (plan 499, Codex review)", async () => {
+    const { model, put, ask } = await setup();
+    const url = "https://shop.test/cart/checkout";
+    // the start of a long email is its first 400 characters: the cut falls inside the address, then just after it
+    for (const [end, quoted, links] of [[22, "https://shop.test/cart", undefined], [url.length, url, [url]]] as const) {
+      const head = "word ".repeat(80).slice(0, 400 - end - 1);
+      await put({ subject: "Lease", bodyText: `${head} ${url} ${"more words here ".repeat(3000)}` });
+      model.answer = (req) => {
+        expect(promptText(req.messages[0]!.content)).toContain(`${quoted}\n`);
+        return { text: `See ${quoted} [m1].\n<status>answered</status>`, stop: "end" };
+      };
+      expect(done(await ask()).turn!.checks.links).toEqual(links);
+    }
   });
 
   it("one thread holding more than it reads says so, or the model would call six the total", async () => {

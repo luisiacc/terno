@@ -238,7 +238,7 @@ function PinnedBody({ pinned, bodyRef }: { pinned: PinnedAnswer; bodyRef: React.
   return (
     <div ref={bodyRef} tabIndex={0} role="region" aria-label={t("ask.pinned.answer")} data-testid="pinned-ask-body" className="min-h-0 flex-1 space-y-2 overflow-y-auto px-3.5 pt-2.5 pb-2 outline-none">
       <SameName turn={turn} />
-      <AnswerText text={turn.answer ?? ""} sources={turn.sources} queries={turn.queries} unlinked={unlinkedClaims(turn)} conversationId={conversationId} open={open} views={views} />
+      <AnswerText text={turn.answer ?? ""} sources={turn.sources} queries={turn.queries} unlinked={unlinkedClaims(turn)} links={turn.checks.links} conversationId={conversationId} open={open} views={views} />
       <Armed sources={turn.sources} />
       <Checks turn={turn} />
       <div className="flex items-center gap-1 text-xs text-muted-foreground">

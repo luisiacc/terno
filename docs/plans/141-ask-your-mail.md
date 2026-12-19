@@ -92,7 +92,7 @@ For each thread, in rank order: the messages holding a term, else the newest. Th
 
 - A citation to an unknown label is dropped. A sentence left with none isn't removed, but the answer is marked: "Parts of this aren't linked to a message."
 - Plan 133 §6.7's invented-specifics check runs against the sources, and a miss becomes a line: "Check: 4921 isn't in these messages." A wrong door code is the failure that matters.
-- The answer is plain text, and **URLs and addresses in it are never made links**, so a phishing link quoted from mail can't be one click away. A source row is the way to the mail.
+- The answer is plain text, and **URLs and addresses in it are never made links**, so a phishing link quoted from mail can't be one click away. A source row is the way to the mail. *(Changed by the owner, 2026-12-18, plan 499: a web address that is exactly in the mail the answer read is a link; any other, and every email address, stays words.)*
 
 **Bound:** at most 2 planning calls and 1 answer per question, plus 1 answer after a click on Search older mail.
 

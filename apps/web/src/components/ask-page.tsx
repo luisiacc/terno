@@ -15,8 +15,9 @@ import { useCommandState } from "cmdk";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type KeyboardEvent, type ReactNode, type RefObject } from "react";
 import { askReady, routeOf } from "~/lib/ai";
 import { closePeek, showSource, usePeek, type Peek } from "~/lib/ask-peek";
+import { openLink } from "~/lib/open-link";
 import { Marked } from "~/components/match-mark";
-import { answerBlocks, boldParts, citationRuns, unlinkedClaims } from "~/lib/ask-citations";
+import { answerBlocks, boldParts, citationRuns, linkParts, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { imeKey } from "~/lib/ime-escape";
 import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
@@ -77,6 +78,8 @@ interface AnswerProps {
   chosen?: number | null;
   /** unlinked claims are marked (never in a stopped answer) */
   unlinked?: boolean;
+  /** plan 499: the web links found in its mail (`checks.links`), the only ones drawn as links */
+  links?: readonly string[];
   /** plan 165: what a citation does (the pinned answer opens the reader); else it shows the message in Ask */
   open?: (source: AskSourceRef, n: number) => void;
   /** where each source is now (a gone one's citation is its number alone) */
@@ -90,7 +93,7 @@ interface AnswerProps {
 }
 
 /** An answer from props alone (`AnswerText` reads where its sources are from Ask); given `visited`, its citations read nothing either. */
-export function AnswerTextView({ text, sources, queries, chosen = null, unlinked = false, open, views, visited, conversationId = null }: AnswerProps) {
+export function AnswerTextView({ text, sources, queries, chosen = null, unlinked = false, links, open, views, visited, conversationId = null }: AnswerProps) {
   // plan 162 (after ai162-r05, Codex review): a citation's preview stays inside Ask's dialog, at either edge (plan 165:
   // or the pinned answer's card)
   const [panel, setPanel] = useState<Element | null>(null);
@@ -106,7 +109,7 @@ export function AnswerTextView({ text, sources, queries, chosen = null, unlinked
   // to compare shades, and grey means secondary everywhere else: six reports; an underline read as a link: five)
   const sentences = (part: string) =>
     answerSentences(part).map((sentence, k) => {
-      const runs = boldParts(sentence.text.trimEnd()).map((b, j) => (b.bold ? <strong key={j} className="font-semibold"><Runs text={b.text} marker={marker} /></strong> : <Runs key={j} text={b.text} marker={marker} />));
+      const runs = boldParts(sentence.text.trimEnd()).map((b, j) => (b.bold ? <strong key={j} className="font-semibold"><Runs text={b.text} marker={marker} links={links} /></strong> : <Runs key={j} text={b.text} marker={marker} links={links} />));
       const space = sentence.text.slice(sentence.text.trimEnd().length);
       return sentence.claim && !sentence.linked && unlinked ? (
         <span key={k}>
@@ -187,16 +190,29 @@ function List({ kind, children }: { kind: "ul" | "ol"; children: ReactNode }) {
 }
 
 /** An answer's words with their citations bound to the word before them (`citationRuns`); `marker` draws a citation. */
-function Runs({ text, marker }: { text: string; marker: (n: number, key: number) => ReactNode }) {
+function Runs({ text, marker, links }: { text: string; marker: (n: number, key: number) => ReactNode; links: readonly string[] | undefined }) {
   return citationRuns(text).map((run, i) =>
     "text" in run ? (
-      <span key={i}>{run.text}</span>
+      <span key={i}><Linked text={run.text} links={links} /></span>
     ) : (
       <span key={i} className="whitespace-nowrap" data-testid="ask-cited">
-        {run.lead}
+        <Linked text={run.lead} links={links} />
         {run.cites.map((n, j) => marker(n, j))}
         {run.trail}
       </span>
+    ),
+  );
+}
+
+/** Plan 499: an answer's words, its web links as the reader draws them (a long one wraps, its citation still bound to its end). */
+function Linked({ text, links }: { text: string; links: readonly string[] | undefined }) {
+  return linkParts(text, links).map(({ text: part, href }, i) =>
+    href ? (
+      <a key={i} href={href} data-testid="ask-link" className="rounded-sm whitespace-normal wrap-anywhere text-link underline-offset-2 outline-none hover:underline focus-visible:ring-2 focus-visible:ring-ring" onKeyDown={stopKeys} onClick={(e) => (e.preventDefault(), openLink(href))}>
+        {part}
+      </a>
+    ) : (
+      part
     ),
   );
 }
@@ -260,7 +276,7 @@ function Turn({ turn, last, repeated }: { turn: AskTurn; last: boolean; repeated
       {/* plan 161, pass 2: a follow-up reads as a question, as the header's does, not as a caption */}
       <h3 className={repeated ? "sr-only" : "text-sm font-medium"} data-testid="ask-question">{turn.question}</h3>
       {turn.answer && <SameName turn={turn} />}
-      {turn.answer ? <AnswerText text={turn.answer} sources={turn.sources} queries={turn.queries} chosen={last ? chosen : null} unlinked={unlinkedClaims(turn)} conversationId={turn.conversationId} /> : null}
+      {turn.answer ? <AnswerText text={turn.answer} sources={turn.sources} queries={turn.queries} chosen={last ? chosen : null} unlinked={unlinkedClaims(turn)} links={turn.checks.links} conversationId={turn.conversationId} /> : null}
       <Armed sources={turn.sources} />
       {turn.status === "stopped" && <p className="text-xs text-muted-foreground" data-testid="ask-stopped">{t("ask.stopped")}</p>}
       <Checks turn={turn} />
