@@ -5628,6 +5628,7 @@ It contains none of your mail, contacts, settings or keys.
   "settings.color.moss": "Moss",
   "settings.color.mint": "Mint",
   "settings.color.periwinkle": "Periwinkle",
+  "calendar.seeAll": "See all",
   "calendar.showAll": "Show all calendars",
   "calendar.list.hidden": "Every calendar is hidden.",
   "calendar.noCalendar": "There’s no calendar to add events to. Turn Calendar off and on again in Settings → Calendar.",
