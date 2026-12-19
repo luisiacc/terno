@@ -320,7 +320,7 @@ export const es: SiteCopy = {
       body: "El correo nuevo, salvo el spam, trae un resumen breve, y una tarea por hacer cuando te pide algo. Cualquier conversación anterior, a un clic.",
       points: [],
     },
-    privacy: "Terno AI se activa de forma predeterminada cuando empieza Pro, y puedes dejar cualquier cuenta fuera en Ajustes → Cuentas. Con Pro, cada función envía a Claude, OpenAI o TypeSafe AI solo los datos del correo que necesita, a través del servidor intermediario de Terno, que no guarda nada. La IA de Terno nunca envía un correo por ti.",
+    privacy: "Terno AI se activa de forma predeterminada cuando empieza Pro, y puedes dejar cualquier cuenta fuera en Ajustes → Cuentas. Con Pro, cada función envía a Claude, OpenAI o TypeSafe AI solo los datos del correo que necesita, a través del servidor intermediario de Terno, que no guarda nada de ese contenido. La IA de Terno nunca envía un correo por ti.",
     seePricing: "Ver precios",
     ownKey: "Pro es IA sin claves que configurar. Sin Pro, puedes configurar tu propia clave de Claude u OpenAI, o un modelo compatible en tu ordenador; un proveedor en la nube cobra por el uso, y los resultados dependen del modelo.",
   },
