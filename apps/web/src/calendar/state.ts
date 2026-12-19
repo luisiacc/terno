@@ -210,6 +210,15 @@ export const listPosition = {
   current: null as HTMLDivElement | null,
 };
 
+export function dismissCalendarQuestion() {
+  const { scopeAsk, editing } = useEditing.getState();
+  if (scopeAsk?.action === "save" && !editing?.drop) {
+    document.querySelector<HTMLButtonElement>("[data-testid=calendar-scope] button")?.focus();
+    return;
+  }
+  cancelScope();
+}
+
 export const calendarCommands = {
   today: () => {
     if (useCalendar.getState().view === "list") {
@@ -233,7 +242,7 @@ export const calendarCommands = {
   },
   close: () => {
     if (outsideSpace(useEditing.getState())) return;
-    if (useEditing.getState().scopeAsk) return cancelScope();
+    if (useEditing.getState().scopeAsk) return dismissCalendarQuestion();
     void leaveEditing();
   },
 };

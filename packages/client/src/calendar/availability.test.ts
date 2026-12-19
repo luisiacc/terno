@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { freeTimes } from "./availability";
+import { freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -27,7 +27,7 @@ function rpc(state: CalendarState, instances: CalendarInstance[]) {
 const hm = (ms: number) => new Intl.DateTimeFormat("en-GB", { timeZone: MADRID, weekday: "short", hour: "2-digit", minute: "2-digit" }).format(ms);
 
 describe("availability while replying (plan 475 §6.3)", () => {
-  it("the free stretches of the shown calendars, in the user's days and hours, from the next half hour, over seven days", async () => {
+  it("the free stretches including hidden calendars, in the user's days and hours, from the next half hour, over seven days", async () => {
     const state: CalendarState = { enabled: true, calendars: [cal(1, 7), cal(2, 7, false), cal(3, 9), cal(4, null)], connections: [], revision: 1 };
     const day = (d: number) => Date.UTC(2027, 2, d);
     const r = rpc(state, [
@@ -38,17 +38,39 @@ describe("availability while replying (plan 475 §6.3)", () => {
       inst(at(5, 13), at(5, 14), { status: "cancelled" }),
     ]);
     const got = await freeTimes(r.rpc, { now: at(1, 15, 7), zone: MADRID, scope: [7] });
-    // only the shown calendars of the space's accounts (and those of none)
-    expect(r.asked[1]!.params.calendarIds).toEqual([1, 4]);
+    // all calendars of the space's accounts (and those of none)
+    expect(r.asked[1]!.params.calendarIds).toEqual([1, 2, 4]);
     expect(got.kind).toBe("free");
     const slots = got.kind === "free" ? got.slots.map((s) => `${hm(s.startMs)}–${hm(s.endMs).slice(4)}`) : [];
     expect(slots).toEqual(["Mon 15:30–18:00", "Tue 09:00–10:00", "Tue 11:00–18:00", "Thu 09:00–18:00", "Fri 09:00–18:00"]);
   });
 
-  it("says why there's nothing: Calendar off, or no calendar shown", async () => {
+  it("says why there's nothing: Calendar off, or no calendar in scope", async () => {
     expect(await freeTimes(rpc({ enabled: false, calendars: [], connections: [], revision: 0 }, []).rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "off" });
     const hidden = rpc({ enabled: true, calendars: [cal(1, 7, false)], connections: [], revision: 1 }, []);
-    expect(await freeTimes(hidden.rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "noCalendars" });
+    expect(await freeTimes(hidden.rpc, { now: at(1, 9), zone: MADRID, scope: [99] })).toEqual({ kind: "noCalendars" });
     expect(hidden.asked).toHaveLength(1);
   });
+
+  it("withholds suggestions when a provider mirror is hidden or disconnected", async () => {
+    for (const visible of [true, false]) {
+      const state: CalendarState = { enabled: true, revision: 1, connections: [], calendars: [{ ...cal(1, 7, visible), source: "graph" }] };
+      if (!visible) state.connections.push({ accountId: 7, provider: "outlook", grant: "granted", checkedAt: at(1, 9), trouble: null });
+      const r = rpc(state, []);
+      expect(await freeTimes(r.rpc, { now: at(1, 9), zone: MADRID })).toEqual({ kind: "incomplete" });
+      expect(r.asked).toHaveLength(1);
+    }
+  });
+});
+
+it("warns about a hidden sibling, ignoring the moved instance, adjacent and declined events", async () => {
+  const calendars = [cal(1, 7, false)];
+  const state = { enabled: true, revision: 1, connections: [], calendars };
+  const draft = { calendarId: 1, title: "Review", allDay: false, start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID }, end: { kind: "zoned", local: "2027-03-02T11:00", zone: MADRID } } as const;
+  const own = inst(at(2, 10), at(2, 11), { recurring: true, occurrenceKey: "one" });
+  const rows = [own, inst(at(2, 9), at(2, 10)), inst(at(2, 11), at(2, 12)), inst(at(2, 10), at(2, 11), { myAnswer: "declined" })];
+  const check = () => overlapsBusy(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one");
+  expect(await check()).toBe(false);
+  rows.push({ ...own, occurrenceKey: "two" });
+  expect(await check()).toBe(true);
 });

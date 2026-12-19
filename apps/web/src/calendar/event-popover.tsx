@@ -3,7 +3,7 @@ import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } fro
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { getApp } from "~/state/app";
-import { cancelScope, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
+import { dismissCalendarQuestion, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
 
 export type EventOrigin = { button: HTMLElement; key: string; rect: DOMRect };
 
@@ -85,7 +85,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
     if (current.scopeAsk) {
-      if (escape) cancelScope();
+      if (escape) dismissCalendarQuestion();
       return;
     }
     if (current.editing?.session !== editing.session) return;

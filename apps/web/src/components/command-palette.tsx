@@ -504,6 +504,7 @@ export function CommandPalette() {
     const nothing = () => {};
     if (freeTimes === null) add({ id: "free.reading", group: "freeTimes", label: t("palette.freeTimes.reading"), icon: <CalendarDays />, disabled: true, testId: "palette-free-reading", run: nothing });
     else if (freeTimes.kind === "failed") add({ id: "free.failed", group: "freeTimes", label: t("palette.freeTimes.failed"), icon: <CalendarDays />, disabled: true, testId: "palette-free-failed", run: nothing });
+    else if (freeTimes.kind === "incomplete") add({ id: "free.incomplete", group: "freeTimes", label: t("palette.freeTimes.incomplete"), icon: <CalendarDays />, disabled: true, testId: "palette-free-incomplete", run: nothing });
     else if (freeTimes.kind === "noCalendars") add({ id: "free.noCalendars", group: "freeTimes", label: t("palette.freeTimes.noCalendars"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
     else if (freeTimes.kind === "free" && !freeTimes.slots.length) add({ id: "free.none", group: "freeTimes", label: t("palette.freeTimes.none"), icon: <CalendarDays />, disabled: true, testId: "palette-free-none", run: nothing });
     else if (freeTimes.kind === "free") {
