@@ -23,3 +23,5 @@ Only mark a disclosure trigger for a non-null account with multiple rows. Use a 
 Review identified a race when sync removes a member before the visibility request runs. Reproduced the request succeeding with only one matching calendar, then required two scoped matches for an account selection before any writes. The regression now passes. The existing single-calendar and See all paths still accept their original targets.
 
 Inspected light and dark captures. Verified both keyboard and pointer opening, focus return, the collapsed group, hidden read-only members, restoration, and the absence of individual calendar actions. The group scenario passed in six designs and the singleton case passed in the default design. Reran both on the default design after the race fix. The 136 targeted unit tests, lint and affected type checks passed.
+
+The full Calendar UI rating on eefa5a821 returned all ten reports. The gate failed with 629 scores below 9. No report identified a problem with the group action.
