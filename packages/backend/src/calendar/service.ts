@@ -5,7 +5,7 @@
 import { calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
 import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
-import { RpcError } from "@terno/core/rpc";
+import { RpcError, type ParamsOf } from "@terno/core/rpc";
 import { parseDate } from "@terno/calendar/wall";
 import { formatSpan } from "@terno/calendar/span";
 import { L, tIn } from "@terno/i18n";
@@ -783,7 +783,7 @@ export class CalendarService {
   }
 
   /** Apply the sidebar selection in one turn and publish a single refreshed range. */
-  async setVisibility(ids: readonly number[], only: number | null): Promise<{ ok: true }> {
+  async setVisibility(ids: readonly number[], only: ParamsOf<"calendar.setVisibility">["only"]): Promise<{ ok: true }> {
     await this.on();
     const refresh = new Set<number>();
     let changed = false;
@@ -791,22 +791,20 @@ export class CalendarService {
       await this.serial(async () => {
         const scope = new Set(ids);
         const rows = (await this.cal.calendars()).filter((c) => scope.has(c.id));
-        // Show the target first so an interrupted write cannot hide every calendar.
-        if (only !== null) {
-          const index = rows.findIndex((c) => c.id === only);
-          if (index < 0) throw gone();
-          [rows[0], rows[index]] = [rows[index]!, rows[0]!];
-        }
+        const selected = (c: CalendarRecord) => only === null || (typeof only === "number" ? c.id === only : c.accountId === only.accountId);
+        if (only !== null && !rows.some(selected)) throw gone();
         const now = this.host.now();
         let writes = 0;
-        for (const c of rows) {
-          const visible = only === null || c.id === only;
-          if (c.visible === visible) continue;
-          if (++writes % 50 === 0) await this.host.yieldTurn();
-          // Visibility is local to this device. Skip the sync tracker's full list read per write.
-          await this.host.store.calendar.updateCalendar(c.id, { visible, now });
-          changed = true;
-          if (visible && c.source !== "local" && c.accountId !== null) refresh.add(c.accountId);
+        // Show every selected calendar before hiding others in case a write fails.
+        for (const visible of [true, false]) {
+          for (const c of rows) {
+            if (c.visible === visible || selected(c) !== visible) continue;
+            if (++writes % 50 === 0) await this.host.yieldTurn();
+            // Visibility is local to this device. Skip the sync tracker's full list read per write.
+            await this.host.store.calendar.updateCalendar(c.id, { visible, now });
+            changed = true;
+            if (visible && c.source !== "local" && c.accountId !== null) refresh.add(c.accountId);
+          }
         }
       });
     } finally {

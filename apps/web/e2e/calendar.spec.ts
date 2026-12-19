@@ -1746,11 +1746,41 @@ test.describe("Google Calendar demo", () => {
       await heading.click();
       await expect(projects).toBeChecked();
     });
+    await scenario("the account menu shows only its calendars, including hidden shared rows", async () => {
+      const menu = page.getByTestId("calendar-row-menu");
+      const only = menu.getByRole("menuitem", { name: "Only see this group" });
+      await heading.click({ button: "right" });
+      await expect(only).toBeVisible();
+      await expect(menu).toHaveAccessibleName("Acme Studio");
+      await expect(menu.getByRole("menuitemradio")).toHaveCount(0);
+      await expect(menu.getByRole("menuitem")).toHaveCount(1);
+      await shot(page, "group-menu");
+      await axeBothModes(page, "[data-testid=calendar-row-menu]");
+      await page.keyboard.press("Escape");
+      await expect(heading).toBeFocused();
+      await team.click();
+      await expect(sharedEvent).toHaveCount(0);
+      await heading.click();
+      await expect(projects).toBeHidden();
+      await heading.press("Shift+F10");
+      await expect(only).toBeVisible();
+      await only.click();
+      await expect(heading).toBeFocused();
+      await expect(sharedEvent).toBeVisible();
+      await expect(projects).toBeHidden();
+      await heading.click();
+      await expect(studio.getByRole("checkbox", { checked: true })).toHaveCount(3);
+      await expect(sidebar.getByRole("checkbox", { checked: true })).toHaveCount(3);
+      await expect(projectEvent).toBeVisible();
+      await expect(seeAll).toBeVisible();
+      await heading.click({ button: "right" });
+      await shot(page, "group-only");
+      await menu.getByText("Show all calendars").click();
+      await expect(seeAll).toHaveCount(0);
+    });
     await scenario("calendar menu isolates hidden rows and recolors a read-only calendar", async () => {
       const menu = page.getByTestId("calendar-row-menu");
       const tint = await sharedEvent.evaluate((el) => getComputedStyle(el).backgroundColor);
-      await heading.click({ button: "right" });
-      await expect(menu).toHaveCount(0);
       await studio.getByText("Team calendar", { exact: true }).click({ button: "right" });
       await expect(menu.getByRole("menuitemradio")).toHaveCount(24);
       await expect(menu.getByRole("menuitemradio", { checked: true })).toHaveCount(1);
@@ -1931,8 +1961,14 @@ test.describe("Google Calendar demo", () => {
     const name = "Design projects for the international product launch and sales conference";
     await server.backend.calendar.updateCalendar(projects.id, { name });
     await server.backend.store.calendar.createCalendar({ syncId: "another-project", accountId: projects.accountId, source: "local", name, now: server.backend.now() });
+    const personal = calendars.find((c) => c.name === "Personal")!;
+    await server.backend.calendar.updateCalendar(personal.id, { name: "Home" });
     await fresh(page);
     await page.keyboard.press("Meta+2");
+    const singleton = page.getByTestId("calendar-account").getByRole("button", { name: /Personal/ });
+    await expect(singleton).not.toHaveAttribute("aria-haspopup", "menu");
+    await singleton.click({ button: "right" });
+    await expect(page.getByTestId("calendar-row-menu")).toHaveCount(0);
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Prototype testing/ }).click();
 
     const picker = page.getByTestId("calendar-calendar");
