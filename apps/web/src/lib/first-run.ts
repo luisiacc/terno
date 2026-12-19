@@ -90,9 +90,11 @@ export const setupShown = (): boolean => {
 
 /**
  * Plan 298: the setup ends by confirming a purchase begun in it. Plan 498: one paid, always; one whose checkout is only
- * open, not after Continue without Pro (paid later all the same, Pro starts by itself, plan 344).
+ * open, not after Continue without Pro (paid later all the same, Pro starts by itself, plan 344). None once Pro has started
+ * from another (a month's checkout left open, the year's paid): its welcome is due instead, as the setup closes.
  */
 export function confirmsPurchase(plan: Pick<PlanState, "purchase">, withoutPro: boolean): boolean {
+  if (plan.purchase?.welcome) return false;
   const claim = plan.purchase?.claim;
   return claim === "paid" || (claim === "pending" && !withoutPro);
 }

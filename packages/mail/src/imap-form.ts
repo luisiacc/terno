@@ -16,34 +16,42 @@ export interface ImapForm {
   /** the server fields the person edited: the address no longer refills those, and refills the rest (Codex code review 1:
    * a port edited for one domain never keeps the old hosts when the address moves to another) */
   edited: readonly ServerField[];
+  /** the domain the address had when they were edited: whose they are, while the address is typed again (null: none edited) */
+  editedFor: string | null;
   /** the servers are open for checking (a guess opens them; a known provider's open on request) */
   open: boolean;
 }
 
 export const EMPTY_SERVERS: MailServers = { imap: { host: "", port: 993 }, smtp: { host: "", port: 465 } };
 
-export const EMPTY_IMAP_FORM: ImapForm = { email: "", name: "", password: "", servers: EMPTY_SERVERS, user: "", edited: [], open: false };
+export const EMPTY_IMAP_FORM: ImapForm = { email: "", name: "", password: "", servers: EMPTY_SERVERS, user: "", edited: [], editedFor: null, open: false };
 
 export function withEmail(form: ImapForm, email: string): ImapForm {
   const guess = serversFor(email);
   const fill = guess?.servers ?? EMPTY_SERVERS;
-  // another address, at a provider whose servers are known: the hosts typed for the last one aren't its, and would be handed
-  // its password (plan 498, Codex's code review 1). A correction to a domain nobody knows keeps them
-  const moved = guess?.known === true && guess.domain !== domainOf(form.email);
-  const still = moved ? form.edited.filter((field) => field !== "imapHost" && field !== "smtpHost") : form.edited;
+  // moved to another provider the app knows (Microsoft's domains too, though their servers are a guess): the hosts, the user
+  // name and the password given for the last one aren't its, and would hand one's password to the other (plan 498, Codex's
+  // code reviews 1 and 2). A correction to a domain nobody knows keeps them, as does typing the same domain again
+  const recognized = guess !== null && (guess.known || guess.signIn !== null);
+  const moved = recognized && guess.domain !== form.editedFor && form.edited.some((field) => OF_ONE_PROVIDER.includes(field));
+  const still = moved ? form.edited.filter((field) => !OF_ONE_PROVIDER.includes(field)) : form.edited;
   const kept = (field: ServerField) => still.includes(field);
   const { imap, smtp } = form.servers;
   const servers: MailServers = {
     imap: { host: kept("imapHost") ? imap.host : fill.imap.host, port: kept("imapPort") ? imap.port : fill.imap.port },
     smtp: { host: kept("smtpHost") ? smtp.host : fill.smtp.host, port: kept("smtpPort") ? smtp.port : fill.smtp.port },
   };
-  return { ...form, email, servers, edited: still, open: form.open && guess !== null };
+  const signIn = moved ? { user: "", password: "" } : {};
+  return { ...form, ...signIn, email, servers, edited: still, open: form.open && guess !== null };
 }
 
 /** the person changed a server field (or the sign-in name) */
 export const edited = (form: ImapForm): boolean => form.edited.length > 0;
 
 export type ServerField = "imapHost" | "imapPort" | "smtpHost" | "smtpPort" | "user";
+
+/** what's one provider's alone (a port isn't: it's the same number anywhere) */
+const OF_ONE_PROVIDER: readonly ServerField[] = ["imapHost", "smtpHost", "user"];
 
 export function withServer(form: ImapForm, field: ServerField, text: string): ImapForm {
   const port = (t: string) => Number(t.replace(/\D/g, "").slice(0, 5)) || 0;
@@ -55,7 +63,8 @@ export function withServer(form: ImapForm, field: ServerField, text: string): Im
           : field === "smtpPort" ? { imap, smtp: { ...smtp, port: port(text) } }
             : form.servers;
   const marked = form.edited.includes(field) ? form.edited : [...form.edited, field];
-  return field === "user" ? { ...form, user: text, edited: marked } : { ...form, servers, edited: marked };
+  const editedFor = domainOf(form.email) ?? form.editedFor;
+  return field === "user" ? { ...form, user: text, edited: marked, editedFor } : { ...form, servers, edited: marked, editedFor };
 }
 
 /** what the form says under the address: a way in that suits it better, the app password it needs, or nothing */

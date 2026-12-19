@@ -66,6 +66,8 @@ describe("plan 498: whether the setup ends by confirming a purchase", () => {
     expect([confirmsPurchase(plan("paid"), false), confirmsPurchase(plan("paid"), true)]).toEqual([true, true]);
     expect([confirmsPurchase(plan("pending"), false), confirmsPurchase(plan("pending"), true)]).toEqual([true, false]);
     expect([confirmsPurchase(plan("none"), false), confirmsPurchase(plan(), false)]).toEqual([false, false]);
+    // Codex's second review: the month's checkout left open, the year's paid and Pro started: its welcome, not Start Pro
+    expect(confirmsPurchase({ purchase: { claim: "pending", welcome: 1 } } as never, false)).toBe(false);
   });
 
   it("the answer is kept beside the step, reaches the other windows, and goes with the setup", () => {

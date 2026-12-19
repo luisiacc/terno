@@ -100,3 +100,14 @@ The redesign. A browser sign-in abandoned mid-way holds the setup until the back
 4. **A refusal under a form taller than its window** is scrolled into view, also on the way back from Settings.
 5. **Accounts kept out of the all-accounts Inbox** count in the views that list them (Archive, Trash, Starred …), not in the
    Inbox and Sent (`lib/first-mail`).
+
+## Revisions after Codex's second code review
+
+1. **Outlook's domains** are recognized too when an address moves to them: their servers are a guess in our list, so the
+   first rule missed them and the typed hosts stayed.
+2. **The user name and the password** given with hand-typed servers go with them when the address moves to another provider.
+   An address corrected with no server typed keeps its password.
+3. **The same address cleared and typed again** keeps its servers: the form remembers the domain they were typed for, not
+   the one a letter ago.
+4. **Two checkouts, one paid before the account connects:** the one left open no longer asks to Start Pro when it already
+   started; the setup closes on its welcome.

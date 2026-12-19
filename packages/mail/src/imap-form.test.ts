@@ -46,6 +46,23 @@ describe("plan 387: the IMAP form as data", () => {
     expect(form.servers.imap.host).toBe("p01-imap.mail.me.com");
   });
 
+  it("plan 498, Codex's second review: nor to Outlook's; and the user name and password given with them don't go to the new provider", () => {
+    const work = withServer(withServer({ ...withEmail(EMPTY_IMAP_FORM, "ana@acme.example"), password: "work" }, "imapHost", "mail.acme.example"), "user", "acme-ana");
+    const outlook = withEmail(work, "ana@outlook.com");
+    expect([outlook.servers.imap.host, outlook.user, outlook.password]).toEqual(["imap.outlook.com", "", ""]);
+    const icloud = withEmail(work, "ana@icloud.com");
+    expect([icloud.servers.imap.host, icloud.user, icloud.password, serversShown(icloud)]).toEqual(["imap.mail.me.com", "", "", false]);
+    // nothing typed by hand: an address corrected keeps its password
+    expect(withEmail({ ...withEmail(EMPTY_IMAP_FORM, "ana@icloud.co"), password: "abcd" }, "ana@icloud.com").password).toBe("abcd");
+  });
+
+  it("plan 498, Codex's second review: the address cleared and typed again, letter by letter, keeps the servers typed for its domain", () => {
+    let form = withServer({ ...withEmail(EMPTY_IMAP_FORM, "ana@icloud.com"), password: "abcd" }, "imapHost", "p01-imap.mail.me.com");
+    const typed = "anna@icloud.com";
+    for (let n = 0; n <= typed.length; n++) form = withEmail(form, typed.slice(0, n));
+    expect([form.servers.imap.host, form.password, serversShown(form)]).toEqual(["p01-imap.mail.me.com", "abcd", true]);
+  });
+
   it("Gmail and Outlook.com are pointed to their sign-ins; Proton to its Bridge", () => {
     expect(adviceFor(serversFor("a@gmail.com"), BOTH)).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
     expect(adviceFor(serversFor("a@outlook.com"), BOTH)).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });
