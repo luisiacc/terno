@@ -88,3 +88,15 @@ The redesign. A browser sign-in abandoned mid-way holds the setup until the back
     in English and 890 px in Spanish; names alone fit 720 px once the dialog takes 96 % of a short window. At the smallest
     window (600 px) the note on Free is still a scroll away. A second plan for sale would need this measured again.
 11. People's note is tested against the labels its rows show.
+
+## Revisions after Codex's code review
+
+1. **Servers typed for one address followed to another provider**, which would hand them its password. An address moved to a
+   provider whose servers are known brings its own hosts; a correction to a domain nobody knows keeps what was typed. The
+   phone's form has the same rule now.
+2. **A setup ended in another window** isn't brought back by a connection that finishes after it.
+3. **Paid before the account connects:** Pro can have started by the time the form hears back. The setup then simply closes
+   on Pro's welcome, with no Start Pro step saying the same thing first.
+4. **A refusal under a form taller than its window** is scrolled into view, also on the way back from Settings.
+5. **Accounts kept out of the all-accounts Inbox** count in the views that list them (Archive, Trash, Starred …), not in the
+   Inbox and Sent (`lib/first-mail`).

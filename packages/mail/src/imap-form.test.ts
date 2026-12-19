@@ -36,6 +36,16 @@ describe("plan 387: the IMAP form as data", () => {
     expect(addRequest({ ...form, password: "x" }).smtp).toMatchObject({ host: "smtp.mail.me.com", port: 2525 });
   });
 
+  it("plan 498: hosts typed for one address never follow to a known provider's, whose password they'd be handed; its own user name keeps them", () => {
+    let form = withServer(withServer(withEmail(EMPTY_IMAP_FORM, "ana@acme.example"), "imapHost", "mail.acme.example"), "smtpHost", "out.acme.example");
+    form = withEmail(form, "ana@icloud.com");
+    expect([form.servers.imap.host, form.servers.smtp.host]).toEqual(["imap.mail.me.com", "smtp.mail.me.com"]);
+    expect(serversShown(form)).toBe(false);
+    // typed for this provider: correcting the name before the @ keeps it
+    form = withEmail(withServer(form, "imapHost", "p01-imap.mail.me.com"), "anna@icloud.com");
+    expect(form.servers.imap.host).toBe("p01-imap.mail.me.com");
+  });
+
   it("Gmail and Outlook.com are pointed to their sign-ins; Proton to its Bridge", () => {
     expect(adviceFor(serversFor("a@gmail.com"), BOTH)).toEqual({ kind: "signIn", method: "google", domain: "gmail.com" });
     expect(adviceFor(serversFor("a@outlook.com"), BOTH)).toEqual({ kind: "signIn", method: "microsoft", domain: "outlook.com" });

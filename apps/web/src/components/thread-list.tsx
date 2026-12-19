@@ -26,8 +26,7 @@ import { useActionPreview } from "~/state/action-preview";
 import { getApp, inboxShape, navigate, setApp, useApp, ownList, type AppState } from "~/state/app";
 import { activeSpace, searchEveryAccount, windowCounts } from "~/lib/spaces";
 import { openSettings } from "~/lib/settings-place";
-import { firstMail } from "@terno/client/account-status";
-import { peopleAllAccounts } from "~/state/space-scope";
+import { mailAwaited } from "~/lib/first-mail";
 import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
@@ -707,7 +706,7 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
   );
   const counted = useWaitingCount();
   const waiting = greeting && counted ? counted : 0;
-  const pending = useFirstMail();
+  const pending = useApp(mailAwaited);
   const putAway = useApp((s) => s.putAway && !s.query.trim());
   // plan 282 (the UI rating): how far back Put away looks, said where it shows rather than only in its help
   if (putAway) return <p data-testid="list-subtitle" className="type-list-subtitle text-muted-foreground">{t("putAway.subtitle")}</p>;
@@ -1117,17 +1116,6 @@ function leaveEmptyList() {
   );
 }
 
-/**
- * Plan 498: why the mailbox in view may be empty without being read to the end: no account yet, or its mail not here yet
- * (`firstMail`, over the account in view, the space's, or the all-accounts Inbox's).
- */
-function useFirstMail(): "noAccount" | "arriving" | "stuck" | null {
-  return useApp((s) => {
-    if (s.accounts.length === 0) return "noAccount";
-    return firstMail(s.accountId === null ? peopleAllAccounts(s) : s.accounts.filter((a) => a.id === s.accountId));
-  });
-}
-
 const FIRST_MAIL = {
   noAccount: ["list.empty.noAccountTitle", "list.empty.noAccountBody"],
   arriving: ["list.empty.arrivingTitle", "list.empty.arrivingBody"],
@@ -1147,7 +1135,7 @@ function ListEmptyState() {
   const ruleOnly = useActionPreview((s) => s.preview !== null && savesRuleOnly(s.preview));
   const coverage = useCoverageNote();
   const ask = useAskRow(query);
-  const pending = useFirstMail();
+  const pending = useApp(mailAwaited);
   const accountId = useApp((s) => s.accountId);
   if (previewing && ruleOnly)
     return <EmptyState title={t("action.rule.emptyTitle")} hint={t("action.rule.emptyBody")} />;

@@ -664,6 +664,18 @@ test.describe("first-run setup: Pro's offer", () => {
     await expect(page.getByTestId("setup-confirm")).toHaveCount(0);
   });
 
+  test("plan 498: paid before the account connects: either way it ends on Pro, said once the setup closes", async ({ app: page, server }) => {
+    await toPro(page);
+    await page.getByTestId("first-run-get-pro").click();
+    await addAccount(page);
+    server.cloud!.pay();
+    await page.getByTestId("imap-submit").click();
+    await expect(page.getByTestId("setup-confirm").or(page.getByTestId("pro-welcome"))).toBeVisible();
+    if (await page.getByTestId("setup-confirm").isVisible()) await page.getByTestId("first-run-finish").click();
+    await expect(page.getByTestId("pro-welcome")).toContainText("You’re on Terno Pro");
+    await expect(step(page)).toHaveCount(0);
+  });
+
   test("plan 498: Settings opened while the account connects: the form is still connecting, and a refusal is still said", async ({ app: page, server }) => {
     await toPro(page);
     await page.getByTestId("first-run-free").click();
@@ -677,6 +689,8 @@ test.describe("first-run setup: Pro's offer", () => {
       await page.keyboard.press("ControlOrMeta+Comma");
       await expect(page.getByTestId("settings-dialog")).toBeVisible();
     };
+    // the smallest window: the form is taller than it
+    await page.setViewportSize({ width: 980, height: 600 });
     await page.getByTestId("imap-submit").click();
     await expect.poll(() => asked).toBe(1);
     await detour();
@@ -689,6 +703,7 @@ test.describe("first-run setup: Pro's offer", () => {
     refuse(new Error("The server said no."));
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("add-account-error")).toContainText("The server said no.");
+    await expect(page.getByTestId("add-account-error")).toBeInViewport({ ratio: 1 });
     await expect(submit).not.toHaveAttribute("aria-busy", "true");
     await expect(page.getByTestId("first-run-skip")).toBeEnabled();
     expect(asked).toBe(1);

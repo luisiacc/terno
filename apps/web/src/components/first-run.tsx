@@ -172,9 +172,11 @@ export function FirstRun() {
   const leave = step === "pro" ? withoutIt : done;
   /**
    * the account connected: a purchase begun here is confirmed next, else the setup is done (read as the answer comes: the
-   * window that asked may have gone since)
+   * window that asked may have gone since). One already started for it has Pro's welcome instead, as the setup closes; one
+   * ended in another window meanwhile stays ended
    */
   const accountDone = () => {
+    if (useSetup.getState().place === "done") return;
     if (!confirmsPurchase(getApp().plan, useSetup.getState().withoutPro)) return done();
     moved.current = true;
     setForward(true);

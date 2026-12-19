@@ -1,4 +1,4 @@
-import { imapImplicitTls, serversFor, smtpImplicitTls, type MailServers, type ServerGuess } from "./mail-servers";
+import { domainOf, imapImplicitTls, serversFor, smtpImplicitTls, type MailServers, type ServerGuess } from "./mail-servers";
 
 /**
  * Plans 387, 498: the IMAP form as data (the phone's `ui/imap-account-form` and the desktop's Add account draw it). Typing
@@ -27,13 +27,17 @@ export const EMPTY_IMAP_FORM: ImapForm = { email: "", name: "", password: "", se
 export function withEmail(form: ImapForm, email: string): ImapForm {
   const guess = serversFor(email);
   const fill = guess?.servers ?? EMPTY_SERVERS;
-  const kept = (field: ServerField) => form.edited.includes(field);
+  // another address, at a provider whose servers are known: the hosts typed for the last one aren't its, and would be handed
+  // its password (plan 498, Codex's code review 1). A correction to a domain nobody knows keeps them
+  const moved = guess?.known === true && guess.domain !== domainOf(form.email);
+  const still = moved ? form.edited.filter((field) => field !== "imapHost" && field !== "smtpHost") : form.edited;
+  const kept = (field: ServerField) => still.includes(field);
   const { imap, smtp } = form.servers;
   const servers: MailServers = {
     imap: { host: kept("imapHost") ? imap.host : fill.imap.host, port: kept("imapPort") ? imap.port : fill.imap.port },
     smtp: { host: kept("smtpHost") ? smtp.host : fill.smtp.host, port: kept("smtpPort") ? smtp.port : fill.smtp.port },
   };
-  return { ...form, email, servers, open: form.open && guess !== null };
+  return { ...form, email, servers, edited: still, open: form.open && guess !== null };
 }
 
 /** the person changed a server field (or the sign-in name) */

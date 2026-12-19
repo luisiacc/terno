@@ -43,6 +43,9 @@ function browserButton(method: BrowserMethod) {
   }
 }
 
+/** a failure under a form taller than its window is brought into view as it comes, or comes back (plan 498) */
+const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "nearest" });
+
 /** What the add-account form holds: kept by its host, so the first-run setup keeps it across Back (memory only, never stored). */
 export interface AccountDraft {
   /** null: not chosen yet, the default sync window (read when the host has it) */
@@ -167,7 +170,7 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
     run({ ...NO_ATTEMPT, busy: "password" }, async () => t("account.connectedSyncing", { email: (await client.call("accounts.addImap", { ...addRequest(form), syncWindowDays })).email }));
 
   const failure = error && (
-    <div role="alert" className="text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="add-account-error">
+    <div ref={intoView} role="alert" className="text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="add-account-error">
       <p className="text-destructive-ink">{error.text.message}</p>
       {error.text.detail && <p className="text-muted-foreground">{error.text.detail}</p>}
     </div>
