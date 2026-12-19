@@ -30,6 +30,7 @@ import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefOb
 import { RecipientInput } from "~/components/recipient-input";
 import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
+import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
 import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { AttendeeMail, DocumentLinks } from "./event-actions";
@@ -105,6 +106,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const badLink = !!draft.meetingUrl?.trim() && !manual;
   const tooLong = (calendarDescription(draft)?.length ?? 0) > CALENDAR_NOTES_MAX;
   const when = eventWhen(draft);
+  const suggestion = !event && !draft.sourceMessageId && !draft.location && !draft.repeat && draft.title.length < 300
+    ? quickEntry(draft.title, Date.now(), deviceZone()) : null;
+  const suggested = suggestion && eventWhen(suggestion);
   const active = badLink ? "meeting" : section;
   const change = (next: EventSection | null) => {
     if (incomplete || invalid || guestError || badLink || scopeAsk) return;
@@ -234,7 +238,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
             data-testid="calendar-title" value={draft.title}
             onChange={(e) => set({ title: e.target.value }, false)}
-            readOnly={!writable} onBlur={finish}
+            readOnly={!writable} onBlur={(e) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-quick-entry]"))) finish(); }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -258,6 +262,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-0 transition-opacity group-hover:opacity-100 group-focus-reveal:opacity-100" />
             </Button>
           </h2>}
+          {suggestion && suggested && <Button size="sm" variant="outline" data-quick-entry="" className="h-auto justify-start whitespace-normal py-2 text-start"
+            onMouseDown={(e) => e.preventDefault()} onClick={() => set(suggestion)}>
+            <CalendarDays />{t("calendar.suggestWhen")} · {suggested.date} · {suggested.time}{suggestion.location && " · " + suggestion.location}
+          </Button>}
           {group("when", <Clock aria-hidden className={glyph} />, <>
             {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>
             {when.scheduled && <span className="block text-xs text-muted-foreground">{when.scheduled}</span>}

@@ -2,6 +2,7 @@
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
 // stretch shown (Day, Week, Month or List) under its toolbar, with the selected event floating above it.
 
+import { CalendarSets } from "./sets";
 import { SidebarAsk, SidebarFooter } from "~/components/sidebar-footer";
 import { toggleCalendarAsk } from "~/lib/palette-open";
 import { SnackDock } from "~/components/snack-dock";
@@ -114,6 +115,7 @@ function CalendarPicker() {
             onClick={() => setCalendarVisibility(calendars, null)}>
             {t("calendar.seeAll")}
           </Button>
+          {calendars.length > 1 && <CalendarSets calendars={calendars} />}
           {parent && <IconButton data-testid="calendar-add" label={t("calendar.manage.add")} surface="sidebar" size="icon-xs" className="-me-1 -my-1"
             onClick={() => setRequest({ action: "add", calendar: parent })}><Plus /></IconButton>}
         </div>

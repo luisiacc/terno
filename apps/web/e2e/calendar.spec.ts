@@ -2373,3 +2373,30 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await slots.first().click();
   await expect(title).toHaveValue("");
 });
+
+test("quick entry, comparison clock, saved sets and search across dates", async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { calendarEnabled: true }, { clientId: "setup", origin: "dev" });
+  await fresh(page);
+  await page.getByRole("button", { name: "Calendar", exact: true }).click();
+  await page.getByRole("button", { name: "Compare time zones" }).click();
+  const zone = page.getByRole("combobox", { name: "Compare time zones" });
+  await zone.fill("London");
+  await page.getByRole("option", { name: "Europe/London" }).click();
+  await expect(page.getByRole("button", { name: "Compare time zones" })).toContainText("London");
+  await page.getByRole("button", { name: "Calendar sets" }).click();
+  await page.getByPlaceholder("Set name").fill("All work");
+  await page.getByRole("button", { name: "Save", exact: true }).click();
+  await page.getByRole("button", { name: "All work", exact: true }).click();
+  await page.getByTestId("calendar-new").click();
+  await page.getByTestId("calendar-title").fill("Storyboard tomorrow 2pm-3pm at Blue Bottle");
+  await page.locator("[data-quick-entry]").click();
+  await expect(page.getByTestId("calendar-section-place")).toContainText("Blue Bottle");
+  await page.getByTestId("calendar-inspector-close").click();
+  await page.getByRole("button", { name: "Ask your calendar" }).click();
+  await page.getByTestId("palette-input").fill("Storyboard Blue Bottle");
+  await page.getByTestId("calendar-history").click();
+  await page.getByTestId("history-hit").click();
+  await expect(page.getByTestId("calendar-inspector")).toContainText("Storyboard");
+  await shot(page, "history-day");
+  await axeBothModes(page, "[data-testid=calendar-main]");
+});

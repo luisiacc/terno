@@ -101,7 +101,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           if (row.kind === "day")
             return (
               <li key={v.key} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
-                <h3 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
+                <h2 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
                       <span className="font-medium">{t("calendar.dayList")}</span>
@@ -115,7 +115,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                   ) : (
                     <span className="font-medium">{dayLong(row.day)}</span>
                   )}
-                </h3>
+                </h2>
               </li>
             );
           const i = row.instance;

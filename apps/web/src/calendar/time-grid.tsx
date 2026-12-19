@@ -9,6 +9,7 @@ import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { calendarPaint, calendarTint } from "./calendar-colors";
 import { cn } from "@terno/ui/lib/utils";
+import { useComparison, ComparisonZone } from "./comparison-zone";
 import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HOUR_PX, placeBlocks, type Placed } from "./placement";
@@ -20,7 +21,7 @@ import { openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, use
 // A whole line and the gap to its neighbour must fit within the collision bounds.
 const minMinutes = (16 / HOUR_PX) * 60;
 const BAND_ROW_PX = 22;
-const GUTTER = "w-14";
+
 /** a press that moves less than this is a click */
 const CLICK_SLOP = 4;
 const HOLD_MS = 2000;
@@ -69,6 +70,8 @@ function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | n
 
 export function TimeGrid({ days, instances, calendars, accounts }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
   const now = useNow();
+  const comparison = useComparison(days);
+  const gutter = comparison.labels ? (comparison.labels.some((v) => v.includes("/")) ? "w-36" : "w-28") : "w-14";
   const fresh = useFreshBlock(calendars);
   const selected = useCalendar((s) => s.selected);
   const scroller = useRef<HTMLDivElement>(null);
@@ -200,7 +203,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     <div className="flex min-h-0 flex-1 flex-col" data-testid="calendar-time-grid">
       {/* the days' heads, and the all-day band under them */}
       <div className="flex shrink-0 border-b border-hairline">
-        <div className={cn(GUTTER, "shrink-0 pt-10 text-center text-2xs leading-5 text-muted-foreground")}>
+        <div className={cn(gutter, "shrink-0 text-center text-2xs leading-5 text-muted-foreground")}>
+          <div className="flex h-10 items-center justify-center"><ComparisonZone {...comparison} /></div>
           {bandRows > 0 && t("calendar.allDay")}
         </div>
         <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
@@ -239,9 +243,10 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
       {/* the hours */}
       <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto" data-testid="calendar-hours">
         <div className="flex" style={{ height: 24 * HOUR_PX }}>
-          <div className={cn(GUTTER, "relative shrink-0")} aria-hidden>
+          <div className={cn(gutter, "relative shrink-0")} aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (
               <span key={h} className="absolute right-2 -translate-y-1/2 text-2xs text-muted-foreground tabular-nums" style={{ top: (h + 1) * HOUR_PX }}>
+                {comparison.labels && <span className="mr-3 inline-block">{comparison.labels[h]}</span>}
                 {hourText(h + 1)}
               </span>
             ))}
