@@ -264,13 +264,6 @@ const SHOTS: Shot[] = [
         addSkill: async () => null,
         onChanged: () => () => {},
       })`);
-      // the copy block names the profile, as the installed app's does (its main says which)
-      await p.evaluate(`window.ternoDesktop = { agentInfo: async () => ({
-        mcpCommand: "/Applications/Terno.app/Contents/Resources/bin/terno-mcp",
-        profile: "/Users/sam/Library/Application Support/Terno",
-        socketPath: "",
-        skillPath: null,
-      }) }`);
       await settingsTab(p, "agents");
       for (const id of ["claude-code", "codex", "claude-desktop"]) await p.getByTestId(`agent-app-${id}`).waitFor();
       await p.waitForTimeout(300);
@@ -285,16 +278,6 @@ const SHOTS: Shot[] = [
         const last = (await rows[2]!.boundingBox())!;
         const y = Math.ceil(tab.y - 8);
         return { x: Math.ceil(card.x), y, width: Math.floor(card.width), height: Math.floor(last.y + last.height - y) };
-      },
-      // the JSON any other MCP app takes (the Raycast guide): its own row, inside the card's sides
-      "agents-other": async (p) => {
-        const block = p.getByTestId("mcp-other");
-        await p.getByTestId("agent-apps-by-hand").scrollIntoViewIfNeeded();
-        const card = await p.getByTestId("agent-app-codex").evaluate((el) => el.parentElement!.getBoundingClientRect().toJSON() as Box);
-        const last = (await p.getByTestId("agent-app-claude-desktop").boundingBox())!;
-        const json = (await block.boundingBox())!;
-        const y = Math.ceil(last.y + last.height + 1);
-        return { x: Math.ceil(card.x), y, width: Math.floor(card.width), height: Math.floor(json.y + json.height + 11 - y) };
       },
     },
   },

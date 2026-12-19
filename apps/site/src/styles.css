@@ -430,6 +430,8 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
   margin: 0;
 }
 .blog-spec-rows code {
+  min-width: 0;
+  overflow-wrap: anywhere; /* a path longer than a phone breaks, never clips */
   font: 500 13.5px/1.4 var(--font-mono);
   color: var(--plain-fg);
 }

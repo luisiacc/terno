@@ -13,7 +13,7 @@ export function Rich({ text }: { text: string }) {
     if (m.index > last) out.push(text.slice(last, m.index));
     const key = m.index;
     if (m[1] !== undefined) out.push(<strong key={key} className="font-semibold text-(--plain-fg)">{m[1]}</strong>);
-    else if (m[2] !== undefined) out.push(<code key={key} className="rounded-md bg-(--plain-well) px-1.5 py-0.5 font-mono text-[0.9em] text-(--plain-fg)">{m[2]}</code>);
+    else if (m[2] !== undefined) out.push(<code key={key} className="rounded-md bg-(--plain-well) px-1.5 wrap-anywhere py-0.5 font-mono text-[0.9em] text-(--plain-fg)">{m[2]}</code>);
     else
       out.push(
         <a key={key} href={m[4]} className="text-(--plain-fg) underline decoration-current underline-offset-4">

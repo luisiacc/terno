@@ -233,7 +233,7 @@ export const POSTS_PART_2: readonly BlogPost[] = [
   {
     slug: "connect-raycast-agents-to-email-mcp",
     title: "How to Search and Read All Your Email From Raycast Agents",
-    description: "Connect Raycast Agents to every email account you have in Terno. Copy one block of settings, paste it into Raycast, and ask about your mail.",
+    description: "Connect Raycast Agents to every email account you have in Terno. Install Terno, paste a name and a command into Raycast, and ask about your mail.",
     cluster: "agents",
     publishedAt: "2026-12-18",
     updatedAt: "2026-12-18",
@@ -241,15 +241,15 @@ export const POSTS_PART_2: readonly BlogPost[] = [
     hero: {
       type: "spec",
       title: "Terno in Raycast Agents",
-      subtitle: "The finished connector, filled in by one paste",
+      subtitle: "What goes in each field of a new connector",
       rows: [
-        { label: "Name", value: "terno", note: "What you type after @ to pick it" },
-        { label: "Transport", value: "Standard Input/Output", note: "It runs on your Mac, with no web address" },
-        { label: "Command", value: "terno-mcp", note: "The small helper inside Terno" },
-        { label: "Sign-in", value: "None", note: "No password, key, or token to paste" },
+        { label: "Name", value: "Terno", note: "What you type after @" },
+        { label: "Transport", value: "Standard Input/Output", note: "Choose it from the menu" },
+        { label: "Command", value: "/Applications/Terno.app/Contents/Resources/bin/terno-mcp", note: "Paste it as it is" },
+        { label: "Arguments and Environment", value: "Empty", note: "No key or password needed" },
       ],
     },
-    tldr: "In Terno, open `Settings → Agents` and copy the block under **Other apps**. In Raycast Agents, open `Settings → MCP Connectors → Add Connector`, click **+**, paste anywhere in the form, and click **Add Connector**. Raycast can now search and read every account you have in Terno. **Read only** is the default, so nothing in your mailbox changes unless you allow more.",
+    tldr: "Install Terno and add your email accounts. In Raycast Agents, open `Settings → MCP Connectors → Add Connector` and click **+**. Name it `Terno`, set the transport to **Standard Input/Output**, paste `/Applications/Terno.app/Contents/Resources/bin/terno-mcp` as the command, and click **Add Connector**. Raycast can then search and read all your accounts, and **Read only** is the default.",
     sections: [
       {
         id: "what-you-get",
@@ -275,109 +275,107 @@ export const POSTS_PART_2: readonly BlogPost[] = [
         heading: "Before you start",
         blocks: [
           {
-            type: "ul",
-            items: [
-              "**Terno for Mac**, with your email accounts added. The free app is enough. [Download Terno](/#download) if you don’t have it.",
-              "[Raycast Agents](https://www.raycast.com/agents), connected to your Claude or ChatGPT subscription. It is a separate download from the Raycast launcher and needs macOS 26 on a Mac with Apple silicon.",
-            ],
+            type: "p",
+            text: "You need [Raycast Agents](https://www.raycast.com/agents), connected to your Claude or ChatGPT subscription. It is a separate download from the Raycast launcher and needs macOS 26 on a Mac with Apple silicon.",
           },
         ],
       },
       {
-        id: "copy-from-terno",
-        heading: "Step 1: Copy the settings from Terno",
+        id: "install-terno",
+        heading: "Step 1: Install Terno",
         blocks: [
+          {
+            type: "p",
+            text: "Already use Terno on this Mac? Go to step 2.",
+          },
           {
             type: "ol",
             items: [
-              "In Terno, open `Settings → Agents`.",
-              "Check that **Allow agents** is on and **What agents can do** says **Read only**. If you raised it for another agent, Raycast gets the same level.",
-              "Under **Connect**, find **Other apps** and click the copy button.",
-            ],
-          },
-          {
-            type: "shot",
-            name: "agents-other-detail",
-            caption: "Settings → Agents → Other apps in Terno. The block has your own paths filled in.",
-            callouts: [
-              {
-                n: 1,
-                box: { x: 543, y: 65, w: 28, h: 28 },
-                pin: { x: 478, y: 79 },
-                tip: { x: 541, y: 79 },
-                label: "Copies the whole block.",
-              },
+              "[Download Terno for Mac](/#download). The free app is enough.",
+              "Open the downloaded `.dmg`, drag Terno to your **Applications** folder, and open it from there. The command in step 3 looks for it in that folder.",
+              "Add the email accounts you want to ask about: Gmail, Outlook, iCloud, or any IMAP account.",
             ],
           },
           {
             type: "p",
-            text: "If Terno is in your Applications folder and you have the usual single profile, you can copy this one instead. It is the same for everyone:",
-          },
-          {
-            type: "code",
-            label: "Terno connector for Raycast Agents",
-            copyable: true,
-            code: "{\n  \"mcpServers\": {\n    \"terno\": {\n      \"command\": \"/Applications/Terno.app/Contents/Resources/bin/terno-mcp\"\n    }\n  }\n}",
+            text: "You have nothing to turn on in Terno. It lets agents on your Mac read your mail, and change nothing, unless you choose otherwise. Leave it open, because the agent reads your mail through the running app.",
           },
         ],
       },
       {
-        id: "paste-in-raycast",
-        heading: "Step 2: Paste them into Raycast Agents",
+        id: "open-new-connector",
+        heading: "Step 2: Open a new connector in Raycast Agents",
         blocks: [
           {
             type: "ol",
             items: [
               "In Raycast Agents, open `Settings → MCP Connectors` and click **Add Connector**.",
               "Click **+** at the top right. Its name is **Add Custom Connector**.",
-              "Press `⌘V` anywhere in the form. The name, transport, and command fill themselves in.",
-              "Click **Add Connector**.",
             ],
           },
           {
             type: "shot",
             name: "raycast-connector",
             narrow: true,
-            caption: "The empty form in Raycast Agents. You don’t need to fill in any field by hand.",
+            caption: "The new connector form in Raycast Agents, before you fill it in.",
             callouts: [
               {
                 n: 1,
-                box: { x: 26, y: 540, w: 396, h: 28 },
-                pin: { x: 490, y: 554 },
-                tip: { x: 424, y: 554 },
-                label: "Paste anywhere in the form, as this line says.",
+                box: { x: 232, y: 70, w: 308, h: 40 },
+                pin: { x: 164, y: 90 },
+                tip: { x: 230, y: 90 },
+                label: "Name: paste Terno.",
               },
               {
                 n: 2,
                 box: { x: 431, y: 129, w: 107, h: 36 },
                 pin: { x: 362, y: 147 },
                 tip: { x: 429, y: 147 },
-                label: "After you paste, this changes to Standard Input/Output, and the URL and OAuth fields go away.",
+                label: "Transport: choose Standard Input/Output. The web fields under it are replaced by Command, Arguments, and Environment.",
+              },
+              {
+                n: 3,
+                box: { x: 397, y: 597, w: 160, h: 31 },
+                pin: { x: 477, y: 560 },
+                tip: { x: 477, y: 595 },
+                label: "Add Connector: click it when the command is in.",
               },
             ],
           },
+        ],
+      },
+      {
+        id: "fill-in-the-form",
+        heading: "Step 3: Paste these into the form",
+        blocks: [
+          { type: "p", text: "In **Name**, paste:" },
+          { type: "code", label: "Name", copyable: true, code: "Terno" },
+          { type: "p", text: "In **Transport**, choose **Standard Input/Output**. A **Command** field appears. Paste this in it:" },
+          { type: "code", label: "Command", copyable: true, code: "/Applications/Terno.app/Contents/Resources/bin/terno-mcp" },
+          { type: "p", text: "In **Description**, you can paste this, or leave it empty:" },
+          { type: "code", label: "Description (optional)", copyable: true, code: "Search and read my email from all my accounts in Terno" },
           {
             type: "p",
-            text: "Terno then shows up under **Installed** in `Settings → MCP Connectors`. Keep Terno open while you use it, because the agent reads your mail through the running app.",
+            text: "Leave **Arguments** and **Environment** empty and click **Add Connector**. Terno then shows up under **Installed** in `Settings → MCP Connectors`.",
           },
         ],
       },
       {
         id: "ask-about-your-mail",
-        heading: "Step 3: Ask about your mail",
+        heading: "Step 4: Ask about your mail",
         blocks: [
           {
             type: "p",
-            text: "Start a thread, type `@`, and choose **terno** under **MCP Connectors**. Raycast can also pick it without the `@` when your request is about email. Some requests to try:",
+            text: "Start a thread, type `@`, and choose **Terno** under **MCP Connectors**. Raycast can also pick it without the `@` when your request is about email. Some requests to try:",
           },
           {
             type: "ul",
             items: [
-              "“@terno Find every invoice from the last 30 days in all my accounts. List the sender, amount, and due date.”",
-              "“@terno What did Priya ask for in her last three emails? Give me a checklist.”",
-              "“@terno Find my flight and hotel for next week and put the times and addresses in one note.”",
-              "“@terno Read the three quotes we got this month, PDFs included, and compare them in a table.”",
-              "“@terno I have a call with Northwind in ten minutes. What did we last agree on, and who owes whom a reply?”",
+              "“@Terno Find every invoice from the last 30 days in all my accounts. List the sender, amount, and due date.”",
+              "“@Terno What did Priya ask for in her last three emails? Give me a checklist.”",
+              "“@Terno Find my flight and hotel for next week and put the times and addresses in one note.”",
+              "“@Terno Read the three quotes we got this month, PDFs included, and compare them in a table.”",
+              "“@Terno I have a call with Northwind in ten minutes. What did we last agree on, and who owes whom a reply?”",
             ],
           },
           {
@@ -393,7 +391,7 @@ export const POSTS_PART_2: readonly BlogPost[] = [
         blocks: [
           {
             type: "p",
-            text: "You set the limit in Terno, under `Settings → Agents → What agents can do`. It applies to every agent you connect, whatever Raycast’s own permission mode says.",
+            text: "You set the limit in Terno, under `Settings → Agents → What agents can do`. If you already raised it for another agent, Raycast gets the same level. It applies to every agent you connect, whatever Raycast’s own permission mode says.",
           },
           {
             type: "table",
@@ -427,11 +425,11 @@ export const POSTS_PART_2: readonly BlogPost[] = [
       },
       {
         q: "Raycast says it can’t reach my email. What should I check?",
-        a: "Open Terno and check that **Allow agents** is on in `Settings → Agents`, then ask again. If Terno isn’t in your Applications folder, use the block from **Other apps** in Terno, which has the right path.",
+        a: "Open Terno and check that **Allow agents** is on in `Settings → Agents`, then ask again. If Terno isn’t in your Applications folder, move it there, or copy the `command` path shown under **Other apps** on that same page. If you run Terno with a second profile, also copy `TERNO_USER_DATA` and its value from there into **Environment**.",
       },
       {
         q: "Does it work in the Raycast launcher too?",
-        a: "Yes, but you set it up separately. Run the **Install MCP Server** command in Raycast, choose **Standard Input/Output**, and enter the command from **Other apps** in Terno, with its `TERNO_USER_DATA` line if you use a second profile. Raycast’s manual lists MCP in the launcher as a Raycast Pro feature.",
+        a: "Yes, but you set it up separately. Run the **Install MCP Server** command in Raycast, choose **Standard Input/Output**, and paste the same name and command. Raycast’s manual lists MCP in the launcher as a Raycast Pro feature.",
       },
       {
         q: "How do I disconnect it?",
