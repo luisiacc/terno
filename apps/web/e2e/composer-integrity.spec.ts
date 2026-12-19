@@ -20,7 +20,7 @@ async function openDraft(page: Page, server: DevServer, bodyText: string) {
   const m = db.get<{ id: number; thread_id: number; account_id: number }>("SELECT m.id, m.thread_id, m.account_id FROM messages m JOIN threads t ON t.id = m.thread_id WHERE t.in_inbox = 1 ORDER BY t.last_date DESC, m.date DESC LIMIT 1")!;
   await server.backend.store.drafts.save({ accountId: m.account_id, threadId: m.thread_id, mode: "reply", to: [{ name: "Ana", email: "ana@example.com" }], cc: [], subject: "Re: x", inReplyToMessageId: m.id, bodyText }, Date.now());
   await page.reload();
-  await page.locator("[data-ready]").waitFor();
+  await page.locator(".app-panes-carded[data-ready]").waitFor();
   await rows(page).first().dispatchEvent("mousedown");
   await readerShown(page, 8_000);
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
