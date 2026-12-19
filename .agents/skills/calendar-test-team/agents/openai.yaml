@@ -1,0 +1,4 @@
+interface:
+  display_name: "Calendar Test Team"
+  short_description: "Test Terno Calendar with eight simulated users"
+  default_prompt: "Use $calendar-test-team to run the eight Calendar workflows and prioritize the findings."

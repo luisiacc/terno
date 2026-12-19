@@ -40,6 +40,8 @@ Terno is a minimalist, fast email client: Electron (macOS first) plus a web buil
 
 ## Testing
 
+When asked to run the Calendar test team or repeat the Calendar usability study, use [`$calendar-test-team`](.agents/skills/calendar-test-team/SKILL.md). It preserves the eight simulated testers, their model assignments and the isolated demo workflow.
+
 A behaviour is tested once, at the lowest level that can catch its failure: unit tests, e2e (`apps/web/e2e`), the packaged smoke for desktop-only paths, and a perf gate for anything on a hot path.
 
 **Run what the change touches, not the whole suite.** Typecheck and lint, plus:

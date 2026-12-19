@@ -243,10 +243,10 @@ export const test = base.extend<Fixtures>({
   today: [false, { option: true }],
   firstScreen: ["inbox", { option: true }],
   server: async ({ backendOptions, siteIcons, today, firstScreen }, use) => {
-    const template = process.env[TEMPLATE_ENV];
-    if (!template) throw new Error("global setup did not seed a template database");
+    const template = backendOptions.empty ? null : process.env[TEMPLATE_ENV];
+    if (template === undefined || template === "") throw new Error("global setup did not seed a template database");
     const dir = mkdtempSync(join(tmpdir(), "terno-e2e-"));
-    if (!backendOptions.empty) {
+    if (template !== null) {
       copyFileSync(template, join(dir, "terno.db"));
       // the template's search snapshot too (written on close), so each backend restores instead of building
       if (existsSync(`${template}.search`)) copyFileSync(`${template}.search`, join(dir, "terno.db.search"));
