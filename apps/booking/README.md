@@ -1,0 +1,11 @@
+# Opt-in Calendar publication service
+
+One organizer per private SQLite database. No access to Terno profiles, sync, contacts or send queues. Nothing starts when Terno starts. This is a local service for testing with synthetic files. There is no deployment configuration. Before public use it needs a separately managed HTTPS endpoint, request limits, and scheduled expiry cleanup.
+
+1. In Find a time, choose the working hours, calendars, duration and buffers. **Booking file** saves the displayed slots and zone only. **Export busy times only** on a calendar saves a roster with private fields removed. Review the file before publishing.
+2. From this directory, use Node 24 and a private folder. Run `node console.mjs /private/path/test.db publish offer.terno.json 2027-01-31T00:00:00Z receipt.json` with an expiry after the last slot and within 90 days. Give each receipt a new filename. Keep the receipt private. Its path is a bearer link granting access to the published slots or feed.
+3. Run `node console.mjs /private/path/test.db serve 8789` to serve only on loopback. Append the receipt path to `http://127.0.0.1:8789`. The candidate keeps their own private URL fragment to review, move or cancel a request. The service sends no email. Moving releases the previous slot and requires a new decision.
+4. Run `node console.mjs /private/path/test.db requests OFFER_ID list.json`. Check availability again in Calendar before recording the appointment and running `node console.mjs /private/path/test.db confirm OFFER_ID REQUEST_ID VERSION`. Use `decline` to release it. Confirmation updates the candidate page only. The service cannot see changes to your calendars after export.
+5. To withdraw free slots or replace a roster at its existing URL, repeat publish with the new file, expiration, new receipt path and previous receipt path as the last argument. Revoke with `node console.mjs /private/path/test.db revoke OFFER_ID`. Pending requests expire in 24 hours or at the appointment, whichever comes first. Run `node console.mjs /private/path/test.db purge` for physical deletion during inactivity. Delete local receipt and request exports when finished.
+
+Run `node --test publications.test.mjs` for isolated HTTP and database checks.

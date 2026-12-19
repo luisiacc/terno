@@ -1217,7 +1217,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.schedules": (p) => b.calendar.schedules(p),
     "calendar.organize": (p) => b.calendar.organize(p),
     "calendar.history": ({ ids, query }) => b.calendar.history(ids, query),
-    "calendar.exportCalendar": ({ id }) => b.calendar.exportCalendar(id),
+    "calendar.exportCalendar": ({ id, roster }) => b.calendar.exportCalendar(id, roster),
     "calendar.export": ({ id }) => b.calendar.exportIcs(id),
     "calendar.connect": async ({ accountId }) => {
       await b.calendar.canConnect(accountId);

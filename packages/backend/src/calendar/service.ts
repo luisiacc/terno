@@ -1881,23 +1881,34 @@ export class CalendarService {
     return result;
   }
 
-  async exportCalendar(id: number) {
+  async exportCalendar(id: number, roster = false) {
     await this.on();
     return this.serial(async () => {
       const cal = await this.cal.calendar(id);
       if (!cal) throw gone();
       const events: ReturnType<typeof engineEvent>[] = [];
+      const alias = new Map<string, string>();
       let size = 0;
       for await (const page of this.cal.scanEvents(id)) {
         for (const row of page) {
           const event = engineEvent(row);
+          if (roster) {
+            if (!alias.has(event.uid)) alias.set(event.uid, this.host.uuid() + "@terno");
+            event.uid = alias.get(event.uid)!;
+            event.title = L("calendar.field.busy");
+            event.description = null;
+            event.location = null;
+            event.organizer = null;
+            event.alerts = [];
+            event.extra = {};
+          }
           size += JSON.stringify(event).length;
           if (events.length >= 5000 || size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
           events.push(event);
         }
         await this.host.yieldTurn();
       }
-      const ics = exportIcs(events, cal.name, this.host.now());
+      const ics = exportIcs(events, roster ? L("calendar.field.busy") : cal.name, this.host.now());
       if (new TextEncoder().encode(ics).length > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
       return { ics, filename: icsFilename(cal.name) };
     });
