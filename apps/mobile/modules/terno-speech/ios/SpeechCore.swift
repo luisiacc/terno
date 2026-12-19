@@ -138,22 +138,13 @@ final class SpeechCore: @unchecked Sendable {
         return done(Failure(code: "audio", message: "The microphone couldn't start: \(error.localizedDescription)"))
       }
 
-      let input = run.engine.inputNode
-      let format = input.outputFormat(forBus: 0)
-      guard format.sampleRate > 0, format.channelCount > 0 else {
-        self.restore(run)
-        return done(Failure(code: "audio", message: "There's no microphone to listen with"))
-      }
       run.feeding = Self.request(run.names)
-      input.installTap(onBus: 0, bufferSize: 1024, format: format) { [weak self, weak run] buffer, _ in
-        guard let self, let run else { return }
-        self.tap(run, buffer)
-      }
-      run.engine.prepare()
       do {
-        try run.engine.start()
+        try TernoMicrophone.start(run.engine) { [weak self, weak run] buffer, _ in
+          guard let self, let run else { return }
+          self.tap(run, buffer)
+        }
       } catch {
-        input.removeTap(onBus: 0)
         self.restore(run)
         return done(Failure(code: "audio", message: "The microphone couldn't start: \(error.localizedDescription)"))
       }
@@ -172,7 +163,7 @@ final class SpeechCore: @unchecked Sendable {
       guard let run = self.run, !run.stopping else { return }
       run.stopping = true
       run.stopReason = reason
-      self.stopListening(run)
+      TernoMicrophone.stop(run.engine)
       // a phrase whose audio already ended keeps its final coming; one still open ends now
       if run.task != nil {
         if !run.ended { self.endPhrase(run) }
@@ -331,11 +322,6 @@ final class SpeechCore: @unchecked Sendable {
     }
   }
 
-  private func stopListening(_ run: Run) {
-    if run.engine.isRunning { run.engine.stop() }
-    run.engine.inputNode.removeTap(onBus: 0)
-  }
-
   private func finish(_ run: Run, _ reason: String) {
     guard self.run === run else { return }
     teardown(run)
@@ -344,20 +330,22 @@ final class SpeechCore: @unchecked Sendable {
 
   private func teardown(_ run: Run) {
     run.taskToken += 1
+    // the microphone lets go of its request first: a request whose audio has ended takes no more sound
+    let fed = run.lock.withLock { () -> SFSpeechAudioBufferRecognitionRequest? in
+      defer { run.feeding = nil }
+      return run.feeding
+    }
+    TernoMicrophone.stop(run.engine)
     run.task?.cancel()
     run.task = nil
-    run.taskRequest?.endAudio()
+    // each request's audio ends once: after a pause the phrase's has, and the microphone was on the next one
+    if !run.ended { run.taskRequest?.endAudio() }
+    if let fed, fed !== run.taskRequest { fed.endAudio() }
     run.taskRequest = nil
-    run.lock.withLock {
-      run.feeding?.endAudio()
-      run.feeding = nil
-    }
     run.silenceTimer?.cancel()
     run.silenceTimer = nil
     for observer in run.observers { NotificationCenter.default.removeObserver(observer) }
     run.observers = []
-    stopListening(run)
-    run.engine.reset()
     restore(run)
     if self.run === run { self.run = nil }
   }
