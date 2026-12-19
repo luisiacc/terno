@@ -202,7 +202,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="calendar-time-grid">
       {/* the days' heads, and the all-day band under them */}
-      <div className="flex shrink-0 border-b border-hairline">
+      <div className="flex shrink-0 overflow-y-hidden border-b border-hairline [scrollbar-gutter:stable]">
         <div className={cn(gutter, "shrink-0 text-center text-2xs leading-5 text-muted-foreground")}>
           <div className="flex h-10 items-center justify-center"><ComparisonZone {...comparison} /></div>
           {bandRows > 0 && t("calendar.allDay")}
@@ -241,7 +241,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
         </div>
       </div>
       {/* the hours */}
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto" data-testid="calendar-hours">
+      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-testid="calendar-hours">
         <div className="flex" style={{ height: 24 * HOUR_PX }}>
           <div className={cn(gutter, "relative shrink-0")} aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (

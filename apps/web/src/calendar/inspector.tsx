@@ -248,8 +248,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
+                if (suggestion && !e.shiftKey) stage(suggestion);
                 const input = e.currentTarget;
-                const value = input.value;
+                const value = suggestion && !e.shiftKey ? suggestion.title : input.value;
                 void saveEditing().then((saved) => {
                   if (saved && document.activeElement === input && input.value === value && useEditing.getState().editing?.session === editing.session) {
                     useEventForm.setState({ title: false });
@@ -270,7 +271,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </h2>}
           {suggestion && suggested && <Button size="sm" variant="outline" data-quick-entry="" className="h-auto justify-start whitespace-normal py-2 text-start"
             onMouseDown={(e) => e.preventDefault()} onClick={() => set(suggestion)}>
-            <CalendarDays />{t("calendar.suggestWhen")} · {suggested.date} · {suggested.time}{suggestion.location && " · " + suggestion.location}
+            <CalendarDays /><span>{t("calendar.suggestWhen")} · {suggested.date} · {suggested.time}{suggestion.location && " · " + suggestion.location}
+              <span className="block text-xs font-normal text-muted-foreground">{t("calendar.quickKeys")}</span>
+            </span>
           </Button>}
           {group("when", <Clock aria-hidden className={glyph} />, <>
             {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>
