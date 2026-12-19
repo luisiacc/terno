@@ -282,6 +282,7 @@ export class CalendarService {
     const shared = !c.primary && (simulated || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
+      ...((c.source === "google" || c.source === "graph") && { mirrorReady: c.sync.mirrorReady === true }),
       ...(c.source === "feed" && typeof c.sync.checkedAt === "number" && { feedCheckedAt: c.sync.checkedAt }),
       ...(simulated && { simulated }), ...(shared && { shared }),
       ...this.management(c, account),
@@ -925,7 +926,8 @@ export class CalendarService {
             if (c.visible === visible || selected(c) !== visible) continue;
             if (++writes % 50 === 0) await this.host.yieldTurn();
             // Visibility is local to this device. Skip the sync tracker's full list read per write.
-            await this.host.store.calendar.updateCalendar(c.id, { visible, now });
+            await this.host.store.calendar.updateCalendar(c.id, { visible, now,
+              ...((c.source === "google" || c.source === "graph") && { sync: { ...c.sync, mirrorReady: false } }) });
             changed = true;
             if (visible && c.source !== "local" && c.accountId !== null) refresh.add(c.accountId);
           }
@@ -941,7 +943,11 @@ export class CalendarService {
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
     await this.on();
     // in turn with another device's change (Astra's review of stage 5, 9): one applied meanwhile never overwrites it unrecorded
-    const c = await this.serial(() => this.cal.updateCalendar(id, { ...patch, now: this.host.now() }));
+    const c = await this.serial(async () => {
+      const row = patch.visible !== undefined ? await this.cal.calendar(id) : null;
+      const invalidate = row && row.visible !== patch.visible && (row.source === "graph" || row.source === "google");
+      return this.cal.updateCalendar(id, { ...patch, ...(invalidate && { sync: { ...row.sync, mirrorReady: false } }), now: this.host.now() });
+    });
     await this.changed();
     // a provider's calendar shown again is read now (hidden ones aren't kept up to date)
     if (patch.visible && c.source !== "local" && c.accountId !== null) void this.remote.sync(c.accountId, true);

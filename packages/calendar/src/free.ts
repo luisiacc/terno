@@ -1,9 +1,17 @@
 // Plan 475 §6.3 and §6.7: free time between the user's events, in their own zone. One rule for the composer's "Insert
 // free times" and the agents' find_free_time, so the two never disagree about when the user is free.
 
-import type { CalendarInstance } from "@terno/core";
+import type { CalendarInstance, CalendarState, CalendarInfo } from "@terno/core";
 import { DAY_MS, MINUTE_MS, splitWall, weekdayOf } from "./wall";
 import { zoneTimeline } from "./zone-time";
+
+/** A connection can be current before a newly shown calendar has completed its own read. */
+export function hasCoverage(state: CalendarState, c: CalendarInfo, now: number) {
+  if (c.source === "local" || c.simulated) return true;
+  if (c.source === "feed") return c.feedCheckedAt !== undefined && now - c.feedCheckedAt <= 3600000;
+  const connection = state.connections.find((x) => x.accountId === c.accountId);
+  return c.visible && c.mirrorReady && connection?.grant === "granted" && !connection.trouble && connection.checkedAt !== null;
+}
 
 export interface Stretch {
   startMs: number;

@@ -319,7 +319,7 @@ export async function syncEvents(host: GoogleSyncHost, cal: CalendarRecord, api:
     const fresh = await store.calendar(cal.id);
     // a family skipped keeps the token where it was: what it skipped is read again next time
     const syncToken = skipped ? (state.syncToken ?? null) : nextSyncToken;
-    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken, defaultReminders: defaults }, ...(zone !== cal.zone && { zone }), now: host.now() });
+    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, syncToken, defaultReminders: defaults, mirrorReady: fresh.visible && !skipped }, ...(zone !== cal.zone && { zone }), now: host.now() });
     return gone.length;
   });
   return { changed, full, more: false };

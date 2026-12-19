@@ -6,7 +6,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { INVITATION_ANSWERS, invitationRevision, CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX, mailLink, type CalendarEventDraft, type CalendarEventView, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarTime } from "@terno/core";
 import { DAY_MS, formatDate, formatLocal, MINUTE_MS, parseDate, parseLocal } from "@terno/calendar/wall";
-import { busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
+import { hasCoverage, busyStretches, freeSlots, paddedRange, within } from "@terno/calendar/free";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { instantOfTime, zonedAt } from "@terno/calendar/zoned";
 import { z } from "zod";
@@ -293,14 +293,18 @@ export function registerCalendarTools(server: McpServer, session: Session): void
     },
     async ({ minutes, from, to, dayStart, dayEnd, weekends, calendarIds: ids }) => {
       try {
-        await calendars();
+        const state = await app.call("calendar.state", {});
+        if (!state.enabled) throw new AgentMistake(OFF);
+        const selected = state.calendars.filter((c) => !ids || ids.includes(c.id));
+        if (!selected.length || (ids && selected.length !== new Set(ids).size) || selected.some((c) => !hasCoverage(state, c, Date.now())))
+          throw new AgentMistake("Availability is incomplete. Show and refresh calendars in Terno or select only current calendars.");
         const zone = timeZone();
         const range = await rangeOf(from, to, zone);
         const start = hours(dayStart, "dayStart");
         const end = hours(dayEnd, "dayEnd");
         if (end <= start) throw new AgentMistake("dayEnd must be after dayStart.");
         const read = paddedRange(range.fromMs, range.toMs);
-        const hits = await app.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds: ids ?? (await calendars()).map((c) => c.id) });
+        const hits = await app.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds: selected.map((c) => c.id) });
         // (an all-day one that keeps the user busy: their whole day, in their zone)
         const busy = busyStretches(hits, zone);
         const slots = freeSlots({ ...range, busy, minutes, dayStart: start, dayEnd: end, weekends, zone, max: SLOTS_MAX });
