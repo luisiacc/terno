@@ -484,7 +484,11 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
         add={(guest) => onChange([guest], true)} />}
       {all.length > 0 && <Popover>
-        <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}>
+        <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}
+          onKeyDown={(e) => {
+            // The trigger can still have focus while the popup is opening.
+            if (e.currentTarget.getAttribute("aria-expanded") === "true" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+          }}>
           {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
         </PopoverTrigger>
         <PopoverContent align="end" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
