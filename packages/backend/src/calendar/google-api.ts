@@ -120,7 +120,7 @@ export interface GoogleCalendarApi {
 }
 
 import type { GoogleBusy } from "./provider-actions";
-export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GoogleCalendarApi & { schedules(body: unknown, signal: AbortSignal): Promise<GoogleBusy> } {
+export function googleCalendarApi(o: { beforeWrite?: () => Promise<void>; fetch: typeof fetch; tokens: GoogleTokens; root?: string; now?: () => number }): GoogleCalendarApi & { schedules(body: unknown, signal: AbortSignal): Promise<GoogleBusy> } {
   const root = o.root ?? GOOGLE_CALENDAR_ROOT;
   const now = o.now ?? Date.now;
   const cal = (id: string) => `/calendars/${encodeURIComponent(id)}`;
@@ -130,6 +130,8 @@ export function googleCalendarApi(o: { fetch: typeof fetch; tokens: GoogleTokens
     const url = new URL(root + path);
     for (const [k, v] of Object.entries(init.query ?? {})) if (v !== null && v !== undefined) url.searchParams.set(k, v);
     const token = await o.tokens.token();
+    init.signal?.throwIfAborted();
+    if (!retried && method !== "GET") await o.beforeWrite?.();
     const signal = init.signal ? AbortSignal.any([init.signal, AbortSignal.timeout(TIMEOUT_MS)]) : AbortSignal.timeout(TIMEOUT_MS);
     let res: Response;
     try {

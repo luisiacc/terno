@@ -2,6 +2,7 @@ import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import type { CalendarRecord, EventInput, EventSave } from "@terno/store";
 import { asRecord, withInstances } from "./family";
+import { firstHorizon } from "./expand";
 import { boundedText } from "./http";
 import { deviceZone } from "./times";
 import { importInput, readIcal } from "./transfer";
@@ -52,7 +53,8 @@ export async function rosterRows(series: Awaited<ReturnType<typeof downloadRoste
     });
     const overrides = inputs.filter((e) => e.recurrenceId).map((e, i) => asRecord(e, -1 - i));
     for (const input of inputs) {
-      const write = input.recurrenceId ? withInstances(input, [], now, true) : withInstances(input, overrides, now);
+      const write = withInstances(input, input.recurrenceId ? [] : overrides, now, !!input.recurrenceId, () => { throw unavailable(); });
+      if (input.rrule && write.expandedTo !== firstHorizon(asRecord(input, 0), now)) throw unavailable();
       instances += write.instances.length;
       if (instances > 10000 || writes.length >= 1000) throw unavailable();
       writes.push(write);

@@ -334,20 +334,18 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
     // Google's refresh grants every scope the account consented to: nothing to name
     refreshScopes: [],
     async schedule(tokens, c, signal, beforeWrite) {
-      const api = googleCalendarApi({ fetch: request, tokens, root });
+      const api = googleCalendarApi({ fetch: request, tokens, root, beforeWrite: c.kind === "check" ? undefined : beforeWrite });
       if (c.kind === "check") {
         const response = await api.schedules({ timeMin: new Date(c.startMs).toISOString(), timeMax: new Date(c.endMs).toISOString(), items: c.addresses.map((id) => ({ id })) }, signal);
         return googleSchedules(c, response);
       }
       if (c.kind === "protect") {
         const block = googleBlock(c);
-        await beforeWrite?.();
         await api.insert(c.calendar, block, "none", signal);
         return [];
       }
       const original = await api.event(c.calendar, c.remoteId, signal);
       const changes = googleChanges(c, original);
-      await beforeWrite?.();
       await api.patch(c.calendar, c.remoteId, changes, c.revision, "all", signal);
       return [];
     },

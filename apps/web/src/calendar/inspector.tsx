@@ -358,7 +358,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </Field>
                 {local && draft.busy !== false && !draft.allDay && <>
                   {(["before", "after"] as const).map((side) => <Field key={side} label={t(`calendar.block.${side}`)}>
-                    {(id) => <Choice id={id} label={t(`calendar.block.${side}`)} value={String(protection[side])} disabled={!writable}
+                    {(id) => <Choice id={id} testId={`calendar-buffer-${side}`} label={t(`calendar.block.${side}`)} value={String(protection[side])} disabled={!writable}
                       options={[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: n + " min" }))}
                       onChange={(v) => set({ protection: { ...protection, [side]: Number(v) } })} />}
                   </Field>)}

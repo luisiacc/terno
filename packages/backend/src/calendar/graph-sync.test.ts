@@ -228,6 +228,11 @@ describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
     const tokens = { token: async () => "t", invalidate() {} };
     expect(await live.sync(t.host, t.account, tokens, new AbortController().signal)).toEqual({ changed: true, more: false });
     expect(await t.backend.store.calendar.eventByRemote((await t.cal()).id, "l1")).not.toBeNull();
+    const team = await t.cal("team");
+    expect(team.sync.mirrorReady).toBe(false);
+    await t.backend.store.calendar.updateCalendar(team.id, { sync: { ...team.sync, mirrorReady: true }, now: NOW });
+    expect((await live.sync(t.host, t.account, tokens, new AbortController().signal)).changed).toBe(true);
+    expect((await t.cal("team")).sync.mirrorReady).toBe(false);
     routes.set("/v1.0/me/calendarView/delta", () => Response.json({ error: { code: "ErrorAccessDenied" } }, { status: 403 }));
     await expect(live.sync(t.host, t.account, tokens, new AbortController().signal)).rejects.toMatchObject({ failure: "refused" });
   });
