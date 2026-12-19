@@ -1,5 +1,4 @@
 internal import Expo
-import React
 import UIKit
 
 /**
@@ -11,6 +10,5 @@ import UIKit
 @MainActor
 func startReactHeadless() {
   guard let provider = UIApplication.shared.delegate as? ExpoReactNativeFactoryProvider, let factory = provider.reactNativeFactory else { return }
-  // idempotent (`createReactHostIfNeeded`): a host a scene already started is kept (`reactHost` isn't visible to Swift)
-  factory.rootViewFactory.initializeReactHost(launchOptions: nil, bundleConfiguration: factory.bundleConfiguration, devMenuConfiguration: factory.devMenuConfiguration ?? RCTDevMenuConfiguration.default())
+  TernoHeadlessHost.start(withFactory: factory)
 }
