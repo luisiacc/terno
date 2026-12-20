@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, conflictingEvent, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -89,6 +89,23 @@ it("warns about a hidden sibling, ignoring the moved instance, adjacent and decl
   expect(await check()).toBe("allDay");
   rows.push({ ...own, occurrenceKey: "two" });
   expect(await check()).toBe(true);
+  expect(await conflictingEvent(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one"))
+    .toMatchObject({ first: { occurrenceKey: "two" }, count: 2, protectedOnly: false });
+});
+
+it("distinguishes a clash involving only reserved time on either or both events", async () => {
+  const calendars = [cal(1, 7)];
+  const protection = { before: 15, after: 15, kind: "busy", departure: false } as const;
+  for (const [mine, theirs, gap] of [[true, false, 10], [false, true, 10], [true, true, 25]] as const) {
+    const provider = rpc({ enabled: true, revision: 1, calendars, connections: [] }, [
+      inst(at(2, 11, gap), at(2, 12), theirs ? { protection } : {}),
+    ]);
+    const conflict = await conflictingEvent(provider.rpc, calendars, MADRID, {
+      allDay: false, start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID },
+      end: { kind: "zoned", local: "2027-03-02T11:00", zone: MADRID }, ...(mine && { protection }),
+    });
+    expect(conflict).toMatchObject({ count: 1, protectedOnly: true });
+  }
 });
 
 it("fits exact durations and buffers, with only explicit exclusions", async () => {

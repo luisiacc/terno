@@ -68,7 +68,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   }, [editing?.session]);
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
   useEffect(() => {
-    if (scopeAsk) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    if (scopeAsk && !(scopeAsk.action === "save" && scopeAsk.saving)) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
   }, [scopeAsk]);
   if (!editing) return null;
   const { draft, event } = editing;
@@ -112,8 +112,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     ? quickEntry(draft.title, Date.now(), deviceZone()) : null;
   const suggested = suggestion && eventWhen(suggestion);
   const active = badLink ? "meeting" : section;
+  const submitting = scopeAsk?.action === "save" && scopeAsk.saving;
+  const invalidChange = incomplete || invalid || !!guestError || badLink || tooLong;
+  const locked = !!scopeAsk && (scopeAsk.action !== "save" || !!editing.drop || submitting);
   const change = (next: EventSection | null) => {
-    if (incomplete || invalid || guestError || badLink || scopeAsk) return;
+    if (incomplete || invalid || guestError || badLink || locked) return;
     if (next) expansion.expand();
     useEventForm.setState({ section: next, paired: next === "notes" || next === "guests" ? compact : undefined });
   };
@@ -129,7 +132,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const group = (name: EventSection, icon: ReactNode, summary: ReactNode, children: ReactNode, actions?: ReactNode) => (
     <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className={compact && (name === "notes" || name === "guests") ? "contents" : "shrink-0"}>
       <div className="row-start-1 flex items-center gap-4">
-        <CollapsibleTrigger chevron={!compact || (name !== "notes" && name !== "guests")} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
+        <CollapsibleTrigger disabled={locked} chevron={!compact || (name !== "notes" && name !== "guests")} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
           className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1.5 pb-1.25 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
@@ -197,7 +200,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             <div className="flex flex-wrap gap-2">
               <Button size="sm" variant="outline" data-testid="calendar-tell-yes" onClick={() => void answerTell(true)}>{t("calendar.invites.tellYes")}</Button>
               <Button size="sm" variant="outline" data-testid="calendar-tell-no" onClick={() => void answerTell(false)}>{t("calendar.invites.tellNo")}</Button>
-              <Button size="sm" variant="ghost" onClick={cancelScope}>{t("common.cancel")}</Button>
+              <Button size="sm" variant="ghost" disabled={submitting} onClick={cancelScope}>{t("common.cancel")}</Button>
             </div>
           </div>
         )}
@@ -233,10 +236,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
             <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
-              {!seriesOnly && <Button size="sm" variant="outline" data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
-              {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t("calendar.scope.future")}</Button>}
-              <Button size="sm" variant="outline" data-testid="calendar-scope-all" onClick={() => void answerScope("all")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteAll" : "calendar.scope.all")}</Button>
-              <Button size="sm" variant="ghost" onClick={cancelScope}>{t("common.cancel")}</Button>
+              {!seriesOnly && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
+              {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t("calendar.scope.future")}</Button>}
+              <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-all" onClick={() => void answerScope("all")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteAll" : "calendar.scope.all")}</Button>
+              <Button size="sm" variant="ghost" disabled={submitting} onClick={cancelScope}>{t("common.cancel")}</Button>
             </div>
           </div>
         )}
@@ -283,7 +286,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               <span className="block text-xs font-normal text-muted-foreground">{t("calendar.quickKeys")}</span>
             </span>
           </Button>}
-          {writable && !scopeAsk && !invalid && !incomplete && <EventConflict key={editing.session} draft={suggestion ? { ...draft, ...suggestion } : draft}
+          {writable && (!scopeAsk || scopeAsk.action === "save") && !invalid && !incomplete && <EventConflict key={editing.session} draft={suggestion ? { ...draft, ...suggestion } : draft}
             calendars={calendars} id={event?.id} occurrence={editing.occurrenceKey} />}
           {group("when", <Clock aria-hidden className={glyph} />, <>
             {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>

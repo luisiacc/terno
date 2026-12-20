@@ -36,8 +36,12 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
   const said: { text: string; undo: (() => Promise<void>) | null | undefined }[] = [];
   const error = vi.fn();
   const previewDrop = vi.fn(() => ({ finish: vi.fn() }));
-  const edit = calendarEditing({ rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
-  return { edit, editing, shown, calls, said, error, previewDrop };
+  const suspended = cell<EditingState>(NOT_EDITING);
+  const edit = calendarEditing({ updateSuspended(session, change) {
+    const state = suspended.get();
+    if (state.editing?.session === session) suspended.set({ ...state, ...change(state) });
+  }, rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
+  return { edit, editing, suspended, shown, calls, said, error, previewDrop };
 }
 
 describe("the shared editing logic (plan 475)", () => {
@@ -533,6 +537,67 @@ describe("actions on the occurrence under the pointer", () => {
       calendarId: 1, title: "E7", location: null, notes: "Bring samples", start: weekly.start, end: weekly.end, allDay: false, alerts: [15], busy: true,
     });
     expect(f.calls.map(([m]) => m)).toEqual(["calendar.event", "calendar.range"]);
+  });
+
+  it("keeps a single scope question across fields and accepts one answer while saving", async () => {
+    let release!: () => void;
+    const delay = new Promise<void>((resolve) => { release = resolve; });
+    const f = fixture({
+      "calendar.event": () => weekly,
+      "calendar.save": async () => {
+        await delay;
+        return { event: { ...weekly, location: "Pier 9", notes: "Meet at 6" }, occurrenceKey: target.occurrenceKey, undo: null };
+      },
+    });
+    await f.edit.openInstance(target);
+    f.edit.edit({ location: "Pier 9" });
+    await f.edit.saveEditing();
+    const question = f.editing.get().scopeAsk;
+    f.edit.edit({ notes: "Meet at 6" });
+    await f.edit.saveEditing();
+    expect(f.editing.get().scopeAsk).toBe(question);
+    const saving = f.edit.answerScope("all");
+    const second = f.edit.answerScope("this");
+    f.edit.cancelScope();
+    expect(f.editing.get().scopeAsk).toMatchObject({ saving: true });
+    release();
+    await Promise.all([saving, second]);
+    expect(f.calls.filter(([m]) => m === "calendar.save")).toEqual([
+      ["calendar.save", expect.objectContaining({ scope: "all", draft: expect.objectContaining({ location: "Pier 9", notes: "Meet at 6" }) })],
+    ]);
+    expect(f.editing.get().scopeAsk).toBeNull();
+  });
+
+  it.each([true, false])("settles a submitted question in its own Space after leaving (success %s)", async (success) => {
+    let release!: () => void;
+    const delay = new Promise<void>((resolve) => { release = resolve; });
+    const f = fixture({
+      "calendar.event": () => weekly,
+      "calendar.save": async () => {
+        await delay;
+        if (!success) throw new Error("Offline");
+        return { event: { ...weekly, notes: "Call sheet" }, occurrenceKey: target.occurrenceKey, undo: null };
+      },
+    });
+    await f.edit.openInstance(target);
+    f.edit.edit({ notes: "Call sheet" });
+    await f.edit.saveEditing();
+    const saving = f.edit.answerScope("all");
+    f.suspended.set(f.editing.get());
+    f.editing.set(NOT_EDITING);
+    release();
+    await saving;
+    expect(f.editing.get()).toEqual(NOT_EDITING);
+    expect(f.suspended.get().scopeAsk).toEqual(success ? null : { action: "save" });
+    expect(f.suspended.get().editing?.event?.notes).toBe(success ? "Call sheet" : weekly.notes);
+    expect(f.suspended.get().editing?.draft.notes).toBe("Call sheet");
+  });
+
+  it("keeps time protection when duplicating a single occurrence", async () => {
+    const protection = { kind: "away", before: 0, after: 0, departure: false } as const;
+    const f = fixture({ "calendar.event": () => ({ ...weekly, protection }), "calendar.range": () => [target] });
+    await f.edit.actOnInstance(target, "duplicate");
+    expect(f.editing.get().editing?.draft.protection).toEqual(protection);
   });
 
   it("uses the scope and guest questions before deleting a series", async () => {

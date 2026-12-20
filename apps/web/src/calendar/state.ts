@@ -131,6 +131,12 @@ useEditing.subscribe(({ editing }, previous) => {
 const editing = calendarEditing({
   rpc: client,
   openedByKey,
+  updateSuspended(session, change) {
+    const index = suspended.findIndex((s) => s.editing?.session === session);
+    if (index < 0) return;
+    const current = suspended[index]!;
+    suspended[index] = { ...current, ...change(current) };
+  },
   cell: { get: () => useEditing.getState(), set: (next) => useEditing.setState(next, true) },
   shown: { get: () => useCalendar.getState(), set: (next) => useCalendar.setState(next, true) },
   engine: calendar,
