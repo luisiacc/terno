@@ -22,6 +22,11 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     ["Tuesday between 2 and 4 works.", ["10-27 14:00~16:00"]],
     ["I'm free Friday, October 30 between 2 and 5 PM.", ["10-30 14:00~17:00"]],
     ["Tue 10am or Wed 11am?", ["10-27 10:00–10:30", "10-28 11:00–11:30"]],
+    // a yes to a window, and windows said without "I" (Astra's review)
+    ["Yes, Tuesday between 2 and 4.", ["10-27 14:00~16:00"]],
+    ["Sí, el martes entre las 2 y las 4.", ["10-27 14:00~16:00"]],
+    ["Let's meet Tuesday between 2 and 4.", ["10-27 14:00~16:00"]],
+    ["Tengo libre el martes entre las 2 y las 4.", ["10-27 14:00~16:00"]],
     ["Tue 10am, Wed 11am, Fri 1pm, Mon 2pm", ["10-23 13:00–13:30", "10-26 14:00–14:30", "10-27 10:00–10:30", "10-28 11:00–11:30"]],
   ])("%s", (text, expected) => expect(read(text)).toEqual(expected));
 
@@ -33,6 +38,9 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     // a no the rules don't read, and someone else's free time (Astra's critique)
     "Friday between 2 and 5 PM is bad.",
     "She is free Friday, October 30 between 2 and 5 PM.",
+    "I checked. She is free Friday, October 30 between 2 and 5 PM.",
+    "Tue 10am, Wed 11am are bad.",
+    "Tue 10am, Wed 11am are no good.",
     "Can we talk today at 9 AM?",
     "The report is due Monday at 5 PM.",
     "Happy to help with anything else!",

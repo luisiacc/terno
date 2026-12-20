@@ -69,3 +69,14 @@ Astra critiqued the plan against the code (nine points). Changes:
 
 Not taken: dismissal keyed by a window's ends (point 5). Dismissing a time and then writing a wider window that starts at the same moment, with a different clash, is rare. The dismissal stays keyed by start, as for times.
 
+## What the code review changed
+
+Astra reviewed `b78f61547` (five findings). Four are fixed, each with a test in `draft.test.ts` that fails without its fix:
+
+1. **A yes to a window is the window.** "Yes, Tuesday between 2 and 4." and "Sí, el martes entre las 2 y las 4." read as a 2:00–2:30 meeting, so a clash at 3 went unsaid. A yes now takes the window `findTimes` read at its start.
+2. **First-person wordings without a pronoun count as the writer's.** "Let's", "can do", "could do", "tengo" and "tenemos" were read as someone else's.
+3. **Whose a window is, is read in its own sentence.** "I checked. She is free Friday between 2 and 5 PM." had "I" in another sentence. Each window is checked against the sentence `findTimes` read it in.
+4. **A short list it calls bad isn't checked.** "Tue 10am, Wed 11am are bad" and "… are no good", with their Spanish ("no me va", "no puedo" …), are left out of the short-draft fallback.
+
+Not taken: a Find a time bound to the window (point 2). From the note, as from the line's Suggest another time (plan 511, `suggestTimes`), it opens on the window's day with the usual length, and hours wide enough to hold the window. A window that's in the way is often better answered with another day. Keeping the finder's days open beyond the window matches the line.
+
