@@ -109,7 +109,8 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
     if (forwarded) {
       named.push(forwarded);
       known.add(forwarded.startMs);
-      length = null;
+      // its own length from now on, or none: never an earlier meeting's (Astra's review)
+      length = forwarded.endMs === null ? null : forwarded.endMs - forwarded.startMs;
       open = { messageId: m.id, mine: false, from: m.from, options: [forwarded], others: m.others, move: null };
       last = { kind: "proposed", messageId: m.id, options: [forwarded] };
       continue;

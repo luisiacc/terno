@@ -6,19 +6,18 @@ import {
   addressOnly,
   automatedLevel,
   baseSubject,
-  forwardParts,
   FORWARD_LINE,
   isCalendarPart,
   meetingLink,
   placeIn,
   readConversation,
   regionClock,
+  scheduledWords,
   settle,
   unclear,
   unreadAnswer,
   withEvents,
   wroteSpanish,
-  writtenText,
   type CalendarEventView,
   type ScheduledEvent,
   type ScheduledMessage,
@@ -88,11 +87,10 @@ export class Scheduling {
     const links: string[] = [];
     for (const m of recent) {
       const own = await this.lines(m.id, texts.get(m.id) ?? "");
-      const parts = forwardParts(own.text, { sentAt: m.date, zone: p.zone });
-      words.set(m.id, writtenText(parts ? parts.above : own.text));
-      if (parts) forwards.set(m.id, { text: writtenText(parts.body), sentAt: parts.sentAt });
-      // what it forwards without its header, whose dates are no time left unread (Astra's critique)
-      whole.set(m.id, parts ? `${words.get(m.id)!}\n\n${forwards.get(m.id)!.text}` : FORWARD_LINE.test(own.text) ? own.text : words.get(m.id)!);
+      const read = scheduledWords(own.text, { sentAt: m.date, zone: p.zone });
+      words.set(m.id, read.words);
+      whole.set(m.id, read.whole);
+      if (read.forwarded) forwards.set(m.id, read.forwarded);
       // the AI is told the forward as it came, its header's date its clock
       told.set(m.id, messages.length === 1 || FORWARD_LINE.test(own.text) ? own.text : words.get(m.id)!);
       links.push(words.get(m.id)!, ...own.links);
