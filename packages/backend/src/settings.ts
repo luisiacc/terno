@@ -269,6 +269,10 @@ export const DEFAULT_SETTINGS: General = {
   dockBadge: true,
   // plan 475 §11: off until turned on (Settings → Calendar), on each device
   calendarEnabled: false,
+  calendarWorkHours: {
+    enabled: false,
+    days: Array.from({ length: 7 }, (_, i) => ({ enabled: i > 0 && i < 6, start: 540, end: 1080 })),
+  },
   // plan 207: asked once What matters is offered; until then the Inbox
   firstScreen: null,
   // with What matters first, the Inbox's number goes until this is turned on
@@ -842,8 +846,21 @@ export async function writeSyncedFavorites(store: SettingsStore, byAccount: Read
 }
 
 function patchedSettings(s: StoredSettings, patch: SettingsPatch, hasLegacyKey: boolean, now: number): StoredSettings {
-  const { ai: aiPatch, summaries: summariesPatch, ask: askPatch, followups: followupsPatch, dated: datedPatch, replies: repliesPatch, today: todayPatch, agents: agentsPatch, ...rest } = patch;
+  const { ai: aiPatch, summaries: summariesPatch, ask: askPatch, followups: followupsPatch, dated: datedPatch, replies: repliesPatch, today: todayPatch, agents: agentsPatch, calendarWorkHours, ...rest } = patch;
   const general: Partial<General> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  if (calendarWorkHours) {
+    // Apply one control to the latest stored week, including changes queued by another window.
+    const was = s.calendarWorkHours ?? DEFAULT_SETTINGS.calendarWorkHours;
+    const days = [...was.days];
+    if (calendarWorkHours.day) {
+      const { index, enabled, start, end } = calendarWorkHours.day;
+      const day = days[index]!;
+      const next = { enabled: enabled ?? day.enabled, start: start ?? day.start, end: end ?? day.end };
+      if (next.start >= next.end) throw new SettingsError(L("settings.calendar.hoursInvalid"));
+      days[index] = next;
+    }
+    general.calendarWorkHours = { enabled: calendarWorkHours.enabled ?? was.enabled, days };
+  }
   if (summariesPatch) {
     // the moment it went on: mail from before it is never sent (off and on again starts over)
     const was = s.summaries ?? DEFAULT_SETTINGS.summaries;

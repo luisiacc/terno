@@ -1,7 +1,7 @@
 // Plan 475 §6.3 and §6.7: free time between the user's events, in their own zone. One rule for the composer's "Insert
 // free times" and the agents' find_free_time, so the two never disagree about when the user is free.
 
-import type { CalendarInstance, CalendarState, CalendarInfo } from "@terno/core";
+import type { CalendarInstance, CalendarState, CalendarInfo, WorkDay } from "@terno/core";
 import { DAY_MS, MINUTE_MS, splitWall, weekdayOf } from "./wall";
 import { zoneTimeline } from "./zone-time";
 
@@ -48,8 +48,20 @@ export function within<T extends Pick<CalendarInstance, "startMs" | "endMs" | "a
   });
 }
 
+// A shift ending in a missing hour stops at the jump. Event timestamps use RFC 5545's different gap rule.
+function boundary(tl: ReturnType<typeof timeline>, wall: number) {
+  const instant = tl.instantOf(wall);
+  if (tl.wallAt(instant) === wall) return instant;
+  return tl.transitions(instant - DAY_MS, instant + 1)
+    .find((t) => t.atMs + t.from <= wall && wall < t.atMs + t.to)?.atMs ?? instant;
+}
+
 /** Free stretches of at least `minutes` within each day's hours, in the user's zone, between busy ones. */
-export function freeSlots(o: { fromMs: number; toMs: number; busy: readonly Stretch[]; minutes: number; dayStart: number; dayEnd: number; weekends: boolean; zone: string; max: number }): Stretch[] {
+export function freeSlots<T extends Stretch>(o: {
+  fromMs: number; toMs: number; busy: readonly T[]; minutes: number; dayStart: number; dayEnd: number; weekends: boolean; zone: string; max: number;
+  workDays?: readonly WorkDay[];
+  onDay?: (day: Stretch & { dayMs: number; off: boolean; blocks: T[] }) => void;
+}): Stretch[] {
   const tl = zoneTimeline(o.zone);
   if (!tl) return [];
   const busy = [...o.busy].sort((a, b) => a.startMs - b.startMs);
@@ -58,11 +70,18 @@ export function freeSlots(o: { fromMs: number; toMs: number; busy: readonly Stre
   const lastDay = splitWall(tl.wallAt(o.toMs - 1)).days;
   for (let d = firstDay; d <= lastDay && out.length < o.max; d++) {
     const wd = weekdayOf(d);
-    if (!o.weekends && (wd === 0 || wd === 6)) continue;
-    let from = Math.max(o.fromMs, tl.instantOf(d * DAY_MS + o.dayStart));
-    const to = Math.min(o.toMs, tl.instantOf(d * DAY_MS + o.dayEnd));
-    for (const b of busy) {
-      if (b.endMs <= from || b.startMs >= to) continue;
+    const hours = o.workDays?.[wd];
+    const off = hours ? !hours.enabled : !o.weekends && (wd === 0 || wd === 6);
+    const startMs = Math.max(o.fromMs, hours ? boundary(tl, d * DAY_MS + hours.start * MINUTE_MS) : tl.instantOf(d * DAY_MS + o.dayStart));
+    const to = Math.min(o.toMs, hours ? boundary(tl, d * DAY_MS + hours.end * MINUTE_MS) : tl.instantOf(d * DAY_MS + o.dayEnd));
+    const closed = off || startMs >= to;
+    const blocks = o.onDay ? (closed ? [] : busy.filter((b) => b.endMs > startMs && b.startMs < to)) : busy;
+    o.onDay?.({ dayMs: tl.instantOf(d * DAY_MS), startMs, endMs: to, off, blocks });
+    if (closed) continue;
+    let from = startMs;
+    for (const b of blocks) {
+      if (b.startMs >= to) break;
+      if (b.endMs <= from) continue;
       if (b.startMs - from >= o.minutes * MINUTE_MS) out.push({ startMs: from, endMs: b.startMs });
       from = Math.max(from, b.endMs);
       if (out.length >= o.max) break;

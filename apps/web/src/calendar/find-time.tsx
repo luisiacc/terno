@@ -5,7 +5,7 @@ import { Input } from "@terno/ui/components/input";
 import { client } from "~/rpc/connection";
 import { commonTimes, DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
 import { addDays, dayStart, weekOf, type ViewRange } from "@terno/client/calendar/view";
-import { freeTimeText, hourText, timeText } from "@terno/client/calendar/format";
+import { freeTimeText, hourText, openingTime } from "@terno/client/calendar/format";
 import { comparisonZone } from "./comparison-zone";
 import { getLocale, t } from "@terno/i18n";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
@@ -19,7 +19,9 @@ import { create } from "zustand";
 import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
-import { freeTimesText, insertFreeTimes, useFreeTimes } from "./free-times";
+import { AvailabilityDays } from "./availability-days";
+import { workTime, workWeek } from "./working-hours";
+import { freeTimesText, insertFreeTimes, useFreeTimes, useWorkingDays } from "./free-times";
 import { Choice } from "./scheduling";
 import { newEvent, showOpening, weekStart, useCalendarState, useScopedCalendars } from "./state";
 
@@ -86,14 +88,18 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const compared = comparison ? new Intl.DateTimeFormat(getLocale(), { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: comparison }) : null;
   const [page, setPage] = useState(0);
   const [picked, select] = useState<number[]>([]);
-  const result = useFreeTimes(true, request);
+  const savedHours = useWorkingDays();
+  const [override, setOverride] = useState(false);
+  const schedule = override ? undefined : savedHours;
+  const result = useFreeTimes(true, request, override);
   const update = (patch: Partial<SlotRequest>) => {
     const next = { ...request, ...patch };
     const mail = searches.get(scope) ?? DEFAULT_SLOTS;
     searches.delete(scope);
     if (searches.size >= 12) searches.delete(searches.keys().next().value!);
     // Share the filters, but never carry the Calendar view’s dates into a reply.
-    searches.set(scope, range ? { ...next, baseMs: undefined, offset: mail.offset, days: mail.days } : next);
+    const keep = savedHours ? { ...next, startHour: mail.startHour, endHour: mail.endHour, weekends: mail.weekends } : next;
+    searches.set(scope, range ? { ...keep, baseMs: undefined, offset: mail.offset, days: mail.days } : keep);
     set(next);
     setPage(0);
     select([]);
@@ -106,7 +112,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const [checked, show] = useState<{ key: string; slots: Stretch[]; unknown: string[] }>();
   const account = sources.find((c) => c.id === source);
   const addresses = [...new Set(emails.trim().toLowerCase().split(/[,;\s]+/).filter(Boolean))];
-  const key = JSON.stringify([account?.id, addresses, request, personal]);
+  const key = JSON.stringify([account?.id, addresses, request, schedule, personal]);
   const team = checked?.key === key ? checked : null;
   const slots = addresses.length ? team?.slots ?? [] : personal;
   const check = async () => {
@@ -162,8 +168,9 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const remaining = Math.max(today, first);
   const weekday = new Date(remaining).getDay();
   const nextWeekday = addDays(remaining, weekday === 6 ? 2 : weekday === 0 ? 1 : 0);
-  const weekendOnly = !request.weekends && last >= today && last < nextWeekday;
-  const empty = last < today ? "calendar.findPast" : weekendOnly ? "calendar.findWeekend" : "calendar.findEmpty";
+  const weekendOnly = !schedule && !request.weekends && last >= today && last < nextWeekday;
+  const allOff = result?.kind === "free" && result.days?.length && result.days.every((d) => d.off);
+  const empty = last < today ? "calendar.findPast" : schedule && allOff ? "calendar.workClosed" : weekendOnly ? "calendar.findWeekend" : "calendar.findEmpty";
   const datesLabel = dates.formatRange(first, last);
   const city = (name: string) => name.split("/").at(-1)?.replaceAll("_", " ");
   const timeOptions = hours();
@@ -172,8 +179,8 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   return <div className="flex flex-col gap-3" data-testid="time-options">
     <header className="flex items-center justify-between gap-2">
       <h2 className="font-semibold">{t("calendar.find")}</h2>
-      {JSON.stringify(request) !== JSON.stringify(defaults) &&
-        <Button variant="link-secondary" size="xs" onClick={() => update(defaults)}>{t("common.reset")}</Button>}
+      {(override || JSON.stringify(request) !== JSON.stringify(defaults)) &&
+        <Button variant="link-secondary" size="xs" onClick={() => { setOverride(false); update(defaults); }}>{t("common.reset")}</Button>}
       <span className="ml-auto text-right text-xs text-muted-foreground">{city(zone)}{comparison && " · " + city(comparison)}</span>
     </header>
     <div className="flex flex-wrap items-center gap-1.5">
@@ -183,16 +190,29 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
         onChange={(v) => update({ buffer: Number(v) })} />
       <Popover>
         <PopoverTrigger render={<Button variant="ghost" size="sm" className="bg-muted px-2" />}>
-          <span className="truncate">{timeOptions[request.startHour]!.label} – {timeOptions[request.endHour]!.label}</span><ChevronDown className="text-muted-foreground" />
+          <span className="truncate">{schedule ? t("calendar.findHours") : timeOptions[request.startHour]!.label + " – " + timeOptions[request.endHour]!.label}</span><ChevronDown className="text-muted-foreground" />
         </PopoverTrigger>
-        <PopoverContent className="w-64" align="end" aria-label={t("calendar.findHours")}>
+        <PopoverContent className="max-h-(--available-height) w-72 overflow-y-auto text-sm" align="end" aria-label={t("calendar.findHours")}>
           <h3 className="font-medium">{t("calendar.findHours")}</h3>
-          <div className="flex items-center gap-2">
-            <Choice label={t("calendar.field.starts")} value={String(request.startHour)} options={timeOptions.slice(0, request.endHour)} onChange={(v) => update({ startHour: Number(v) })} />
-            <span>–</span>
-            <Choice label={t("calendar.field.ends")} value={String(request.endHour)} options={timeOptions.slice(request.startHour + 1)} onChange={(v) => update({ endHour: Number(v) })} />
-          </div>
-          <label className="flex items-center gap-2"><Checkbox checked={request.weekends} onCheckedChange={(weekends) => update({ weekends })} />{t("calendar.findWeekends")}</label>
+          {savedHours && <label className="flex items-center gap-2">
+            <Checkbox checked={!!schedule} onCheckedChange={(useSaved) => {
+              setOverride(!useSaved);
+              update({});
+              show(undefined);
+            }} />{t("calendar.useWorkHours")}
+          </label>}
+          {schedule ? <dl className="space-y-1.5 text-xs">
+            {workWeek(schedule).map(({ index, label, day }) => <div key={index} className="flex justify-between gap-2">
+              <dt>{label}</dt><dd className="tabular-nums text-muted-foreground">{day.enabled ? workTime(day.start) + " – " + workTime(day.end) : t("calendar.workOff")}</dd>
+            </div>)}
+          </dl> : <>
+            <div className="flex items-center gap-2">
+              <Choice label={t("calendar.field.starts")} value={String(request.startHour)} options={timeOptions.slice(0, request.endHour)} onChange={(v) => update({ startHour: Number(v) })} />
+              <span>–</span>
+              <Choice label={t("calendar.field.ends")} value={String(request.endHour)} options={timeOptions.slice(request.startHour + 1)} onChange={(v) => update({ endHour: Number(v) })} />
+            </div>
+            <label className="flex items-center gap-2"><Checkbox checked={request.weekends} onCheckedChange={(weekends) => update({ weekends })} />{t("calendar.findWeekends")}</label>
+          </>}
         </PopoverContent>
       </Popover>
     </div>
@@ -214,7 +234,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
             onSelect={(day) => { update({ offset: offsetOf(day.getTime()) }); pick(false); }} />
         </PopoverContent>
       </Popover>
-      <span>· {t(request.weekends ? "calendar.findDaily" : "calendar.findWeekdays")} ·</span>
+      <span>·{!schedule && " " + t(request.weekends ? "calendar.findDaily" : "calendar.findWeekdays") + " ·"}</span>
       <Popover>
         <PopoverTrigger render={<Button size="xs" variant="ghost" className="px-1 font-normal" />}>
           {t("calendar.findCalendars", { selected: conflicts.length, total: calendars.length })}<ChevronDown />
@@ -275,6 +295,8 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
       {!!current.length && <Openings slots={current} picked={draftKey ? picked : undefined}
         disabled={!draftKey && (!destination || creating)} compared={compared} choose={choose} />}
     </div>
+    {result?.kind === "free" && !!result.days?.length &&
+      <AvailabilityDays refreshing={result.refreshing} days={result.days} calendars={calendars} />}
     {!sources.length && calendars.some((c) => c.simulated) && <p className="text-xs text-muted-foreground">{t("calendar.noDemoSchedules")}</p>}
     {!!slots.length && <div className="flex justify-end border-t border-hairline pt-3">
       <Button size="sm" disabled={!!draftKey && !selection.length} onClick={submit}>{draftKey ? t("calendar.findInsert") + " · " + selection.length : t("calendar.findCopy")}</Button>
@@ -310,7 +332,7 @@ function Openings({ slots, picked, disabled, compared, choose }: {
             size="sm" variant={selected ? "default" : "secondary"} aria-pressed={selected}
             aria-description={label} title={label} onClick={() => choose(slot)}
             className="h-auto min-h-8 flex-col gap-0 px-1 py-1 tabular-nums">
-            <span className="flex items-center gap-1">{selected && <Check />}{timeText(slot.startMs)}</span>
+            <span className="flex items-center gap-1 whitespace-normal">{selected && <Check />}{openingTime(slot.startMs)}</span>
             <span className="sr-only">{date.format(day)}</span>
             {other && <span className="text-xs whitespace-normal">{other}</span>}
           </Button>;

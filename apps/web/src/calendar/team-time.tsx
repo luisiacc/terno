@@ -1,4 +1,6 @@
-import { laterOpening } from "@terno/client/calendar/availability";
+import { workTime } from "./working-hours";
+import { useWorkingDays } from "./free-times";
+import { DEFAULT_SLOTS, laterOpening } from "@terno/client/calendar/availability";
 import { dayStart } from "@terno/client/calendar/view";
 import { windowAccounts } from "~/lib/spaces";
 import { eventWhen, timeText } from "@terno/client/calendar/format";
@@ -210,12 +212,23 @@ export function TeamTime({ event, google, renderStart }: {
 }
 
 // Only a separate, explicit click checks a wider interval with the provider.
-function LaterTime({ calendarId, startMs, endMs, known, apply }: {
+interface LaterProps {
   calendarId: number;
   startMs: number;
   endMs: number;
   known: string[];
   apply: (ms: number) => void;
+}
+
+function LaterTime(props: LaterProps) {
+  const workDays = useWorkingDays();
+  const hours = workDays?.[new Date(props.startMs).getDay()];
+  if (hours && !hours.enabled) return <p className="text-xs text-muted-foreground">{t("calendar.teamDayOff")}</p>;
+  return <LaterCheck key={JSON.stringify(hours)} {...props} workDays={workDays} until={workTime(hours?.end ?? DEFAULT_SLOTS.endHour * 60)} />;
+}
+
+function LaterCheck({ calendarId, startMs, endMs, known, apply, workDays, until }: LaterProps & {
+  workDays: ReturnType<typeof useWorkingDays>; until: string;
 }) {
   const [pending, wait] = useState(false);
   const [suggestion, suggest] = useState<number | null>();
@@ -224,16 +237,16 @@ function LaterTime({ calendarId, startMs, endMs, known, apply }: {
     wait(true);
     try {
       const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-      const at = await laterOpening(client, { now: Date.now(), zone, scope: windowAccounts(), calendarId, addresses: known, startMs, endMs });
+      const at = await laterOpening(client, { workDays, now: Date.now(), zone, scope: windowAccounts(), calendarId, addresses: known, startMs, endMs });
       if (at === undefined) return void snack.error(t("calendar.scheduleUnavailable"));
       suggest(at);
     } catch {
       snack.error(t("calendar.scheduleUnavailable"));
     } finally { wait(false); }
   };
-  if (suggestion === null) return <p className="text-xs text-muted-foreground">{t("calendar.teamNoLater")}</p>;
+  if (suggestion === null) return <p className="text-xs text-muted-foreground">{t("calendar.teamNoLater", { until })}</p>;
   return <div className="flex flex-wrap items-center justify-between gap-1.5">
-    <p className="text-xs text-muted-foreground">{t("calendar.teamKnown")}</p>
+    <p className="text-xs text-muted-foreground">{t("calendar.teamKnown", { until })}</p>
     {suggestion ? <Button variant="secondary" size="sm" onClick={() => apply(suggestion)}>
       {t("calendar.teamMoveTo", { time: timeText(suggestion) })}
     </Button> : <Button variant="link-secondary" size="sm" loading={pending} onClick={() => void find()}>

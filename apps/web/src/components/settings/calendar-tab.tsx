@@ -2,7 +2,9 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import type { Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
+import { workTime, workWeek } from "~/calendar/working-hours";
+import { Choice } from "~/calendar/scheduling";
+import type { CalendarWorkHours, WorkDay, Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -44,6 +46,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
           {state.sync && <HeldRow sync={state.sync} />}
         </SettingsGroup>
       )}
+      {settings.calendarEnabled && <WorkingHours hours={settings.calendarWorkHours} update={update} />}
       {settings.calendarEnabled && calendars.some((c) => c.writable && (c.source === "local" || c.simulated)) && (
         <SettingsGroup>
           <ImportRow calendars={calendars.filter((c) => c.writable && (c.source === "local" || c.simulated))} />
@@ -51,6 +54,36 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
     </div>
+  );
+}
+
+function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: SettingsUpdate }) {
+  const options = hours.enabled ? Array.from({ length: 49 }, (_, i) => ({ value: String(i * 30), label: workTime(i * 30) })) : [];
+  return (
+    <SettingsGroup testId="working-hours">
+      <SettingsRow find="calendar.hours" label={t("calendar.findHours")} hint={t("settings.calendar.hoursHint")}>
+        {(a) => <Switch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} />}
+      </SettingsRow>
+      {hours.enabled && workWeek(hours.days).map(({ index, day, label }) => {
+        const change = (patch: Partial<WorkDay>) => {
+          void update({ calendarWorkHours: { day: { index, ...patch } } });
+        };
+        return (
+          <SettingsRow key={index} find={false} label={label}>
+            {(a) => <div className="flex flex-wrap items-center justify-end gap-2 tabular-nums">
+              {day.enabled ? <>
+                <Choice inline label={label + " · " + t("calendar.field.starts")} value={String(day.start)}
+                  options={options.slice(0, day.end / 30)} onChange={(v) => change({ start: Number(v) })} />
+                <span className="text-muted-foreground">–</span>
+                <Choice inline label={label + " · " + t("calendar.field.ends")} value={String(day.end)}
+                  options={options.slice(day.start / 30 + 1)} onChange={(v) => change({ end: Number(v) })} />
+              </> : <span className="text-xs text-muted-foreground">{t("calendar.workOff")}</span>}
+              <Switch {...a} className="ml-1" checked={day.enabled} onCheckedChange={(enabled) => change({ enabled })} />
+            </div>}
+          </SettingsRow>
+        );
+      })}
+    </SettingsGroup>
   );
 }
 

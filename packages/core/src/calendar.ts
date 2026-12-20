@@ -6,6 +6,10 @@ export type CalendarTime = { kind: "zoned"; local: string; zone: string } | { ki
 
 export type CalendarSourceKind = "local" | "google" | "graph" | "feed" | "unknown";
 
+/** Local minutes after midnight. The week starts at index 0 (Sunday), independent of display order. */
+export interface WorkDay { enabled: boolean; start: number; end: number }
+export interface CalendarWorkHours { enabled: boolean; days: WorkDay[] }
+
 export interface CalendarProtection {
   before: number;
   after: number;

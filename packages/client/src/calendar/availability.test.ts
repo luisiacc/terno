@@ -233,3 +233,51 @@ describe("how the times an email names fit (plan 511)", () => {
     expect(await read({ enabled: false, calendars: [], connections: [], revision: 0 })).toBeNull();
   });
 });
+
+it("explains the actual working windows, including travel, overlapping events and spacing, from one range", async () => {
+  const state = { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
+  const workDays = Array.from({ length: 7 }, (_, i) => ({ enabled: i === 2 || i === 4, start: 14 * 60, end: 17 * 60 }));
+  const meeting = inst(at(2, 15), at(2, 16), { title: "Private review", protection: { kind: "busy", before: 15, after: 30, departure: false } });
+  const other = inst(at(2, 15, 30), at(2, 16));
+  const r = rpc(state, [other, meeting, inst(at(2, 16), at(2, 17), { busy: false }), inst(at(3, 15), at(3, 16))]);
+  const query = { zone: MADRID, now: at(1, 8), workDays };
+  const result = await freeTimes(r.rpc, { ...query, request: { ...DEFAULT_SLOTS, buffer: 10 }, explain: true });
+  expect(r.asked.filter((a) => a.method === "calendar.range")).toHaveLength(1);
+  if (result.kind !== "free") throw new Error(result.kind);
+  expect(result.days?.map((d) => d.off)).toEqual([true, false, true, false, true, true, true]);
+  expect(result.days?.[1]?.blocks).toEqual([
+    { event: meeting, startMs: at(2, 14, 35), endMs: at(2, 16, 30) },
+    { event: other, startMs: at(2, 15, 20), endMs: at(2, 16, 10) },
+  ]);
+  expect(result.days?.[2]?.blocks).toEqual([]);
+  expect(result.slots.map((s) => s.startMs)).toEqual([at(2, 14), at(2, 16, 30), at(4, 14), at(4, 14, 40), at(4, 15, 20), at(4, 16)]);
+  expect(JSON.stringify(result.slots)).not.toContain("Private review");
+  expect(await freeTimes(rpc(state, []).rpc, query)).toEqual({ kind: "free", slots: [
+    { startMs: at(2, 14), endMs: at(2, 17) }, { startMs: at(4, 14), endMs: at(4, 17) },
+  ] });
+});
+
+it("opens enabled Sundays through midnight across the DST change and the final week of a six-week view", async () => {
+  const state = { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
+  const workDays = Array.from({ length: 7 }, (_, i) => ({ enabled: i === 0, start: 60, end: 1440 }));
+  const result = await freeTimes(rpc(state, []).rpc, { now: at(1, 8), zone: MADRID, workDays, request: { ...DEFAULT_SLOTS, days: 42, minutes: 60 }, explain: true });
+  if (result.kind !== "free") throw new Error(result.kind);
+  expect(result.days).toHaveLength(42);
+  expect(result.slots).toHaveLength(6 * 23 - 1);
+  expect(result.slots.at(-1)).toEqual({ startMs: at(42, 23), endMs: at(43, 0) });
+});
+
+it("clips a missing 2:30 AM boundary at the clock jump and respects an entirely disabled week", async () => {
+  const state = { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
+  const workDays = Array.from({ length: 7 }, () => ({ enabled: false, start: 60, end: 150 }));
+  const query = { zone: MADRID, now: at(28, 0), workDays, request: { ...DEFAULT_SLOTS, days: 1 } };
+  expect(await freeTimes(rpc(state, []).rpc, query)).toEqual({ kind: "free", slots: [] });
+  workDays[0]!.enabled = true;
+  expect(await freeTimes(rpc(state, []).rpc, query)).toEqual({ kind: "free", slots: [
+    { startMs: at(28, 1), endMs: at(28, 1, 30) }, { startMs: at(28, 1, 30), endMs: at(28, 3) },
+  ] });
+  workDays[0] = { enabled: true, start: 150, end: 210 };
+  expect(await freeTimes(rpc(state, []).rpc, query)).toEqual({ kind: "free", slots: [
+    { startMs: at(28, 3), endMs: at(28, 3, 30) },
+  ] });
+});

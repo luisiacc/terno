@@ -61,7 +61,7 @@ const SERVER: AppSettings = {
   favoriteFolders: [],
   useSpaces: false,
   spaces: [],
-  dockBadge: true, calendarEnabled: false,
+  dockBadge: true, calendarEnabled: false, calendarWorkHours: { enabled: false, days: [] },
   firstScreen: null,
   keepInboxCount: false,
   accountCounts: false,

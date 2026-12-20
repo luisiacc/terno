@@ -12,7 +12,7 @@ import { INBOX_PARTS, type InboxPartsResult } from "../inbox-parts";
 import { FORWARD_ADDRESSES_MAX_CHARS } from "../forwarding";
 import { MESSAGE_ID_MAX } from "../mail-link";
 import { SPACE_ACCOUNTS_MAX, SPACE_NAME_MAX, SPACES_MAX, type Space, type SpaceMoved, type SpacesSnapshot } from "../spaces";
-import { CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX } from "../calendar";
+import { type CalendarWorkHours, CALENDAR_ALERTS_MAX, CALENDAR_GUESTS_MAX, CALENDAR_NOTES_MAX, CALENDAR_RANGE_MAX_MS, CALENDAR_TITLE_MAX } from "../calendar";
 
 /** plan 443: accounts kept in view while the sidebar's Accounts is collapsed (far more than anyone connects) */
 export const SIDEBAR_PINNED_MAX = 200;
@@ -370,6 +370,7 @@ export interface AppSettings {
    * calendar sync or agent tools); on, the Mail · Calendar switch and the Terno calendar. Never synced to other devices.
    */
   calendarEnabled: boolean;
+  calendarWorkHours: CalendarWorkHours;
   /** plan 207: the screen the app opens on, and so the one number the sidebar and the Dock show; null: not asked yet (the Inbox) */
   firstScreen: FirstScreen | null;
   /** plan 207 (the owner): with What matters first, the Inbox's unread count still shows in the sidebar (off: hidden) */
@@ -563,7 +564,7 @@ export interface MailboxExport {
   categories: Category[];
   filters: Filter[];
   /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
+  settings: Omit<AppSettings, "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts" | "calendarWorkHours">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -762,6 +763,15 @@ const settingsPatch = z.object({
   contactPhotos: z.literal(false).optional(),
   dockBadge: z.boolean().optional(),
   calendarEnabled: z.boolean().optional(),
+  calendarWorkHours: z.object({
+    enabled: z.boolean().optional(),
+    day: z.object({
+      index: z.number().int().min(0).max(6),
+      enabled: z.boolean().optional(),
+      start: z.number().int().min(0).max(1410).multipleOf(30).optional(),
+      end: z.number().int().min(30).max(1440).multipleOf(30).optional(),
+    }).strict().optional(),
+  }).strict().optional(),
   // null only puts the question back (tests; nothing in the app asks for it)
   firstScreen: z.enum(["inbox", "whatMatters"]).nullable().optional(),
   keepInboxCount: z.boolean().optional(),
