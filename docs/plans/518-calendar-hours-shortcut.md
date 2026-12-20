@@ -19,3 +19,7 @@ Keep the button in CalendarMain and the search marker in CalendarTab. Share the 
 The first capture showed the narrow editor stacking time fields below weekdays. A slightly wider panel keeps one row per day with room for the narrow fallback. Axe caught a skipped heading level, now fixed. Reviewed light and dark captures and the Spanish Day toolbar. The 12 Calendar end-to-end cases passed across six designs. A separate demo check confirmed opening the editor while a series decision is pending leaves the decision and typed notes intact, and Saturday is reachable in a 405 px tall window. All 30 selected unit tests, touched-file lint and UI and web typechecks passed.
 
 The code review found the padding on the animated Settings panel would leave a jump on collapse. A regression check reproduced the 10 px minimum. Moving that spacing inside the panel restored the zero-height close and the updated test passed in all six designs.
+
+## Visual ratings
+
+All ten reports completed for e56c01a57b, before the collapse spacing follow-up. The Calendar-wide gate failed with 625 scores below 9 across five screens. Reviewers flagged discoverability of icon-only tools. Retained the requested low-key icon with its accessible name and verified the visible Working hours and Horario laboral tooltips in two additional demo checks. The shortcut remains available while hours are off so people can set them up here.
