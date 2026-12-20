@@ -547,6 +547,8 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   const menu = page.getByTestId("calendar-row-menu");
   await expect(menu.getByText("Mostrar solo este calendario")).toBeVisible();
   await expect(menu.getByRole("menuitemradio", { name: "Cobalto" })).toBeVisible();
+  // The portal can paint one frame before keyboard focus enters the menu.
+  await expect(page.locator('[data-testid="calendar-row-menu"]:focus-within')).toBeVisible();
   await shot(page, "calendar-row-menu-es");
   await page.keyboard.press("End");
   await expect(menu.getByRole("menuitemradio", { name: "Pizarra" })).toBeFocused();
