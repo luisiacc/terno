@@ -13,3 +13,7 @@ Read the length of the already grouped rows. No new state, queries or subscripti
 ## Revisions after the Codex review
 
 Use the shared disclosure trigger’s open attribute, as its chevron does. Keep the count from shrinking beside the truncating name and check the narrow sidebar with a demo label. A collapsible group with one calendar shows (1). A standalone calendar has no disclosure and gets no count.
+
+## Review and verification
+
+Code review found no issues. Both scenarios passed across all six designs. Inspected the normal and 200 px wide sidebars in light and dark mode, including the collapsed state absent from the standard rating set. The count, demo label and chevron stay visible. Lint, web typecheck and four grouping tests passed.
