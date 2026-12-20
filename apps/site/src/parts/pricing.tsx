@@ -49,6 +49,9 @@ export interface PlanButtons {
   pro: string;
 }
 
+/** the price, its terms beside it; under it on the narrowest phones, where Pro's two together are wider than the card */
+const PRICE_ROW = "flex items-center gap-3 px-5 pt-7 max-[360px]:flex-col max-[360px]:items-start max-[360px]:gap-2";
+
 /**
  * The two plans side by side (the owner, 2026-11-30), as Midnight lays them out, for the designs that share it (plan
  * 341): each plan an outer card holding two inner panels, who it's for on top and what's in it below, the price and one
@@ -75,7 +78,7 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
           </h3>
           <p className="site-plan-muted mt-1.5 leading-relaxed text-pretty">{p.free.blurb}</p>
         </div>
-        <div className="flex items-center gap-3 px-5 pt-7">
+        <div className={PRICE_ROW}>
           <span className="site-plan-name text-5xl font-semibold tracking-[-0.04em]" data-testid="plan-price">
             {p.free.price}
           </span>
@@ -117,7 +120,7 @@ export function PricingPlans({ copy, buttons }: { copy: SiteCopy; buttons: PlanB
           </h3>
           <p className="site-plan-muted mt-1.5 leading-relaxed text-pretty">{p.pro.blurb}</p>
         </div>
-        <div className="flex items-center gap-3 px-5 pt-7">
+        <div className={PRICE_ROW}>
           <span className="site-plan-name text-5xl font-semibold tracking-[-0.04em]" data-testid="plan-price">
             {p.pro.price}
           </span>
