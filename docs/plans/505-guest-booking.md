@@ -1,5 +1,7 @@
 # Guest booking page
 
+Retired by [plan 506](506-retire-booking.md).
+
 > i think this ui can be improve,d it looks very plain , needs to look more premium and clean
 
 The screenshot shows the private booking link in the standalone guest service from plan 500. The current page stacks identical full-width actions, raw zone text and the private-link warning. A single click can release a reservation.
