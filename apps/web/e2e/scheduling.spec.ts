@@ -333,17 +333,19 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     // the fake model is a local one, which nothing reads early on: as a cloud model here
     ai.modelFor = (async (job) => ({ ...(await modelFor(job)), local: false })) as typeof ai.modelFor;
     let reads = 0;
+    let read = 0;
     let answering = true;
     ai.forTask = (async (job, o) => {
       const tasks = await forTask(job, o);
       // once it has read it, nothing more: a second reading would never come
-      return job === "scheduling" ? { ...tasks, readScheduling: (...a: Parameters<typeof tasks.readScheduling>) => (reads++, answering ? tasks.readScheduling(...a) : new Promise<never>(() => {})) } : tasks;
+      return job === "scheduling" ? { ...tasks, readScheduling: async (...a: Parameters<typeof tasks.readScheduling>) => (reads++, answering ? await tasks.readScheduling(...a).finally(() => read++) : new Promise<never>(() => {})) } : tasks;
     }) as typeof ai.forTask;
     const id = `sched-${++n}`;
     const { touched } = await store.sync.ingest([msg({ accountId: account.id, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: "Load-in", from: ana, to: [me], date: E2E_NOW - HOUR + n * 60_000, bodyText: "call time 7:30am sun at the dock, wrap by 4" })], { applyFilters: false, now: E2E_NOW, classifier: null });
     // as live mail does: the backend says it arrived
     rpc.emit("changed", { threadIds: touched, views: true, arrived: touched });
-    await expect.poll(() => reads).toBe(1);
+    // read to its end before it's opened: opening joins nothing (Astra's review)
+    await expect.poll(() => read).toBe(1);
     answering = false;
     await selectThread(page, touched[0]!, "subject:Load-in");
     await expect(line).toContainText(/Sun, .*7:30\sAM\s–\s4:00\sPM/);

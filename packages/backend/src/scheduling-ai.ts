@@ -26,7 +26,8 @@ export interface SchedulingAiRequest {
 export class SchedulingAi {
   private readonly kept = new Map<string, SchedulingReading | null>();
   private readonly failed = new Map<string, number>();
-  private readonly running = new Map<string, { settled: Promise<void>; stop: AbortController; early: boolean }>();
+  /** `early`: it gives way first (no read on open waits on it); `left`: it gave way, and what waited on it goes too */
+  private readonly running = new Map<string, { settled: Promise<void>; stop: AbortController; early: boolean; left: boolean }>();
 
   constructor(private readonly b: Pick<Backend, "store" | "gate" | "aiService" | "writing" | "now">) {}
 
@@ -56,9 +57,14 @@ export class SchedulingAi {
       if (early) return already.settled;
       // one under way is nearer its end than another would be, and the one on screen waits on it now
       already.early = false;
-      await already.settled;
-      // it stopped (the window that began it closed): this one's own to ask, once (Astra's review)
-      return again || this.kept.has(p.key) || this.gaveUp(p.key) ? undefined : this.read(p, clientId, false, true);
+      // this window's own wait: once it closes, nothing is asked again for it (Astra's review)
+      const waiting = this.b.aiService.begin(`scheduling:${crypto.randomUUID()}`, clientId);
+      await Promise.race([already.settled, new Promise((r) => waiting.signal.addEventListener("abort", r, { once: true }))]);
+      waiting.release();
+      // it stopped short (the window that began it closed, or it was a guess that failed): this one's own to ask, once;
+      // one that gave way to a newer conversation takes those that waited on it with it (Astra's review)
+      if (again || already.left || waiting.signal.aborted || this.kept.has(p.key) || this.gaveUp(p.key)) return;
+      return this.read(p, clientId, false, true);
     }
     if (this.kept.has(p.key) || this.gaveUp(p.key)) return;
     if (this.running.size >= AT_ONCE) {
@@ -67,10 +73,11 @@ export class SchedulingAi {
       // an early one goes first
       const [oldest, entry] = [...this.running].find(([, r]) => r.early) ?? this.running.entries().next().value!;
       this.running.delete(oldest);
+      entry.left = true;
       entry.stop.abort();
     }
     const stop = new AbortController();
-    const entry = { settled: Promise.resolve(), stop, early };
+    const entry = { settled: Promise.resolve(), stop, early, left: false };
     entry.settled = this.ask(p, clientId, stop.signal, entry).finally(() => {
       if (this.running.get(p.key) === entry) this.running.delete(p.key);
     });
@@ -78,16 +85,18 @@ export class SchedulingAi {
     return entry.settled;
   }
 
-  private async ask({ accountId, accounts, key, input }: SchedulingAiRequest, clientId: string, stopped: AbortSignal, run: { early: boolean }): Promise<void> {
+  private async ask({ accountId, accounts, key, input }: SchedulingAiRequest, clientId: string, stopped: AbortSignal, { early }: { early: boolean }): Promise<void> {
     const { b } = this;
+    // how it was asked for decides how it runs and what its failure means, whoever waits on it later: a read on open that
+    // joins a guess asks again itself if it fails (Astra's review)
     // a provider changed, a key come or gone, the account's switch turned off or the window closed stops it
     const begun = b.aiService.begin(`scheduling:${crypto.randomUUID()}`, clientId);
     const deadline = AbortSignal.timeout(DEADLINE_MS);
     const { signal, done } = b.writing.underPermission(accountId, AbortSignal.any([deadline, stopped, begun.signal, b.aiService.reroutes()]));
     try {
       // plan 519: never a local server's one slot for a guess at what will be opened
-      if (run.early && (await b.aiService.modelFor("scheduling")).local) return;
-      const ai = await b.aiService.forTask("scheduling", { foreground: !run.early });
+      if (early && (await b.aiService.modelFor("scheduling")).local) return;
+      const ai = await b.aiService.forTask("scheduling", { foreground: !early });
       // a switch turned off before this was listening stopped nothing (Astra's review): looked at again, now that one would
       for (const id of new Set([accountId, ...accounts])) if (!(await this.allowed(id))) return;
       signal.throwIfAborted();
@@ -99,7 +108,7 @@ export class SchedulingAi {
       // stopped isn't failed: it may be asked again, where it's still allowed
       if (signal.aborted && !deadline.aborted) return;
       // a guess that failed holds nothing back from the read on open (Astra's review)
-      if (!run.early) bounded(this.failed, key, b.now());
+      if (!early) bounded(this.failed, key, b.now());
     } finally {
       done();
       begun.release();

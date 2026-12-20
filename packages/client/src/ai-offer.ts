@@ -65,6 +65,8 @@ export const categoryNoteRead = (s: AiOffer): boolean => categoryNoteOffered(s) 
 export const fileAskOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && aiCanRun("fileAsk", s.settings?.ai);
 /** Plan 511: an email whose times the rules can't settle is read by a small model, where AI may run for its account. */
 export const schedulingAiOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && aiCanRun("scheduling", s.settings?.ai);
+/** Plan 519: live mail is read early for some account: one whose own switch is on (with none on, none's is). */
+export const schedulingArrivalsOffered = (s: AiOffer): boolean => s.accounts?.some((a) => schedulingAiOffered(s, a.id)) === true;
 /** An account's "Use AI" switch: wherever its mail can reach a model, a JEV key alone included (Codex code review, plan 434 revision). */
 export const accountAiSwitchOffered = (s: AiOffer): boolean => aiFeaturesOffered(s) || fileAskOffered(s);
 export const repliesOffered = (s: AiOffer, accountId?: number | null): boolean => aiAllowed(s, accountId) && s.settings?.replies?.enabled === true;

@@ -107,3 +107,15 @@ Astra (gpt-6.3-astra) made 12 points. These revisions replace the Design above w
 Not taken:
 - **Cancelling an AI call already under way when Calendar is turned off** (point 9). At most one call finishes, and its reading is never shown.
 - **Point 11's bound on HTML parsing.** It is the same as a read on open: 120 kB of HTML for each message, at most 12 messages.
+
+## What the code review changed
+
+Astra's code review made 7 findings, all fixed. Each fix has a regression test that fails without it, except where noted.
+
+1. **A read on open that joins a guess is no longer held to it** (`SchedulingAi`). How a read runs, and what its failure means, is fixed when it is asked for. An early read joined by a read on open still runs as a background task. If it fails, nothing is kept against the key, and the read on open asks once more in the foreground.
+2. **What gave way takes what waited on it.** A read evicted for a newer conversation (`left`) is not asked again by those that joined it. Before this, a joiner's retry pushed out another conversation's read.
+3. **A joiner's own window counts.** A read on open that joins registers its own wait with the AI service. When its window closes, nothing is asked again for it. The test's service now stops only requests that are under way, as the real one does. The check itself can't fail alone, since the retry then joins the read that is still settling, but the behaviour is tested.
+4. **The newest message of them all decides** (`Scheduling.news`). It is checked before Trash, Spam and codes are filtered out. If the newest is trashed or carries a code, an older unread message isn't treated as news.
+5. **An invitation anywhere in the conversation leaves it to its card.** Every message is checked, as `schedulingKey` does. A conversation longer than 50 messages isn't read early; opening it reads it.
+6. **Only where some account's AI is on.** The window follows arrivals only when `schedulingArrivalsOffered` holds, that is, some account's own switch is on. The backend checks the source account's switch before any body is read.
+7. **The e2e waits for the early read to end** before the conversation is opened, so opening can't pass by joining a read still under way.

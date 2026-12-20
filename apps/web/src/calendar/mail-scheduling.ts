@@ -14,7 +14,7 @@ import { focusReader } from "~/lib/pane-focus";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
-import { schedulingAiOffered } from "~/lib/ai";
+import { schedulingAiOffered, schedulingArrivalsOffered } from "~/lib/ai";
 import { getApp, useApp } from "~/state/app";
 import { askTimes } from "./find-time";
 import { newEventAt } from "./from-mail";
@@ -74,7 +74,7 @@ export function useSchedulingRead(threadId: number, messages: readonly MessageDe
 
 /** Plan 519: this window reads live mail early while Calendar and its AI are on, so a line is there when it's opened. */
 export function useSchedulingArrivals(): void {
-  const on = useApp((s) => s.settings?.calendarEnabled === true && schedulingAiOffered(s));
+  const on = useApp((s) => s.settings?.calendarEnabled === true && schedulingArrivalsOffered(s));
   useEffect(() => (on ? engine.follow() : undefined), [on]);
 }
 

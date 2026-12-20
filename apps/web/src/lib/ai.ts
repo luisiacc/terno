@@ -131,7 +131,7 @@ export function writingTarget(ai: AiSettings | null | undefined): { ready: boole
 }
 
 // plan 380: the AI features' gates are every host's, in @terno/client/ai-offer
-export { accountAi, accountAiSwitchOffered, aiAllowed, aiFeaturesOffered, aiHidden, askOffered, categoryNoteOffered, categoryNoteRead, draftingOffered, fileAskOffered, schedulingAiOffered, followupsOffered, managedState, repliesOffered, summariesOffered, todayAvailable, todayOffered, whatMattersFor, type AiOffer } from "@terno/client/ai-offer";
+export { accountAi, accountAiSwitchOffered, aiAllowed, aiFeaturesOffered, aiHidden, askOffered, categoryNoteOffered, categoryNoteRead, draftingOffered, fileAskOffered, schedulingAiOffered, schedulingArrivalsOffered, followupsOffered, managedState, repliesOffered, summariesOffered, todayAvailable, todayOffered, whatMattersFor, type AiOffer } from "@terno/client/ai-offer";
 
 /** A provider by name, wherever it's named outside its own settings. */
 export function providerLabel(provider: AiProviderId, ai?: Pick<AiSettings, "provider" | "preset" | "local">): string {

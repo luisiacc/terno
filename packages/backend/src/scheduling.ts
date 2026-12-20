@@ -25,7 +25,7 @@ import {
   type Settled,
 } from "@terno/core";
 import { htmlToText } from "@terno/mail/portable";
-import { summaryBlocked, type MailStore, type SummarySourceMessage } from "@terno/store";
+import { summaryBlocked, type MailStore, type SummarySources } from "@terno/store";
 import { instantOf } from "./calendar/times";
 import type { SchedulingAi } from "./scheduling-ai";
 
@@ -36,6 +36,8 @@ const CHARS = 8_000;
 const HTML_CHARS = 120_000;
 /** what it passes on is in no other message here (Outlook's forward says "Original Message" too) */
 const FORWARD = /^[>\s]*(?:-{2,}\s*)?(?:begin forwarded message|forwarded message|inicio del mensaje reenviado|mensaje reenviado|original message|mensaje original)\b/im;
+/** plan 519: a longer conversation isn't read early (each message is looked at for an invitation): opening it reads it */
+const EARLY_MESSAGES = 50;
 /** more than this many events from one conversation is beyond a line, and beyond what the AI is told */
 const EVENTS_TOLD = 5;
 const URLS = /https:\/\/[^\s<>()"']+/g;
@@ -68,10 +70,10 @@ export class Scheduling {
     const sources = await store.aiSummaries.sources(p.threadId);
     // nothing in Spam or Trash speaks, and Promotions and Social arrange nothing with anyone
     if (!sources || summaryBlocked(sources) || sources.tab !== 0) return NOTHING;
+    if (p.early && !(clientId !== null && (await this.news(sources, p.accountIds)))) return NOTHING;
     const messages = sources.messages.filter((m) => !m.trash && !m.spam && m.code === null);
     if (!messages.length) return NOTHING;
     const recent = messages.slice(-MESSAGES);
-    if (p.early && !(clientId !== null && (await this.news(sources, recent, p.accountIds)))) return NOTHING;
     const [texts, { events, accounts }] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id), p.accountIds)]);
     await this.host.yieldTurn();
     const own = new Set(sources.ownEmails.map((e) => e.toLowerCase()));
@@ -169,10 +171,12 @@ export class Scheduling {
    * shows; never a conversation with an invitation, whose card says it better (the reader reads those for no line either).
    * `arrived` names every conversation a live slice touched, its flags' changes too (Astra's review).
    */
-  private async news(sources: { accountId: number; inInbox: boolean }, recent: readonly SummarySourceMessage[], accountIds?: readonly number[]): Promise<boolean> {
-    const newest = recent.at(-1)!;
-    if (!sources.inInbox || newest.own || newest.read || (accountIds && !accountIds.includes(sources.accountId))) return false;
-    for (const m of recent) if ((await this.host.store.attachments.current(sources.accountId, { id: m.id })).some(isCalendarPart)) return false;
+  private async news({ accountId, inInbox, messages }: SummarySources, accountIds?: readonly number[]): Promise<boolean> {
+    // the newest of them all: one with a code, or in Trash, says nothing to be read, and an older one isn't news (Astra's review)
+    const newest = messages.at(-1);
+    if (!inInbox || !newest || newest.own || newest.read || newest.trash || newest.spam || newest.code !== null) return false;
+    if ((accountIds && !accountIds.includes(accountId)) || messages.length > EARLY_MESSAGES || !(await this.host.ai.allowed(accountId))) return false;
+    for (const m of messages) if ((await this.host.store.attachments.current(accountId, { id: m.id })).some(isCalendarPart)) return false;
     return true;
   }
 
