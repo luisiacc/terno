@@ -275,3 +275,50 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     expect(seen.at(-1)!.events).toMatchObject([{ id: event.id, title: "Design review", startMs: at(29, 15), endMs: at(29, 16), allDay: false }]);
   });
 });
+
+/** the fake model is a local one, which an early read never asks */
+const cloud = (backend: Backend) => vi.spyOn(backend.aiService, "modelFor").mockResolvedValue({ model: "demo", local: false });
+
+describe("an early read of mail just arrived (plan 519)", () => {
+  it("reads someone's new unclear message with the AI, and opening it takes that reading", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    cloud(t.backend);
+    const { threadId, messageId } = await t.deliver(SHOOT);
+    // nothing for a line: it's for opening it
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE, early: true })).toEqual({ accountId: null, view: null, unclear: false });
+    expect(seen).toHaveLength(1);
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE })).toMatchObject({ unclear: false, view: { messageId, kind: "agreed" } });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("reads nothing the user sent, read, archived or keeps out of the window, nor an invitation's conversation (Astra's review)", async () => {
+    const cases: [string, (t: Awaited<ReturnType<typeof setup>>) => Promise<{ threadId: number }>, number[]?][] = [
+      ["own", (t) => t.mine(SHOOT)],
+      ["read", (t) => t.deliver(SHOOT, { isRead: true })],
+      ["archived", (t) => t.deliver(SHOOT, { inInbox: false })],
+      ["invitation", (t) => t.deliver(SHOOT, { hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: 10 }] })],
+      ["another space", (t) => t.deliver(SHOOT), [999]],
+    ];
+    for (const [name, make, accountIds] of cases) {
+      const t = await setup({ ai: true });
+      const seen = spyOnReading(t.backend);
+      cloud(t.backend);
+      const { threadId } = await make(t);
+      await t.client.call("scheduling.read", { threadId, zone: ZONE, early: true, ...(accountIds && { accountIds }) });
+      expect(seen, name).toHaveLength(0);
+    }
+  });
+
+  it("a reading made with an event isn't another space's, without it (Astra's review)", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    const first = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const { calendarId } = await t.save(first.messageId, 29, 15);
+    const account = (await t.client.call("calendar.state", {})).calendars.find((c) => c.id === calendarId)!.accountId!;
+    await t.deliver(SHOOT);
+    await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true, accountIds: [account] });
+    await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true, accountIds: [account + 1] });
+    expect(seen.map((s) => s.events.length)).toEqual([1, 0]);
+  });
+});

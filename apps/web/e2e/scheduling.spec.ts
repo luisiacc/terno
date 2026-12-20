@@ -327,4 +327,30 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Rehearsal")).toEqual([]);
     ai.forTask = forTask;
   });
+
+  await scenario("plan 519: unclear mail that comes to a conversation not open is read as it comes, and opens with its line", async () => {
+    const ai = server.backend.aiService, forTask = ai.forTask.bind(ai), modelFor = ai.modelFor.bind(ai);
+    // the fake model is a local one, which nothing reads early on: as a cloud model here
+    ai.modelFor = (async (job) => ({ ...(await modelFor(job)), local: false })) as typeof ai.modelFor;
+    let reads = 0;
+    let answering = true;
+    ai.forTask = (async (job, o) => {
+      const tasks = await forTask(job, o);
+      // once it has read it, nothing more: a second reading would never come
+      return job === "scheduling" ? { ...tasks, readScheduling: (...a: Parameters<typeof tasks.readScheduling>) => (reads++, answering ? tasks.readScheduling(...a) : new Promise<never>(() => {})) } : tasks;
+    }) as typeof ai.forTask;
+    const id = `sched-${++n}`;
+    const { touched } = await store.sync.ingest([msg({ accountId: account.id, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: "Load-in", from: ana, to: [me], date: E2E_NOW - HOUR + n * 60_000, bodyText: "call time 7:30am sun at the dock, wrap by 4" })], { applyFilters: false, now: E2E_NOW, classifier: null });
+    // as live mail does: the backend says it arrived
+    rpc.emit("changed", { threadIds: touched, views: true, arrived: touched });
+    await expect.poll(() => reads).toBe(1);
+    answering = false;
+    await selectThread(page, touched[0]!, "subject:Load-in");
+    await expect(line).toContainText(/Sun, .*7:30\sAM\s–\s4:00\sPM/);
+    await expect(line.getByTestId("scheduling-reading")).toHaveCount(0);
+    await expect(line.getByTestId("scheduling-add").first()).toBeEnabled();
+    expect(reads).toBe(1);
+    ai.forTask = forTask;
+    ai.modelFor = modelFor;
+  });
 });

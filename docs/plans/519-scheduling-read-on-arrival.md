@@ -77,3 +77,33 @@ So an unclear email, opened, shows its line only after the 400 ms wait plus the 
 - **Mail whose body comes after its arrival** (IMAP fetches some later). Without words it isn't unclear, so the early read asks nothing, and opening it reads it as before.
 - **A first sync's or a backfill's mail.** It isn't live; opening it reads it as before.
 - **The phone.** It has no scheduling line yet.
+
+## Revisions after the Codex review
+
+Astra (gpt-6.3-astra) made 12 points. These revisions replace the Design above where they differ.
+
+1. **One gated call.** An early read is a single `scheduling.read({ …, early: true })`. The backend reads the rules and, when the mail is unclear, the AI in the same pass. The two-call version repeated the HTML conversion, the event lookup and the parse. The window follows arrivals only while Calendar is on and `schedulingAiOffered` holds for some account. The backend's `mayAsk` stays the gate for each account.
+2. **Only new mail from someone else** (the `arrived` list names every thread a live slice touched). The backend reads early only when:
+   - the conversation is in the Inbox;
+   - its newest message isn't the user's own and is unread;
+   - the conversation's account is in the window's `accountIds`, a scope the backend now applies to the source account too (Astra's point 4);
+   - none of its recent messages has a calendar part. Opening leaves invitation conversations to their card (`schedulingKey`), so an early read leaves them too (point 3).
+
+   Otherwise it answers nothing, and no body is read.
+3. **The key holds the events the AI is told of** (id, start, end, update). A window scoped to another space no longer takes a reading made with other events (point 5). This was missing since plan 514.
+4. **Spend counts toward the monthly ceiling.** `scheduling` joins `BACKGROUND_TASKS`, so the early reads count toward the user's monthly ceiling and its guard. A read on open, which is foreground, counts as by hand, as other background tasks' foreground runs do (point 1).
+5. **No early reads on a local model.** `modelFor("scheduling").local` skips them: a speculative read never takes a local server's single slot. This also leaves no admission wait for a read on open to inherit by joining a background read (point 6).
+6. **A read that joins.**
+   - A foreground read that joins an early one makes it unevictable.
+   - When the read it joined ended with no reading and no failure (stopped, for example because the window that began it closed), it asks again itself (point 7).
+7. **An early read's failure isn't kept.** A timeout or refusal in the background never stops the read on open for 60 s (point 8).
+8. **The queue** (points 9 and 12):
+   - waiting ids are deduplicated, and a burst is cut to its newest four before it's queued;
+   - a thread that arrives again while it is being read is read once more after;
+   - a refused call is skipped, and the queue goes on;
+   - `follow()` returns an off that empties the queue. A generation number makes reads that are under way queue nothing more.
+9. **Nothing of an early read is in `Entry`** or in the published state. The line's own read, its dwell and plan 515's hold are unchanged (point 10).
+
+Not taken:
+- **Cancelling an AI call already under way when Calendar is turned off** (point 9). At most one call finishes, and its reading is never shown.
+- **Point 11's bound on HTML parsing.** It is the same as a read on open: 120 kB of HTML for each message, at most 12 messages.

@@ -550,3 +550,93 @@ describe("a draft that names a time that's taken (plan 511)", () => {
     expect(await draftClash(asked, { now: NOW, zone: ZONE, spans: [spans[1]!], threadId: 1 })).toMatchObject({ times: [{ title: "Design review" }] });
   });
 });
+
+describe("early reads of mail just arrived (plan 519)", () => {
+  const arrive = (t: ReturnType<typeof setup>, arrived: number[]) => (t.listeners.get("changed") as (p: unknown) => void)({ threadIds: arrived, views: true, arrived });
+  const early = (t: ReturnType<typeof setup>) => t.calls.filter((c) => c.method === "scheduling.read" && c.params.early).map((c) => c.params.threadId);
+
+  it("while followed, reads a conversation no line shows, early, and shows nothing of it", async () => {
+    const t = setup();
+    const off = t.engine.follow();
+    arrive(t, [3]);
+    await t.settled();
+    expect(t.calls).toEqual([{ method: "scheduling.read", params: { threadId: 3, zone: ZONE, weekStartsOn: 1, early: true } }]);
+    expect(t.shown()).toBe(NO_SCHEDULING);
+    off();
+    arrive(t, [4]);
+    await t.settled();
+    expect(early(t)).toEqual([3]);
+  });
+
+  it("not followed, nothing; a conversation on screen is its line's to read", async () => {
+    const t = setup();
+    t.engine.watch(1, "a");
+    await t.settled();
+    arrive(t, [3]);
+    await t.settled();
+    expect(early(t)).toEqual([]);
+    t.engine.follow();
+    arrive(t, [1]);
+    await t.settled();
+    expect(early(t)).toEqual([]);
+    expect(t.count("scheduling.read")).toBe(2);
+  });
+
+  it("one at a time, the newest four waiting, again for one that's being read, on past a refusal (Astra's review)", async () => {
+    const t = setup();
+    t.engine.follow();
+    let running = 0;
+    let most = 0;
+    const holds: (() => void)[] = [];
+    t.answers["scheduling.read"] = () => {
+      most = Math.max(most, ++running);
+      const id = t.calls.at(-1)!.params.threadId;
+      return new Promise((resolve, reject) => holds.push(() => (running--, id === 14 ? reject(new Error("refused")) : resolve({ accountId: 7, view: null, unclear: false }))));
+    };
+    arrive(t, [10, 11, 12, 13, 14]);
+    await t.settled();
+    arrive(t, [11, 15, 16]);
+    for (let i = 0; i < 6 && holds.length > i; i++) {
+      await t.settled();
+      holds[i]!();
+      await t.settled();
+    }
+    // the first burst's newest four, 11 first; the second came while 11 was read, so it goes again, and the oldest waiting
+    // (12, 13) make room; 14 refused, and the rest go on
+    expect(early(t)).toEqual([11, 14, 11, 15, 16]);
+    expect(most).toBe(1);
+    arrive(t, [16]);
+    await t.settled();
+    holds.at(-1)!();
+    await t.settled();
+    expect(early(t)).toEqual([11, 14, 11, 15, 16, 16]);
+  });
+
+  it("one opened while it waits is its line's to read", async () => {
+    const t = setup();
+    t.engine.follow();
+    let open!: () => void;
+    t.holdOn("scheduling.read", new Promise<void>((r) => (open = r)));
+    arrive(t, [3, 4]);
+    await t.settled();
+    t.engine.watch(4, "a");
+    t.holdOn("scheduling.read", undefined);
+    open();
+    await t.settled();
+    expect(early(t)).toEqual([3]);
+    expect(t.calls.filter((c) => c.params.threadId === 4)).toHaveLength(1);
+  });
+
+  it("stopping empties what waits", async () => {
+    const t = setup();
+    t.engine.follow();
+    let open!: () => void;
+    t.holdOn("scheduling.read", new Promise<void>((r) => (open = r)));
+    arrive(t, [3, 4]);
+    await t.settled();
+    t.engine.stop();
+    open();
+    await t.settled();
+    expect(early(t)).toEqual([3]);
+  });
+});

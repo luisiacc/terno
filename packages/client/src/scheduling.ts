@@ -268,6 +268,11 @@ export interface Scheduling {
   /** The calendars to look in changed (another space): those on screen are read again. */
   refresh(): void;
   /**
+   * Plan 519: live mail that comes to a conversation no line shows is read early, so its line is there when it's opened.
+   * Only while Calendar and its AI are on: returns what stops it.
+   */
+  follow(): () => void;
+  /**
    * Presses on the line `seen` showed: one that says otherwise since does nothing. `checked`: the time as the user put it
    * right (plan 514), in place of the option's.
    */
@@ -294,6 +299,8 @@ interface Entry {
   changes: number;
 }
 const KEEP = 12;
+/** plan 519: the conversations waiting for an early read, the newest arrivals kept; one is read at a time */
+const EARLY = 4;
 
 /** what a press on a line rests on: everything it would write, and what it would change */
 export const schedulingMeaning = (v: SchedulingView | null) =>
@@ -315,6 +322,10 @@ export function scheduling(host: SchedulingHost): Scheduling {
   const offs: (() => void)[] = [];
   const now = () => host.now?.() ?? Date.now();
   let stopped = false;
+  /** plan 519: what's waiting for an early read, oldest first; nothing of it is a line's until one watches it */
+  const waiting = new Set<number>();
+  let following = 0;
+  let draining = false;
 
   const publish = () => {
     const byThread = new Map<number, SchedulingShown>();
@@ -390,6 +401,32 @@ export function scheduling(host: SchedulingHost): Scheduling {
   };
   const refresh = () => entries.forEach((e, threadId) => e.watchers > 0 && void read(threadId, e));
 
+  /** One at a time, no timer: the next starts as the last one ends. */
+  const drain = async () => {
+    if (draining) return;
+    draining = true;
+    try {
+      for (let id = first(waiting); id !== undefined && following > 0 && !stopped; id = first(waiting)) {
+        waiting.delete(id);
+        // a line that shows it reads it itself, as it should be read
+        if ((entries.get(id)?.watchers ?? 0) > 0) continue;
+        const scope = host.scope();
+        await host.rpc.call("scheduling.read", { threadId: id, zone: host.zone(), weekStartsOn: host.weekStartsOn(), ...(scope && { accountIds: [...scope] }), early: true }).catch(() => {});
+      }
+    } finally {
+      draining = false;
+    }
+  };
+  /** what came, in the order it came: again for one being read (its newest message may be what came) */
+  const arrive = (ids: readonly number[]) => {
+    for (const id of ids.slice(-EARLY)) {
+      waiting.delete(id);
+      waiting.add(id);
+    }
+    for (const id of waiting) if (waiting.size > EARLY) waiting.delete(id);
+    void drain();
+  };
+
   const listen = () => {
     if (offs.length || stopped) return;
     offs.push(host.rpc.on("calendar", refresh));
@@ -397,12 +434,17 @@ export function scheduling(host: SchedulingHost): Scheduling {
     // has even fetched it (Astra's review)
     offs.push(
       host.rpc.on("changed", ({ arrived }) => {
+        const early: number[] = [];
         for (const id of arrived ?? []) {
           const e = entries.get(id);
-          if (!e || e.watchers === 0) continue;
+          if (!e || e.watchers === 0) {
+            early.push(id);
+            continue;
+          }
           e.changes++;
           void read(id, e, true);
         }
+        if (following > 0 && early.length) arrive(early);
       }),
     );
     if (host.onAttach) offs.push(host.onAttach(refresh));
@@ -475,6 +517,18 @@ export function scheduling(host: SchedulingHost): Scheduling {
       };
     },
     refresh,
+    follow() {
+      if (stopped) return () => {};
+      listen();
+      following++;
+      let off = false;
+      return () => {
+        if (off) return;
+        off = true;
+        // a read under way ends as it would; nothing after it
+        if (--following === 0) waiting.clear();
+      };
+    },
     add: (threadId, seen, option, checked) =>
       act(threadId, seen, async (view, still) => {
         const span = checked?.span ?? spanOf(option);
@@ -511,6 +565,7 @@ export function scheduling(host: SchedulingHost): Scheduling {
       }),
     stop() {
       stopped = true;
+      waiting.clear();
       for (const off of offs.splice(0)) off();
       entries.clear();
       busy.clear();
@@ -518,3 +573,5 @@ export function scheduling(host: SchedulingHost): Scheduling {
     },
   };
 }
+
+const first = (set: ReadonlySet<number>): number | undefined => set.values().next().value;
