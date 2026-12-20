@@ -1,0 +1,3776 @@
+[
+ {
+  "id": "omar-1",
+  "subject": "Dock swap",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Can we meet tomorrow at 3pm for 30 minutes to swap dock shifts?",
+    "at": 1
+   }
+  ],
+  "want": "add 10-23 15:00-15:30",
+  "shown": "right"
+ },
+ {
+  "id": "omar-2",
+  "subject": "Dock swap",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Can we meet tomorrow at 3pm for 30 minutes to swap dock shifts?",
+    "at": 1
+   },
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "can we push it to Friday at 7pm instead?",
+    "at": 2
+   }
+  ],
+  "want": "move 10-23 19:00 @10-23 15:00-15:30",
+  "shown": "right"
+ },
+ {
+  "id": "omar-3",
+  "subject": "Desk swap",
+  "messages": [
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we meet Friday at 8pm for 45 minutes to swap desk shifts?",
+    "at": 3
+   }
+  ],
+  "want": "add 10-23 20:00-20:45",
+  "shown": "right"
+ },
+ {
+  "id": "omar-4",
+  "subject": "Desk swap",
+  "messages": [
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we meet Friday at 8pm for 45 minutes to swap desk shifts?",
+    "at": 3
+   },
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we move it to Friday at 9pm instead?",
+    "at": 4
+   }
+  ],
+  "want": "move 10-23 21:00 @10-23 20:00-20:45",
+  "shown": "right"
+ },
+ {
+  "id": "omar-5",
+  "subject": "Desk swap",
+  "messages": [
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we meet Friday at 8pm for 45 minutes to swap desk shifts?",
+    "at": 3
+   },
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we move it to Friday at 9pm instead?",
+    "at": 4
+   },
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Shift swap cancelled. Let's cancel our meeting Friday at 9pm.",
+    "at": 5
+   }
+  ],
+  "want": "cancel @10-23 21:00-21:45",
+  "shown": "right"
+ },
+ {
+  "id": "omar-6",
+  "subject": "Late cover",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "cant do thurs 3pm, fri 10 ok?",
+    "at": 6
+   }
+  ],
+  "want": "add 10-23 10:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-7",
+  "subject": "North",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "swap w me 29/10 14:00?",
+    "at": 7
+   }
+  ],
+  "want": "add 10-29 14:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-8",
+  "subject": "South",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "can you take my shift 10/29 at 4pm?",
+    "at": 8
+   }
+  ],
+  "want": "add 10-29 16:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-9",
+  "subject": "Close",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "can we meet fri 16:00 or 17:30 or 19:00?",
+    "at": 9
+   }
+  ],
+  "want": "add 10-23 16:00, 10-23 17:30, 10-23 19:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-10",
+  "subject": "Crew",
+  "messages": [
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Can we meet Friday at 2pm to sort breaks?",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 14:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-11",
+  "subject": "FYI Pat",
+  "messages": [
+   {
+    "from": "Max Kay",
+    "email": "max@example.org",
+    "text": "Pat, can you meet me Friday at 2pm?",
+    "at": 11
+   }
+  ],
+  "want": "quiet",
+  "shown": "right",
+  "copied": true
+ },
+ {
+  "id": "omar-12",
+  "subject": "Lobby",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Opening hours Friday 9am to 5pm. Side gate only.",
+    "at": 12
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "omar-13",
+  "subject": "Payroll",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Please submit your hours by Friday at 3pm.",
+    "at": 13
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "omar-14",
+  "subject": "Truck",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Delivery scheduled for tomorrow at 4pm. No signature needed.",
+    "at": 14
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "omar-15",
+  "subject": "Downtime",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "System maintenance tomorrow from 2pm to 4pm. Clock in on paper.",
+    "at": 15
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "omar-16",
+  "subject": "Trade",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "u free to trade fri 10-2 for sat 2-6?",
+    "at": 16
+   }
+  ],
+  "want": "add 10-23 10:00-14:00, 10-24 14:00-18:00 | add 10-24 14:00-18:00 | ask",
+  "shown": "missed"
+ },
+ {
+  "id": "omar-17",
+  "subject": "Keys",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "meet me by lockers tomorrow 13:45?",
+    "at": 17
+   }
+  ],
+  "want": "add 10-23 13:45",
+  "shown": "right"
+ },
+ {
+  "id": "omar-18",
+  "subject": "Relief",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "can you cover Friday from 6pm to 10pm?",
+    "at": 18
+   }
+  ],
+  "want": "add 10-23 18:00-22:00",
+  "shown": "right"
+ },
+ {
+  "id": "omar-19",
+  "subject": "Gate rota",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Can we meet on 29/10 at 15:30?",
+    "at": 19
+   }
+  ],
+  "want": "add 10-29 15:30",
+  "shown": "right"
+ },
+ {
+  "id": "omar-20",
+  "subject": "Bay rota",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Can we meet on 10/29 at 3:30pm?",
+    "at": 20
+   }
+  ],
+  "want": "add 10-29 15:30",
+  "shown": "right"
+ },
+ {
+  "id": "omar-21",
+  "subject": "Old rota",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "For your records only.\n\n---------- Forwarded message ---------\nFrom: Max <max@example.org>\nCan we meet Friday at 1pm?",
+    "at": 21
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "omar-22",
+  "subject": "Inventory",
+  "messages": [
+   {
+    "from": "Jo Fox",
+    "email": "jo@example.org",
+    "text": "Can we meet tomorrow at 11am?\n\nJo\nReceiving | Hours Mon-Fri 8am-5pm",
+    "at": 22
+   }
+  ],
+  "want": "add 10-23 11:00",
+  "shown": "right"
+ },
+ {
+  "id": "elena-1",
+  "subject": "Service review",
+  "messages": [
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Hi Elena,\nMany thanks for sending the numbers over. I have shared them with finance and they look good.\nCan we meet tomorrow at 10 am for 45 minutes? Join Microsoft Teams Meeting\nRegards,\nAnne Mills",
+    "at": 1
+   }
+  ],
+  "want": "add 10-23 10:00-10:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-2",
+  "subject": "Service review",
+  "messages": [
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Hi Elena,\nMany thanks for sending the numbers over. I have shared them with finance and they look good.\nCan we meet tomorrow at 10 am for 45 minutes? Join Microsoft Teams Meeting\nRegards,\nAnne Mills",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "I'm busy at 10, sorry. Would Friday at 1 pm work?",
+    "at": 1.5
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Friday at 1 pm works for me. Let's keep the 45 minutes. https://teams.microsoft.com/l/meetup-join/abc123",
+    "at": 2
+   }
+  ],
+  "want": "add 10-23 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-3",
+  "subject": "Service review",
+  "messages": [
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Hi Elena,\nMany thanks for sending the numbers over. I have shared them with finance and they look good.\nCan we meet tomorrow at 10 am for 45 minutes? Join Microsoft Teams Meeting\nRegards,\nAnne Mills",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "I'm busy at 10, sorry. Would Friday at 1 pm work?",
+    "at": 1.5
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Friday at 1 pm works for me. Let's keep the 45 minutes. https://teams.microsoft.com/l/meetup-join/abc123",
+    "at": 2
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Sorry Elena, can we move our meeting from Friday at 1 pm to Friday at 6 pm? Same Teams link, still 45 minutes.",
+    "at": 3
+   }
+  ],
+  "want": "move 10-23 18:00-18:45 @10-23 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-4",
+  "subject": "Service review",
+  "messages": [
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Hi Elena,\nMany thanks for sending the numbers over. I have shared them with finance and they look good.\nCan we meet tomorrow at 10 am for 45 minutes? Join Microsoft Teams Meeting\nRegards,\nAnne Mills",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "I'm busy at 10, sorry. Would Friday at 1 pm work?",
+    "at": 1.5
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Friday at 1 pm works for me. Let's keep the 45 minutes. https://teams.microsoft.com/l/meetup-join/abc123",
+    "at": 2
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Sorry Elena, can we move our meeting from Friday at 1 pm to Friday at 6 pm? Same Teams link, still 45 minutes.",
+    "at": 3
+   },
+   {
+    "from": "Anne Mills",
+    "email": "anne@example.org",
+    "text": "Please cancel our meeting on Friday at 6 pm. Finance wants to wait until next month.",
+    "at": 4
+   }
+  ],
+  "want": "cancel @10-23 18:00-18:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-5",
+  "subject": "Vendor check",
+  "messages": [
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Hi Elena,\nOur procurement team has now approved your changes, including the payment schedule. Thanks for all the follow-up with legal.\nCould we meet tomorrow from 12:30 pm to 1 pm to wrap this up?\nJoin Zoom\nBest,\nDan\nPrivate and confidential. If received in error please notify the sender and delete all copies.",
+    "at": 5
+   }
+  ],
+  "want": "add 10-23 12:30-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "elena-6",
+  "subject": "Vendor check",
+  "messages": [
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Hi Elena,\nOur procurement team has now approved your changes, including the payment schedule. Thanks for all the follow-up with legal.\nCould we meet tomorrow from 12:30 pm to 1 pm to wrap this up?\nJoin Zoom\nBest,\nDan\nPrivate and confidential. If received in error please notify the sender and delete all copies.",
+    "at": 5
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Confirmed for tomorrow at 12:30 pm. Thanks!",
+    "at": 6
+   }
+  ],
+  "want": "quiet @10-23 12:30-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "elena-7",
+  "subject": "Vendor check",
+  "messages": [
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Hi Elena,\nOur procurement team has now approved your changes, including the payment schedule. Thanks for all the follow-up with legal.\nCould we meet tomorrow from 12:30 pm to 1 pm to wrap this up?\nJoin Zoom\nBest,\nDan\nPrivate and confidential. If received in error please notify the sender and delete all copies.",
+    "at": 5
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Confirmed for tomorrow at 12:30 pm. Thanks!",
+    "at": 6
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Can we reschedule to tomorrow at 7 pm instead? Just half an hour as before.",
+    "at": 7
+   }
+  ],
+  "want": "move 10-23 19:00-19:30 @10-23 12:30-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "elena-8",
+  "subject": "Vendor check",
+  "messages": [
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Hi Elena,\nOur procurement team has now approved your changes, including the payment schedule. Thanks for all the follow-up with legal.\nCould we meet tomorrow from 12:30 pm to 1 pm to wrap this up?\nJoin Zoom\nBest,\nDan\nPrivate and confidential. If received in error please notify the sender and delete all copies.",
+    "at": 5
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Confirmed for tomorrow at 12:30 pm. Thanks!",
+    "at": 6
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Can we reschedule to tomorrow at 7 pm instead? Just half an hour as before.",
+    "at": 7
+   },
+   {
+    "from": "Dan Jones",
+    "email": "dan@example.org",
+    "text": "Let's cancel tomorrow's call. The CFO has signed off so no need to meet.",
+    "at": 8
+   }
+  ],
+  "want": "cancel @10-23 19:00-19:30",
+  "shown": "right"
+ },
+ {
+  "id": "elena-9",
+  "subject": "London rollout",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Dear Elena,\nI’m in London this week. We have finished testing the revised onboarding sequence with our two pilot groups and would love to share their feedback.\nCould we meet Friday at 4 pm my time for half an hour?\nKind regards,\nJo | Client services\nConfidential communication intended for the addressee only.",
+    "at": 9
+   }
+  ],
+  "want": "add 10-23 09:00-09:30",
+  "shown": "missed"
+ },
+ {
+  "id": "elena-10",
+  "subject": "NY buying team",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Can we talk tomorrow at 3 pm New York time for 20 minutes? I'll bring the buyers.",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 13:00-13:20",
+  "shown": "right"
+ },
+ {
+  "id": "elena-11",
+  "subject": "Launch signoff",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Elena, could you take this one?\n\n-----Original Message-----\nFrom: Steve <steve@example.org>\nSubject: Launch signoff\n\nCould we meet Friday at 11 am for 30 minutes?",
+    "at": 11
+   }
+  ],
+  "want": "add 10-23 11:00-11:30",
+  "shown": "missed"
+ },
+ {
+  "id": "elena-12",
+  "subject": "Budget approved",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Approved, thanks. Nothing else needed.\n> Can we meet Friday at 10 am?",
+    "at": 12
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "elena-13",
+  "subject": "Latest numbers",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "The dashboard refreshes every Friday at 10 am. Last week's total includes returns.",
+    "at": 13
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "elena-14",
+  "subject": "Quote expiry",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "This quote expires tomorrow at 5 pm. Our renewal terms are unchanged.",
+    "at": 14
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "elena-15",
+  "subject": "Steering call",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Would Friday at 10 am or Friday at 1 pm work for a 45-minute call?",
+    "at": 15
+   }
+  ],
+  "want": "add 10-23 10:00-10:45, 10-23 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-16",
+  "subject": "Comité",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Hola Elena, ¿nos reunimos mañana de 10:00 a 10:45 para revisar el contrato? Saludos, Ana",
+    "at": 16
+   }
+  ],
+  "want": "add 10-23 10:00-10:45",
+  "shown": "right"
+ },
+ {
+  "id": "elena-17",
+  "subject": "Retail plan",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Any chance of a quick Teams call at noon tomorrow?",
+    "at": 17
+   }
+  ],
+  "want": "add 10-23 12:00",
+  "shown": "right"
+ },
+ {
+  "id": "elena-18",
+  "subject": "Workshop",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Could we block an hour and a half tomorrow starting at 10 am for the workshop?",
+    "at": 18
+   }
+  ],
+  "want": "add 10-23 10:00-11:30",
+  "shown": "missed"
+ },
+ {
+  "id": "elena-19",
+  "subject": "Delivery update",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "The shipment left yesterday at 3 pm. Tracking details attached.",
+    "at": 19
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "elena-20",
+  "subject": "Supplier intro",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Thanks again for the intro!\nWould you be free for a call tomorrow at 11:30 am ET?\nMax\nNew York office",
+    "at": 20
+   }
+  ],
+  "want": "add 10-23 09:30",
+  "shown": "right"
+ },
+ {
+  "id": "elena-21",
+  "subject": "Catch up",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "hey elena, got 15 mins tmrw at 10am?",
+    "at": 21
+   }
+  ],
+  "want": "add 10-23 10:00-10:15",
+  "shown": "right"
+ },
+ {
+  "id": "elena-22",
+  "subject": "Quarter close",
+  "messages": [
+   {
+    "from": "Jo Lee",
+    "email": "jo@example.org",
+    "text": "Thanks for your patience. All balances now match.\nBest,\nJo\nOffice hours Monday to Friday 9 am to 5 pm",
+    "at": 22
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-1",
+  "subject": "Revisión de propuesta Q4",
+  "messages": [
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Qué onda Sofía,\n\n¿Te late el jueves a las 5 para revisar la propuesta de Q4? Sería como de 45 min por Zoom.\n\nSaludos,\nDiego",
+    "at": 1
+   }
+  ],
+  "want": "add 10-22 17:00-17:45, 10-29 17:00-17:45 | add 10-22 17:00-17:45 | add 10-29 17:00-17:45",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-2",
+  "subject": "Revisión de propuesta Q4",
+  "messages": [
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Qué onda Sofía,\n\n¿Te late el jueves a las 5 para revisar la propuesta de Q4? Sería como de 45 min por Zoom.\n\nSaludos,\nDiego",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Diego, hoy a las 5 no puedo. ¿Te queda mañana viernes a las 12:30 pm?",
+    "at": 1.5
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "¡Súper! Quedamos mañana viernes a las 12:30 pm entonces. ¡Ahí nos conectamos!",
+    "at": 2
+   }
+  ],
+  "want": "add 10-23 12:30-13:15",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-3",
+  "subject": "Revisión de propuesta Q4",
+  "messages": [
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Qué onda Sofía,\n\n¿Te late el jueves a las 5 para revisar la propuesta de Q4? Sería como de 45 min por Zoom.\n\nSaludos,\nDiego",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Diego, hoy a las 5 no puedo. ¿Te queda mañana viernes a las 12:30 pm?",
+    "at": 1.5
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "¡Súper! Quedamos mañana viernes a las 12:30 pm entonces. ¡Ahí nos conectamos!",
+    "at": 2
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Oye Sofía, una disculpa, mejor lo pasamos al lunes 26 a la 1:00 pm, ¿te funciona?",
+    "at": 3
+   }
+  ],
+  "want": "move 10-26 13:00 @10-23 12:30-13:15",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-4",
+  "subject": "Revisión de propuesta Q4",
+  "messages": [
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Qué onda Sofía,\n\n¿Te late el jueves a las 5 para revisar la propuesta de Q4? Sería como de 45 min por Zoom.\n\nSaludos,\nDiego",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Diego, hoy a las 5 no puedo. ¿Te queda mañana viernes a las 12:30 pm?",
+    "at": 1.5
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "¡Súper! Quedamos mañana viernes a las 12:30 pm entonces. ¡Ahí nos conectamos!",
+    "at": 2
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Oye Sofía, una disculpa, mejor lo pasamos al lunes 26 a la 1:00 pm, ¿te funciona?",
+    "at": 3
+   },
+   {
+    "from": "Diego Morales",
+    "email": "diego@nortelab.example.org",
+    "text": "Sofía, una super disculpa, al final el comité pospuso el proyecto indefinidamente así que cancelamos lo del lunes. Te aviso en cuanto retomen.",
+    "at": 4
+   }
+  ],
+  "want": "cancel @10-26 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-5",
+  "subject": "Kickoff marca Iberia",
+  "messages": [
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Hola Sofía,\n\n¿Qué tal todo? Para arrancar con el proyecto de marca, ¿quedamos mañana viernes a las 17h? En principio con una hora nos da de sobra.\n\nUn abrazo,\nMarta Delgado\nDirectora de Arte · Estudio Madrid\nHorario de oficina: L-V 9:00-18:00 CET",
+    "at": 5
+   }
+  ],
+  "want": "add 10-23 17:00-18:00 | ask",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-6",
+  "subject": "Kickoff marca Iberia",
+  "messages": [
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Hola Sofía, ¿quedamos mañana viernes a las 17h para el kickoff de marca?",
+    "at": 6
+   }
+  ],
+  "want": "add 10-23 17:00",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-7",
+  "subject": "Kickoff marca Iberia",
+  "messages": [
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Hola Sofía, ¿quedamos mañana viernes a las 17h para el kickoff de marca?",
+    "at": 6
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "¡Ay, perdona! Vale, pues la semana que viene el martes 27 a las 5:00 pm me viene genial. Nos vemos entonces.",
+    "at": 7
+   }
+  ],
+  "want": "add 10-27 17:00",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-8",
+  "subject": "Kickoff marca Iberia",
+  "messages": [
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Hola Sofía, ¿quedamos mañana viernes a las 17h para el kickoff de marca?",
+    "at": 6
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "¡Ay, perdona! Vale, pues la semana que viene el martes 27 a las 5:00 pm me viene genial. Nos vemos entonces.",
+    "at": 7
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Sofía, perdona el mareo, el martes me viene fatal al final. Mejor lo pasamos al viernes 30 a las 10:00 am, ¿puede ser?",
+    "at": 8
+   }
+  ],
+  "want": "move 10-30 10:00 @10-27 17:00-17:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-9",
+  "subject": "Kickoff marca Iberia",
+  "messages": [
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Hola Sofía, ¿quedamos mañana viernes a las 17h para el kickoff de marca?",
+    "at": 6
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "¡Ay, perdona! Vale, pues la semana que viene el martes 27 a las 5:00 pm me viene genial. Nos vemos entonces.",
+    "at": 7
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Sofía, perdona el mareo, el martes me viene fatal al final. Mejor lo pasamos al viernes 30 a las 10:00 am, ¿puede ser?",
+    "at": 8
+   },
+   {
+    "from": "Marta Delgado",
+    "email": "marta@estudiomadrid.example.org",
+    "text": "Perdona Sofía, nos ha surgido un viaje a Bilbao y tenemos que anular la reunión del viernes 30. La retomamos en noviembre.",
+    "at": 9
+   }
+  ],
+  "want": "cancel @10-30 10:00-10:30",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-10",
+  "subject": "Roadmap sync / Alineación Q4",
+  "messages": [
+   {
+    "from": "Alex Rivera",
+    "email": "alex.rivera@verbena.example.org",
+    "text": "Hey Sofía,\n\nHope your week is going well! Can we do a quick 30-min sync tomorrow (Friday) at 1:00 PM to go over the Q4 roadmap?\n\nSi prefieres lo vemos en español sin problema.\n\nBest,\nAlex",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 13:00-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-11",
+  "subject": "Roadmap sync / Alineación Q4",
+  "messages": [
+   {
+    "from": "Alex Rivera",
+    "email": "alex.rivera@verbena.example.org",
+    "text": "Hey Sofía,\n\nHope your week is going well! Can we do a quick 30-min sync tomorrow (Friday) at 1:00 PM to go over the Q4 roadmap?\n\nSi prefieres lo vemos en español sin problema.\n\nBest,\nAlex",
+    "at": 10
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Sounds great! Let's lock in Friday at 1:00 PM.",
+    "at": 10.5
+   },
+   {
+    "from": "Alex Rivera",
+    "email": "alex.rivera@verbena.example.org",
+    "text": "¡Súper, entonces nos vemos mañana a la 1pm! Oye, ¿lo podemos alargar a una hora (de 1:00 a 2:00 pm) para incluir a Laura?\n\nOn Thu, Oct 22, 2026 at 9:35 AM Sofia wrote:\n> Sounds great! Let's lock in Friday at 1:00 PM.",
+    "at": 11
+   }
+  ],
+  "want": "move 10-23 13:00-14:00 @10-23 13:00-13:30",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-12",
+  "subject": "cafe y revision de textos",
+  "messages": [
+   {
+    "from": "Camila Restrepo",
+    "email": "camila@bogotacreativa.example.org",
+    "text": "hola sofia!! oye pasado manana sabado a las 2 de la tarde tienes chance de una llamada cortica de 30 min para revisar los textos de la web? avisame porfa",
+    "at": 12
+   }
+  ],
+  "want": "add 10-24 14:00-14:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-13",
+  "subject": "Entrevista de descubrimiento - Andes Digital",
+  "messages": [
+   {
+    "from": "Andrés Felipe Gómez",
+    "email": "afgomez@andesdigital.example.org",
+    "text": "Buen día Sofía,\n\nQué gusto saludarte. Para la sesión de descubrimiento con el equipo de producto, tenemos estos espacios disponibles:\n- Mañana viernes a las 11:00 am\n- Lunes 26 de octubre a la 1:00 pm\n- Martes 27 de octubre a las 2:00 pm\n\n¿Cuál te queda mejor? Sería de 1 hora.\n\nCordialmente,\nAndrés Felipe Gómez",
+    "at": 13
+   }
+  ],
+  "want": "add 10-23 11:00-12:00, 10-26 13:00-14:00, 10-27 14:00-15:00",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-14",
+  "subject": "Llamada rápida hoy",
+  "messages": [
+   {
+    "from": "Valeria Ortiz",
+    "email": "valeria@tallerluz.example.org",
+    "text": "Hola Sofi, ¿tienes 30 minutos hoy a mediodía (12:00) para ver los cambios del deck antes de mandarlo?",
+    "at": 14
+   }
+  ],
+  "want": "add 10-22 12:00-12:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-15",
+  "subject": "Llamada hoy a mediodía",
+  "messages": [
+   {
+    "from": "Valeria Ortiz",
+    "email": "valeria@tallerluz.example.org",
+    "text": "Hola Sofi, ¿tienes media hora hoy a mediodía para revisar el deck?",
+    "at": 15
+   }
+  ],
+  "want": "add 10-22 12:00-12:30",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-16",
+  "subject": "Sesión con finanzas (reenviado)",
+  "messages": [
+   {
+    "from": "Carlos Mendoza",
+    "email": "carlos@gruposol.example.org",
+    "text": "Sofía, te reenvío esto para que te sumes si puedes.\n\n---------- Forwarded message ---------\nDe: Elena Ruiz <elena@gruposol.example.org>\nDate: mié, 21 oct 2026 a las 16:10\nSubject: Sesión con finanzas\n\nHola Carlos, confirmamos la revisión de presupuesto con finanzas para el viernes 23 de octubre a las 15:30 (media hora). Te mando el enlace antes.\n\nNota: la reunión del martes 20 a las 10:00 ya quedó cerrada.",
+    "at": 16
+   }
+  ],
+  "want": "add 10-23 15:30-16:00",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-17",
+  "subject": "Taller de estrategia",
+  "messages": [
+   {
+    "from": "Mateo Vargas",
+    "email": "mateo@vargasconsultores.example.org",
+    "text": "Estimada Sofía,\n\nQuisiéramos agendar el taller de estrategia para el próximo jueves 29 de octubre de 10:00 a 11:30 am, hora de Ciudad de México.\n\nQuedo atento a tu confirmación.\n\nSaludos cordiales,\nMateo Vargas",
+    "at": 17
+   }
+  ],
+  "want": "add 10-29 10:00-11:30",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-18",
+  "subject": "Re: Café viernes",
+  "messages": [
+   {
+    "from": "Lucía Serrano",
+    "email": "lucia@barcelonaux.example.org",
+    "text": "Hola Sofía, ¡qué rabia! Al final el viernes por la tarde me viene fatal porque me han puesto un dentista de urgencia. Ya te escribo la semana que viene para buscar otro hueco.\n\nUn beso,\nLucía",
+    "at": 18
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-19",
+  "subject": "Factura #2026-089 recibida",
+  "messages": [
+   {
+    "from": "Facturación NorteLab",
+    "email": "pagos@nortelab.example.org",
+    "text": "Hola Sofía,\n\nConfirmamos recepción de tu factura #2026-089 correspondiente a la consultoría de octubre. El pago quedará programado para el viernes 30 de octubre de 2026 antes de las 18:00 hrs.\n\nGracias por la excelente sesión que tuvimos el lunes 19 a las 10:00 am.\n\nSaludos,\nAdministración NorteLab",
+    "at": 19
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-20",
+  "subject": "Congreso Diseño Latam — 28 y 29 de octubre",
+  "messages": [
+   {
+    "from": "Diseño Latam",
+    "email": "boletin@disenolatam.example.org",
+    "text": "¡Hola comunidad!\nRecuerda que las charlas abiertas del Congreso Diseño Latam serán el miércoles 28 de octubre a las 18:00 y el jueves 29 de octubre a las 11:00.\nPuedes consultar el programa completo en nuestra web. No hace falta responder a este correo.",
+    "at": 20
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-21",
+  "subject": "¡Feliz cumpleaños!",
+  "messages": [
+   {
+    "from": "Patricia León",
+    "email": "patricia@estudioleon.example.org",
+    "text": "¡Sofí, feliz cumpleaños! Que la pases increíble hoy jueves 22. A ver si nos tomamos un cafecito algún día de noviembre cuando baje la locura de trabajo. ¡Te mando un abrazo enorme!",
+    "at": 21
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-22",
+  "subject": "Revisión de planos",
+  "messages": [
+   {
+    "from": "Javier Molina",
+    "email": "javier@molinaarq.example.org",
+    "text": "Hola Sofía, ¿nos vemos el martes de la semana que viene a las 5 de la tarde? Un saludo.",
+    "at": 22
+   }
+  ],
+  "want": "add 10-27 17:00",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-23",
+  "subject": "Llamada proyecto café",
+  "messages": [
+   {
+    "from": "Paula Mejía",
+    "email": "paula@cafeandes.example.org",
+    "text": "Hola Sofía, qué pena la demora! ¿Nos podemos ver el lunes tipo 3 de la tarde para revisar el cronograma?",
+    "at": 23
+   }
+  ],
+  "want": "add 10-26 15:00",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-24",
+  "subject": "Sesión de producto",
+  "messages": [
+   {
+    "from": "Andrés Felipe Gómez",
+    "email": "afgomez@andesdigital.example.org",
+    "text": "Buen día Sofía, confirmamos la sesión para mañana viernes a las 12:30 pm (1 hora).",
+    "at": 24
+   }
+  ],
+  "want": "add 10-23 12:30-13:30",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-25",
+  "subject": "Sesión de producto Andes",
+  "messages": [
+   {
+    "from": "Andrés Felipe Gómez",
+    "email": "afgomez@andesdigital.example.org",
+    "text": "Buen día Sofía, ¿nos vemos mañana viernes a las 12:30 pm (1 hora) para la sesión de producto?",
+    "at": 25
+   }
+  ],
+  "want": "add 10-23 12:30-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-26",
+  "subject": "Sesión de producto Andes",
+  "messages": [
+   {
+    "from": "Andrés Felipe Gómez",
+    "email": "afgomez@andesdigital.example.org",
+    "text": "Buen día Sofía, ¿nos vemos mañana viernes a las 12:30 pm (1 hora) para la sesión de producto?",
+    "at": 25
+   },
+   {
+    "from": "Andrés Felipe Gómez",
+    "email": "afgomez@andesdigital.example.org",
+    "text": "Qué pena contigo Sofía, me tocó correr la reunión para el miércoles 28 a la 1:00 pm. ¿Te sirve?",
+    "at": 26
+   }
+  ],
+  "want": "move 10-28 13:00 @10-23 12:30-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-27",
+  "subject": "Brand audit walkthrough",
+  "messages": [
+   {
+    "from": "Hannah Brooks",
+    "email": "hannah@northstar.example.org",
+    "text": "Hi Sofía,\n\nWould Friday, Oct 23 at 2:30 PM Eastern (ET) work for a 45-minute brand audit walkthrough? I'll send a Zoom link once we lock it in.\n\nBest,\nHannah Brooks\nVP Brand, Northstar Labs\nNew York, NY",
+    "at": 27
+   }
+  ],
+  "want": "add 10-23 12:30-13:15",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-28",
+  "subject": "quick 15m chat?",
+  "messages": [
+   {
+    "from": "Ben Carter",
+    "email": "ben@kestrel.example.org",
+    "text": "hey sofia, got 15 mins tomorrow at 11:30am? need to sanity check the pricing slide before the board deck goes out",
+    "at": 28
+   }
+  ],
+  "want": "add 10-23 11:30-11:45",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-29",
+  "subject": "Re: UX Strategy retainer",
+  "messages": [
+   {
+    "from": "Claire Bennett",
+    "email": "claire@harbor.example.org",
+    "text": "Hi Sofía,\n\nThank you for sending over the revised scope—everything looks aligned with what leadership asked for.\n\nCould we set up a 60-minute alignment call next week? Any of these work on our end:\n- Monday, Oct 26 at 1:30 PM\n- Tuesday, Oct 27 at 10:30 AM\n- Wednesday, Oct 28 at 3:00 PM\n\nLet me know what's easiest and I'll circulate the invite.\n\nWarmly,\nClaire\n\n> On Tue, Oct 20, 2026 at 4:15 PM Sofía wrote:\n> Attached is the revised scope we discussed last Thursday at 2pm.",
+    "at": 29
+   }
+  ],
+  "want": "add 10-26 13:30-14:30, 10-27 10:30-11:30, 10-28 15:00-16:00",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-30",
+  "subject": "SOW signature deadline",
+  "messages": [
+   {
+    "from": "Operations Team",
+    "email": "ops@harbor.example.org",
+    "text": "Hi Sofía,\n\nJust a quick heads-up that our legal team needs the signed SOW uploaded to the portal by Wednesday, October 28 at 5:00 PM so we can activate your vendor profile for November 1.\n\nNo call needed—just upload when ready.\n\nThanks,\nHarbor Ops",
+    "at": 30
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "sofia-31",
+  "subject": "Client debrief — Fri 6pm (forwarded)",
+  "messages": [
+   {
+    "from": "Daniel Park",
+    "email": "daniel@solstice.example.org",
+    "text": "Sofía, te reenvío los datos del debrief de mañana.\n\n---------- Forwarded message ---------\nFrom: Maya Lin <maya@solstice.example.org>\nDate: Thu, Oct 22, 2026 at 9:10 AM\nSubject: Client debrief — Fri 6pm\n\nConfirmed for tomorrow, Friday Oct 23 at 6:00 PM–6:45 PM. Join link: https://meet.example.org/solstice-debrief",
+    "at": 31
+   }
+  ],
+  "want": "add 10-23 18:00-18:45",
+  "shown": "missed"
+ },
+ {
+  "id": "sofia-32",
+  "subject": "Dinner tonight at Oliva",
+  "messages": [
+   {
+    "from": "Ana Torres",
+    "email": "ana@example.org",
+    "text": "Hey Sofía! Still on for dinner tonight at 7pm at Oliva? Can't wait to celebrate your birthday!",
+    "at": 32
+   }
+  ],
+  "want": "quiet @10-22 19:00-20:30 Dinner with Ana",
+  "shown": "wrong"
+ },
+ {
+  "id": "sofia-33",
+  "subject": "Dinner tonight at Oliva",
+  "messages": [
+   {
+    "from": "Ana Torres",
+    "email": "ana@example.org",
+    "text": "Hey Sofía! Still on for dinner tonight at 7pm at Oliva? Can't wait to celebrate your birthday!",
+    "at": 32
+   },
+   {
+    "from": "Ana Torres",
+    "email": "ana@example.org",
+    "text": "Oye perdón, me acaban de mover la reservación en Oliva — ¿podemos vernos a las 7:30 pm en vez de a las 7?",
+    "at": 33
+   }
+  ],
+  "want": "move 10-22 19:30 @10-22 19:00-20:30 Dinner with Ana",
+  "shown": "wrong"
+ },
+ {
+  "id": "jon-1",
+  "subject": "[SEV-2] Checkout API p99 latency > 2.5s",
+  "messages": [
+   {
+    "from": "PagerDuty Alerts",
+    "email": "alerts@example.org",
+    "text": "Triggered at Thu Oct 22 08:42 UTC. Auto-resolved at 09:15 UTC after pod autoscaling kicked in. Postmortem doc due Monday Oct 26 by 5:00 PM.",
+    "at": 1
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-2",
+  "subject": "Release v4.12.0 deployed to prod",
+  "messages": [
+   {
+    "from": "Release Bot",
+    "email": "releases@example.org",
+    "text": "v4.12.0 shipped today (Oct 22) at 14:00 UTC.\nHighlights:\n- Faster token refresh\n- Fixed worker pool leak\nRollback window stays open until Friday Oct 23 at 18:00 UTC.",
+    "at": 2
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-3",
+  "subject": "[core-api] Build #8841 failed on main",
+  "messages": [
+   {
+    "from": "GitHub Actions",
+    "email": "ci@example.org",
+    "text": "Run #8841 failed at 09:12 AM on commit 8a3f9c2.\nFailing suite: integration/billing.\nNext scheduled nightly build: Friday Oct 23 at 02:00 UTC.",
+    "at": 3
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-4",
+  "subject": "Prod deploy freeze tomorrow 2-6pm UTC",
+  "messages": [
+   {
+    "from": "SRE Team",
+    "email": "sre@example.org",
+    "text": "Heads up everyone — we have a production deploy freeze tomorrow (Fri Oct 23) from 2:00 PM to 6:00 PM UTC during the database failover rehearsal. Please merge urgent fixes before 1:30 PM UTC.",
+    "at": 4
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-5",
+  "subject": "Re: Redis failover notes",
+  "messages": [
+   {
+    "from": "Devon Brooks",
+    "email": "devon@example.org",
+    "text": "Quick update: failover finished cleanly at 10:15am today, zero dropped writes. I'll hand off pager duty to Sam on Monday at 9am as usual. No sync needed unless alarms fire again.",
+    "at": 5
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-6",
+  "subject": "Scheduled Maintenance: us-east cluster Oct 24",
+  "messages": [
+   {
+    "from": "CloudHost Status",
+    "email": "status@example.org",
+    "text": "Maintenance Window\nDate: Saturday, October 24, 2026\nTime: 03:00 – 05:00 UTC\nExpected impact: up to 5 minutes of read-replica lag. No action required.",
+    "at": 6
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-7",
+  "subject": "PR #1422 ready for review",
+  "messages": [
+   {
+    "from": "Carlos Vega",
+    "email": "carlos@example.org",
+    "text": "Hey Jon, pushed the last fixes to PR #1422 around 9:15am. Hoping to cut the release branch tomorrow at 4pm so a quick pass before lunch would be awesome. Thanks!",
+    "at": 7
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-8",
+  "subject": "Weekly DORA metrics - Oct 19 to Oct 22",
+  "messages": [
+   {
+    "from": "Eng Ops",
+    "email": "engops@example.org",
+    "text": "Deploy frequency: 14/wk\nLead time: 3.2h\nChange failure rate: 4.1%\nNote: metrics snapshot runs every Thursday at 11:00 AM UTC.",
+    "at": 8
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-9",
+  "subject": "staging db refresh",
+  "messages": [
+   {
+    "from": "Nina Okafor",
+    "email": "nina@example.org",
+    "text": "fyi staging db got wiped at 10am and will finish restoring around 12:30 today. ping me on slack if your tests flake",
+    "at": 9
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-10",
+  "subject": "Auth token refactor",
+  "messages": [
+   {
+    "from": "Maya Lin",
+    "email": "maya@example.org",
+    "text": "Hey Jon, got 15 min tomorrow at 12:45pm? Want to walk through the auth token refactor before I open the PR.",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 12:45-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "jon-11",
+  "subject": "1:1 quick chat",
+  "messages": [
+   {
+    "from": "Alex Rivera",
+    "email": "alex@example.org",
+    "text": "got 15 min tomorrow at 11? need to vent about the billing queue",
+    "at": 11
+   }
+  ],
+  "want": "add 10-23 11:00-11:15",
+  "shown": "right"
+ },
+ {
+  "id": "jon-12",
+  "subject": "Sharding RFC sync",
+  "messages": [
+   {
+    "from": "Liam Patel",
+    "email": "liam@example.org",
+    "text": "Can we sync on the sharding RFC tomorrow at 7pm UTC? Should take 30 min.",
+    "at": 12
+   }
+  ],
+  "want": "add 10-23 13:00-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "jon-13",
+  "subject": "Mobile SDK handoff",
+  "messages": [
+   {
+    "from": "Hannah Kim",
+    "email": "hannah@example.org",
+    "text": "Hi Jon — can we grab 30 min tomorrow at 9am PT to align on the mobile SDK breaking changes?",
+    "at": 13
+   }
+  ],
+  "want": "add 10-23 10:00-10:30",
+  "shown": "right"
+ },
+ {
+  "id": "jon-14",
+  "subject": "Security audit prep",
+  "messages": [
+   {
+    "from": "Marcus Chen",
+    "email": "marcus@example.org",
+    "text": "Jon, do you have 45 min today at 2pm ET to review the SOC2 evidence list?",
+    "at": 14
+   }
+  ],
+  "want": "add 10-22 12:00-12:45",
+  "shown": "right"
+ },
+ {
+  "id": "jon-15",
+  "subject": "Observability budget",
+  "messages": [
+   {
+    "from": "Priya Nair",
+    "email": "priya@example.org",
+    "text": "Quick check-in on Datadog spend — does today at 4pm UTC work for 20 min?",
+    "at": 15
+   }
+  ],
+  "want": "add 10-22 10:00-10:20",
+  "shown": "right"
+ },
+ {
+  "id": "jon-16",
+  "subject": "quick pair on flaky test",
+  "messages": [
+   {
+    "from": "Toby Park",
+    "email": "toby@example.org",
+    "text": "yo u free 1230 today? 20m to pair on the flaky websocket test",
+    "at": 16
+   }
+  ],
+  "want": "add 10-22 12:30-12:50",
+  "shown": "missed"
+ },
+ {
+  "id": "jon-17",
+  "subject": "Q4 infra roadmap",
+  "messages": [
+   {
+    "from": "Rachel Wu",
+    "email": "rachel@example.org",
+    "text": "Hey Jon, want to align on Q4 infra priorities. Can you do tomorrow at 2pm or 2:30pm for 30 min?",
+    "at": 17
+   }
+  ],
+  "want": "add 10-23 14:00-14:30, 10-23 14:30-15:00",
+  "shown": "right"
+ },
+ {
+  "id": "jon-18",
+  "subject": "Staff eng promo packet",
+  "messages": [
+   {
+    "from": "Elena Gomez",
+    "email": "elena@example.org",
+    "text": "Hi Jon,\n\nThanks for pulling together the notes on Maya's promo case. The calibration committee meets every Wednesday at 3pm, and packets are due by EOD Tuesday Oct 27.\n\nBefore we submit, let's lock in 45 min on Monday Oct 26 at 10:30am to do a final pass on the impact section together.\n\nBest,\nElena Gomez\nVP of Engineering\nOffice hours: Thursdays 4:00 – 5:00 PM\nBook time: https://cal.example.org/elena",
+    "at": 18
+   }
+  ],
+  "want": "add 10-26 10:30-11:15",
+  "shown": "missed"
+ },
+ {
+  "id": "jon-19",
+  "subject": "API gateway migration review (fwd)",
+  "messages": [
+   {
+    "from": "Samira Hassan",
+    "email": "samira@example.org",
+    "text": "Hey Jon — forwarding this since you were off the original thread. We moved this to Friday Oct 23 at 1:00pm for 30 min, can you make it?\n\n---------- Forwarded message ---------\nFrom: Ben Ortiz <ben@example.org>\nDate: Tue, Oct 20, 2026 at 2:14 PM\nSubject: API gateway migration review\n\nLet's meet Thursday at 3:00pm for 1 hour to go over the nginx cutover.",
+    "at": 19
+   }
+  ],
+  "want": "add 10-23 13:00-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "jon-20",
+  "subject": "Technical interview: Jordan Ellis (Senior Backend)",
+  "messages": [
+   {
+    "from": "Talent Ops",
+    "email": "recruiting@example.org",
+    "text": "Hi Jon,\nYou're on the loop for Jordan Ellis (Senior Backend Engineer). Please confirm you can take the system design slot:\nDate:\nMonday, October 26, 2026\nTime:\n2:00 PM – 3:00 PM CST\nFormat:\nZoom (link to follow)\nLet us know if you need to swap.",
+    "at": 20
+   }
+  ],
+  "want": "add 10-26 14:00-15:00",
+  "shown": "missed"
+ },
+ {
+  "id": "jon-21",
+  "subject": "revisar migración postgres",
+  "messages": [
+   {
+    "from": "Mateo Ruiz",
+    "email": "mateo@example.org",
+    "text": "Qué onda Jon, tienes 30 min hoy a las 4:30pm para revisar el plan de migración de postgres antes de correrlo?",
+    "at": 21
+   }
+  ],
+  "want": "add 10-22 16:30-17:00",
+  "shown": "missed"
+ },
+ {
+  "id": "jon-22",
+  "subject": "Catch up sometime next week?",
+  "messages": [
+   {
+    "from": "Grace Liu",
+    "email": "grace@example.org",
+    "text": "Hey Jon, would love to grab 30 min sometime next week to chat about the observability roadmap. Let me know what afternoons look good.",
+    "at": 22
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "jon-23",
+  "subject": "Auth token refactor",
+  "messages": [
+   {
+    "from": "Maya Lin",
+    "email": "maya@example.org",
+    "text": "Hey Jon, got 15 min tomorrow at 12:45pm? Want to walk through the auth token refactor before I open the PR.",
+    "at": 10
+   },
+   {
+    "from": "Maya Lin",
+    "email": "maya@example.org",
+    "text": "Actually something came up with the staging deploy — can we push this to 2:30pm tomorrow instead? Still 15 min.",
+    "at": 23
+   }
+  ],
+  "want": "move 10-23 14:30 @10-23 12:45-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "jon-24",
+  "subject": "Auth token refactor",
+  "messages": [
+   {
+    "from": "Maya Lin",
+    "email": "maya@example.org",
+    "text": "Hey Jon, got 15 min tomorrow at 12:45pm? Want to walk through the auth token refactor before I open the PR.",
+    "at": 10
+   },
+   {
+    "from": "Maya Lin",
+    "email": "maya@example.org",
+    "text": "Sorry Jon, still firefighting the Redis cluster. Let's cancel tomorrow's sync and I'll just write it up in the PR description.",
+    "at": 24
+   }
+  ],
+  "want": "cancel @10-23 14:30-14:45",
+  "shown": "right"
+ },
+ {
+  "id": "jon-25",
+  "subject": "Sharding RFC sync",
+  "messages": [
+   {
+    "from": "Liam Patel",
+    "email": "liam@example.org",
+    "text": "Can we sync on the sharding RFC tomorrow at 7pm UTC? Should take 30 min.",
+    "at": 12
+   },
+   {
+    "from": "Liam Patel",
+    "email": "liam@example.org",
+    "text": "Actually Sam wants to join too — can we move it to 6:30pm UTC tomorrow and make it 45 min?",
+    "at": 25
+   }
+  ],
+  "want": "move 10-23 12:30-13:15 @10-23 13:00-13:30",
+  "shown": "right"
+ },
+ {
+  "id": "jon-26",
+  "subject": "Sharding RFC sync",
+  "messages": [
+   {
+    "from": "Liam Patel",
+    "email": "liam@example.org",
+    "text": "Can we sync on the sharding RFC tomorrow at 7pm UTC? Should take 30 min.",
+    "at": 12
+   },
+   {
+    "from": "Liam Patel",
+    "email": "liam@example.org",
+    "text": "Sam's out sick so let's drop tomorrow's sharding sync for now.",
+    "at": 26
+   }
+  ],
+  "want": "cancel @10-23 12:30-13:15",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-1",
+  "subject": "Mr. Hale / Ms. Okafor - introductory meeting",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI hope this finds you well. Ms. Okafor would very much like to meet Mr. Hale in person while she is in town.\n\nWould Mr. Hale be available on Tuesday, 27 October, between 2:00 and 4:00 p.m.? An hour would be sufficient. Alternatively, we could hold Wednesday, 28 October at 10:30 a.m.\n\nWith kind regards,\nMargaret Ellison\nExecutive Assistant to Ms. Adaeze Okafor\nTel. +44 20 7946 0155",
+    "at": 1
+   }
+  ],
+  "want": "add 10-27 14:00~16:00, 10-28 10:30-11:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-2",
+  "subject": "Mr. Hale / Ms. Okafor - introductory meeting",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI hope this finds you well. Ms. Okafor would very much like to meet Mr. Hale in person while she is in town.\n\nWould Mr. Hale be available on Tuesday, 27 October, between 2:00 and 4:00 p.m.? An hour would be sufficient. Alternatively, we could hold Wednesday, 28 October at 10:30 a.m.\n\nWith kind regards,\nMargaret Ellison\nExecutive Assistant to Ms. Adaeze Okafor\nTel. +44 20 7946 0155",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 1.5
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nPerfect, thank you. Confirmed: Tuesday, 27 October at 2:30 p.m., for one hour, at our offices, 14 Finsbury Square, 3rd floor.\n\nWith kind regards,\nMargaret\n\nOn Thu, 22 Oct 2026, Dev wrote:\n> Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 2
+   }
+  ],
+  "want": "add 10-27 14:30-15:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-3",
+  "subject": "Mr. Hale / Ms. Okafor - introductory meeting",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI hope this finds you well. Ms. Okafor would very much like to meet Mr. Hale in person while she is in town.\n\nWould Mr. Hale be available on Tuesday, 27 October, between 2:00 and 4:00 p.m.? An hour would be sufficient. Alternatively, we could hold Wednesday, 28 October at 10:30 a.m.\n\nWith kind regards,\nMargaret Ellison\nExecutive Assistant to Ms. Adaeze Okafor\nTel. +44 20 7946 0155",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 1.5
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nPerfect, thank you. Confirmed: Tuesday, 27 October at 2:30 p.m., for one hour, at our offices, 14 Finsbury Square, 3rd floor.\n\nWith kind regards,\nMargaret\n\nOn Thu, 22 Oct 2026, Dev wrote:\n> Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 2
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI am so sorry - Ms. Okafor's flight has been changed and she will not land in time. Could we move Tuesday's meeting to Thursday, 29 October at 11:00 a.m. instead? Same place, still one hour.\n\nApologies for the inconvenience.\n\nMargaret",
+    "at": 3
+   }
+  ],
+  "want": "move 10-29 11:00 @10-27 14:30-15:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-4",
+  "subject": "Mr. Hale / Ms. Okafor - introductory meeting",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI hope this finds you well. Ms. Okafor would very much like to meet Mr. Hale in person while she is in town.\n\nWould Mr. Hale be available on Tuesday, 27 October, between 2:00 and 4:00 p.m.? An hour would be sufficient. Alternatively, we could hold Wednesday, 28 October at 10:30 a.m.\n\nWith kind regards,\nMargaret Ellison\nExecutive Assistant to Ms. Adaeze Okafor\nTel. +44 20 7946 0155",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 1.5
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nPerfect, thank you. Confirmed: Tuesday, 27 October at 2:30 p.m., for one hour, at our offices, 14 Finsbury Square, 3rd floor.\n\nWith kind regards,\nMargaret\n\nOn Thu, 22 Oct 2026, Dev wrote:\n> Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 2
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI am so sorry - Ms. Okafor's flight has been changed and she will not land in time. Could we move Tuesday's meeting to Thursday, 29 October at 11:00 a.m. instead? Same place, still one hour.\n\nApologies for the inconvenience.\n\nMargaret",
+    "at": 3
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nApologies once more. Thursday now needs to be 4:00 p.m. rather than 11:00 - same place. I do hope that is still workable for Mr. Hale.\n\nMargaret",
+    "at": 4
+   }
+  ],
+  "want": "move 10-29 16:00 @10-29 11:00-12:00",
+  "shown": "right"
+ },
+ {
+  "id": "dev-5",
+  "subject": "Mr. Hale / Ms. Okafor - introductory meeting",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI hope this finds you well. Ms. Okafor would very much like to meet Mr. Hale in person while she is in town.\n\nWould Mr. Hale be available on Tuesday, 27 October, between 2:00 and 4:00 p.m.? An hour would be sufficient. Alternatively, we could hold Wednesday, 28 October at 10:30 a.m.\n\nWith kind regards,\nMargaret Ellison\nExecutive Assistant to Ms. Adaeze Okafor\nTel. +44 20 7946 0155",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 1.5
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nPerfect, thank you. Confirmed: Tuesday, 27 October at 2:30 p.m., for one hour, at our offices, 14 Finsbury Square, 3rd floor.\n\nWith kind regards,\nMargaret\n\nOn Thu, 22 Oct 2026, Dev wrote:\n> Thank you. Mr. Hale could do Tuesday, 27 October at 2:30 p.m. for an hour. Shall I hold that?",
+    "at": 2
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nI am so sorry - Ms. Okafor's flight has been changed and she will not land in time. Could we move Tuesday's meeting to Thursday, 29 October at 11:00 a.m. instead? Same place, still one hour.\n\nApologies for the inconvenience.\n\nMargaret",
+    "at": 3
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nApologies once more. Thursday now needs to be 4:00 p.m. rather than 11:00 - same place. I do hope that is still workable for Mr. Hale.\n\nMargaret",
+    "at": 4
+   },
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Dear Dev,\n\nRegrettably Ms. Okafor must cancel Thursday's meeting with Mr. Hale altogether; she has been called back to Lagos. She will be in touch to rearrange in the new year.\n\nWith sincere apologies,\nMargaret",
+    "at": 5
+   }
+  ],
+  "want": "cancel @10-29 16:00-17:00",
+  "shown": "right"
+ },
+ {
+  "id": "dev-6",
+  "subject": "Board dinner - provisional hold",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair would like to host the non-executive directors for dinner ahead of the November board. Could we hold Thursday, 5 November, 7:30 p.m. in Mr. Hale's diary? I have a provisional booking at Quintonil (Av. Isaac Newton 55, Polanco) for eight.\n\nI shall confirm once I have heard from the other directors.\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 6
+   }
+  ],
+  "want": "add 11-05 19:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-7",
+  "subject": "Reservation confirmed - Quintonil",
+  "messages": [
+   {
+    "from": "Quintonil Reservations",
+    "email": "reservas@example.org",
+    "text": "Quintonil\nDear Mr. Brandt,\nYour reservation is confirmed.\nDate\nThursday, November 5, 2026\nTime\n7:30 PM\nParty\n8 guests\nName\nBrandt / Office of the Chair\nConfirmation\nQTL-88213\nWe hold tables for 15 minutes. To change or cancel, please call us at least 24 hours ahead.\nAv. Isaac Newton 55, Polanco, CDMX",
+    "at": 7
+   }
+  ],
+  "want": "quiet @11-05 19:30-20:00 Board dinner | add 11-05 19:30 ",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-8",
+  "subject": "Board dinner - provisional hold",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair would like to host the non-executive directors for dinner ahead of the November board. Could we hold Thursday, 5 November, 7:30 p.m. in Mr. Hale's diary? I have a provisional booking at Quintonil (Av. Isaac Newton 55, Polanco) for eight.\n\nI shall confirm once I have heard from the other directors.\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 6
+   },
+   {
+    "from": "Sir Roland Pike",
+    "email": "roland.pike@example.org",
+    "text": "Can't do the 5th. 6th works.\n\nSent from my iPhone",
+    "at": 8
+   }
+  ],
+  "want": "move 11-06 19:30 @11-05 19:30-20:00 | quiet",
+  "shown": "right"
+ },
+ {
+  "id": "dev-9",
+  "subject": "Board dinner - provisional hold",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair would like to host the non-executive directors for dinner ahead of the November board. Could we hold Thursday, 5 November, 7:30 p.m. in Mr. Hale's diary? I have a provisional booking at Quintonil (Av. Isaac Newton 55, Polanco) for eight.\n\nI shall confirm once I have heard from the other directors.\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 6
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nSir Roland cannot make Thursday, so the dinner is now moved to Friday, 6 November at 8:00 p.m. Same restaurant. Please amend Mr. Hale's diary accordingly.\n\nBest regards,\nTobias",
+    "at": 9
+   }
+  ],
+  "want": "move 11-06 20:00 @11-05 19:30-20:00",
+  "shown": "right"
+ },
+ {
+  "id": "dev-10",
+  "subject": "Board dinner - provisional hold",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair would like to host the non-executive directors for dinner ahead of the November board. Could we hold Thursday, 5 November, 7:30 p.m. in Mr. Hale's diary? I have a provisional booking at Quintonil (Av. Isaac Newton 55, Polanco) for eight.\n\nI shall confirm once I have heard from the other directors.\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 6
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nSir Roland cannot make Thursday, so the dinner is now moved to Friday, 6 November at 8:00 p.m. Same restaurant. Please amend Mr. Hale's diary accordingly.\n\nBest regards,\nTobias",
+    "at": 9
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dev - a further change, I am afraid: we need to bring the dinner forward to 7:00 p.m. on the 6th; the restaurant cannot seat us at 8.\n\nTobias",
+    "at": 10
+   }
+  ],
+  "want": "move 11-06 19:00 @11-06 20:00-20:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-11",
+  "subject": "Your reservation has been changed - Quintonil",
+  "messages": [
+   {
+    "from": "Quintonil Reservations",
+    "email": "reservas@example.org",
+    "text": "Quintonil\nDear Mr. Brandt,\nYour reservation has been changed.\nThursday, November 5, 2026 · 7:30 PM\nNew date: Friday, November 6, 2026\nNew time: 7:00 PM\nParty: 8 guests\nConfirmation: QTL-88213",
+    "at": 11
+   }
+  ],
+  "want": "quiet @11-06 19:00-19:30 Board dinner | add 11-06 19:00",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-12",
+  "subject": "Board dinner - provisional hold",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair would like to host the non-executive directors for dinner ahead of the November board. Could we hold Thursday, 5 November, 7:30 p.m. in Mr. Hale's diary? I have a provisional booking at Quintonil (Av. Isaac Newton 55, Polanco) for eight.\n\nI shall confirm once I have heard from the other directors.\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 6
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nSir Roland cannot make Thursday, so the dinner is now moved to Friday, 6 November at 8:00 p.m. Same restaurant. Please amend Mr. Hale's diary accordingly.\n\nBest regards,\nTobias",
+    "at": 9
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dev - a further change, I am afraid: we need to bring the dinner forward to 7:00 p.m. on the 6th; the restaurant cannot seat us at 8.\n\nTobias",
+    "at": 10
+   },
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear Dev,\n\nThe Chair has decided to cancel the board dinner on 6 November - too many directors are travelling. Please release the time in Mr. Hale's diary. I have let the restaurant know.\n\nWith apologies,\nTobias",
+    "at": 12
+   }
+  ],
+  "want": "cancel @11-06 19:00-19:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-13",
+  "subject": "Your reservation confirmation #FS-2291847",
+  "messages": [
+   {
+    "from": "Four Seasons New York",
+    "email": "reservations@example.org",
+    "text": "Reservation Confirmation\nDear Mr. Hale,\nThank you for choosing Four Seasons Hotel New York Downtown. We are pleased to confirm your reservation.\nConfirmation number\nFS-2291847\nGuest\nMr. Jonathan Hale\nArrival\nMonday, November 9, 2026 — check-in from 3:00 PM\nDeparture\nWednesday, November 11, 2026 — check-out by 12:00 PM\nRoom\nPremier King, 2 nights\nRate\nUSD 1,150.00 per night\nCancellations must be received by 3:00 PM local time on November 7, 2026 to avoid a one-night charge.\n27 Barclay Street, New York, NY 10007",
+    "at": 13
+   }
+  ],
+  "want": "quiet",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-14",
+  "subject": "Your trip confirmation - MEX to JFK - Booking ref. KXW4TZ",
+  "messages": [
+   {
+    "from": "Aeromexico",
+    "email": "confirmaciones@example.org",
+    "text": "Your booking is confirmed\nBooking reference: KXW4TZ\nPassenger: HALE/JONATHAN MR\nFlight\nFrom\nTo\nDeparts\nArrives\nAM 408\nMexico City (MEX) T2\nNew York (JFK) T1\nMon 09 Nov 2026, 07:05\nMon 09 Nov 2026, 13:10\nAM 409\nNew York (JFK) T1\nMexico City (MEX) T2\nWed 11 Nov 2026, 15:40\nWed 11 Nov 2026, 20:05\nAll times are local to the airport. Check-in closes 60 minutes before departure.",
+    "at": 14
+   }
+  ],
+  "want": "add 11-09 07:05-12:10, 11-11 14:40-20:05 | add 11-09 07:05-12:10",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-15",
+  "subject": "Call with Sir Roland - audit committee",
+  "messages": [
+   {
+    "from": "Priscilla Nwosu",
+    "email": "p.nwosu@example.org",
+    "text": "Dear Dev,\n\nSir Roland could speak with Mr. Hale on Thursday 29 October at either 9:00 a.m. or 11:00 a.m. (30 minutes would do). Both are held in his diary for the moment; kindly let me know which I may release.\n\nKind regards,\nPriscilla Nwosu\nPA to Sir Roland Pike",
+    "at": 15
+   }
+  ],
+  "want": "add 10-29 09:00-09:30, 10-29 11:00-11:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-16",
+  "subject": "Call with Sir Roland - audit committee",
+  "messages": [
+   {
+    "from": "Priscilla Nwosu",
+    "email": "p.nwosu@example.org",
+    "text": "Dear Dev,\n\nSir Roland could speak with Mr. Hale on Thursday 29 October at either 9:00 a.m. or 11:00 a.m. (30 minutes would do). Both are held in his diary for the moment; kindly let me know which I may release.\n\nKind regards,\nPriscilla Nwosu\nPA to Sir Roland Pike",
+    "at": 15
+   },
+   {
+    "from": "Sir Roland Pike",
+    "email": "roland.pike@example.org",
+    "text": "9 is fine. Call my mobile.\n\nR\n\nSent from my iPhone",
+    "at": 16
+   }
+  ],
+  "want": "add 10-29 09:00-09:30",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-17",
+  "subject": "Call with Sir Roland - audit committee",
+  "messages": [
+   {
+    "from": "Priscilla Nwosu",
+    "email": "p.nwosu@example.org",
+    "text": "Dear Dev,\n\nSir Roland could speak with Mr. Hale on Thursday 29 October at either 9:00 a.m. or 11:00 a.m. (30 minutes would do). Both are held in his diary for the moment; kindly let me know which I may release.\n\nKind regards,\nPriscilla Nwosu\nPA to Sir Roland Pike",
+    "at": 15
+   },
+   {
+    "from": "Sir Roland Pike",
+    "email": "roland.pike@example.org",
+    "text": "9 is fine. Call my mobile.\n\nR\n\nSent from my iPhone",
+    "at": 16
+   },
+   {
+    "from": "Sir Roland Pike",
+    "email": "roland.pike@example.org",
+    "text": "Make it 9.30 pls. Running late that morning.\n\nSent from my iPhone",
+    "at": 17
+   }
+  ],
+  "want": "move 10-29 09:30 @10-29 09:00-09:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-18",
+  "subject": "Board pack - November meeting",
+  "messages": [
+   {
+    "from": "Helena Voss",
+    "email": "h.voss@example.org",
+    "text": "Dev,\n\nBoard pack for the 12 November meeting is attached. Please circulate to the directors by Friday 30 October, and let me have any corrections to the minutes of 17 September by Wednesday.\n\nHelena\nCompany Secretary",
+    "at": 18
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "dev-19",
+  "subject": "Invoice 2041",
+  "messages": [
+   {
+    "from": "Carey Chauffeurs Accounts",
+    "email": "accounts@example.org",
+    "text": "Please find attached invoice 2041 dated 15 October 2026 for car services in September (transfers on 3, 9 and 22 September). Payment is due by 14 November 2026.\n\nAccounts Receivable",
+    "at": 19
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "dev-20",
+  "subject": "Automatic reply: Mr. Hale / diary",
+  "messages": [
+   {
+    "from": "Margaret Ellison",
+    "email": "m.ellison@example.org",
+    "text": "Thank you for your message. I am out of the office until Monday, 2 November with limited access to email. For anything urgent regarding Ms. Okafor's diary please contact Daniel Reyes on +44 20 7946 0199.\n\nMargaret Ellison",
+    "at": 20
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "dev-21",
+  "subject": "Call with Lord Ashby - Monday 2 November",
+  "messages": [
+   {
+    "from": "Eleanor Whitcombe",
+    "email": "e.whitcombe@example.org",
+    "text": "Dear Dev,\n\nCould Mr. Hale join a call with Lord Ashby on Monday, 2 November at 3:00 p.m. London time? We would need 45 minutes. I will circulate dial-in details once confirmed.\n\nMany thanks,\nEleanor Whitcombe\nPrivate Office of Lord Ashby",
+    "at": 21
+   }
+  ],
+  "want": "add 11-02 09:00-09:45",
+  "shown": "right"
+ },
+ {
+  "id": "dev-22",
+  "subject": "Holds for the strategy session",
+  "messages": [
+   {
+    "from": "Daniel Reyes",
+    "email": "d.reyes@example.org",
+    "text": "Hi Dev,\n\nWe can offer the following holds for the strategy session with Mr. Hale (one hour each):\n\n- Tuesday 3 November, 9:00-10:00\n- Wednesday 4 November, 14:00-15:00\n- Friday 6 November, 11:30-12:30\n\nKindly let me know which to keep and I will release the others.\n\nBest,\nDaniel",
+    "at": 22
+   }
+  ],
+  "want": "add 11-03 09:00-10:00, 11-04 14:00-15:00, 11-06 11:30-12:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-23",
+  "subject": "Lunch with the Minister - for the diary",
+  "messages": [
+   {
+    "from": "Jonathan Hale",
+    "email": "j.hale@example.org",
+    "text": "Dev - pls put in diary. H\n\n---------- Forwarded message ---------\nFrom: Oficina del Secretario <agenda@example.org>\nDate: Wed, 21 Oct 2026 at 18:12\nSubject: Lunch with the Minister\nTo: Jonathan Hale\n\nDear Mr. Hale,\n\nThe Minister's office is pleased to confirm lunch on Wednesday 4 November at 1:15 p.m. at Club de Industriales, Andres Bello 29. Please allow ninety minutes.\n\nYours sincerely,\nLic. Ana Torres",
+    "at": 23
+   }
+  ],
+  "want": "add 11-04 13:15-14:45",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-24",
+  "subject": "Reunion con el Sr. Hale",
+  "messages": [
+   {
+    "from": "Lic. Ernesto Ramirez",
+    "email": "e.ramirez@example.org",
+    "text": "Estimado Dev:\n\nPodria el Sr. Hale recibir al Lic. Ramirez el martes 3 de noviembre a las 12:00 h en sus oficinas? La reunion duraria aproximadamente 45 minutos.\n\nQuedo atento a su confirmacion.\n\nSaludos cordiales,\nErnesto Ramirez",
+    "at": 24
+   }
+  ],
+  "want": "add 11-03 12:00-12:45",
+  "shown": "right"
+ },
+ {
+  "id": "dev-25",
+  "subject": "Re: Remuneration committee",
+  "messages": [
+   {
+    "from": "Gwen Aldous",
+    "email": "gwen.aldous@example.org",
+    "text": "Tues 3pm ok\n\nG.\n\nSent from my iPhone\n\n> On 21 Oct 2026, at 17:40, Dev wrote:\n> Dear Gwen, would Tuesday 27 October at 3:00 p.m. or Thursday 29 October at 10:00 a.m. suit you for the remuneration committee call with Mr. Hale? 30 minutes.\n> Kind regards, Dev",
+    "at": 25
+   }
+  ],
+  "want": "add 10-27 15:00-15:30",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-26",
+  "subject": "Booking confirmed: airport transfer",
+  "messages": [
+   {
+    "from": "Carey Chauffeurs",
+    "email": "dispatch@example.org",
+    "text": "Booking ref CC-55102\nPassenger: Mr J. Hale\nPickup: Monday 9 Nov 2026, 04:30, from residence (Sierra Gorda 110)\nDrop-off: MEX Terminal 2\nVehicle: S-Class\n\nYour driver will message 15 minutes before arrival.",
+    "at": 26
+   }
+  ],
+  "want": "add 11-09 04:30",
+  "shown": "right"
+ },
+ {
+  "id": "dev-27",
+  "subject": "A note of thanks from the directors",
+  "messages": [
+   {
+    "from": "Helena Voss",
+    "email": "h.voss@example.org",
+    "text": "Dev,\n\nThank you for hosting us so well on 14 October - the directors were very complimentary. Minutes to follow next week.\n\nHelena",
+    "at": 27
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "dev-28",
+  "subject": "Board meeting 12 November - start time",
+  "messages": [
+   {
+    "from": "Tobias Brandt",
+    "email": "t.brandt@example.org",
+    "text": "Dear all,\n\nPlease note that the board meeting on Thursday 12 November will now start at 8:30 a.m. rather than 9:00 a.m., to allow for the auditors' presentation. It will still close at 1:00 p.m. Venue unchanged (boardroom, 21st floor).\n\nBest regards,\nTobias Brandt\nOffice of the Chair",
+    "at": 28
+   }
+  ],
+  "want": "add 11-12 08:30-13:00",
+  "shown": "missed"
+ },
+ {
+  "id": "dev-29",
+  "subject": "Sir Roland - week of 16 November",
+  "messages": [
+   {
+    "from": "Priscilla Nwosu",
+    "email": "p.nwosu@example.org",
+    "text": "Dear Dev,\n\nJust to let you know that Sir Roland will be travelling in Singapore from 16 to 20 November and will be difficult to reach. His flight home lands on Saturday 21st at 6:15 a.m.\n\nKind regards,\nPriscilla",
+    "at": 29
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-1",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   }
+  ],
+  "want": "add 10-23 10:00-10:45, 10-26 09:00-09:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-2",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Friday 5pm UK is tough for me, I have a school run. What about Friday at 1pm Mexico time (8pm here), or Tuesday at 10am your time (4pm London)?\n\n> On Thu, Oct 22, 2026 at 9:32 AM, Oliver Bennett wrote:\n> Could we do Friday at 5pm London time, or Monday at 3pm London time?",
+    "at": 2
+   }
+  ],
+  "want": "add 10-23 13:00-13:45, 10-27 10:00-10:45",
+  "shown": "wrong"
+ },
+ {
+  "id": "maya-3",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Friday 5pm UK is tough for me, I have a school run. What about Friday at 1pm Mexico time (8pm here), or Tuesday at 10am your time (4pm London)?\n\n> On Thu, Oct 22, 2026 at 9:32 AM, Oliver Bennett wrote:\n> Could we do Friday at 5pm London time, or Monday at 3pm London time?",
+    "at": 2
+   },
+   {
+    "from": "Tom Walsh",
+    "email": "tom.walsh@example.org",
+    "text": "That works for me! Let's lock it in.\n\nSent from my iPhone",
+    "at": 3
+   }
+  ],
+  "want": "add 10-23 13:00-13:45, 10-27 10:00-10:45 | quiet | ask",
+  "shown": "right"
+ },
+ {
+  "id": "maya-4",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Friday 5pm UK is tough for me, I have a school run. What about Friday at 1pm Mexico time (8pm here), or Tuesday at 10am your time (4pm London)?\n\n> On Thu, Oct 22, 2026 at 9:32 AM, Oliver Bennett wrote:\n> Could we do Friday at 5pm London time, or Monday at 3pm London time?",
+    "at": 2
+   },
+   {
+    "from": "Tom Walsh",
+    "email": "tom.walsh@example.org",
+    "text": "That works for me! Let's lock it in.\n\nSent from my iPhone",
+    "at": 3
+   },
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Ah sorry for the confusion—Friday 1pm CST / 8pm BST is fine by me, I'll dial in from home. See you all then!\n\n--\nOliver",
+    "at": 4
+   }
+  ],
+  "want": "add 10-23 13:00-13:45",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-5",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Friday 5pm UK is tough for me, I have a school run. What about Friday at 1pm Mexico time (8pm here), or Tuesday at 10am your time (4pm London)?\n\n> On Thu, Oct 22, 2026 at 9:32 AM, Oliver Bennett wrote:\n> Could we do Friday at 5pm London time, or Monday at 3pm London time?",
+    "at": 2
+   },
+   {
+    "from": "Tom Walsh",
+    "email": "tom.walsh@example.org",
+    "text": "That works for me! Let's lock it in.\n\nSent from my iPhone",
+    "at": 3
+   },
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Ah sorry for the confusion—Friday 1pm CST / 8pm BST is fine by me, I'll dial in from home. See you all then!\n\n--\nOliver",
+    "at": 4
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Ugh so sorry everyone, I thought 8pm worked but my partner's train got delayed so I can't make Friday anymore. Can we move this to Monday Oct 26 at 4pm London time (10am Mexico City) instead? Same 45 mins.",
+    "at": 5
+   }
+  ],
+  "want": "move 10-26 10:00 @10-23 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-6",
+  "subject": "Q4 Checkout Design Review",
+  "messages": [
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Hey all,\n\nWe need 45 mins to walk through the Q4 checkout flows before Eng locks scope. Could we do Friday at 5pm London time, or Monday at 3pm London time? Let me know what works.\n\nBest,\nOliver\nStaff Designer · London",
+    "at": 1
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Friday 5pm UK is tough for me, I have a school run. What about Friday at 1pm Mexico time (8pm here), or Tuesday at 10am your time (4pm London)?\n\n> On Thu, Oct 22, 2026 at 9:32 AM, Oliver Bennett wrote:\n> Could we do Friday at 5pm London time, or Monday at 3pm London time?",
+    "at": 2
+   },
+   {
+    "from": "Tom Walsh",
+    "email": "tom.walsh@example.org",
+    "text": "That works for me! Let's lock it in.\n\nSent from my iPhone",
+    "at": 3
+   },
+   {
+    "from": "Oliver Bennett",
+    "email": "oliver.bennett@example.org",
+    "text": "Ah sorry for the confusion—Friday 1pm CST / 8pm BST is fine by me, I'll dial in from home. See you all then!\n\n--\nOliver",
+    "at": 4
+   },
+   {
+    "from": "Priya Nair",
+    "email": "priya.nair@example.org",
+    "text": "Ugh so sorry everyone, I thought 8pm worked but my partner's train got delayed so I can't make Friday anymore. Can we move this to Monday Oct 26 at 4pm London time (10am Mexico City) instead? Same 45 mins.",
+    "at": 5
+   },
+   {
+    "from": "Tom Walsh",
+    "email": "tom.walsh@example.org",
+    "text": "Monday 4pm London / 10am CST works for me too. Thanks for juggling this!",
+    "at": 6
+   }
+  ],
+  "want": "move 10-26 10:00 @10-23 13:00-13:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-7",
+  "subject": "tacos or ramen this week?",
+  "messages": [
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "yooo maya! u free tmrw evening for dinner? maybe 6:30 at that new ramen spot in roma norte? lmk!",
+    "at": 7
+   }
+  ],
+  "want": "add 10-23 18:30",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-8",
+  "subject": "tacos or ramen this week?",
+  "messages": [
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "yooo maya! u free tmrw evening for dinner? maybe 6:30 at that new ramen spot in roma norte? lmk!",
+    "at": 7
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "yes!! I have movie night at 8 so 6:30 is perfect",
+    "at": 7.5
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "sick!! booked us a table for 2 at 6:30 tmrw (Fri Oct 23). see u there 🍜",
+    "at": 8
+   }
+  ],
+  "want": "add 10-23 18:30",
+  "shown": "wrong"
+ },
+ {
+  "id": "maya-9",
+  "subject": "tacos or ramen this week?",
+  "messages": [
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "yooo maya! u free tmrw evening for dinner? maybe 6:30 at that new ramen spot in roma norte? lmk!",
+    "at": 7
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "yes!! I have movie night at 8 so 6:30 is perfect",
+    "at": 7.5
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "sick!! booked us a table for 2 at 6:30 tmrw (Fri Oct 23). see u there 🍜",
+    "at": 8
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "hey small change—running late from the airport, can we push dinner back half an hour to 7pm instead? still at the ramen spot",
+    "at": 9
+   }
+  ],
+  "want": "move 10-23 19:00 @10-23 18:30-19:00",
+  "shown": "right"
+ },
+ {
+  "id": "maya-10",
+  "subject": "tacos or ramen this week?",
+  "messages": [
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "yooo maya! u free tmrw evening for dinner? maybe 6:30 at that new ramen spot in roma norte? lmk!",
+    "at": 7
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "yes!! I have movie night at 8 so 6:30 is perfect",
+    "at": 7.5
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "sick!! booked us a table for 2 at 6:30 tmrw (Fri Oct 23). see u there 🍜",
+    "at": 8
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "hey small change—running late from the airport, can we push dinner back half an hour to 7pm instead? still at the ramen spot",
+    "at": 9
+   },
+   {
+    "from": "Sam Rivera",
+    "email": "sam.rivera@example.org",
+    "text": "omg maya i'm so sorry, my flight just got diverted to guadalajara and i won't make it back tonight. gonna have to cancel dinner—rain check for next week?",
+    "at": 10
+   }
+  ],
+  "want": "cancel @10-23 19:00-19:30",
+  "shown": "right"
+ },
+ {
+  "id": "maya-11",
+  "subject": "Onboarding metrics walkthrough",
+  "messages": [
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Hi Maya,\n\nWould you have 30 mins today around 12:15pm your time to go over the onboarding funnel drop-off? I'm in London so that's 7:15pm for me, totally fine.\n\nThanks,\nClaire",
+    "at": 11
+   }
+  ],
+  "want": "add 10-22 12:15-12:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-12",
+  "subject": "Onboarding metrics walkthrough",
+  "messages": [
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Hi Maya,\n\nWould you have 30 mins today around 12:15pm your time to go over the onboarding funnel drop-off? I'm in London so that's 7:15pm for me, totally fine.\n\nThanks,\nClaire",
+    "at": 11
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Yes, 12:15 my time works. Talk soon!",
+    "at": 11.5
+   },
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Great, 12:15pm CST it is! Speak shortly.",
+    "at": 12
+   }
+  ],
+  "want": "add 10-22 12:15-12:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-13",
+  "subject": "Onboarding metrics walkthrough",
+  "messages": [
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Hi Maya,\n\nWould you have 30 mins today around 12:15pm your time to go over the onboarding funnel drop-off? I'm in London so that's 7:15pm for me, totally fine.\n\nThanks,\nClaire",
+    "at": 11
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Yes, 12:15 my time works. Talk soon!",
+    "at": 11.5
+   },
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Great, 12:15pm CST it is! Speak shortly.",
+    "at": 12
+   },
+   {
+    "from": "Claire Hughes",
+    "email": "claire.hughes@example.org",
+    "text": "Actually scratch that—our VP just pulled me into an urgent incident review. Can we scrap today and do Saturday? Just kidding—let's move to Monday afternoon, say 1:30pm your time for 30 mins?",
+    "at": 13
+   }
+  ],
+  "want": "move 10-26 13:30-14:00 @10-22 12:15-12:45",
+  "shown": "right"
+ },
+ {
+  "id": "maya-14",
+  "subject": "Design crit: search filters",
+  "messages": [
+   {
+    "from": "Hannah Davies",
+    "email": "hannah.davies@example.org",
+    "text": "Hi Maya,\n\nQuick one—could we do a 1-hour design crit on Tuesday at 3pm?\n\nBest,\nHannah (London)",
+    "at": 14
+   }
+  ],
+  "want": "ask | add 10-27 09:00-10:00 | add 10-27 15:00-16:00 | add 10-27 15:00-16:00, 10-27 09:00-10:00 | quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-15",
+  "subject": "Accessibility audit sync — looping you in",
+  "messages": [
+   {
+    "from": "Marcus Webb",
+    "email": "marcus.webb@example.org",
+    "text": "Looping you in Maya — can you join the follow-up on Friday Oct 23 at 2:30pm for 30 mins? (Ignore the Tuesday date below, that already happened.)\n\n---------- Forwarded message ---------\nFrom: Elena Cruz <elena.cruz@example.org>\nDate: Mon, Oct 19, 2026 at 11:02 AM\nSubject: Accessibility audit sync\n\nHi team, let's meet Tuesday Oct 20 at 2:00pm to kick off the accessibility audit.\n\nElena Cruz\nPrincipal QA | Acme\n+44 20 7946 0192",
+    "at": 15
+   }
+  ],
+  "want": "add 10-23 14:30-15:00",
+  "shown": "right"
+ },
+ {
+  "id": "maya-16",
+  "subject": "Quick sync on Q4 roadmap?",
+  "messages": [
+   {
+    "from": "Liam O'Connor",
+    "email": "liam.oconnor@example.org",
+    "text": "Hey Maya,\n\nAre you free today (Thu Oct 22) at 2:00pm for an hour to align on Q4 roadmap priorities?\n\nThanks,\nLiam",
+    "at": 16
+   }
+  ],
+  "want": "add 10-22 14:00-15:00",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-17",
+  "subject": "Reservation Confirmed: Contramar — Sat, Oct 24 at 2:00 PM",
+  "messages": [
+   {
+    "from": "Contramar Reservations",
+    "email": "reservations@example.org",
+    "text": "Your table is confirmed\nHi Maya,\nWe look forward to welcoming you at Contramar.\nDate:\nSaturday, October 24, 2026\nTime:\n2:00 PM\nParty size:\n4 guests\nAddress:\nCalle de Durango 200, Roma Norte, CDMX\nConfirmation:\n#CM-4491\nPlease let us know at least 2 hours ahead if your plans change.",
+    "at": 17
+   }
+  ],
+  "want": "add 10-24 14:00",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-18",
+  "subject": "Your flight confirmation: MEX to LHR — Sun 25 Oct 2026",
+  "messages": [
+   {
+    "from": "British Airways",
+    "email": "bookings@example.org",
+    "text": "Booking Confirmed · Ref K7P9QX\nPassenger: Maya\nFlight:\nBA 242\nDeparture:\nSunday, October 25, 2026 at 9:10 PM CST — Mexico City (MEX) Terminal 1\nArrival:\nMonday, October 26, 2026 at 1:50 PM GMT — London Heathrow (LHR) Terminal 5\nManage your booking online.",
+    "at": 18
+   }
+  ],
+  "want": "add 10-25 21:10-07:50 | add 10-25 21:10",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-19",
+  "subject": "Booking Confirmation #HX-88412: Oct 26 – Oct 29",
+  "messages": [
+   {
+    "from": "The Hoxton Holborn",
+    "email": "stay@example.org",
+    "text": "Thank you for booking The Hoxton, Holborn.\n\nAddress: 199-206 High Holborn, London WC1V 7BD\nCheck-in: Monday, October 26, 2026 from 2:00 PM\nCheck-out: Thursday, October 29, 2026 by 12:00 PM\nConfirmation #: HX-88412\n\nWe can't wait to welcome you!",
+    "at": 19
+   }
+  ],
+  "want": "quiet",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-20",
+  "subject": "Reservation Confirmed: Contramar — Sat, Oct 24 at 2:00 PM",
+  "messages": [
+   {
+    "from": "Contramar Reservations",
+    "email": "reservations@example.org",
+    "text": "Your table is confirmed\nHi Maya,\nWe look forward to welcoming you at Contramar.\nDate:\nSaturday, October 24, 2026\nTime:\n2:00 PM\nParty size:\n4 guests\nAddress:\nCalle de Durango 200, Roma Norte, CDMX\nConfirmation:\n#CM-4491\nPlease let us know at least 2 hours ahead if your plans change.",
+    "at": 17
+   },
+   {
+    "from": "Contramar Reservations",
+    "email": "reservations@example.org",
+    "text": "Your reservation at Contramar has been updated.\n\nNew time: Saturday, October 24, 2026 at 3:15 PM (previously 2:00 PM)\nParty of 4 · Confirmation #CM-4491\nAddress: Calle de Durango 200, Roma Norte, CDMX",
+    "at": 20
+   }
+  ],
+  "want": "add 10-24 15:15",
+  "shown": "missed"
+ },
+ {
+  "id": "maya-21",
+  "subject": "The AI Platform Shift — Thursday, October 22, 2026",
+  "messages": [
+   {
+    "from": "Stratechery Daily",
+    "email": "newsletter@example.org",
+    "text": "Daily Update · Oct 22, 2026\nAhead of Apple's Q4 earnings call on Thursday, October 29 at 2:00 PM PT, it's worth revisiting how distribution works. Our next Sharp Tech episode drops Friday, October 23 at 9:00 AM ET, and we're hosting a reader meetup in San Francisco on November 14 at 6:00 PM.\nYou're receiving this newsletter because you subscribed. Unsubscribe",
+    "at": 21
+   }
+  ],
+  "want": "quiet",
+  "shown": "wrong",
+  "list": true
+ },
+ {
+  "id": "maya-22",
+  "subject": "Early bird ends Friday Oct 23 at 5pm! Join us in London",
+  "messages": [
+   {
+    "from": "Figma Config",
+    "email": "events@example.org",
+    "text": "Config London 2026\nJoin 5,000 product builders on Thursday, November 12, 2026, 9:00 AM – 6:00 PM GMT at ExCeL London.\nRegister before Friday, October 23 at 5:00 PM to save 30% on team passes.\nClaim your spot\nPromotional email · Unsubscribe",
+    "at": 22
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-23",
+  "subject": "Issue #412: Free webinar next Tuesday at 11am",
+  "messages": [
+   {
+    "from": "Design Systems Weekly",
+    "email": "digest@example.org",
+    "text": "Design Systems Weekly — Issue #412\n\nJoin our live webinar 'Tokens at Scale' on Tuesday, October 27 at 11:00 AM EST. We'll also share notes from our October 15 roundtable.\n\nRead the full issue at https://example.org/412\nTo unsubscribe from this digest, reply STOP or visit https://example.org/unsub.",
+    "at": 23
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-24",
+  "subject": "Invoice #2026-109 due October 30, 2026",
+  "messages": [
+   {
+    "from": "Billing",
+    "email": "billing@example.org",
+    "text": "Hi Maya,\n\nInvoice #2026-109 for $1,240.00 (billing period Sep 22 – Oct 22, 2026) is ready. Payment is scheduled for auto-debit on Friday, October 30, 2026 at 9:00 AM. No action is needed on your part.\n\nThanks,\nCloudHost Billing",
+    "at": 24
+   }
+  ],
+  "want": "quiet",
+  "shown": "wrong"
+ },
+ {
+  "id": "maya-25",
+  "subject": "cafecito pronto?",
+  "messages": [
+   {
+    "from": "Diego Morales",
+    "email": "diego.morales@example.org",
+    "text": "ey maya! hace mil que no nos vemos, a ver si nos echamos un café la próxima semana cuando tengas chance, quizás el miércoles o jueves por la tarde? sin prisa, me dices!",
+    "at": 25
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-26",
+  "subject": "Re: Dinner tonight",
+  "messages": [
+   {
+    "from": "Nora Lin",
+    "email": "nora.lin@example.org",
+    "text": "Haha I still can't believe we stayed at Oliva until 11pm last Thursday! By the way, if you're ever in Lisbon in December we should grab dinner.",
+    "at": 26
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-27",
+  "subject": "Design review notes + action items",
+  "messages": [
+   {
+    "from": "Dev Patel",
+    "email": "dev.patel@example.org",
+    "text": "Thanks everyone for joining the design review yesterday (Wed Oct 21 at 2pm). Summary attached.\n\nPlease drop final Figma comments by Friday Oct 23 at 4pm so Eng can pick up tickets Monday morning.\n\nCheers,\nDev",
+    "at": 27
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "maya-28",
+  "subject": "Tonight at Oliva",
+  "messages": [
+   {
+    "from": "Ana Silva",
+    "email": "ana.silva@example.org",
+    "text": "Hey! Stuck in Reforma traffic — could we push dinner tonight back to 7:30pm instead of 7? Sorry!!",
+    "at": 28
+   }
+  ],
+  "want": "move 10-22 19:30 @10-22 19:00-20:30 Dinner with Ana",
+  "shown": "wrong"
+ },
+ {
+  "id": "rhea-1",
+  "subject": "Design interview",
+  "messages": [
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for reaching out! What times do you have open tomorrow?",
+    "at": 1
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-2",
+  "subject": "Data engineer screen",
+  "messages": [
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Hey Rhea, would love to chat. Can you send a few options?",
+    "at": 2
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-3",
+  "subject": "Design interview",
+  "messages": [
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for reaching out! What times do you have open tomorrow?",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 1.5
+   },
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "2pm works",
+    "at": 3
+   }
+  ],
+  "want": "add 10-23 14:00-14:30",
+  "shown": "wrong"
+ },
+ {
+  "id": "rhea-4",
+  "subject": "Data engineer screen",
+  "messages": [
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Hey Rhea, would love to chat. Can you send a few options?",
+    "at": 2
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 2.5
+   },
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "the second one",
+    "at": 4
+   }
+  ],
+  "want": "add 10-23 14:00-14:30",
+  "shown": "missed"
+ },
+ {
+  "id": "rhea-5",
+  "subject": "Data engineer screen",
+  "messages": [
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Hey Rhea, would love to chat. Can you send a few options?",
+    "at": 2
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 2.5
+   },
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Actually 4pm tomorrow is better for me. Can we do that instead?",
+    "at": 5
+   }
+  ],
+  "want": "add 10-23 16:00-16:30",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-6",
+  "subject": "Design interview",
+  "messages": [
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for reaching out! What times do you have open tomorrow?",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 1.5
+   },
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "So sorry, could we move our interview from 2pm tomorrow to Monday at 3pm?",
+    "at": 6
+   }
+  ],
+  "want": "move 10-26 15:00 @10-23 14:00-14:30",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-7",
+  "subject": "Data engineer screen",
+  "messages": [
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Hey Rhea, would love to chat. Can you send a few options?",
+    "at": 2
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 2.5
+   },
+   {
+    "from": "Jon Lake",
+    "email": "jon@example.org",
+    "text": "Please cancel our interview tomorrow at 4pm. I just accepted another offer. Thanks for understanding.",
+    "at": 7
+   }
+  ],
+  "want": "cancel @10-23 16:00-16:30",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-8",
+  "subject": "Design interview",
+  "messages": [
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for reaching out! What times do you have open tomorrow?",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 1.5
+   },
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for being flexible!",
+    "at": 8
+   }
+  ],
+  "want": "quiet @10-26 15:00-15:30",
+  "shown": "harmless"
+ },
+ {
+  "id": "rhea-9",
+  "subject": "Panel round",
+  "messages": [
+   {
+    "from": "Mel Hu",
+    "email": "mel@example.org",
+    "text": "Can everyone make Tuesday Oct 27, 11am–12:30pm for the panel?\n\nMel | Engineering",
+    "at": 9
+   }
+  ],
+  "want": "add 10-27 11:00-12:30",
+  "shown": "missed"
+ },
+ {
+  "id": "rhea-10",
+  "subject": "New Event: Nina Cruz - Recruiter Screen",
+  "messages": [
+   {
+    "from": "Calendly",
+    "email": "calendly@example.org",
+    "text": "Event scheduled\nInvitee: Nina Cruz\nEvent Date/Time: 10:00am - Friday, October 23, 2026 (Central Time - US & Canada)\nDuration: 30 minutes",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 09:00-09:30",
+  "shown": "missed"
+ },
+ {
+  "id": "rhea-11",
+  "subject": "Confirmed: Onsite with Tim",
+  "messages": [
+   {
+    "from": "Goodtime",
+    "email": "goodtime@example.org",
+    "text": "Your interview has been booked for Wednesday, October 28, 2026 from 2:00 PM to 3:00 PM ET. Join via Zoom.",
+    "at": 11
+   }
+  ],
+  "want": "add 10-28 12:00-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-12",
+  "subject": "Requisition update",
+  "messages": [
+   {
+    "from": "Alex Fong",
+    "email": "alex@example.org",
+    "text": "We received 27 applications on October 21. The job post expires Friday at 5pm.",
+    "at": 12
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-13",
+  "subject": "CV attached",
+  "messages": [
+   {
+    "from": "Sara Webb",
+    "email": "sara@example.org",
+    "text": "I worked at Example from May 2023 to September 2026. I was on the night shift, 6pm to 2am.",
+    "at": 13
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-14",
+  "subject": "Phone screen",
+  "messages": [
+   {
+    "from": "Leo Gray",
+    "email": "leo@example.org",
+    "text": "Can we chat Friday at 9am or 11am?",
+    "at": 14
+   }
+  ],
+  "want": "add 10-23 09:00, 10-23 11:00",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-15",
+  "subject": "Phone screen",
+  "messages": [
+   {
+    "from": "Leo Gray",
+    "email": "leo@example.org",
+    "text": "Can we chat Friday at 9am or 11am?",
+    "at": 14
+   },
+   {
+    "from": "Leo Gray",
+    "email": "leo@example.org",
+    "text": "Either is fine",
+    "at": 15
+   }
+  ],
+  "want": "add 10-23 09:00, 10-23 11:00",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-16",
+  "subject": "Entrevista",
+  "messages": [
+   {
+    "from": "Caro Mora",
+    "email": "caro@example.org",
+    "text": "¿Te queda bien el lunes 26 de octubre de 10:00 a 10:30 para la entrevista?",
+    "at": 16
+   }
+  ],
+  "want": "add 10-26 10:00-10:30",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-17",
+  "subject": "Tech round",
+  "messages": [
+   {
+    "from": "Dev Shah",
+    "email": "dev@example.org",
+    "text": "How about 5pm London time on Monday 26 October for a 45-minute call?",
+    "at": 17
+   }
+  ],
+  "want": "add 10-26 11:00-11:45",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-18",
+  "subject": "Quick sync",
+  "messages": [
+   {
+    "from": "Ali Bell",
+    "email": "ali@example.org",
+    "text": "Can you do tomorrow at noon for 30 min?",
+    "at": 18
+   }
+  ],
+  "want": "add 10-23 12:00-12:30",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-19",
+  "subject": "Panel debrief",
+  "messages": [
+   {
+    "from": "Kim Reed",
+    "email": "kim@example.org",
+    "text": "Can you cover this for me?\n\n---------- Forwarded message ---------\nFrom: Mel Hu <mel@example.org>\nCan we debrief Friday at 3:30pm for 15 minutes?",
+    "at": 19
+   }
+  ],
+  "want": "add 10-23 15:30-15:45",
+  "shown": "missed"
+ },
+ {
+  "id": "rhea-20",
+  "subject": "Resume review",
+  "messages": [
+   {
+    "from": "Tess Fox",
+    "email": "tess@example.org",
+    "text": "No need to meet. I sent my comments yesterday at 2pm.",
+    "at": 20
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-21",
+  "subject": "Portfolio",
+  "messages": [
+   {
+    "from": "Mia King",
+    "email": "mia@example.org",
+    "text": "Happy to show my work. Would next Thursday at 10am Pacific work for an hour?",
+    "at": 21
+   }
+  ],
+  "want": "add 10-29 11:00-12:00",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-22",
+  "subject": "Availability",
+  "messages": [
+   {
+    "from": "Theo Young",
+    "email": "theo@example.org",
+    "text": "Are you free tomorrow between 1 and 5 pm? I only need half an hour.",
+    "at": 22
+   }
+  ],
+  "want": "add 10-23 13:00~17:00",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-23",
+  "subject": "Intro",
+  "messages": [
+   {
+    "from": "Cam Po",
+    "email": "cam@example.org",
+    "text": "Could we talk tomorrow at 4:15pm for 30 minutes?",
+    "at": 23
+   }
+  ],
+  "want": "add 10-23 16:15-16:45",
+  "shown": "right"
+ },
+ {
+  "id": "rhea-24",
+  "subject": "Design interview",
+  "messages": [
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Thanks for reaching out! What times do you have open tomorrow?",
+    "at": 1
+   },
+   {
+    "from": "me",
+    "email": "me",
+    "text": "Would any of these 30-minute slots work for you tomorrow, October 23? 1pm, 2pm or 4pm Mexico City time.",
+    "at": 1.5
+   },
+   {
+    "from": "Ava Roy",
+    "email": "ava@example.org",
+    "text": "Yes, Friday October 23 at 2pm for 30 minutes works for me.",
+    "at": 24
+   }
+  ],
+  "want": "add 10-23 14:00-14:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-1",
+  "subject": "Mill shoot Saturday",
+  "messages": [
+   {
+    "from": "Dario Mendez",
+    "email": "dario@example.org",
+    "text": "Lin,\n\nlocation confirmed for Saturday 8–11am at the old mill. Parking round the back, gate code 4471.\n\nDario\nLocations, Northlight",
+    "at": 1
+   }
+  ],
+  "want": "add 10-24 08:00-11:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-2",
+  "subject": "sat",
+  "messages": [
+   {
+    "from": "Kes Abara",
+    "email": "kes@example.org",
+    "text": "call time 6:30am sat, wrap by 5\n\nsent from the van",
+    "at": 2
+   }
+  ],
+  "want": "add 10-24 06:30-17:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-3",
+  "subject": "Quarry recce",
+  "messages": [
+   {
+    "from": "Marta Ruiz",
+    "email": "marta@example.org",
+    "text": "Hi Lin,\n\nRecce at the quarry next Thursday the 29th at 2pm, should take about 2 hours. Meet at the north gate, bring boots.\n\nMarta",
+    "at": 3
+   }
+  ],
+  "want": "add 10-29 14:00-16:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-4",
+  "subject": "Quarry recce",
+  "messages": [
+   {
+    "from": "Marta Ruiz",
+    "email": "marta@example.org",
+    "text": "Hi Lin,\n\nRecce at the quarry next Thursday the 29th at 2pm, should take about 2 hours. Meet at the north gate, bring boots.\n\nMarta",
+    "at": 3
+   },
+   {
+    "from": "Marta Ruiz",
+    "email": "marta@example.org",
+    "text": "can we push the recce to fri 9ish? same gate\n\nM\n\n> Recce at the quarry next Thursday the 29th at 2pm, should take about 2 hours. Meet at the north gate, bring boots.",
+    "at": 4
+   }
+  ],
+  "want": "move 10-30 09:00 @10-29 14:00-16:00",
+  "shown": "wrong"
+ },
+ {
+  "id": "lin-5",
+  "subject": "Quarry recce",
+  "messages": [
+   {
+    "from": "Marta Ruiz",
+    "email": "marta@example.org",
+    "text": "Hi Lin,\n\nRecce at the quarry next Thursday the 29th at 2pm, should take about 2 hours. Meet at the north gate, bring boots.\n\nMarta",
+    "at": 3
+   },
+   {
+    "from": "Marta Ruiz",
+    "email": "marta@example.org",
+    "text": "Lin - recce's off, landowner pulled permission this morning. Sorry. Will look for another quarry.\n\nM",
+    "at": 5
+   }
+  ],
+  "want": "cancel @10-29 14:00-16:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-6",
+  "subject": "Review call for the Halo cut",
+  "messages": [
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Hi Lin,\n\nI know you're between shoots. Could we do the review call Monday at noon? 30 min tops, I'll send a Zoom link.\n\nThanks,\nPriya Shah\nBrand Lead, Halo",
+    "at": 6
+   }
+  ],
+  "want": "add 10-26 12:00-12:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-7",
+  "subject": "Review call for the Halo cut",
+  "messages": [
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Hi Lin,\n\nI know you're between shoots. Could we do the review call Monday at noon? 30 min tops, I'll send a Zoom link.\n\nThanks,\nPriya Shah\nBrand Lead, Halo",
+    "at": 6
+   },
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Sorry Lin, something came up Monday. Can we move it to Tuesday 4:30pm instead? Still half an hour.\n\nPriya",
+    "at": 7
+   }
+  ],
+  "want": "move 10-27 16:30 @10-26 12:00-12:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-8",
+  "subject": "Review call for the Halo cut",
+  "messages": [
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Hi Lin,\n\nI know you're between shoots. Could we do the review call Monday at noon? 30 min tops, I'll send a Zoom link.\n\nThanks,\nPriya Shah\nBrand Lead, Halo",
+    "at": 6
+   },
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Lin, we need to cancel Tuesday's review call - the edit isn't ready on our side. I'll come back with a new date once it is.\n\nPriya",
+    "at": 8
+   }
+  ],
+  "want": "cancel @10-27 16:30-17:00",
+  "shown": "right"
+ },
+ {
+  "id": "lin-9",
+  "subject": "CALL SHEET Day 2 - Sat 24 Oct - HALO",
+  "messages": [
+   {
+    "from": "Northlight Production Office",
+    "email": "office@example.org",
+    "text": "CALL SHEET — DAY 2 of 3\nSaturday 24 October 2026 · HALO 'Morning Light' · Dir. A. Okafor\nBreakfast\n06:00\nCrew call\n06:30\nTalent call\n07:00\nFirst shot\n07:30\nLunch\n12:30 – 13:15\nEst. wrap\n17:00\nLocation: Old Mill, 14 Weir Lane. Unit base: mill car park. Nearest hospital: St Anne's, 2.1 km.\nSunrise 07:02 · Sunset 18:11 · Weather: dry, 19°C\nDay 3 (Sun 25 Oct) call TBC.",
+    "at": 9
+   }
+  ],
+  "want": "add 10-24 06:30-17:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-10",
+  "subject": "night shoot fri",
+  "messages": [
+   {
+    "from": "Kes Abara",
+    "email": "kes@example.org",
+    "text": "Night shoot Fri — call 10pm, wrap around 2am. Underpass on Calle Regina. Bring layers.",
+    "at": 10
+   }
+  ],
+  "want": "add 10-23 22:00-02:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-11",
+  "subject": "rooftop timelapse",
+  "messages": [
+   {
+    "from": "Tomas Vidal",
+    "email": "tomas@example.org",
+    "text": "Lin, rooftop timelapse: we roll at midnight Saturday and should be done by 1. Hotel Carlota roof, ask for Benny at the desk.",
+    "at": 11
+   }
+  ],
+  "want": "add 10-25 00:00-01:00 | add 10-24 00:00-01:00, 10-25 00:00-01:00 | ask",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-12",
+  "subject": "Lunch tomorrow",
+  "messages": [
+   {
+    "from": "Ines Calloway",
+    "email": "ines@example.org",
+    "text": "Lunch w/ the agency at noon tomorrow, Café Lumen. Just an hour, they want to talk about spring.\n\nInes",
+    "at": 12
+   }
+  ],
+  "want": "add 10-23 12:00-13:00",
+  "shown": "right"
+ },
+ {
+  "id": "lin-13",
+  "subject": "Kit pickup",
+  "messages": [
+   {
+    "from": "Lensworks Rentals",
+    "email": "bookings@example.org",
+    "text": "Hi Lin, your order is ready. Kit pickup 7ish Monday morning from Lensworks works for us - the bay opens at 6:45.\n\nRob",
+    "at": 13
+   }
+  ],
+  "want": "add 10-26 07:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-14",
+  "subject": "Vestuario",
+  "messages": [
+   {
+    "from": "Lucía Paredes",
+    "email": "lucia@example.org",
+    "text": "Hola Lin,\n\n¿Nos vemos el martes a las 10 en la bodega para revisar el vestuario? Será como una hora.\n\nSaludos,\nLucía",
+    "at": 14
+   }
+  ],
+  "want": "add 10-27 10:00-11:00",
+  "shown": "right"
+ },
+ {
+  "id": "lin-15",
+  "subject": "Invoice 2217",
+  "messages": [
+   {
+    "from": "Northlight Accounts",
+    "email": "accounts@example.org",
+    "text": "Hi Lin,\n\nInvoice 2217 for the September shoot is attached. Payment is due 30 October. Let me know if you need a PO.\n\nAccounts",
+    "at": 15
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "lin-16",
+  "subject": "Rushes uploaded",
+  "messages": [
+   {
+    "from": "Jun Park",
+    "email": "jun@example.org",
+    "text": "Rushes from the Oct 12 shoot are up on the drive. Thursday's footage looked great, especially the 6am stuff by the river. Selects by Monday.",
+    "at": 16
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "lin-17",
+  "subject": "Submissions closing soon",
+  "messages": [
+   {
+    "from": "DocFest Newsletter",
+    "email": "news@example.org",
+    "text": "Short film submissions close November 15 at midnight. Early bird pricing ended October 1. Screenings run March 4–9, 2027.",
+    "at": 17
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "lin-18",
+  "subject": "Your van hire is confirmed",
+  "messages": [
+   {
+    "from": "Rentavan",
+    "email": "reservas@example.org",
+    "text": "Booking ref RV-88213\nPick up: Fri 23 Oct 16:00, Rentavan Insurgentes Sur 1602\nReturn: Sun 25 Oct 18:00\nVehicle: Sprinter LWB\nTotal: $4,380 MXN",
+    "at": 18
+   }
+  ],
+  "want": "quiet | add 10-23 16:00",
+  "shown": "right"
+ },
+ {
+  "id": "lin-19",
+  "subject": "tech scout",
+  "messages": [
+   {
+    "from": "Abel Okafor",
+    "email": "abel@example.org",
+    "text": "Lin, I can do the tech scout Tuesday 8am or Wednesday after 3 - which works for you? Needs about 90 mins at the mill.\n\nAbel",
+    "at": 19
+   }
+  ],
+  "want": "add 10-27 08:00-09:30, 10-28 15:00 | add 10-27 08:00-09:30, 10-28 15:00-16:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-20",
+  "subject": "FW Sofia availability",
+  "messages": [
+   {
+    "from": "Ines Calloway",
+    "email": "ines@example.org",
+    "text": "FYI - see below, can you lock this in?\n\n---------- Forwarded message ---------\nFrom: Castline Talent <agent@example.org>\nDate: Wed, Oct 21, 2026 at 6:12 PM\nSubject: Sofia availability\nTo: Ines Calloway <ines@example.org>\n\nHi Ines, Sofia is available Wednesday 28 Oct 9am–1pm only. She has a fitting after. Please confirm by Friday.\n\nBest,\nCastline",
+    "at": 20
+   }
+  ],
+  "want": "add 10-28 09:00-13:00 | add 10-28 09:00~13:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-21",
+  "subject": "Mill shoot Saturday",
+  "messages": [
+   {
+    "from": "Dario Mendez",
+    "email": "dario@example.org",
+    "text": "Lin,\n\nlocation confirmed for Saturday 8–11am at the old mill. Parking round the back, gate code 4471.\n\nDario\nLocations, Northlight",
+    "at": 1
+   },
+   {
+    "from": "Dario Mendez",
+    "email": "dario@example.org",
+    "text": "Works. See you at the mill 7:45 Saturday for the walk-through before crew call.\n\nDario Mendez\nLocation Manager · Northlight\nm. 55 0100 2233\n\nOn Thu, Oct 22, 2026 at 9:31 AM Dario Mendez wrote:\n> location confirmed for Saturday 8–11am at the old mill. Parking round the back, gate code 4471.",
+    "at": 21
+   }
+  ],
+  "want": "add 10-24 07:45",
+  "shown": "right"
+ },
+ {
+  "id": "lin-22",
+  "subject": "wrap party!!",
+  "messages": [
+   {
+    "from": "Kes Abara",
+    "email": "kes@example.org",
+    "text": "Wrap party Sat 8pm till late at Bar Oriente. Bring whoever.",
+    "at": 22
+   }
+  ],
+  "want": "add 10-24 20:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-23",
+  "subject": "Grade review - London",
+  "messages": [
+   {
+    "from": "Hattie Blythe",
+    "email": "hattie@example.org",
+    "text": "Hi Lin, the client in London wants the grade review at 3pm their time on Wednesday. It's an hour. Can you dial in from wherever you are?\n\nHattie",
+    "at": 23
+   }
+  ],
+  "want": "add 10-28 09:00-10:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-24",
+  "subject": "sunrise",
+  "messages": [
+   {
+    "from": "Tomas Vidal",
+    "email": "tomas@example.org",
+    "text": "Early one: sunrise shot, be at the pier 5:15am Sunday. We'll be gone by 7.",
+    "at": 24
+   }
+  ],
+  "want": "add 10-25 05:15-07:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-25",
+  "subject": "Half day Tuesday",
+  "messages": [
+   {
+    "from": "Studio B Bookings",
+    "email": "studio@example.org",
+    "text": "Hi Lin, confirming your half day Tuesday: 1 to 5:30 at Studio B, Calle Colima 124. Load-in from 12:30.",
+    "at": 25
+   }
+  ],
+  "want": "add 10-27 13:00-17:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-26",
+  "subject": "catch up",
+  "messages": [
+   {
+    "from": "Jun Park",
+    "email": "jun@example.org",
+    "text": "Hey, let's catch up sometime next week? No rush, whenever you're back from the shoot.",
+    "at": 26
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "lin-27",
+  "subject": "thanks",
+  "messages": [
+   {
+    "from": "Abel Okafor",
+    "email": "abel@example.org",
+    "text": "Thanks for yesterday's 3pm pre-pro meeting, really useful. Notes attached.",
+    "at": 27
+   }
+  ],
+  "want": "quiet",
+  "shown": "right"
+ },
+ {
+  "id": "lin-28",
+  "subject": "pre-light",
+  "messages": [
+   {
+    "from": "Kes Abara",
+    "email": "kes@example.org",
+    "text": "Pre-light tmrw 14:00-18:00, Stage 3. Gaffer's bringing the 18Ks.",
+    "at": 28
+   }
+  ],
+  "want": "add 10-23 14:00-18:00",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-29",
+  "subject": "Quick one before Saturday",
+  "messages": [
+   {
+    "from": "Priya Shah",
+    "email": "priya@example.org",
+    "text": "Lin, any chance of a 15 min call tomorrow at 10am to go over the shot list? Call my mobile.\n\nPriya",
+    "at": 29
+   }
+  ],
+  "want": "add 10-23 10:00-10:15",
+  "shown": "right"
+ },
+ {
+  "id": "lin-30",
+  "subject": "Half day Tuesday",
+  "messages": [
+   {
+    "from": "Studio B Bookings",
+    "email": "studio@example.org",
+    "text": "Hi Lin, confirming your half day Tuesday: 1 to 5:30 at Studio B, Calle Colima 124. Load-in from 12:30.",
+    "at": 25
+   },
+   {
+    "from": "Studio B Bookings",
+    "email": "studio@example.org",
+    "text": "Hi Lin, we've had to shuffle the stages. Can you do Wednesday instead, same hours, 1 to 5:30? Still Studio B.\n\nThanks,\nBookings",
+    "at": 30
+   }
+  ],
+  "want": "move 10-28 13:00-17:30 @10-27 13:00-17:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-31",
+  "subject": "Half day Tuesday",
+  "messages": [
+   {
+    "from": "Studio B Bookings",
+    "email": "studio@example.org",
+    "text": "Hi Lin, confirming your half day Tuesday: 1 to 5:30 at Studio B, Calle Colima 124. Load-in from 12:30.",
+    "at": 25
+   },
+   {
+    "from": "Studio B Bookings",
+    "email": "studio@example.org",
+    "text": "Lin, bad news - Studio B is flooded, so Wednesday is cancelled. Full refund on its way.\n\nBookings",
+    "at": 31
+   }
+  ],
+  "want": "cancel @10-28 13:00-17:30",
+  "shown": "right"
+ },
+ {
+  "id": "lin-32",
+  "subject": "day 3",
+  "messages": [
+   {
+    "from": "Kes Abara",
+    "email": "kes@example.org",
+    "text": "sunday is a no go, rain. moving day 3 to mon, same call 6:30",
+    "at": 32
+   }
+  ],
+  "want": "add 10-26 06:30",
+  "shown": "missed"
+ },
+ {
+  "id": "lin-33",
+  "subject": "Vestuario",
+  "messages": [
+   {
+    "from": "Lucía Paredes",
+    "email": "lucia@example.org",
+    "text": "Hola Lin,\n\n¿Nos vemos el martes a las 10 en la bodega para revisar el vestuario? Será como una hora.\n\nSaludos,\nLucía",
+    "at": 14
+   },
+   {
+    "from": "Lucía Paredes",
+    "email": "lucia@example.org",
+    "text": "Perdón Lin, mejor el miércoles a las 12, ¿te queda?\n\nLucía",
+    "at": 33
+   }
+  ],
+  "want": "move 10-28 12:00 @10-27 10:00-11:00",
+  "shown": "right"
+ },
+ {
+  "id": "lin-34",
+  "subject": "Lunch tomorrow",
+  "messages": [
+   {
+    "from": "Ines Calloway",
+    "email": "ines@example.org",
+    "text": "Lunch w/ the agency at noon tomorrow, Café Lumen. Just an hour, they want to talk about spring.\n\nInes",
+    "at": 12
+   },
+   {
+    "from": "Ines Calloway",
+    "email": "ines@example.org",
+    "text": "Lunch tomorrow is off, agency cancelled on us. Will rebook next week.\n\nInes",
+    "at": 34
+   }
+  ],
+  "want": "cancel @10-23 12:00-13:00",
+  "shown": "missed"
+ }
+]

@@ -1,0 +1,54 @@
+import { describe, expect, it } from "vitest";
+import { readConversation, type ScheduledMessage } from "./conversation";
+import { settle, type SchedulingReading } from "./reading";
+import { unclear } from "./unclear";
+
+/** Plan 514: when the rules can't be taken at their word, and how a model's reading takes their place. */
+
+const zone = "America/Mexico_City";
+/** Thursday, October 22, 2026, 9:00 there */
+const NINE = Date.UTC(2026, 9, 22, 15);
+const HOUR = 3_600_000;
+const at = (day: number, h: number, m = 0) => Date.UTC(2026, 9, day, h + 6, m);
+const messages = (...texts: string[]): ScheduledMessage[] => texts.map((t, i) => { const [who, text] = t.split(": ", 2) as [string, string]; return { id: i + 1, from: `${who}@example.org`, mine: who === "me", others: 0, sentAt: NINE + i * HOUR, text }; });
+const isUnclear = (m: ScheduledMessage[], events: { messageId: number; startMs: number; endMs: number }[] = []) => unclear(m, readConversation(m, { zone, events: events.map((e, i) => ({ ...e, id: i + 1, calendarId: 1, title: "", allDay: false, updatedMs: 0, plain: true })) }), { zone, events });
+
+describe("an email the rules can't settle", () => {
+  it("is one whose clocks they made nothing of", () => {
+    expect(isUnclear(messages("ana: Hey! call time 6:30am sat at the quarry gate, wrap by 5"))).toBe(true);
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?"))).toBe(false);
+    expect(isUnclear(messages("ana: The deck is attached, thanks!"))).toBe(false);
+  });
+
+  it("is a later word that may change what's arranged, and a machine's mail that states a time", () => {
+    const saved = [{ messageId: 1, startMs: at(29, 15), endMs: at(29, 16) }];
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", "ana: recce's off, sorry"), saved)).toBe(true);
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", "ana: thanks, see you then"), saved)).toBe(false);
+    const auto = messages("billing: Payment is scheduled for auto-debit on Friday, October 30 at 9 AM.").map((m) => ({ ...m, automated: true }));
+    expect(isUnclear(auto)).toBe(true);
+  });
+
+  it("is never a list's", () => {
+    expect(isUnclear(messages("news: call time 6:30am sat, wrap by 5").map((m) => ({ ...m, list: true })))).toBe(false);
+  });
+});
+
+describe("a model's reading, in the place of the rules'", () => {
+  const reading = (over: Partial<SchedulingReading> = {}): SchedulingReading => ({ about: "changed", messageId: 2, times: [{ startMs: at(30, 10), endMs: null, window: false, zone: null }], eventId: 5, answered: false, sure: true, words: "can we push it to fri 10", place: null, title: null, ...over });
+  const o = { mine: () => false, written: () => "ok so can we push it to fri 10?", events: [{ id: 5, startMs: at(29, 15), allDay: false }] };
+
+  it("says a change of the event it names, from that event's time now", () => {
+    expect(settle(null, reading(), o)).toEqual({ said: { kind: "moved", messageId: 2, options: reading().times, from: { startMs: at(29, 15), allDay: false }, answered: false }, doubt: null });
+  });
+
+  it("is checked by the user when it can't say which event, the words are only quoted, or the rules read another time (Astra's critique)", () => {
+    expect(settle(null, reading({ eventId: null }), o).doubt).toBe("can we push it to fri 10");
+    expect(settle(null, reading(), { ...o, written: () => "ok" }).doubt).not.toBeNull();
+    expect(settle({ kind: "moved", messageId: 2, options: [{ startMs: at(30, 11), endMs: null, window: false, zone: null }], from: null, answered: false }, reading(), o).doubt).not.toBeNull();
+  });
+
+  it("a cancellation it isn't sure of removes nothing: the event may have changed", () => {
+    expect(settle(null, reading({ about: "cancelled", times: [], sure: false }), o).said).toEqual({ kind: "unsure", messageId: 2 });
+    expect(settle(null, reading({ about: "cancelled", times: [] }), o).said).toMatchObject({ kind: "cancelled", at: { startMs: at(29, 15) } });
+  });
+});

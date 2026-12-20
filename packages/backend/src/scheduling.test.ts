@@ -3,10 +3,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import type { CalendarEventDraft } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import type { AiTasks } from "@terno/ai";
 import { createAccount, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
 // Thursday October 22, 2026, 9:00 in Mexico City
@@ -19,11 +20,12 @@ const sam = { name: "Sam", email: "sam@example.com" };
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
+  vi.restoreAllMocks();
 });
 
-async function setup(o: { calendar?: boolean } = {}) {
+async function setup(o: { calendar?: boolean; ai?: boolean } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-scheduling-"));
-  const backend = new Backend({ dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers: demoRegistry, now: () => NOW, autoSync: false, iconTransport: null });
+  const backend = new Backend({ dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers: demoRegistry, now: () => NOW, autoSync: false, iconTransport: null, demoAi: true });
   await backend.store.ready;
   const [c, s] = createMemoryTransportPair();
   backend.connect(s, { clientId: "window", origin: "renderer" });
@@ -34,6 +36,7 @@ async function setup(o: { calendar?: boolean } = {}) {
   });
   const account = createAccount(sqlDb(backend.store), { kind: "imap", email: sam.email, displayName: "Sam", color: "brown", providerConfig: { imap: { host: "imap.example.com", port: 993, secure: true, user: sam.email }, smtp: { host: "smtp.example.com", port: 465, secure: true, user: sam.email }, senderName: "Sam", appendToSent: false } }).id;
   if (o.calendar !== false) await client.call("settings.update", { calendarEnabled: true });
+  if (o.ai) await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
   let n = 0;
   let root: string | null = null;
   /** the next message of the conversation, an hour after the last */
@@ -45,13 +48,18 @@ async function setup(o: { calendar?: boolean } = {}) {
     return { threadId: m.threadId as number, messageId: m.id as number };
   };
   const mine = (text: string, over: Partial<Parameters<typeof msg>[0]> = {}) => deliver(text, { from: sam, to: [ana], isSent: true, ...over });
-  const read = (threadId: number, accountIds?: number[]) => client.call("scheduling.read", { threadId, zone: ZONE, ...(accountIds && { accountIds }) });
+  const read = async (threadId: number, accountIds?: number[]) => (await client.call("scheduling.read", { threadId, zone: ZONE, ...(accountIds && { accountIds }) })).view;
   const save = async (messageId: number, day: number, hour: number, over: Partial<CalendarEventDraft> = {}) => {
     const calendarId = (await client.call("calendar.state", {})).calendars[0]!.id;
     const local = (h: number) => `2026-10-${day}T${String(h).padStart(2, "0")}:00`;
     return (await client.call("calendar.save", { draft: { calendarId, title: "Design review", location: null, notes: null, start: { kind: "zoned", local: local(hour), zone: ZONE }, end: { kind: "zoned", local: local(hour + 1), zone: ZONE }, allDay: false, repeat: null, alerts: [], busy: true, sourceMessageId: messageId, ...over } })).event;
   };
-  return { backend, client, deliver, mine, read, save };
+  const connect = (origin: "renderer" | "dev" | "mcp") => {
+    const [c2, s2] = createMemoryTransportPair();
+    backend.connect(s2, { clientId: origin, origin });
+    return new RpcClient(c2);
+  };
+  return { backend, client, connect, account, deliver, mine, read, save };
 }
 
 describe("what a conversation arranges (plan 511)", () => {
@@ -146,5 +154,88 @@ describe("what a conversation arranges (plan 511)", () => {
     const t = await setup();
     const { threadId } = await t.deliver("Can we move our call to Friday, October 30 at 10 AM?");
     expect(await t.read(threadId)).toMatchObject({ kind: "proposed", options: [{ startMs: at(30, 10) }], event: null });
+  });
+});
+
+/** what the model was asked, by spying on the tasks `forTask` hands out; `answer` stands in for it */
+function spyOnReading(backend: Backend, answer?: AiTasks["readScheduling"]) {
+  const seen: Parameters<AiTasks["readScheduling"]>[0][] = [];
+  const real = backend.aiService.forTask.bind(backend.aiService);
+  vi.spyOn(backend.aiService, "forTask").mockImplementation(async (job, o) => {
+    const tasks = await real(job, o);
+    return { ...tasks, readScheduling: (input, signal) => (seen.push(input), answer ? answer(input, signal) : tasks.readScheduling(input, signal)) } as AiTasks;
+  });
+  return seen;
+}
+const SHOOT = "Hey! call time 6:30am sat at the quarry gate, wrap by 5. bring layers";
+
+describe("what the user's AI reads of an unclear email (plan 514)", () => {
+  it("reads one the rules can't settle when the reader asks, once: it's kept for every read after it", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    const { threadId, messageId } = await t.deliver(SHOOT);
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE })).toEqual({ accountId: t.account, view: null, unclear: true });
+    expect(seen).toHaveLength(0);
+    const asked = await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true });
+    expect(asked).toMatchObject({ unclear: false, view: { messageId, kind: "agreed", options: [{ startMs: at(24, 6, 30), endMs: at(24, 17) }], doubt: null } });
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE })).toEqual(asked);
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true })).toEqual(asked);
+    expect(seen).toHaveLength(1);
+    expect(seen[0]).toMatchObject({ zone: ZONE, events: [], messages: [{ from: "Ana Ruiz", mine: false, text: SHOOT }] });
+    // a new message is another conversation to read
+    await t.mine("see you there");
+    expect((await t.client.call("scheduling.read", { threadId, zone: ZONE })).unclear).toBe(true);
+  });
+
+  it("one the rules settle, no AI, the account's AI off, or another window than the reader's asks nothing", async () => {
+    const clear = await setup({ ai: true });
+    const seen = spyOnReading(clear.backend);
+    const one = await clear.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    expect(await clear.client.call("scheduling.read", { threadId: one.threadId, zone: ZONE, ai: true })).toMatchObject({ unclear: false, view: { kind: "proposed" } });
+    const none = await setup();
+    expect((await none.client.call("scheduling.read", { threadId: (await none.deliver(SHOOT)).threadId, zone: ZONE, ai: true })).unclear).toBe(false);
+    const off = await setup({ ai: true });
+    spyOnReading(off.backend);
+    await off.client.call("accounts.update", { id: off.account, ai: false });
+    expect(await off.client.call("scheduling.read", { threadId: (await off.deliver(SHOOT)).threadId, zone: ZONE, ai: true })).toEqual({ accountId: off.account, view: null, unclear: false });
+    const { threadId } = await clear.deliver(SHOOT, { rfcMessageId: "other@x", subject: "Shoot", inReplyTo: undefined, references: [] });
+    expect((await clear.connect("dev").call("scheduling.read", { threadId, zone: ZONE, ai: true })).unclear).toBe(false);
+    expect(seen).toHaveLength(0);
+  });
+
+  it("a model that fails leaves the rules' line, and isn't asked again at once", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend, async () => {
+      throw new Error("down");
+    });
+    const { threadId } = await t.deliver(SHOOT);
+    expect(await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true })).toEqual({ accountId: t.account, view: null, unclear: false });
+    await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true });
+    expect(seen).toHaveLength(1);
+  });
+
+  it("words that read two ways are quoted for the user to check; a doubtful cancellation removes nothing (Astra's critique)", async () => {
+    const t = await setup({ ai: true });
+    const first = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const event = await t.save(first.messageId, 29, 15);
+    let reading: Awaited<ReturnType<AiTasks["readScheduling"]>> = null;
+    spyOnReading(t.backend, async (input) => reading && { ...reading, messageId: input.messages.at(-1)!.id });
+    const words = "can we do midnight saturday instead";
+    reading = { about: "changed", messageId: 0, times: [{ startMs: at(31, 0), endMs: null, window: false, zone: null }], eventId: event.id, answered: false, sure: false, words, place: null, title: null };
+    await t.deliver(`ok so ${words}? at 10 maybe`);
+    expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "moved", options: [{ startMs: at(31, 0) }], doubt: words, event: { id: event.id } });
+    reading = { ...reading, about: "cancelled", times: [], words: "we may have to cancel" };
+    await t.deliver("we may have to cancel, at 10 I'll know");
+    expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "saved", unsure: true, event: { id: event.id } });
+  });
+
+  it("tells it of the events made from the conversation", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    const first = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const event = await t.save(first.messageId, 29, 15);
+    await t.deliver(SHOOT);
+    await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true });
+    expect(seen.at(-1)!.events).toMatchObject([{ id: event.id, title: "Design review", startMs: at(29, 15), endMs: at(29, 16), allDay: false }]);
   });
 });

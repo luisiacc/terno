@@ -154,4 +154,4 @@ export const afterMinutes = (start: CalendarTime, end: CalendarTime, minutes: nu
   return end.kind === "floating" && result.kind === "zoned" ? { kind: "floating", local: result.local } : result;
 };
 
-export { instantOfTime };
+export { instantOfTime, zonedAt };

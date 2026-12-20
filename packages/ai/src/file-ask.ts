@@ -1,7 +1,7 @@
 import { z } from "zod";
 import type { StructuredTask } from "./ladder";
-import { L } from "@terno/i18n";
-import { AiError, wellFormed, type ModelTransport } from "./types";
+import { cappedTransport } from "./capped";
+import { wellFormed, type ModelTransport } from "./types";
 
 /**
  * Plan 434 (revision): someone writes to the user, who opens a reply; did they ask for one of the files the user sent them
@@ -121,24 +121,8 @@ export function jevFileAskAnswer(response: unknown, n: number): FileAskResult | 
   return index >= 0 && index < n ? { index, confidence: p } : null;
 }
 
-/**
- * At most `FILE_ASK_REQUESTS` requests. Out of them with no reply at all, the server kept refusing an output mode (the
- * ladder steps down and starts again): no verdict, so no answer, and the rules read the ask (Codex code review 9). Out
- * of them after replies that weren't answers: the model's answer was bad, and nothing is offered.
- */
-export function fileAskTransport(transport: ModelTransport): ModelTransport {
-  let left = FILE_ASK_REQUESTS;
-  let replied = false;
-  return {
-    ...transport,
-    complete: async (req) => {
-      if (left-- <= 0) throw new AiError(L("errors.ai.invalidOutput", { detail: "file_ask" }), replied ? "invalid_output" : "unavailable");
-      const reply = await transport.complete(req);
-      replied = true;
-      return reply;
-    },
-  };
-}
+/** At most `FILE_ASK_REQUESTS` requests (`cappedTransport`). */
+export const fileAskTransport = (transport: ModelTransport): ModelTransport => cappedTransport(transport, FILE_ASK_REQUESTS, "file_ask");
 
 // ─── the offline model ───────────────────────────────────────────────────────
 

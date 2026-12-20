@@ -18,6 +18,8 @@ import {
   OPENAI_DEFAULT_MODEL,
   OPENAI_DRAFT_MODEL,
   REPLY_CHECK_CLAUDE_MODEL,
+  SCHEDULING_CLAUDE_MODEL,
+  SCHEDULING_OPENAI_MODEL,
   SUMMARY_CLAUDE_MODEL,
   SUMMARY_DEFAULT_MODEL,
   WRITING_CLAUDE_MODEL,
@@ -29,9 +31,10 @@ import type { AiSettings } from "./rpc/contract";
  * Plan 168: every job `AiService.forTask` runs. `voice`, `intent` and `reply` are drafting's; `askPlan` is Ask's planner
  * (it also tells a question from an action); `ask` answers, and plans and checks actions (plan 365); `replyCheck` is
  * Reply ready's check. `askTask` turns an Ask sentence into a draft, a reply, a
- * forward or a reminder (plan 446). Plan 434 (revision): `fileAsk` reads which file a reply's asker wants sent again.
+ * forward or a reminder (plan 446). Plan 434 (revision): `fileAsk` reads which file a reply's asker wants sent again. Plan 511:
+ * `scheduling` reads what an email the rules can't settle arranges.
  */
-export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "askTask", "followup", "dated", "digest", "filter", "categorize", "fileAsk"] as const;
+export const AI_JOBS = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "askTask", "followup", "dated", "digest", "filter", "categorize", "fileAsk", "scheduling"] as const;
 export type AiJob = (typeof AI_JOBS)[number];
 
 export interface AiRoute {
@@ -61,6 +64,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     filter: FILTER_CLAUDE_MODEL,
     categorize: FILTER_CLAUDE_MODEL,
     fileAsk: FILE_ASK_CLAUDE_MODEL,
+    scheduling: SCHEDULING_CLAUDE_MODEL,
   },
   openai: {
     summary: SUMMARY_DEFAULT_MODEL,
@@ -78,6 +82,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
     filter: OPENAI_DEFAULT_MODEL,
     categorize: OPENAI_DEFAULT_MODEL,
     fileAsk: FILE_ASK_OPENAI_MODEL,
+    scheduling: SCHEDULING_OPENAI_MODEL,
   },
 };
 
@@ -86,7 +91,7 @@ const MODELS: Record<KeyedProvider, Record<AiJob, string>> = {
  * (plan 204), the digest, Reply ready's check and reading a drafting instruction. Ask's planner isn't one: it never leaves
  * the answer's provider (plan 141 §6), so a question goes to one company. Filters and categories stay on Opus.
  */
-const SMALL_JOBS: ReadonlySet<AiJob> = new Set(["summary", "followup", "dated", "digest", "replyCheck", "intent", "fileAsk"]);
+const SMALL_JOBS: ReadonlySet<AiJob> = new Set(["summary", "followup", "dated", "digest", "replyCheck", "intent", "fileAsk", "scheduling"]);
 /** Plan 134: what JEV runs whenever it has a key (it only picks among choices); plan 434's revision: the asked-for file too. */
 const JEV_JOBS: ReadonlySet<AiJob> = new Set(["categorize", "fileAsk"]);
 

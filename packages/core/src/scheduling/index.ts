@@ -1,8 +1,11 @@
 export * from "./find-times";
 export * from "./intent";
 export * from "./conversation";
+export * from "./reading";
+export * from "./unclear";
 export * from "./view";
 export * from "./draft";
 export * from "./language";
 export * from "./place";
+export { fold as foldText } from "./fold";
 export { zoneCity, zoneShort } from "./zone-words";

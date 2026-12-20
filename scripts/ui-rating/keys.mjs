@@ -40,6 +40,8 @@ export const PRO_ROUTING = {
   voice: "anthropic/claude-sonnet-5-5",
   categorize: "jev/jev-latest",
   fileAsk: "jev/jev-latest",
+  // plan 514: an email's times the rules can't settle
+  scheduling: "openai/gpt-6-luna",
 };
 
 /**

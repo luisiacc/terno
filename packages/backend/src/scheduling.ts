@@ -1,30 +1,41 @@
-// Plan 511: what a conversation arranges, for the reader's line. Read when one shows, kept nowhere, with no model and no
-// network: its messages' own words (`@terno/core`'s scheduling), beside the events already made from it.
+// Plan 511: what a conversation arranges, for the reader's line. Read when one shows, by its messages' own words
+// (`@terno/core`'s scheduling), beside the events already made from it. Plan 514: one its words leave unclear is read by the
+// user's AI (`SchedulingAi`) when the reader asks, and says the same as the rules would in its place.
 
 import {
   addressOnly,
   automatedLevel,
   baseSubject,
-  conversationScheduling,
   meetingLink,
   placeIn,
+  readConversation,
+  regionClock,
+  settle,
+  unclear,
   withEvents,
   wroteSpanish,
   writtenText,
   type CalendarEventView,
   type ScheduledEvent,
   type ScheduledMessage,
-  type SchedulingView,
+  type SchedulingRead,
+  type SchedulingReading,
+  type Settled,
 } from "@terno/core";
 import { htmlToText } from "@terno/mail/portable";
 import { summaryBlocked, type MailStore } from "@terno/store";
 import { instantOf } from "./calendar/times";
+import type { SchedulingAi } from "./scheduling-ai";
 
 /** the newest messages read, and how much of each: an ask sits near the top, and a long history arranges nothing any more */
 const MESSAGES = 12;
 const CHARS = 8_000;
 /** past this its HTML isn't parsed: it's a newsletter's, and those arrange nothing */
 const HTML_CHARS = 120_000;
+/** what it passes on is in no other message here (Outlook's forward says "Original Message" too) */
+const FORWARD = /^[>\s]*(?:-{2,}\s*)?(?:begin forwarded message|forwarded message|inicio del mensaje reenviado|mensaje reenviado|original message|mensaje original)\b/im;
+/** more than this many events from one conversation is beyond a line, and beyond what the AI is told */
+const EVENTS_TOLD = 5;
 const URLS = /https:\/\/[^\s<>()"']+/g;
 
 export interface SchedulingHost {
@@ -36,61 +47,106 @@ export interface SchedulingHost {
   /** the accounts its calendars belong to (null: none), by calendar */
   calendarAccounts(): Promise<ReadonlyMap<number, number | null>>;
   yieldTurn(): Promise<void>;
+  ai: Pick<SchedulingAi, "allowed" | "reading" | "gaveUp" | "read">;
 }
+const NOTHING: SchedulingRead = { accountId: null, view: null, unclear: false };
 
 export class Scheduling {
   constructor(private readonly host: SchedulingHost) {}
 
-  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1; accountIds?: readonly number[] }): Promise<SchedulingView | null> {
+  /**
+   * `ai`: an unclear one is read by the user's AI too (`clientId`: the window that asks); without it, only a reading already
+   * made is taken. `unclear`: one would say more than the rules do, where AI may run.
+   */
+  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1; accountIds?: readonly number[]; ai?: boolean }, clientId: string | null): Promise<SchedulingRead> {
     const { store } = this.host;
-    if (!(await this.host.enabled())) return null;
+    if (!(await this.host.enabled())) return NOTHING;
     const sources = await store.aiSummaries.sources(p.threadId);
     // nothing in Spam or Trash speaks, and Promotions and Social arrange nothing with anyone
-    if (!sources || summaryBlocked(sources) || sources.tab !== 0) return null;
+    if (!sources || summaryBlocked(sources) || sources.tab !== 0) return NOTHING;
     const messages = sources.messages.filter((m) => !m.trash && !m.spam && m.code === null);
-    if (!messages.length) return null;
+    if (!messages.length) return NOTHING;
     const recent = messages.slice(-MESSAGES);
-    const [texts, events] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id), p.accountIds)]);
+    const [texts, { events, accounts }] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id), p.accountIds)]);
     await this.host.yieldTurn();
     const own = new Set(sources.ownEmails.map((e) => e.toLowerCase()));
     const mine = (a: { email: string }) => own.has(a.email.toLowerCase());
     const words = new Map<number, string>();
+    /** with what it forwards: what the rules can't settle may be there */
+    const whole = new Map<number, string>();
+    /** for the AI, what it quotes too when nothing else here holds it */
+    const told = new Map<number, string>();
     const links: string[] = [];
     for (const m of recent) {
       const own = await this.lines(m.id, texts.get(m.id) ?? "");
       words.set(m.id, writtenText(own.text));
+      whole.set(m.id, FORWARD.test(own.text) ? own.text : words.get(m.id)!);
+      told.set(m.id, messages.length === 1 ? own.text : whole.get(m.id)!);
       links.push(words.get(m.id)!, ...own.links);
     }
-    const said = conversationScheduling(
-      recent.map((m): ScheduledMessage => ({
-        id: m.id,
-        from: m.fromEmail.toLowerCase(),
-        mine: m.own,
-        others: new Set([...m.to, ...m.cc].filter((a) => !mine(a) && a.email.toLowerCase() !== m.fromEmail.toLowerCase()).map((a) => a.email.toLowerCase())).size - (m.own ? 1 : 0),
-        sentAt: m.date,
-        copied: !m.to.some(mine) && m.cc.some(mine),
-        list: m.list,
-        text: words.get(m.id)!,
-      })),
-      { ...p, events },
-    );
+    const spoken = recent.map((m): ScheduledMessage => ({
+      id: m.id,
+      from: m.fromEmail.toLowerCase(),
+      mine: m.own,
+      others: new Set([...m.to, ...m.cc].filter((a) => !mine(a) && a.email.toLowerCase() !== m.fromEmail.toLowerCase()).map((a) => a.email.toLowerCase())).size - (m.own ? 1 : 0),
+      sentAt: m.date,
+      copied: !m.to.some(mine) && m.cc.some(mine),
+      list: m.list,
+      automated: !m.own && (m.person === false || automatedLevel(addressOnly(m.fromEmail)) >= 1),
+      text: words.get(m.id)!,
+    }));
+    const rules = readConversation(spoken, { ...p, events });
+    const asked = spoken.map((m) => ({ ...m, text: whole.get(m.id)! }));
+    const tell = spoken.map((m) => ({ ...m, text: told.get(m.id)! }));
+    let { said, doubt }: Settled = { said: rules.said, doubt: null };
+    let reading: SchedulingReading | null = null;
+    let left = clientId !== null && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
+    if (left) {
+      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, m.text.length])]);
+      if (p.ai)
+        await this.host.ai.read(
+          {
+            accountId: sources.accountId,
+            key,
+            input: { subject: baseSubject(sources.subject), zone: p.zone, events, messages: recent.flatMap((m, i) => (m.list ? [] : [{ ...tell[i]!, from: m.fromName || m.fromEmail }])) },
+          },
+          clientId!,
+        );
+      const found = this.host.ai.reading(key);
+      if (found) {
+        ({ reading } = found);
+        ({ said, doubt } = settle(rules.said, reading, { mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", events }));
+      }
+      left = !found && !this.host.ai.gaveUp(key);
+    }
+    const read = { accountId: sources.accountId, unclear: left };
     const order = new Map(messages.map((m, i) => [m.id, i]));
-    const line = withEvents(said, events, (id) => order.get(id) ?? -1);
+    const line = withEvents(said, events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);
     const at = line && messages.find((m) => m.id === line.messageId);
-    if (!line || !at) return null;
+    if (!line || !at) return { ...read, view: null };
     // who'd get the answer: the sender, or for the user's own message the one it went to
     const person = at.own ? [...at.to, ...at.cc].find((a) => !mine(a)) : { name: at.fromName, email: at.fromEmail };
     return {
-      threadId: sources.threadId,
-      accountId: sources.accountId,
-      ...line,
-      sourceMessageId: (messages.findLast((m) => !m.own && (order.get(m.id) ?? 0) <= order.get(at.id)!) ?? at).id,
-      language: wroteSpanish(words.get(at.id) ?? "") ? "es" : "en",
-      title: baseSubject(sources.subject),
-      meetingUrl: link(links),
-      place: recent.reduceRight<string | null>((place, m) => place ?? placeIn(words.get(m.id)!), null),
-      person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
+      ...read,
+      view: {
+        threadId: sources.threadId,
+        accountId: sources.accountId,
+        ...line,
+        doubt: line.kind === "saved" || line.kind === "cancelled" ? null : doubt,
+        sourceMessageId: (messages.findLast((m) => !m.own && (order.get(m.id) ?? 0) <= order.get(at.id)!) ?? at).id,
+        language: wroteSpanish(words.get(at.id) ?? "") ? "es" : "en",
+        title: reading?.title ?? baseSubject(sources.subject),
+        meetingUrl: link(links),
+        place: reading?.place ?? recent.reduceRight<string | null>((place, m) => place ?? placeIn(words.get(m.id)!), null),
+        person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
+      },
     };
+  }
+
+  /** The account whose mail it is, and those of the events its AI would be told of: each one's own switch. */
+  private async mayAsk(accounts: readonly number[]): Promise<boolean> {
+    for (const id of new Set(accounts)) if (!(await this.host.ai.allowed(id))) return false;
+    return true;
   }
 
   /**
@@ -118,10 +174,11 @@ export class Scheduling {
   }
 
   /** The events made from this conversation that still lie ahead, in the calendars of these accounts. */
-  private async events(messageIds: number[], accountIds?: readonly number[]): Promise<ScheduledEvent[]> {
+  private async events(messageIds: number[], accountIds?: readonly number[]): Promise<{ events: ScheduledEvent[]; accounts: number[] }> {
     const out: ScheduledEvent[] = [];
+    const of = new Set<number>();
     const rows = await this.host.store.calendar.eventsOfMessages(messageIds);
-    const accounts = rows.length && accountIds ? await this.host.calendarAccounts() : null;
+    const accounts = rows.length ? await this.host.calendarAccounts() : null;
     for (const row of rows) {
       const e = await this.host.event(row.id);
       const startMs = e && instantOf(e.start);
@@ -129,12 +186,13 @@ export class Scheduling {
       if (!e || startMs === null || endMs === null || e.status === "cancelled" || endMs <= this.host.now()) continue;
       const account = accounts?.get(e.calendarId) ?? null;
       if (accountIds && account !== null && !accountIds.includes(account)) continue;
+      if (account !== null) of.add(account);
       out.push({
         id: e.id, calendarId: e.calendarId, title: e.title, startMs: startMs!, endMs: endMs!, allDay: e.allDay, messageId: row.sourceMessageId!, updatedMs: row.updatedAt,
         plain: e.writable && !e.rrule && !e.seriesId && !e.attendees.length && !e.organizerRevision,
       });
     }
-    return out;
+    return { events: out, accounts: [...of] };
   }
 }
 

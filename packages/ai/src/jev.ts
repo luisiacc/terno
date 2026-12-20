@@ -184,6 +184,10 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
       // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
       throw new AiError("JEV writes no text", "unsupported");
     },
+    readScheduling() {
+      // i18n-ignore: a caller's bug: JEV only picks among choices
+      throw new AiError("JEV writes no text", "unsupported");
+    },
     async pickAskedFile(input, signal) {
       const request = jevFileAskRequest(config.model, input);
       const n = Object.keys(request.questions.file.criteria).length - 1;
