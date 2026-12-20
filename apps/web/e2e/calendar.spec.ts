@@ -2538,6 +2538,9 @@ test("Find a time reveals the draft in place and only leaves Month for Day", { t
   const view = (v: string) => page.getByTestId(`calendar-view-${v}`);
   const scroll = () => grid.evaluate((el) => el.scrollTop);
   await find.click();
+  await expect(options).toContainText(/Oct 18.*24/);
+  await expect(options.getByRole("button", { name: "Reset" })).toHaveCount(0);
+  await shot(page, "finder-week");
   await options.getByRole("button", { name: /9 AM.*6 PM/ }).click();
   for (const [label, hour] of [["Ends", "9 PM"], ["Starts", "7 PM"]] as const) {
     await page.getByRole("combobox", { name: label }).click();
@@ -2564,7 +2567,7 @@ test("Find a time reveals the draft in place and only leaves Month for Day", { t
   expect(await scroll()).toBe(evening);
   await close.click();
   await find.click();
-  await options.getByRole("button", { name: /Oct 22.*28/ }).click();
+  await options.getByRole("button", { name: /Oct 18.*24/ }).click();
   await page.getByRole("combobox", { name: "Starting" }).click();
   await page.getByRole("option", { name: "Next week" }).click();
   await page.keyboard.press("Escape");
@@ -2581,15 +2584,54 @@ test("Find a time reveals the draft in place and only leaves Month for Day", { t
   await expect(preview).toBeInViewport({ ratio: 1 });
   await expect(page.locator("body")).toHaveAttribute("data-openings", "2");
   await close.click();
-  for (const v of ["month", "day", "list"]) {
+  await find.click();
+  await expect(options).toContainText(/Oct 25.*31/);
+  await page.keyboard.press("Escape");
+  for (const [v, dates] of [["month", /Sep 27.*Nov 7/], ["day", /^Oct 22$/], ["list", /Oct 22.*Dec 2/]] as const) {
     await view(v).click();
     await find.click();
+    const range = options.getByRole("button", { name: dates });
+    await expect(range).toBeVisible();
+    if (v === "month") {
+      await range.click();
+      await expect(page.getByRole("combobox", { name: "Next 42 days" })).toContainText("Next 42 days");
+      await page.keyboard.press("Escape");
+    }
     await slot.click();
     await expect(view(v === "month" ? "day" : v)).toHaveAttribute("aria-pressed", "true");
     await expect(title).toBeFocused();
     if (v !== "list") await expect(preview).toBeInViewport({ ratio: 1 });
     await close.click();
   }
+  await view("week").click();
+  await page.getByTestId("calendar-prev").click();
+  await find.click();
+  await expect(options).toContainText(/Oct 11.*17/);
+  await expect(options).toContainText("These dates have passed");
+  await expect(slot).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await page.getByTestId("calendar-next").click();
+  await find.click();
+  await page.clock.setFixedTime(new Date(E2E_NOW + 2 * 86400000));
+  await options.getByRole("button", { name: /Oct 18.*24/ }).click();
+  await page.getByRole("combobox", { name: "Starting" }).click();
+  await page.getByRole("option", { name: "Tomorrow" }).click();
+  await page.keyboard.press("Escape");
+  await expect(options).toContainText(/Oct 25.*31/);
+  await options.getByRole("button", { name: "Reset" }).click();
+  await expect(options).toContainText(/Oct 18.*24/);
+  await expect(options).toContainText("outside your weekday search");
+  await shot(page, "finder-weekend");
+  await options.getByRole("button", { name: "Include weekends" }).click();
+  await expect(slot).toHaveAttribute("title", /Sat, Oct 24/);
+  await page.keyboard.press("Escape");
+  await view("list").click();
+  await page.getByTestId("calendar-next").click();
+  await page.getByTestId("calendar-next").click();
+  await find.click();
+  await expect(options).toContainText(/Jan 14.*Feb 24, 2027/);
+  await expect(slot).toHaveAttribute("title", /Jan 14, 2027/);
+  await shot(page, "finder-year");
 });
 
 test("scheduling from Mail, sharing multiple times and writing attendees", async ({ app: page, server }) => {
@@ -2623,7 +2665,13 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await expect(page.getByTestId("composer")).toContainText("reviewer@example.org");
   await expect(page.getByTestId("composer").locator(`[title*="${email}"]`).first()).toBeVisible();
   await page.getByTestId("composer").getByTestId("find-time").click();
+  await expect(page.getByTestId("time-options")).toContainText(/Oct 22.*28/);
   const slots = page.getByTestId("time-option");
+  await page.clock.setFixedTime(new Date(E2E_NOW + 86400000));
+  await page.getByTestId("time-options").getByRole("combobox", { name: "Duration" }).click();
+  await page.getByRole("option", { name: "45 min", exact: true }).click();
+  await expect(slots.first()).toHaveAttribute("title", /Fri, Oct 23/);
+  await expect(page.getByTestId("time-options")).toContainText(/Oct 23.*29/);
   await slots.nth(0).click();
   await slots.nth(2).click();
   await page.getByRole("button", { name: "Next times" }).click();
@@ -2724,7 +2772,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
     const data = await state();
     return {
       ...data,
-      calendars: data.calendars.map((c) => c.id === home.id ? { ...c, source: outlook ? "graph" as const : "google" as const, mirrorReady: true } : c),
+      calendars: data.calendars.map((c) => c.id === home.id ? { ...c, source: outlook ? "graph" as const : "google" as const, mirrorReady: true, mirrorEndMs: Date.UTC(2028, 9, 1) } : c),
       connections: [{ accountId: home.accountId!, provider: outlook ? "outlook" : "google", grant: "granted", checkedAt: server.backend.now(), trouble: null }],
     };
   };
@@ -2757,12 +2805,13 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   await page.getByRole("checkbox", { name: "Include weekends" }).click();
   await page.keyboard.press("Escape");
   await expect(options).toContainText("Every day");
-  await options.getByRole("button", { name: /Oct 22.*28/ }).click();
+  await options.getByRole("button", { name: /Oct 18.*24/ }).click();
   await page.getByRole("combobox", { name: "Starting" }).click();
   await page.getByRole("option", { name: "Tomorrow" }).click();
   await page.keyboard.press("Escape");
   await expect(options.getByTestId("time-option").first()).toHaveAttribute("title", /Fri, Oct 23/);
   await options.getByRole("button", { name: "Reset" }).click();
+  await expect(options).toContainText(/Oct 18.*24/);
   await expect(options).toContainText("Weekdays");
   await expect(options.getByTestId("time-option").first()).toHaveAttribute("title", /Thu, Oct 22/);
   await options.getByRole("button", { name: "Check with guests or rooms" }).click();

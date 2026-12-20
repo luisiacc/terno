@@ -16,11 +16,13 @@ import { inScope } from "./engine";
 export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEnd: 18 * HOUR_MS, max: 12 } as const;
 
 /** Why nothing is offered: Calendar is off, or no calendar is available (so nothing says when the user is busy). */
-export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete" };
+export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete"; outsideWindow?: boolean };
 
 export interface SlotRequest {
   startHour: number;
   endHour: number;
+  /** Calendar offsets start at the first displayed date. Mail offsets start today. */
+  baseMs?: number;
   offset: number;
   days: number;
   minutes: number;
@@ -51,10 +53,13 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   const tl = zoneTimeline(o.zone) ?? zoneTimeline("UTC")!;
   // the first stretch starts on the next half hour of the user's clock: "free from 10:07" reads as a mistake
   const step = (o.request ? 15 : 30) * MINUTE_MS;
-  const today = splitWall(tl.wallAt(later ?? o.now)).days;
+  const today = splitWall(tl.wallAt(later ?? r.baseMs ?? o.now)).days;
   const first = today + r.offset;
   const fromMs = later ?? Math.max(o.now, tl.instantOf(Math.max(first * DAY_MS, Math.ceil(tl.wallAt(o.now) / step) * step)));
   const toMs = tl.instantOf((first + r.days) * DAY_MS);
+  if (fromMs >= toMs) return { kind: "free", slots: [] };
+  if (calendars.some((c) => c.source === "graph" && !c.simulated && !(c.mirrorEndMs && toMs <= c.mirrorEndMs)))
+    return { kind: "incomplete", outsideWindow: true };
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
   const pad = r.buffer * MINUTE_MS;
@@ -63,10 +68,11 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
     startMs: b.startMs - pad,
     endMs: Math.max(b.endMs, (hit.allDay ? b : hit).endMs + pad),
   })));
-  const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? 128 : AVAILABILITY.max });
+  // A six-week grid can have many short gaps. Bound by the number of meetings that can fit.
+  const duration = r.minutes * MINUTE_MS;
+  const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? Math.ceil((toMs - fromMs) / duration) : AVAILABILITY.max });
   if (!o.request || later !== undefined) return { kind: "free", slots: stretches };
   const slots: Stretch[] = [];
-  const duration = r.minutes * MINUTE_MS;
   for (const stretch of stretches) {
     for (let startMs = stretch.startMs; startMs + duration <= stretch.endMs; startMs += duration + pad) {
       slots.push({ startMs, endMs: startMs + duration });

@@ -109,5 +109,8 @@ export function eventDetails(i: Pick<CalendarInstance, "title" | "startMs" | "en
 }
 
 /** A free stretch as the composer inserts it: "Tue, Mar 2, 11:00 AM – 6:00 PM" / "mar, 2 mar, 11:00–18:00". */
-export const freeTimeText = (s: { startMs: number; endMs: number }): string =>
-  formatSpan(fmt("free", { weekday: "short", month: "short", day: "numeric", hour: "numeric", minute: "2-digit", hour12: hour12() }), s.startMs, Math.max(s.startMs, s.endMs));
+export const freeTimeText = (s: { startMs: number; endMs: number }): string => {
+  const year = new Date(s.startMs).getFullYear() !== new Date().getFullYear();
+  return formatSpan(fmt(year ? "freeYear" : "free", { weekday: "short", month: "short", day: "numeric", year: year ? "numeric" : undefined,
+    hour: "numeric", minute: "2-digit", hour12: hour12() }), s.startMs, Math.max(s.startMs, s.endMs));
+};

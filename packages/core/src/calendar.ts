@@ -39,6 +39,8 @@ export interface CalendarInfo {
   simulated?: boolean;
   feedCheckedAt?: number;
   mirrorReady?: boolean;
+  /** Exclusive end of an Outlook calendar’s last complete sync window. */
+  mirrorEndMs?: number;
   /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
   shared?: boolean;
   name: string;

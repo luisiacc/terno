@@ -73,6 +73,11 @@ export function windowAt(nowMs: number): { anchor: string; window: GraphWindow }
   return { anchor: `${y}-${String(m + 1).padStart(2, "0")}`, window: { start: new Date(Date.UTC(y - 1, m, 1)).toISOString(), end: new Date(Date.UTC(y + 2, m, 1)).toISOString() } };
 }
 
+export function graphMirrorEnd(anchor: unknown): number | undefined {
+  if (typeof anchor !== "string" || !/^\d{4}-(0[1-9]|1[0-2])$/.test(anchor)) return;
+  return Date.parse(windowAt(Date.parse(anchor + "-01T00:00:00Z")).window.end);
+}
+
 const ANSWER: Readonly<Record<string, EventInput["myAnswer"]>> = { accepted: "accepted", tentative: "tentative", declined: "declined", "needs-action": "needsAction" };
 
 /**

@@ -270,7 +270,7 @@ function CalendarMain() {
                 <Columns2 aria-hidden />
               </IconButton>
             )}
-            <FindTime />
+            <FindTime range={range} />
             <ViewPicker view={view} />
             <Tooltip>
               <TooltipTrigger render={

@@ -25,7 +25,7 @@ import { OrganizerQueue, staleMeeting } from "./provider-actions";
 import { cannotSplit, splittable, splitSeries } from "./split";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
-import { graphSeriesOf } from "./graph-sync";
+import { graphMirrorEnd, graphSeriesOf } from "./graph-sync";
 import type { GoogleTokens } from "./google-api";
 
 export interface CalendarHost {
@@ -286,6 +286,7 @@ export class CalendarService {
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
       ...((c.source === "google" || c.source === "graph") && { mirrorReady: c.sync.mirrorReady === true }),
+      ...(c.source === "graph" && { mirrorEndMs: graphMirrorEnd(c.sync.anchor) }),
       ...(c.source === "feed" && typeof c.sync.checkedAt === "number" && { feedCheckedAt: c.sync.checkedAt }),
       ...(simulated && { simulated }), ...(shared && { shared }),
       ...this.management(c, account),

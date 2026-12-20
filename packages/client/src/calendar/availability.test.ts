@@ -108,6 +108,35 @@ it("distinguishes a clash involving only reserved time on either or both events"
   }
 });
 
+it("withholds openings beyond the last mirrored Outlook month", async () => {
+  const r = rpc({ enabled: true, revision: 1,
+    calendars: [{ ...cal(1, 7), source: "graph", mirrorReady: true, mirrorEndMs: at(30, 0) }],
+    connections: [{ accountId: 7, provider: "outlook", grant: "granted", checkedAt: at(1, 8), trouble: null }],
+  }, []);
+  const found = await freeTimes(r.rpc, { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 42 } });
+  expect(found).toMatchObject({ kind: "incomplete" });
+  expect(r.asked).toHaveLength(1);
+});
+
+it("keeps the displayed week across midnight and skips expired range reads", async () => {
+  const r = rpc({ enabled: true, revision: 1, connections: [], calendars: [cal(1, 7)] }, []);
+  const request = { ...DEFAULT_SLOTS, baseMs: at(4, 0), offset: -3, weekends: true };
+  const found = await freeTimes(r.rpc, { now: at(5, 10), zone: MADRID, request });
+  expect(found.kind === "free" && found.slots[0]?.startMs).toBe(at(5, 10));
+  expect(found.kind === "free" && found.slots.at(-1)?.endMs).toBe(at(7, 18));
+  for (const now of [at(7, 23, 55), at(9, 12)]) {
+    expect(await freeTimes(r.rpc, { now, zone: MADRID, request })).toEqual({ kind: "free", slots: [] });
+  }
+  expect(r.asked.filter((a) => a.method === "calendar.range")).toHaveLength(1);
+});
+
+it("offers times through day 42 of a fragmented calendar across DST", async () => {
+  const busy = Array.from({ length: 42 }, (_, i) => [10, 12, 14, 16].map((h) => inst(at(i + 1, h), at(i + 1, h + 1)))).flat();
+  const r = rpc({ enabled: true, revision: 1, connections: [], calendars: [cal(1, 7)] }, busy);
+  const result = await freeTimes(r.rpc, { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 42, weekends: true } });
+  expect(result.kind === "free" && result.slots.at(-1)?.endMs).toBe(at(42, 18));
+});
+
 it("fits exact durations and buffers, with only explicit exclusions", async () => {
   const state = { enabled: true, revision: 1, connections: [], calendars: [cal(1, 7, false), cal(2, 7)] };
   const r = rpc(state, [inst(at(1, 10), at(1, 11))]);
