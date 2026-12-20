@@ -2506,6 +2506,92 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await expect(when).toContainText(/10:15.*10:30/);
 });
 
+test("Find a time reveals the draft in place and only leaves Month for Day", { tag: "@design" }, async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await rpc.invoke("calendar.save", { draft: { title: "Exhibition", calendarId, allDay: true, busy: false,
+    start: { kind: "date", date: "2026-10-26" }, end: { kind: "date", date: "2026-10-27" } } }, dev);
+  await page.setViewportSize({ width: 1180, height: 660 });
+  await page.addInitScript(() => {
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (frames, options) {
+      const a = animate.call(this, frames, options);
+      if (a.id === "calendar-opening") {
+        document.body.dataset.openings = String(Number(document.body.dataset.openings ?? 0) + 1);
+        const effect = a.effect as KeyframeEffect;
+        if (effect.getKeyframes().some((k) => k.backgroundColor)) document.body.dataset.tinted = "true";
+      }
+      return a;
+    };
+  });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const find = page.getByTestId("calendar-main").getByTestId("find-time");
+  const options = page.getByTestId("time-options");
+  const slot = options.getByTestId("time-option").first();
+  const grid = page.getByTestId("calendar-hours");
+  const preview = grid.getByTestId("calendar-ghost");
+  const title = page.getByTestId("calendar-title");
+  const close = page.getByTestId("calendar-inspector-close");
+  const view = (v: string) => page.getByTestId(`calendar-view-${v}`);
+  const scroll = () => grid.evaluate((el) => el.scrollTop);
+  await find.click();
+  await options.getByRole("button", { name: /9 AM.*6 PM/ }).click();
+  for (const [label, hour] of [["Ends", "9 PM"], ["Starts", "7 PM"]] as const) {
+    await page.getByRole("combobox", { name: label }).click();
+    await page.getByRole("option", { name: hour, exact: true }).click();
+  }
+  await page.keyboard.press("Escape");
+  await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*7:00/);
+  const morning = await scroll();
+  await slot.press("Enter");
+  await expect(view("week")).toHaveAttribute("aria-pressed", "true");
+  await expect(title).toBeFocused();
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  expect(await scroll()).toBeGreaterThan(morning);
+  await expect(page.locator("body")).not.toHaveAttribute("data-openings");
+  await shot(page, "week-opening");
+  await close.click();
+
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const evening = await scroll();
+  await find.click();
+  await slot.click();
+  await expect(page.locator("body")).toHaveAttribute("data-openings", "1");
+  await expect(page.locator("body")).not.toHaveAttribute("data-tinted", "true");
+  expect(await scroll()).toBe(evening);
+  await close.click();
+  await find.click();
+  await options.getByRole("button", { name: /Oct 22.*28/ }).click();
+  await page.getByRole("combobox", { name: "Starting" }).click();
+  await page.getByRole("option", { name: "Next week" }).click();
+  await page.keyboard.press("Escape");
+  await expect(slot).toHaveAttribute("title", /Mon, Oct 26/);
+  await holdCalendarRange(server.backend, async (release) => {
+    await slot.click();
+    await expect(preview).toBeAttached();
+    await expect(title).not.toBeAttached();
+    release();
+  });
+  await expect(title).toBeFocused();
+  await expect(view("week")).toHaveAttribute("aria-pressed", "true");
+  await expect(page.getByRole("button", { name: /Exhibition/ })).toBeVisible();
+  await expect(preview).toBeInViewport({ ratio: 1 });
+  await expect(page.locator("body")).toHaveAttribute("data-openings", "2");
+  await close.click();
+  for (const v of ["month", "day", "list"]) {
+    await view(v).click();
+    await find.click();
+    await slot.click();
+    await expect(view(v === "month" ? "day" : v)).toHaveAttribute("aria-pressed", "true");
+    await expect(title).toBeFocused();
+    if (v !== "list") await expect(preview).toBeInViewport({ ratio: 1 });
+    await close.click();
+  }
+});
+
 test("scheduling from Mail, sharing multiple times and writing attendees", async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { calendarEnabled: true }, { clientId: "setup", origin: "dev" });
   await fresh(page);

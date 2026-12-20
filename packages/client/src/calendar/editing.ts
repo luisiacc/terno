@@ -79,7 +79,7 @@ export interface CalendarEditing {
   defaultCalendarId(): number | null;
   /** (`startMs`: where it was shown, so one a stale list had as no occurrence opens as the occurrence there) */
   openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }, how?: { keyboard?: boolean }): Promise<void>;
-  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId" | "protection">, accountId?: number, calendarId?: number): Promise<boolean>;
+  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean; onOpen?(): void }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId" | "protection">, accountId?: number, calendarId?: number): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
   saveEditing(scope?: CalendarScope): Promise<boolean>;
@@ -623,6 +623,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         host.engine.select(null);
         // (a new event from an email is made with its title and link at once: Astra round 2 #5)
         set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, ...opening }, scopeAsk: null });
+        // Let the caller reveal the chosen time before the editor measures its anchor.
+        span?.onOpen?.();
       });
     },
 

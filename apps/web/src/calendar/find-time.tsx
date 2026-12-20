@@ -20,7 +20,7 @@ import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
 import { freeTimesText, insertFreeTimes, useFreeTimes } from "./free-times";
 import { Choice } from "./scheduling";
-import { calendar, newEvent, weekStart, useCalendarState, useScopedCalendars } from "./state";
+import { newEvent, showOpening, weekStart, useCalendarState, useScopedCalendars } from "./state";
 
 export function FindTime({ draftKey, disabled }: { draftKey?: string; disabled?: boolean }) {
   const [open, setOpen] = useState(false);
@@ -106,10 +106,8 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
     setCreating(true);
     const protection = local && reserve && request.buffer ? { kind: "busy" as const, before: 0, after: request.buffer, departure: false } : undefined;
     try {
-      if (await newEvent(slot, { protection }, undefined, destination.id)) {
-        close();
-        calendar.goTo(slot.startMs, "day");
-      }
+      const span = { ...slot, onOpen: () => showOpening(slot.startMs) };
+      if (await newEvent(span, { protection }, undefined, destination.id)) close();
     } finally { setCreating(false); }
   };
   const choose = (slot: Stretch) => {
