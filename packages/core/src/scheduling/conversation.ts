@@ -69,7 +69,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     const saved = before.length === 1 ? before[0]! : null;
     const agreed: number | null = last?.kind === "agreed" ? last.option.startMs : last?.kind === "moved" && last.answered ? last.options[0]!.startMs : null;
     // "4 PM works" is 4 PM of the day they're talking about, when there's one
-    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, today: !open && !arranged });
+    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, offered: open !== null || last !== null, today: !open && !arranged });
     const about: number | null = saved?.startMs ?? agreed;
     const arranged: boolean = before.length > 0 || agreed !== null;
     const read: MailScheduling = open && days.length === 1 && !saved ? on(open.options[0]!.startMs) : arranged ? on(open && days.length > 1 ? undefined : (about ?? undefined), true) : on();

@@ -55,7 +55,7 @@ describe("what the line says (plan 511)", () => {
     expect(line(view({ kind: "saved", options: [], answered: true, event: event() }))!.actions).toEqual(["open"]);
     expect(line(view({ kind: "moved", options: [option(FRI)], event: event() }), [[FRI, { kind: "free" }]])).toMatchObject({ note: "was Thu, 3:00 PM", actions: ["update", "suggest"] });
     expect(line(view({ kind: "moved", options: [option(FRI)], event: event({ plain: false }) }))!.actions).toEqual(["open", "suggest"]);
-    expect(line(view({ kind: "cancelled", options: [], event: event() }))).toMatchObject({ lead: "Cancelled", actions: ["remove"] });
+    expect(line(view({ kind: "cancelled", options: [], event: event() }))).toMatchObject({ lead: "Cancelled", note: event().title, actions: ["remove"] });
     expect(line(view({ kind: "cancelled", options: [], event: event({ plain: false }) }))!.actions).toEqual(["open"]);
   });
 
