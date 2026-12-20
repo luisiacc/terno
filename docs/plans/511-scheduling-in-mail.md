@@ -131,3 +131,16 @@ Left out on purpose: hotel and flight confirmations (What matters has them), a f
 ### Astra's review of those fixes
 
 Nine findings, each with a test: a clock that isn't the saved event's, or something else called off ("cancel my flight"), no longer offers Remove; a second meeting the same day is a new one, never an update; "I'll send the notes an hour later" moves nothing; "same time (London time)" counts London's own clock change; "push it back by 15 minutes" is how far, not how long; an agreed length survives a move before it's saved; "might be" and "no es" assert nothing; and splitting sentences takes bounded time.
+
+### The second round
+
+Lin, Dev, Elena and Omar came back with harder mail (about 170 emails): 5, 6, 6 and 7. All their wrong readings are fixed, each with its sentence in `corpus.test.ts`, and every email of both rounds was read again with the code before and after to see what else changed.
+
+- **A weekday is the conversation's.** In a conversation about Friday, November 6, "Friday's walk is cancelled" was read as tomorrow's Friday: it hedged on the cancellation, and offered a new time on the wrong day. Another weekday there offers both weeks'.
+- **No clock is guessed.** ", all London time", "hora de Madrid" and a list's shared zone are read. When a mail names another zone anywhere, a time with none beside it is never shown as the reader's. The line shows the sender's own clock too: "Tue, Oct 27, 9:00 AM · 3:00 PM London time".
+- **A list keeps every time.** "Monday at 4 pm, Tuesday at 3 pm" lost the second and gave Monday the wrong hour.
+- **Other cancellations** ("the hotel booking", "our review is still on") never offer Remove, and Cancelled names its event.
+- **Changes** said as "10 instead of 9", "now 2-4", "start 1:30" or "bow out" are changes. One called off while a change was unanswered stays off.
+- **Shifts and call times**: overnight ("Friday 11 pm to Saturday 7 am") is one time, "14-22" and "7a-3p" are read, and a call time that's stated gets a line.
+
+Still out: all-day and several-day holds, forwarded invitations (the sender may be passing on someone else's plan), "any time Tuesday afternoon", and a meal's own length (30 minutes unless the mail says).
