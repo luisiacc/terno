@@ -204,6 +204,11 @@ describe("what isn't about the meeting (Astra's review of the test team's fixes)
     ["My flight was cancelled.", "saved #1"],
     ["Cancela mi vuelo, por favor.", "saved #1"],
     ["I had to cancel the delivery.", "saved #1"],
+    ["Please cancel the hotel booking. Our quarterly review is still on.", "saved #1"],
+    ["Please cancel the hotel booking.", "saved #1"],
+    ["Could you cancel the room reservation for Friday?", "saved #1"],
+    ["Cancelled my train. The meeting is going ahead as planned.", "saved #1"],
+    ["I have to cancel the account review.", "cancelled #2"],
     ["I need to cancel, sorry.", "cancelled #2"],
     ["The client meeting is cancelled.", "cancelled #2"],
     ["Friday is cancelled.", "cancelled #2"],
@@ -241,4 +246,29 @@ describe("what isn't about the meeting (Astra's review of the test team's fixes)
   });
 
   it.each(["La reunión no es el viernes a las 3pm.", "The meeting might be Friday at 3pm.", "La reunión no está confirmada para el viernes a las 3pm.", "Client call possibly Friday at 3pm", "Reunión con Ana quizás el viernes a las 3pm"])("%s says nothing", (text) => expect(line(text)).toBe(""));
+});
+
+describe("shifts, as their coordinator writes them (the test team's second round)", () => {
+  it.each([
+    ["Can you cover Friday 11 pm to Saturday 7 am?", "proposed 10-23 23:00–07:00 #1"],
+    ["Can you take Friday 2pm-10pm and Saturday 8am-4pm?", "proposed 10-23 14:00–22:00, 10-24 08:00–16:00 #1"],
+    ["can u cover tmrw 14-22 pls", "proposed 10-23 14:00–22:00 #1"],
+    ["can u cover tomorrow 7a-3p?", "proposed 10-23 07:00–15:00 #1"],
+    ["¿Puedes cubrir el viernes de 14 a 22?", "proposed 10-23 14:00–22:00 #1"],
+    ["Can you take a look on Friday at 3pm?", ""],
+    ["Sam works Friday 2pm-10pm.", ""],
+  ])("%s", (text, expected) => expect(line(text)).toBe(expected));
+
+  it.each([
+    ["Please join us Thursday, October 29 at 11:00 AM PT for our board call.", "proposed 10-29 12:00 #1"],
+    ["Can we meet next Friday at noon?", "proposed 10-23 12:00, 10-30 12:00 #1"],
+    ["Can you move it from Friday at 9 pm to Saturday at 9 am?", "proposed 10-24 09:00 #1"],
+  ])("%s", (text, expected) => expect(line(text)).toBe(expected));
+
+  it("one that's called off stays off, whatever was still unanswered", () => {
+    const night = ["them: Can you cover tonight from 10 pm to 6 am?", "me: sure I'll take tonight 10pm-6am", "them: Can we move it to tonight from 11 pm to 7 am instead?"];
+    expect(line([...night, "them: Tonight's shift is cancelled."])).toBe("");
+    expect(line([night[0]!, "them: Stand down, not needed tonight."])).toBe("");
+    expect(line([night[0]!, "them: Please cancel my flight."])).toBe("proposed 10-22 22:00–06:00 #1");
+  });
 });

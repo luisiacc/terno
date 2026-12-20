@@ -33,8 +33,11 @@ const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
   [/\b(make (?:it|that)) (?=\d{1,2}(?::\d{2}|\.\d{2})?(?:\s?[ap]\.?m\b|\s*(?:[,.!?;]|$|not\b|instead\b|if\b|rather\b)))/gimu, (_, make) => `${make} at `],
   // "… at 8:00 p.m. Please let me know": that full stop ends a sentence too
   [/([ap]\.\s?m\.)\s+(?=(?:Please|Let|Would|Could|Can|Do|Does|Is|Are|We|I|If|It|The|This|That|My|Our|Both|Which|See|Looking|Thanks?|Mrs?|Ms|Dr|Sir|Por|Me|Si|Nos|Gracias)\b)/gu, (_, stop) => `${stop}\n`],
+  // "7a-3p", and "tomorrow 14-22" as a shift is written
+  [/\b(\d{1,2}(?::\d{2})?)([ap])\s?([-–]|to)\s?(\d{1,2}(?::\d{2})?)([ap])\b/giu, (_, a, x, join, b, y) => `${a}${x}m ${join} ${b}${y}m`],
+  [/\b((?:today|tonight|tomorrow|tmrw|hoy|ma[ñn]ana|mon|tues?|wed|thurs?|fri|sat|sun|(?:mon|tues|wednes|thurs|fri|satur|sun)day|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo) )(\d{1,2})\s?[-–]\s?(1[3-9]|2[0-4])(?![\d:/.-])/giu, (all, day, a, b) => (Number(a) < Number(b) ? `${day}${a}:00 - ${b === "24" ? "00" : b}:00` : all!)],
   // "Thursday's meeting": its day
-  [/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today)['’]s\b/giu, (_, day) => day!],
+  [/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day|tomorrow|today|tonight)['’]s\b/giu, (_, day) => day!],
   // "tomorrow (Friday)"
   [/\((\p{L}+)\)(?=\s+(?:at|from|a las?)\b)/giu, (_, day) => day!],
 ];

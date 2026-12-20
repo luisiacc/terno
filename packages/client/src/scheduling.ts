@@ -86,7 +86,7 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
     // what the mail does to it isn't plain: it's read, and the event opened, with no press that guesses
     if (v.unsure) return { kind: v.kind, lead: t("scheduling.unsure"), rows: [row], note: t("scheduling.stillSaved"), actions: ["open"], each: null };
     const reply = v.kind === "saved" && !v.answered && v.person !== null;
-    return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"], each: null };
+    return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: v.kind === "cancelled" ? event.title || null : null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"], each: null };
   }
   const rows = v.options
     .filter((o) => (o.window ? (o.endMs ?? 0) : o.startMs) > now)

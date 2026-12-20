@@ -26,6 +26,8 @@ function read(text: string): string {
 describe("what an email does with a time", () => {
   it.each([
     ["Can we meet Thursday at 3 PM to review the designs?", "asks 10-29 15:00"],
+    // one still ahead, and the one after: it doesn't say which
+    ["Can we meet next Thursday at 3 PM?", "asks 10-29 15:00, 11-05 15:00"],
     ["Got 20 minutes tomorrow at 10am?", "asks 10-27 10:00–10:20"],
     ["Are you free Wed 14:30?", "asks 10-28 14:30"],
     ["Could we do one of these instead?\nAmerica/New_York\nFri, Oct 30, 9:00 – 9:45 AM\nFri, Oct 30, 1:00 – 1:45 PM", "asks 10-30 09:00–09:45, 10-30 13:00–13:45"],
@@ -84,7 +86,6 @@ describe("what an email does with a time", () => {
     "We shipped it Tuesday at 2 PM.",
     "Our office is open Friday from 9 AM to 5 PM.",
     "If we met Friday at 3 PM, we'd miss the train.",
-    "Can we meet next Thursday at 3 PM?",
     "Are you free at 4 PM?",
     "Let's meet 11/12 at 3 PM.",
     "Can we talk Thursday at 3 PM CST?",

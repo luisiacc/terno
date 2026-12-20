@@ -179,6 +179,9 @@ function spansOf(text: string): Span[] {
   return out;
 }
 
+const THROUGH = /^\s*(?:to|till?|until|through|thru|-|–|—|a|al|hasta(?: el)?)\s*$/iu;
+/** "move it from Thursday at 9 pm to Friday at 9 am" names two */
+const CHANGED = /\b(?:mov|push|resched|chang|swap|bump|postpon|shift(?:ed|ing)|shift (?:it|the|our|this)|pas[ae]|cambi|adelant|aplaz)/i;
 const OR = /^[\s,;/]*(?:or|and|o|u|y|e)?[\s,;]*(?:on|el|at|a las?|también|also|maybe|quizás)?\s*$/iu;
 
 interface Piece {
@@ -294,12 +297,21 @@ export function findTimes(text: string, o: FindTimesOptions, sentences: readonly
     // "at 3 PM or 4 PM ET" says it once for both
     let shared: ZoneSaid = null;
     const zones = pieces.map((p) => zoneBeside(spoken.slice(p.end))).reduceRight<ZoneSaid[]>((after, z) => [(shared = z ?? shared), ...after], []);
+    let previous: { end: number; time: MailTime } | null = null;
     for (const [i, p] of pieces.entries()) {
       if (all === undefined) all = zoneOfAll(sentences, o);
       const time = placed(p, spoken, ranges, o, zones[i] ?? all);
       if (!time || seen.has(time.startMs)) continue;
       seen.add(time.startMs);
-      out.push({ ...time, borrowed: p.day !== null && p.day === borrowed, sentence: n, start: back(p.start), clock: back(p.from), end: back(p.end) });
+      // "Friday 11 pm to Saturday 7 am": one night, not two times
+      const runs = previous && !CHANGED.test(sentence) && time.sure && !time.allDay && previous.time.endMs === null && THROUGH.test(spoken.slice(previous.end, p.start)) ? time.startMs - previous.time.startMs : 0;
+      if (runs > 0 && runs <= 14 * 60 * MINUTE_MS) {
+        Object.assign(previous!.time, { endMs: time.startMs, limit: false, end: back(p.end) });
+        continue;
+      }
+      const found: MailTime = { ...time, borrowed: p.day !== null && p.day === borrowed, sentence: n, start: back(p.start), clock: back(p.from), end: back(p.end) };
+      out.push(found);
+      previous = { end: p.end, time: found };
       if (out.length === MAX_TIMES) return out;
     }
   }
@@ -340,6 +352,7 @@ export function sameTimeAs(text: string, o: FindTimesOptions): ((after: string) 
 /** "next week, Thursday October 29": the week only leads to the day that follows it */
 const WEEK_LEAD = /^(?:(?:the )?(?:next|this|following) week|(?:la )?(?:pr[oó]xima|siguiente) semana|(?:la )?semana que viene|esta semana)[\s,:]+(?:on\s+|el\s+)?(?=\S)/iu;
 /** "fri 10": the 10th, or ten o'clock when the 10th is no Friday */
+const NEXT = /\bnext (?:mon|tue|wed|thu|fri|sat|sun)|pr[oó]ximo|que viene/iu;
 const DAY_NUMBER = /^(\p{L}+) (\d{1,2})$/u;
 /** a meal's half of the day: dinner at 8 is no morning */
 const EVENING = /\b(?:dinner|supper|drinks|evening|tonight|cena|cenar|cenamos)\b/i;
@@ -386,7 +399,9 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
   if (said !== undefined) when = { kind: "instant", at: said, allDay: !says.clock };
   // "Thursday at 5", on a Thursday: today's when it's still ahead or next week's, and only that one when it's gone
   const weekday = when.kind === "ambiguous" && when.reason === "day" && isoDay(at - 7 * DAY_MS, zone) === isoDay(o.sentAt, zone);
-  const today = weekday && says.clock ? (read(`${isoDay(o.sentAt, zone)} ${[p.clock ?? clockWords(words), half].filter(Boolean).join(" ")}`) ?? null) : null;
+  // "next Friday", with this one ahead: either one, the same way
+  const nearer = when.kind === "ambiguous" && when.reason === "day" && at - 7 * DAY_MS > o.sentAt && NEXT.test(words);
+  const today = (weekday || nearer) && says.clock ? (read(`${isoDay(weekday ? o.sentAt : at - 7 * DAY_MS, zone)} ${[p.clock ?? clockWords(words), half].filter(Boolean).join(" ")}`) ?? null) : null;
   const known = !(says.clock && named === "unknown") && !(says.clock && twice(at, zone));
   return {
     startMs: says.clock ? (said ?? at) : midnight(said ?? at, zone),

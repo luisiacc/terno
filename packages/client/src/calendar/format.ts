@@ -59,6 +59,8 @@ export function spanText(i: Pick<CalendarInstance, "startMs" | "endMs" | "allDay
     const utc = (ms: number) => new Date(new Date(ms).getUTCFullYear(), new Date(ms).getUTCMonth(), new Date(ms).getUTCDate());
     return formatSpan(fmt("md", { month: "short", day: "numeric" }), utc(i.startMs), utc(i.endMs - 86_400_000));
   }
+  // Intl writes both dates in full once it runs past midnight: the next morning needs none, a later day its name
+  if (dayDate(i.endMs) !== dayDate(i.startMs) && i.endMs > i.startMs) return `${timeText(i.startMs)} – ${i.endMs - i.startMs < 86_400_000 ? "" : `${dayShort(i.endMs)}, `}${timeText(i.endMs)}`;
   return formatSpan(fmt("span", { hour: "numeric", minute: "2-digit", hour12: hour12() }), i.startMs, Math.max(i.startMs, i.endMs));
 }
 
