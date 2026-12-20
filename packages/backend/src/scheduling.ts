@@ -6,6 +6,8 @@ import {
   addressOnly,
   automatedLevel,
   baseSubject,
+  forwardParts,
+  FORWARD_LINE,
   isCalendarPart,
   meetingLink,
   placeIn,
@@ -34,8 +36,6 @@ const MESSAGES = 12;
 const CHARS = 8_000;
 /** past this its HTML isn't parsed: it's a newsletter's, and those arrange nothing */
 const HTML_CHARS = 120_000;
-/** what it passes on is in no other message here (Outlook's forward says "Original Message" too) */
-const FORWARD = /^[>\s]*(?:-{2,}\s*)?(?:begin forwarded message|forwarded message|inicio del mensaje reenviado|mensaje reenviado|original message|mensaje original)\b/im;
 /** plan 519: a longer conversation isn't read early (each message is looked at for an invitation): opening it reads it */
 const EARLY_MESSAGES = 50;
 /** more than this many events from one conversation is beyond a line, and beyond what the AI is told */
@@ -83,12 +83,18 @@ export class Scheduling {
     const whole = new Map<number, string>();
     /** for the AI, what it quotes too when nothing else here holds it */
     const told = new Map<number, string>();
+    /** plan 520: what each one forwards, by its own date */
+    const forwards = new Map<number, ScheduledMessage["forwarded"]>();
     const links: string[] = [];
     for (const m of recent) {
       const own = await this.lines(m.id, texts.get(m.id) ?? "");
-      words.set(m.id, writtenText(own.text));
-      whole.set(m.id, FORWARD.test(own.text) ? own.text : words.get(m.id)!);
-      told.set(m.id, messages.length === 1 ? own.text : whole.get(m.id)!);
+      const parts = forwardParts(own.text, { sentAt: m.date, zone: p.zone });
+      words.set(m.id, writtenText(parts ? parts.above : own.text));
+      if (parts) forwards.set(m.id, { text: writtenText(parts.body), sentAt: parts.sentAt });
+      // what it forwards without its header, whose dates are no time left unread (Astra's critique)
+      whole.set(m.id, parts ? `${words.get(m.id)!}\n\n${forwards.get(m.id)!.text}` : FORWARD_LINE.test(own.text) ? own.text : words.get(m.id)!);
+      // the AI is told the forward as it came, its header's date its clock
+      told.set(m.id, messages.length === 1 || FORWARD_LINE.test(own.text) ? own.text : words.get(m.id)!);
       links.push(words.get(m.id)!, ...own.links);
     }
     const spoken = recent.map((m): ScheduledMessage => ({
@@ -101,6 +107,7 @@ export class Scheduling {
       list: m.list,
       automated: !m.own && (m.person === false || automatedLevel(addressOnly(m.fromEmail)) >= 1),
       text: words.get(m.id)!,
+      ...(forwards.has(m.id) && { forwarded: forwards.get(m.id) }),
     }));
     const rules = readConversation(spoken, { ...p, events });
     const asked = spoken.map((m) => ({ ...m, text: whole.get(m.id)! }));
