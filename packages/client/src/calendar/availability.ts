@@ -4,7 +4,7 @@
 
 import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
-import { hasCoverage, busyStretches, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
+import { hasCoverage, busyStretches, localDays, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
 export type { Stretch };
 import { DAY_MS, HOUR_MS, MINUTE_MS, splitWall } from "@terno/calendar/wall";
@@ -75,25 +75,43 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   return { kind: "free", slots };
 }
 
+export interface Conflict {
+  first: CalendarInstance;
+  count: number;
+  protectedOnly: boolean;
+}
+
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
 export async function conflictingEvent(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
-  draft: Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection"> | CalendarEventDraft, eventId?: number, key?: string | null): Promise<CalendarInstance | undefined> {
+  draft: Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection"> | CalendarEventDraft, eventId?: number, key?: string | null): Promise<Conflict | undefined> {
   if (draft.busy === false || !calendars.length) return undefined;
-  const start = instantOfTime(draft.start, zone) - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
-  const end = instantOfTime(draft.end, zone) + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
+  const actualStart = instantOfTime(draft.start, zone);
+  const actualEnd = instantOfTime(draft.end, zone);
+  const start = actualStart - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
+  const end = actualEnd + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
   if (!(start < end)) return undefined;
   const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return undefined;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
-  const others = hits.filter((i) => i.eventId !== eventId || (key != null && i.occurrenceKey !== key));
-  const overlaps = (b: Stretch) => b.startMs < end && b.endMs > start;
-  const conflicts = (i: CalendarInstance) => busyStretches([i], zone).some(overlaps);
-  return others.find((i) => !i.allDay && conflicts(i)) ?? others.find((i) => i.allDay && conflicts(i));
+  let result: Conflict | undefined;
+  for (const hit of hits) {
+    if (hit.eventId === eventId && (key == null || hit.occurrenceKey === key)) continue;
+    const [busy] = busyStretches([hit], zone);
+    if (!busy || busy.startMs >= end || busy.endMs <= start) continue;
+    const actual = hit.allDay ? localDays(hit, zone) : hit;
+    const protectedOnly = actual.startMs >= actualEnd || actual.endMs <= actualStart;
+    if (!result || (result.first.allDay && !hit.allDay) ||
+      (result.first.allDay === hit.allDay && result.protectedOnly && !protectedOnly)) {
+      result = { first: hit, count: result?.count ?? 0, protectedOnly };
+    }
+    result.count++;
+  }
+  return result;
 }
 
 export async function overlapsBusy(...args: Parameters<typeof conflictingEvent>): Promise<boolean | "allDay"> {
   const hit = await conflictingEvent(...args);
-  return hit?.allDay ? "allDay" : !!hit;
+  return hit?.first.allDay ? "allDay" : !!hit;
 }
 
 /** Intersect the offered times with explicit address lookups. No provider contact on opening a picker. */

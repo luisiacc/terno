@@ -5609,6 +5609,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.editSet": "Editar {name}",
   "calendar.undoSet": "Deshacer eliminación de {name}",
   "calendar.replaceSet": "Usar los calendarios seleccionados ahora",
+  "calendar.protectedConflict": "El tiempo reservado coincide con {title} · {calendar} · {time}",
+  "calendar.moreConflicts": "+{count} más",
   "calendar.conflictDetails": "Coincide con {title} · {calendar} · {time}",
   "calendar.demoConferencing": "Pega un enlace aquí. Esta demo no puede crear llamadas ni consultar horarios de invitados.",
   "calendar.providerConferencing": "En cuentas compatibles, abre Invitados y salas en el evento guardado para crear una llamada.",

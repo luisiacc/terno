@@ -5680,6 +5680,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.editSet": "Edit {name}",
   "calendar.undoSet": "Undo removal of {name}",
   "calendar.replaceSet": "Use the currently checked calendars",
+  "calendar.protectedConflict": "Reserved time overlaps {title} · {calendar} · {time}",
+  "calendar.moreConflicts": "+{count} more",
   "calendar.conflictDetails": "Overlaps {title} · {calendar} · {time}",
   "calendar.demoConferencing": "Paste a link here. This demo can’t create calls or look up guest schedules.",
   "calendar.providerConferencing": "For supported accounts, open Guests and rooms on the saved event to create a call.",

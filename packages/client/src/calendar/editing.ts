@@ -44,7 +44,7 @@ export interface Editing {
 type Placed = Pick<Editing, "recurring" | "occurrenceKey"> & { event: CalendarEventView };
 
 /** A repeating event's change or delete waits on which occurrences it reaches (asked where the event shows). */
-export type ScopeAsk = { action: "save" } | { action: "delete"; target?: CalendarInstance } | { action: "tell"; scope?: CalendarScope; target?: CalendarInstance };
+export type ScopeAsk = { action: "save"; saving?: boolean } | { action: "delete"; target?: CalendarInstance } | { action: "tell"; scope?: CalendarScope; target?: CalendarInstance };
 
 export interface EditingState {
   editing: Editing | null;
@@ -57,6 +57,7 @@ export interface EditingHost {
   rpc: RpcLike;
   /** what's open */
   cell: Cell<EditingState>;
+  updateSuspended?(session: number, change: (state: EditingState) => Partial<EditingState>): void;
   /** what the Calendar shows (its calendars and day), and its engine */
   shown: Cell<CalendarShown>;
   engine: Pick<CalendarEngine, "select" | "refresh" | "previewDrop">;
@@ -188,6 +189,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     const s = get();
     host.cell.set({ ...s, ...(typeof patch === "function" ? patch(s) : patch) });
   };
+  const updateSession = (session: number, change: (state: EditingState) => Partial<EditingState>) => {
+    if (get().editing?.session === session) set(change);
+    else host.updateSuspended?.(session, change);
+  };
   let sessions = 0;
   let request = 0;
   type Switch = { from?: number; drop?: CalendarDrop; cancelled: boolean; finished: boolean };
@@ -309,8 +314,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     if (editing.recurring && editing.event && !scope) {
       // which occurrences can only be asked of the opening that shows
-      if (here) set({ scopeAsk: { action: "save" } });
-      else editing.drop?.finish(false);
+      if (!here) editing.drop?.finish(false);
+      else if (!get().scopeAsk) set({ scopeAsk: { action: "save" } });
       return false;
     }
     try {
@@ -318,7 +323,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       // Omission keeps a newer link from another client. An explicit null removes the link.
       if (!meetingEdited) delete draft.meetingUrl;
       else draft.meetingUrl = draft.meetingUrl || null;
-      const timingChanged = !before || JSON.stringify([before.start, before.end]) !== JSON.stringify([draft.start, draft.end]);
+      const timingChanged = !before || JSON.stringify([before.start, before.end, before.protection]) !== JSON.stringify([draft.start, draft.end, draft.protection]);
       const accounts = host.scope?.();
       const calendars = host.shown.get().state.calendars.filter((c) => inScope(c, accounts));
       const check = timingChanged && overlapsBusy(host.rpc, calendars, host.zone(), draft, before?.id, editing.occurrenceKey).catch(() => false);
@@ -328,8 +333,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: inSeries(saved) };
       savedIn.set(editing.session, after);
       if (savedIn.size > 20) savedIn.delete(savedIn.keys().next().value!);
-      set((s) => {
-        if (s.editing?.session !== editing.session) return {};
+      updateSession(editing.session, (s) => {
+        if (!s.editing) return {};
         const typed = s.editing.draft !== editing.draft;
         return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
@@ -342,7 +347,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       host.error(messageOf(e));
       if (editing.drop) {
         editing.drop.finish(false);
-        if (get().editing?.session === editing.session) set((s) => ({
+        updateSession(editing.session, (s) => ({
           editing: { ...s.editing!, drop: undefined, background: false },
         }));
       }
@@ -573,8 +578,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       await replace(i, () => verifiedInstance(i, action !== "open"), async (place, opening) => {
         if (action === "duplicate") {
           // Copy one occurrence. Its invitations, repeat rule and source email belong to the original.
-          const { calendarId, title, location, notes, meetingUrl, start, end, allDay, alerts, busy, visibility, emailAlerts } = place.event;
-          const draft = { calendarId, title, location, notes, meetingUrl, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy, ...(visibility && { visibility }), ...(emailAlerts && { emailAlerts }) };
+          const { calendarId, title, location, notes, meetingUrl, start, end, allDay, alerts, busy, protection, visibility, emailAlerts } = place.event;
+          const draft = { calendarId, title, location, notes, meetingUrl, start: copiedTime(start, i.startMs), end: copiedTime(end, i.endMs), allDay, alerts, busy, ...(protection && { protection }), ...(visibility && { visibility }), ...(emailAlerts && { emailAlerts }) };
           host.engine.select(null);
           set({ editing: { event: null, occurrenceKey: null, recurring: false, draft, fresh: true, ...opening }, scopeAsk: null });
           return;
@@ -646,11 +651,21 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       }, drop);
     },
 
-    answerScope(scope) {
+    async answerScope(scope) {
       const { scopeAsk: ask, editing } = get();
-      if (!ask || ask.action === "tell" || editing?.drop?.scope) return Promise.resolve();
-      if (ask.action === "save" && editing?.drop) editing.drop.scope = scope;
-      return ask.action === "delete" ? deleteEditing(scope) : saveEditing(scope);
+      if (!ask || !editing || ask.action === "tell" || editing.drop?.scope) return;
+      if (ask.action === "delete") return deleteEditing(scope);
+      if (ask.saving) return;
+      if (editing.drop) editing.drop.scope = scope;
+      const submitted = { action: "save", saving: true } as const;
+      set({ scopeAsk: submitted });
+      let saved = false;
+      try {
+        saved = await saveEditing(scope);
+        return saved;
+      } finally {
+        updateSession(editing.session, (s) => s.scopeAsk === submitted ? { scopeAsk: saved ? null : ask } : {});
+      }
     },
 
     answerTell(tell) {
@@ -666,7 +681,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     /** Not now: the question goes, and the fields show the event as saved. */
     cancelScope() {
       const { scopeAsk, editing } = get();
-      if (!scopeAsk || editing?.drop?.scope) return;
+      if (!scopeAsk || editing?.drop?.scope || (scopeAsk.action === "save" && scopeAsk.saving)) return;
       editing?.drop?.finish(false);
       set((s) => (s.editing?.event ? { scopeAsk: null, editing: { ...s.editing, drop: undefined, draft: draftOf(s.editing.event) } } : { scopeAsk: null }));
     },

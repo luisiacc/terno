@@ -52,19 +52,23 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
           const day = m.allDay ? dateDay(m.startMs) : m.startMs;
           const space = spaceKey(getApp());
           const scroll = document.querySelector("[data-testid=calendar-hours]")?.scrollTop;
+          const before = useDateReturn.getState();
           void leaveEditing().then(async () => {
-            if (useEditing.getState().editing || space !== spaceKey(getApp())) return;
-            useDateReturn.setState({ go: () => {
+            const current = useCalendar.getState();
+            if (useEditing.getState().editing || space !== spaceKey(getApp()) || before !== useDateReturn.getState() ||
+              current.view !== view || current.anchor !== anchor) return;
+            const go = () => {
+              const origin = useCalendar.getState();
               void leaveEditing().then(() => {
-                if (useEditing.getState().editing || space !== spaceKey(getApp())) return;
-                useDateReturn.setState({ go: null });
+                const latest = useCalendar.getState();
+                if (useEditing.getState().editing || space !== spaceKey(getApp()) || useDateReturn.getState().go !== go ||
+                  latest.view !== origin.view || latest.anchor !== origin.anchor) return;
                 calendar.goTo(anchor, view);
-                requestAnimationFrame(() => {
-                  if (scroll !== undefined) document.querySelector("[data-testid=calendar-hours]")?.scrollTo(0, scroll);
-                  document.querySelector<HTMLElement>("[data-testid=calendar-today]")?.focus({ preventScroll: true });
-                });
+                useDateReturn.setState({ go: null, restore: scroll === undefined ? undefined : { view, anchor, scroll } });
+                document.querySelector<HTMLElement>("[data-testid=calendar-today]")?.focus({ preventScroll: true });
               });
-            } });
+            };
+            useDateReturn.setState({ go, restore: undefined });
             calendar.goTo(day, "day");
             await openInstance({ ...m, recurring: false, occurrenceKey: "" }, { keyboard: true });
           });

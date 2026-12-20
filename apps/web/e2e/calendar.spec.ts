@@ -1318,9 +1318,15 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await page.getByTestId("calendar-inspector-close").click();
     await page.keyboard.press("Escape");
     await expect(notes).toHaveValue("Crew call at 6");
+    await page.getByTestId("calendar-section-place").click();
+    await page.getByTestId("calendar-location").fill("Pier 9");
+    await page.getByTestId("calendar-section-notes").click();
+    await expect(notes).toBeFocused();
+    await notes.fill("Crew call at 7");
+    await shot(page, "scope-revision");
     await page.getByTestId("calendar-scope-all").click();
     await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
-    await expect.poll(async () => (await rpc.invoke("calendar.event", { id: event.id }, dev))?.notes).toBe("Crew call at 6");
+    await expect.poll(() => rpc.invoke("calendar.event", { id: event.id }, dev)).toMatchObject({ notes: "Crew call at 7", location: "Pier 9" });
     await page.getByTestId("calendar-section-when").click();
     await start.press("Enter");
     await page.keyboard.press("Backspace");
@@ -2193,6 +2199,44 @@ test.describe("Google Calendar demo", () => {
       await expect(field).toHaveValue("meet.google.com/qwe");
     } finally {
       service.event = event;
+    }
+
+    await page.getByTestId("calendar-inspector-close").click();
+    await page.getByRole("button", { name: /^Focus time, Thursday, October 22/ }).first().click();
+    const warning = page.getByTestId("calendar-conflict");
+    await expect(warning).toContainText(/\+\d+ more/);
+    await page.getByTestId("calendar-section-notes").click();
+    await page.getByTestId("calendar-notes").fill("Reserving this slot");
+    await page.getByTestId("calendar-notes").press("Tab");
+    await expect(page.getByTestId("calendar-scope")).toBeVisible();
+    await expect(warning).toContainText(/\+\d+ more/);
+    await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
+    await page.getByTestId("calendar-inspector-close").click();
+    await page.getByTestId("calendar-next").click();
+    await expect(page.getByTestId("calendar-range")).toContainText("Oct 25");
+    await expect(page.getByRole("button", { name: /Print exchange/ })).toBeVisible();
+    const hours = page.getByTestId("calendar-hours");
+    const bottom = await hours.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return el.scrollTop;
+    });
+    for (const scrollDuringLoad of [false, true]) {
+      await page.keyboard.press("/");
+      await page.getByTestId("palette-input").fill("Catalogue layouts");
+      await page.getByTestId("calendar-history").click();
+      await page.getByTestId("history-hit").first().click();
+      await expect(page.getByTestId("calendar-inspector")).toContainText("Catalogue layouts");
+      await holdCalendarRange(server.backend, async (release) => {
+        await page.getByTestId("calendar-history-back").click();
+        await expect(page.getByTestId("calendar-range")).toContainText("Oct 25");
+        await hours.evaluate((el, move) => new Promise<void>((resolve) => {
+          if (move) el.scrollTop = 65;
+          requestAnimationFrame(() => resolve());
+        }), scrollDuringLoad);
+        release();
+      });
+      await expect(page.getByRole("button", { name: /Print exchange/ })).toBeVisible();
+      await expect.poll(() => hours.evaluate((el) => el.scrollTop)).toBe(scrollDuringLoad ? 65 : bottom);
     }
   });
 });

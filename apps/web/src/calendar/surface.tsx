@@ -29,7 +29,7 @@ import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group"
 import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -206,15 +206,34 @@ function ViewPicker({ view }: { view: CalendarView }) {
 }
 
 function CalendarMain() {
-  const goBack = useDateReturn((s) => s.go);
+  const { go: goBack, restore } = useDateReturn();
   const space = useApp(spaceKey);
-  useEffect(() => () => useDateReturn.setState({ go: null }), [space]);
+  useLayoutEffect(() => () => useDateReturn.setState({ go: null, restore: undefined }), [space]);
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
   const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
+  // A shorter all-day band temporarily clamps scrollTop until the destination dates arrive.
+  const waiting = useCalendar((s) => !!restore && s.loading);
+  useLayoutEffect(() => {
+    if (!restore) return;
+    if (restore.view === view && restore.anchor === anchor) {
+      const grid = document.querySelector("[data-testid=calendar-hours]");
+      if (grid && waiting) {
+        const initial = grid.scrollTop;
+        const moved = () => {
+          if (grid.scrollTop !== initial) useDateReturn.setState({ restore: undefined });
+        };
+        grid.addEventListener("scroll", moved);
+        return () => grid.removeEventListener("scroll", moved);
+      }
+      const { fromMs, toMs } = useCalendar.getState();
+      if (range.fromMs === fromMs && range.toMs === toMs) grid?.scrollTo(0, restore.scroll);
+    }
+    useDateReturn.setState({ restore: undefined });
+  }, [restore, view, anchor, range, waiting]);
   const title = rangeTitle(view, range.days, anchor);
   const [agenda, setAgenda] = useState<"hidden" | "show" | "reveal">("show");
   if (view !== "day" && agenda === "reveal") setAgenda("show");
