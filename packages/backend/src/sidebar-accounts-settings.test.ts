@@ -60,3 +60,30 @@ it("kept across a restart, refused when malformed, heard by every window, and ne
   // account ids are this Mac's: another device never gets them
   expect(DEVICE_ONLY).toEqual(expect.arrayContaining(["sidebarAccountsFolded", "sidebarPinnedAccounts"]));
 });
+
+it("validates a complete local working week and keeps it only on this device", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terno-hours-"));
+  cleanups.push(() => rmSync(dir, { recursive: true, force: true }));
+  const path = join(dir, "u.db");
+  const first = open(path);
+  const { days, enabled } = (await first.a.call("app.bootstrap", {})).settings.calendarWorkHours;
+  expect(enabled).toBe(false);
+  expect(days.map((d) => d.enabled)).toEqual([false, true, true, true, true, true, false]);
+  for (const day of [{ index: 7 }, { index: 0, start: 5 }, { index: 1, start: 1080 }, { index: 0, end: 1470 }]) {
+    await expect(first.a.call("settings.update", { calendarWorkHours: { day } })).rejects.toBeTruthy();
+  }
+  const hours = { enabled: true, days: [{ enabled: true, start: 810, end: 1440 }, ...days.slice(1)] };
+  const heard: unknown[] = [];
+  first.b.on("settings", (s) => heard.push(s.calendarWorkHours));
+  await Promise.all([
+    first.a.call("settings.update", { calendarWorkHours: { enabled: true } }),
+    first.b.call("settings.update", { calendarWorkHours: { day: { index: 0, enabled: true, start: 810 } } }),
+    first.a.call("settings.update", { calendarWorkHours: { day: { index: 0, end: 1440 } } }),
+  ]);
+  await expect.poll(() => heard.at(-1)).toEqual(hours);
+  await first.close();
+  const second = open(path);
+  cleanups.push(second.close);
+  expect((await second.a.call("app.bootstrap", {})).settings.calendarWorkHours).toEqual(hours);
+  expect(DEVICE_ONLY).toContain("calendarWorkHours");
+});

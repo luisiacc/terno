@@ -19,3 +19,9 @@ Cover settings validation, saved hours, disabled days, daylight saving, block ex
 ## Revisions after the Codex review
 
 Use a creation-session flag independent of autosave and leave duplicates and explicitly protected time alone. Store the seven days by local weekday, with half-hour choices through midnight, under device-only settings. Keep a one-search override separate from cached filters. Pass working hours separately from slot requests so the palette still offers whole stretches. Include later suggestions for meetings, leaving actual conflict checks and explicit agent requests alone. Withhold the breakdown when coverage is incomplete. Use the same zone-aware windows and padded busy intervals for suggestions and the visual explanation. Cover weekends, DST, disabled days and the boundary between private event details and copied times.
+
+## Revisions after code review
+
+Addressed the seven findings. Individual control changes now merge into the latest week in the backend's serialized settings write. Every window receives schedule changes. Unrelated settings broadcasts preserve the current query. Device-only hours stay out of exports. Guest suggestions name the effective end of the shift and skip days off. A missing daylight-saving boundary clamps to the jump, and repeated openings carry their offsets in the picker and in Mail. The daily disclosure keeps its place across calendar refreshes, with stale details hidden.
+
+Regression coverage includes concurrent writers, another window's settings events, restart, export, a changed schedule while open, provider query limits, both clock transitions, and a new conflict during an open breakdown. The working-hours and date-navigation flows passed in all six Playwright styles, including light and dark axe checks for the new settings and availability. Reviewed light and dark captures.

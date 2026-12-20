@@ -2,21 +2,28 @@
 // calendars in their Space (never another person's), for the composer to insert as text. Nothing is read until it's asked
 // for, and nothing is sent by itself: what's inserted is the user's to edit or delete.
 
-import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
+import { CALENDAR_RANGE_MAX_MS, type WorkDay, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { hasCoverage, busyStretches, localDays, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
-export type { Stretch };
 import { DAY_MS, HOUR_MS, MINUTE_MS, splitWall } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import type { RpcLike } from "../rpc";
 import { inScope } from "./engine";
 
+export type { Stretch };
+
+export interface AvailabilityDay extends Stretch {
+  dayMs: number;
+  off: boolean;
+  blocks: (Stretch & { event: CalendarInstance })[];
+}
+
 /** What the composer offers: weekdays 09:00–18:00 over seven days from today, stretches of half an hour or more, the first dozen. */
 export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEnd: 18 * HOUR_MS, max: 12 } as const;
 
 /** Why nothing is offered: Calendar is off, or no calendar is available (so nothing says when the user is busy). */
-export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete"; outsideWindow?: boolean };
+export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[]; days?: AvailabilityDay[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete"; outsideWindow?: boolean };
 
 export interface SlotRequest {
   startHour: number;
@@ -37,7 +44,7 @@ export const DEFAULT_SLOTS: SlotRequest = { startHour: 9, endHour: 18, offset: 0
  * The user's free stretches from `now` to the end of the seventh day (today the first), in their zone, between the events of
  * the calendars in `scope` (a space's accounts; undefined: every one).
  */
-export function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; request?: SlotRequest }): Promise<FreeTimes> {
+export function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; request?: SlotRequest; workDays?: readonly WorkDay[]; explain?: boolean }): Promise<FreeTimes> {
   return readTimes(rpc, o);
 }
 
@@ -65,12 +72,19 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   const pad = r.buffer * MINUTE_MS;
   // Previous feedback time counts toward spacing. New feedback must finish before the next trip starts.
   const busy = hits.flatMap((hit) => busyStretches([hit], o.zone).map((b) => ({
+    event: hit,
     startMs: b.startMs - pad,
     endMs: Math.max(b.endMs, (hit.allDay ? b : hit).endMs + pad),
   })));
   // A six-week grid can have many short gaps. Bound by the number of meetings that can fit.
   const duration = r.minutes * MINUTE_MS;
-  const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? Math.ceil((toMs - fromMs) / duration) : AVAILABILITY.max });
+  const days: AvailabilityDay[] = [];
+  const describeDays = o.request && later === undefined;
+  const stretches = freeSlots({
+    fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends,
+    zone: o.zone, workDays: o.workDays, max: o.request ? Math.ceil((toMs - fromMs) / duration) : AVAILABILITY.max,
+    onDay: describeDays ? (day) => days.push(day) : undefined,
+  });
   if (!o.request || later !== undefined) return { kind: "free", slots: stretches };
   const slots: Stretch[] = [];
   for (const stretch of stretches) {
@@ -78,11 +92,13 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
       slots.push({ startMs, endMs: startMs + duration });
     }
   }
+  const result: FreeTimes = { kind: "free", slots };
+  if (o.explain) result.days = days;
   if (!slots.length) {
-    const blockers = hits.filter((hit) => hit.allDay && busyStretches([hit], o.zone).some((b) => b.startMs < toMs && b.endMs > fromMs)).slice(0, 3);
-    if (blockers.length) return { kind: "free", slots, blockers };
+    const blockers = [...new Set(days.flatMap((day) => day.blocks.map((b) => b.event).filter((event) => event.allDay)))].slice(0, 3);
+    if (blockers.length) result.blockers = blockers;
   }
-  return { kind: "free", slots };
+  return result;
 }
 
 /** Outlook's copy is kept up to a day. Past it, an empty stretch says nothing. */
@@ -184,12 +200,12 @@ export async function commonTimes(rpc: RpcLike, calendarId: number, addresses: s
 // Keep whole openings until the other calendars have been subtracted. A meeting can fit
 // between two busy blocks even if neither endpoint falls on a half hour.
 export async function laterOpening(rpc: RpcLike, o: {
-  now: number; zone: string; scope?: readonly number[]; calendarId: number; addresses: string[]; startMs: number; endMs: number;
+  now: number; zone: string; scope?: readonly number[]; workDays?: readonly WorkDay[]; calendarId: number; addresses: string[]; startMs: number; endMs: number;
 }) {
   const duration = o.endMs - o.startMs;
   const from = Math.max(o.now, o.endMs);
   const request = { ...DEFAULT_SLOTS, weekends: true, days: 1, minutes: duration / MINUTE_MS };
-  const free = await readTimes(rpc, { now: o.now, zone: o.zone, scope: o.scope, request }, from);
+  const free = await readTimes(rpc, { now: o.now, zone: o.zone, scope: o.scope, workDays: o.workDays, request }, from);
   if (free.kind !== "free") return undefined;
   if (!free.slots.length) return null;
   const rows = await rpc.call("calendar.schedules", {

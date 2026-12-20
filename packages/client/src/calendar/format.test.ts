@@ -2,7 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterAll, describe, expect, it } from "vitest";
-import { eventDetails, eventWhen, gridTime, monthTime, weekdayNarrow } from "./format";
+import { freeTimeText, openingTime, eventDetails, eventWhen, gridTime, monthTime, weekdayNarrow } from "./format";
 
 it("lets the hour gutter carry AM/PM in narrow Week columns", () => {
   const at = +new Date(2027, 2, 3, 15, 5);
@@ -55,4 +55,19 @@ it("shows the grid time first, retains the original zone and ends all-day ranges
   const festival = eventWhen({ start: { kind: "date", date: "2027-03-01" }, end: { kind: "date", date: "2027-03-03" }, allDay: true });
   expect(festival.date).toMatch(/March 1.*March 2/);
   expect(festival.time).toBe("All day");
+});
+
+it("distinguishes the two openings at 1:30 AM on the day the clocks go back, including in Mail", () => {
+  const was = process.env.TZ;
+  process.env.TZ = "America/New_York";
+  try {
+    setLocale("en", en);
+    const first = Date.UTC(2026, 10, 1, 5, 30), second = first + 3_600_000;
+    expect(openingTime(first)).toMatch(/1:30.*GMT-4/);
+    expect(openingTime(second)).toMatch(/1:30.*GMT-5/);
+    expect(freeTimeText({ startMs: first, endMs: second })).toMatch(/GMT-4.*GMT-5/);
+  } finally {
+    if (was === undefined) delete process.env.TZ;
+    else process.env.TZ = was;
+  }
 });

@@ -366,6 +366,7 @@ test.describe("calendar", () => {
       await page.keyboard.press("c");
       await page.getByTestId("calendar-section-when").click();
       await page.getByTestId("calendar-all-day").click();
+      await expect(page.getByTestId("calendar-options")).toContainText("Free");
       const title = page.getByTestId("calendar-title");
       await title.fill("Studio holiday");
       await title.press("Enter");
@@ -2857,9 +2858,19 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   await expect(team).toContainText(/maya@example.org.*Free.*jon@example.org.*Unknown.*studio@example.org.*Busy/s);
   await shot(page, "team-results");
   await axeBothModes(page, "[data-testid=team-time]");
+  const workDay = (enabled: boolean) => server.backend.server.invoke("settings.update", {
+    calendarWorkHours: { enabled: true, day: { index: 4, end: 990, enabled } },
+  }, dev);
+  await workDay(false);
+  await expect(team).toContainText("day off");
+  await expect(team.getByRole("button", { name: "Check later times" })).toHaveCount(0);
+  await workDay(true);
+  await expect(team).toContainText(/until 4:30 PM/);
   await team.getByRole("button", { name: "Check later times" }).click();
   await team.getByRole("button", { name: /Move to 10:30/ }).click();
   expect(checks.at(-1)?.addresses).toEqual(["maya@example.org", "studio@example.org"]);
+  expect(checks.at(-1)?.endMs).toBe(Date.UTC(2026, 9, 22, 22, 30));
+  await server.backend.server.invoke("settings.update", { calendarWorkHours: { enabled: false } }, dev);
   await expect(team).toContainText("Proposed time");
   await expect(team).toContainText("Unknown");
   await expect(team).not.toContainText("Busy");
@@ -2907,4 +2918,71 @@ test("availability checks stay separate from organizer changes", async ({ app: p
     await shot(page, "team-es");
     expect(updates).toHaveLength(1);
   });
+});
+
+test("working hours in Settings, Find a time and Mail", { tag: "@design" }, async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await rpc.invoke("calendar.save", { draft: { title: "Design critique", calendarId, allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T14:00", zone: "America/Mexico_City" },
+    end: { kind: "zoned", local: "2026-10-22T15:00", zone: "America/Mexico_City" } } }, dev);
+  await fresh(page);
+  await page.getByTestId("open-settings").click();
+  await page.getByTestId("tab-calendar").click();
+  const hours = page.getByTestId("working-hours");
+  await hours.getByRole("switch", { name: "Working hours" }).click();
+  await hours.getByRole("switch", { name: "Friday" }).click();
+  await hours.getByRole("combobox", { name: /Thursday.*Starts/ }).click();
+  await page.getByRole("option", { name: "1:30 PM", exact: true }).click();
+  await expect(hours.getByRole("combobox", { name: /Thursday.*Starts/ })).toContainText("1:30 PM");
+  await hours.evaluate((el) => el.scrollIntoView({ block: "center" }));
+  await shot(page, "work-hours");
+  await axeBothModes(page, "[data-testid=working-hours]");
+  await page.keyboard.press("Escape");
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const find = page.getByTestId("calendar-main").getByTestId("find-time");
+  const options = page.getByTestId("time-options");
+  const slot = options.getByTestId("time-option").first();
+  await find.click();
+  await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
+  await expect(options.getByTestId("time-option").nth(1)).toHaveAttribute("title", /Thu, Oct 22.*3:00/);
+  await options.getByRole("button", { name: "Your daily availability" }).click();
+  const days = options.getByTestId("availability-days");
+  await expect(days).toContainText("Design critique");
+  await expect(days.getByRole("button", { name: /Fri/ })).toContainText("Day off");
+  await days.scrollIntoViewIfNeeded();
+  await shot(page, "work-days");
+  await rpc.invoke("calendar.save", { draft: { title: "New blocker", calendarId, allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T17:00", zone: "America/Mexico_City" },
+    end: { kind: "zoned", local: "2026-10-22T17:30", zone: "America/Mexico_City" } } }, dev);
+  await expect(days).toContainText("New blocker");
+  await expect(days).toContainText("Design critique");
+  await axeBothModes(page, "[data-testid=time-options]");
+  await options.getByRole("button", { name: "Working hours" }).click();
+  await shot(page, "work-summary");
+  await page.getByRole("checkbox", { name: "Use my working hours" }).click();
+  await page.getByRole("combobox", { name: "Starts" }).click();
+  await page.getByRole("option", { name: "11 AM", exact: true }).click();
+  await page.keyboard.press("Escape");
+  await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*11:00/);
+  await page.keyboard.press("Escape");
+  await find.click();
+  await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("m");
+  await page.getByTestId("calendar-month-day").filter({ has: page.getByRole("button", { name: "23", exact: true }) }).dblclick({ position: { x: 8, y: 8 } });
+  await page.getByTestId("calendar-options").click();
+  const status = page.getByTestId("calendar-busy");
+  await expect(status).toHaveText("Free");
+  await status.click();
+  await page.getByRole("option", { name: "Busy", exact: true }).click();
+  await expect(status).toHaveText("Busy");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Meta+1");
+  await page.keyboard.press("c");
+  await page.getByTestId("composer").getByTestId("find-time").click();
+  await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
 });

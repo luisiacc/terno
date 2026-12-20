@@ -26,6 +26,7 @@ vi.mock("~/rpc/connection", () => ({
 }));
 
 const { useFreeTimes } = await import("./free-times");
+const { useApp } = await import("~/state/app");
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
@@ -79,4 +80,24 @@ it("retains the same rows while a calendar refresh is pending, without allowing 
   await settle();
   expect(shown).toEqual(first);
   await act(async () => root.render(<Probe active={false} />));
+});
+
+it("rereads for a changed schedule but not for unrelated settings snapshots", async () => {
+  const previous = useApp.getState().settings;
+  const publish = (end: number) => act(async () => {
+    const days = Array.from({ length: 7 }, () => ({ enabled: true, start: 540, end }));
+    useApp.setState({ settings: { ...previous, calendarWorkHours: { enabled: true, days } } as NonNullable<typeof previous> });
+  });
+  fake.state = async () => on;
+  await publish(1080);
+  await act(async () => root.render(<Probe active />));
+  await settle();
+  await publish(1080);
+  await settle();
+  expect(fake.ranges).toBe(1);
+  await publish(1110);
+  await settle();
+  expect(fake.ranges).toBe(2);
+  await act(async () => root.render(<Probe active={false} />));
+  useApp.setState({ settings: previous });
 });

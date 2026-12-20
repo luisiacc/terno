@@ -110,8 +110,24 @@ export function eventDetails(i: Pick<CalendarInstance, "title" | "startMs" | "en
   return [i.title || t("calendar.untitled"), when, i.location].filter(Boolean).join("\n");
 }
 
+// A repeated clock reading represents two distinct openings. Keep the offset with it, including in Mail.
+function repeatedTime(ms: number) {
+  const offset = (instant: number) => new Date(instant).getTimezoneOffset();
+  const before = offset(ms - 86_400_000), after = offset(ms + 86_400_000);
+  if (after <= before) return false;
+  const distance = (after - before) * 60_000;
+  return offset(ms) === before ? offset(ms + distance) === after : offset(ms - distance) === before;
+}
+
+const withOffset = (ms: number) => fmt("openingOffset", { hour: "numeric", minute: "2-digit", hour12: hour12(), timeZoneName: "shortOffset" }).format(ms);
+export const openingTime = (ms: number) => repeatedTime(ms) ? withOffset(ms) : timeText(ms);
+
 /** A free stretch as the composer inserts it: "Tue, Mar 2, 11:00 AM – 6:00 PM" / "mar, 2 mar, 11:00–18:00". */
 export const freeTimeText = (s: { startMs: number; endMs: number }): string => {
+  if (repeatedTime(s.startMs) || repeatedTime(s.endMs)) {
+    return dayShort(s.startMs) + ", " + withOffset(s.startMs) + " – " +
+      (dayDate(s.endMs) === dayDate(s.startMs) ? "" : dayShort(s.endMs) + ", ") + withOffset(s.endMs);
+  }
   const year = new Date(s.startMs).getFullYear() !== new Date().getFullYear();
   return formatSpan(fmt(year ? "freeYear" : "free", { weekday: "short", month: "short", day: "numeric", year: year ? "numeric" : undefined,
     hour: "numeric", minute: "2-digit", hour12: hour12() }), s.startMs, Math.max(s.startMs, s.endMs));
