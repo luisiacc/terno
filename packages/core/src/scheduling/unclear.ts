@@ -57,9 +57,13 @@ function clocksIn(text: string): number[] {
  * ("go with the second one", "Tuesday's better"). What's offered may be settled by it: the line would offer it still. Never
  * the user's own, a copy's, a machine's or a list's.
  */
-export function unreadAnswer(messages: readonly ScheduledMessage[], { said }: ReadConversation, o: { events: readonly unknown[] }): ScheduledMessage | null {
+export function unreadAnswer(messages: readonly ScheduledMessage[], { said }: ReadConversation, o: { events: readonly { messageId: number }[] }): ScheduledMessage | null {
   const last = messages.filter((m) => !m.list).at(-1);
-  if (!last || !said || last.mine || last.automated || last.copied || said.messageId === last.id || o.events.length) return null;
-  return said.kind === "proposed" || (said.kind === "moved" && !said.answered) ? last : null;
+  if (!last || !said || last.mine || last.automated || last.copied || said.messageId === last.id) return null;
+  if (!(said.kind === "proposed" || (said.kind === "moved" && !said.answered))) return null;
+  // what's offered was saved since (from it or a later message): the line says so, and offers nothing. An event from before
+  // it, a move of it still to answer, still asks (Astra's review)
+  const at = (id: number) => messages.findIndex((m) => m.id === id);
+  return o.events.some((e) => at(e.messageId) >= at(said.messageId)) ? null : last;
 }
 

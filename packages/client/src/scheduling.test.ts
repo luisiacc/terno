@@ -405,6 +405,48 @@ describe("a line whose conversation changed under it (plan 515)", () => {
     expect(t.errors).toHaveLength(1);
   });
 
+  it("mail that comes stops a press on its way before the reader has fetched it (Astra's review)", async () => {
+    const t = setup();
+    t.engine.watch(1, "a");
+    await t.settled();
+    const state = gated();
+    t.holdOn("calendar.state", state.promise);
+    const pressed = t.engine.add(1, t.seen(), t.seen().options[0]!);
+    await t.settled();
+    // the conversation's key hasn't changed yet: only the backend's word that mail came
+    (t.listeners.get("changed") as (p: unknown) => void)({ threadIds: [1], views: false, arrived: [1] });
+    expect(t.shown().reading.get(1)).toBe("messages");
+    t.holdOn("calendar.state", undefined);
+    state.open();
+    await pressed;
+    expect(t.count("calendar.save")).toBe(0);
+    expect(t.errors).toHaveLength(1);
+    // mail that only changed (read, moved) holds nothing
+    (t.listeners.get("changed") as (p: unknown) => void)({ threadIds: [1], views: false });
+    expect(t.shown().reading.size).toBe(0);
+  });
+
+  it("a read that a newer one passed lets go of nothing: the newest's end does (Astra's review)", async () => {
+    for (const newestFirst of [false, true]) {
+      const t = setup();
+      t.engine.watch(1, "a");
+      await t.settled();
+      const reads = [gated(), gated()];
+      let n = 0;
+      t.answers["scheduling.read"] = () => reads[n++]!.promise.then(() => ({ accountId: 7, view: later, unclear: false }));
+      t.engine.watch(1, "ab");
+      t.engine.refresh();
+      // the message's read, then a calendar's that passed it
+      reads[newestFirst ? 1 : 0]!.open();
+      await t.settled();
+      expect(t.shown().reading.size).toBe(newestFirst ? 0 : 1);
+      reads[newestFirst ? 0 : 1]!.open();
+      await t.settled();
+      expect(t.shown().reading.size).toBe(0);
+      expect(t.seen()).toEqual(later);
+    }
+  });
+
   it("a press is checked against the newest reading, the AI's included", async () => {
     const t = setup({ ai: true });
     t.engine.watch(1, "a");

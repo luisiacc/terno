@@ -244,6 +244,11 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     const { threadId } = await none.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
     await none.deliver(`${half}\n\nthanks`);
     expect(await none.read(threadId)).toMatchObject({ kind: "proposed", doubt: `${half} thanks` });
+    // an answer with none of its words here yet offers no time as sure (Astra's review)
+    const empty = await setup();
+    const blank = await empty.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
+    await empty.deliver("");
+    expect(await empty.read(blank.threadId)).toBeNull();
     // a model that couldn't read it says no more than the rules
     const down = await setup({ ai: true });
     spyOnReading(down.backend, async () => {
