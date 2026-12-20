@@ -17,12 +17,12 @@ import { ZoneEditor, zoneSummary } from "./zones";
 type Apply = (patch: Partial<CalendarEventDraft>) => void;
 type Props = { id: string; draft: CalendarEventDraft; writable: boolean; save: Apply };
 
-export function Choice<V extends string>({ id, label, value, options, onChange, disabled, testId }: {
-  id?: string; label: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; disabled?: boolean; testId?: string;
+export function Choice<V extends string>({ id, label, value, options, onChange, disabled, testId, inline }: {
+  id?: string; label: string; value: V; options: { value: V; label: string }[]; onChange: (v: V) => void; disabled?: boolean; testId?: string; inline?: boolean;
 }) {
   return (
     <Select value={value} disabled={disabled} items={options} onValueChange={(v) => { if (v !== null) onChange(v); }}>
-      <SelectTrigger id={id} aria-label={label} size="sm" className="w-full" data-testid={testId}><SelectValue /></SelectTrigger>
+      <SelectTrigger id={id} aria-label={label} size="sm" look={inline ? "inline" : "field"} className={inline ? "min-w-0 max-w-full" : "w-full"} data-testid={testId}><SelectValue /></SelectTrigger>
       <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
   );

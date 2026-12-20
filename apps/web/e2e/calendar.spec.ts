@@ -2474,7 +2474,11 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   const slots = page.getByTestId("time-option");
   await slots.nth(0).click();
   await slots.nth(2).click();
-  const times = await slots.allInnerTexts();
+  await page.getByRole("button", { name: "Next times" }).click();
+  await expect(slots.first()).toHaveAttribute("aria-pressed", "false");
+  await page.getByRole("button", { name: "Earlier times" }).click();
+  await expect(slots.nth(2)).toHaveAttribute("aria-pressed", "true");
+  const times = await slots.evaluateAll((buttons) => buttons.map((button) => button.getAttribute("title")!));
   await shot(page, "find-time");
   await axeBothModes(page, "[data-testid=time-options]");
   await page.getByRole("button", { name: /Insert selected times/ }).click();
@@ -2488,7 +2492,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await page.getByTestId("calendar-main").getByTestId("find-time").click();
   const options = page.getByTestId("time-options");
   await options.getByRole("combobox", { name: "Buffer" }).click();
-  await page.getByRole("option", { name: "15 min", exact: true }).click();
+  await page.getByRole("option", { name: "15 min buffer", exact: true }).click();
   await expect(options.getByText("Keep 15 min free after the event")).toBeVisible();
   await slots.first().click();
   await expect(title).toHaveValue("");
@@ -2545,4 +2549,154 @@ test("quick entry, comparison clock, saved sets and search across dates", async 
   await page.getByTestId("calendar-history-back").click();
   await expect(page.getByTestId("calendar-history-back")).toHaveCount(0);
   await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+});
+test("availability checks stay separate from organizer changes", async ({ app: page, server }) => {
+  const service = server.backend.calendar;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await server.backend.server.invoke("settings.update", { calendarEnabled: true }, dev);
+  const home = (await service.state()).calendars.find((c) => c.writable && c.primary && c.accountId !== null)!;
+  await server.backend.server.invoke("calendar.save", { draft: {
+    calendarId: home.id, title: "Studio review", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T10:00", zone: "America/Mexico_City" },
+    end: { kind: "zoned", local: "2026-10-22T10:30", zone: "America/Mexico_City" },
+  } }, dev);
+
+  // Make one local fixture look connected to the renderer. Both provider operations terminate here.
+  const state = service.state.bind(service);
+  const event = service.event.bind(service);
+  let outlook = false;
+  let existing = false;
+  const checks: Parameters<typeof service.schedules>[0][] = [];
+  const updates: Parameters<typeof service.organize>[0][] = [];
+  service.state = async () => {
+    const data = await state();
+    return {
+      ...data,
+      calendars: data.calendars.map((c) => c.id === home.id ? { ...c, source: outlook ? "graph" as const : "google" as const, mirrorReady: true } : c),
+      connections: [{ accountId: home.accountId!, provider: outlook ? "outlook" : "google", grant: "granted", checkedAt: server.backend.now(), trouble: null }],
+    };
+  };
+  service.event = async (...args) => {
+    const row = await event(...args);
+    return row && { ...row, organizerRevision: outlook ? undefined : "original", attendees: existing ? [{ email: "maya@example.org", name: null, answer: "accepted" }] : [] };
+  };
+  service.schedules = async (query) => {
+    checks.push(query);
+    return query.addresses.map((email) => ({ email, busy: email.startsWith("jon@") ? null :
+      email.startsWith("studio@") && query.endMs - query.startMs === 30 * 60000 ? [{ startMs: query.startMs, endMs: query.endMs }] : [] }));
+  };
+  service.organize = async (command) => { updates.push(command); return { ok: true }; };
+
+  await page.setViewportSize({ width: 1100, height: 700 });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  await page.getByTestId("calendar-main").getByTestId("find-time").click();
+  const options = page.getByTestId("time-options");
+  await expect(options.getByTestId("time-option").first()).toBeInViewport();
+  await shot(page, "finder");
+  await options.getByRole("button", { name: /9 AM.*6 PM/ }).click();
+  await page.getByRole("checkbox", { name: "Include weekends" }).click();
+  await page.keyboard.press("Escape");
+  await expect(options).toContainText("Every day");
+  await options.getByRole("button", { name: /Oct 22.*28/ }).click();
+  await page.getByRole("combobox", { name: "Starting" }).click();
+  await page.getByRole("option", { name: "Tomorrow" }).click();
+  await page.keyboard.press("Escape");
+  await expect(options.getByTestId("time-option").first()).toHaveAttribute("title", /Fri, Oct 23/);
+  await options.getByRole("button", { name: "Reset" }).click();
+  await expect(options).toContainText("Weekdays");
+  await expect(options.getByTestId("time-option").first()).toHaveAttribute("title", /Thu, Oct 22/);
+  await options.getByRole("button", { name: "Check with guests or rooms" }).click();
+  const people = options.getByRole("textbox");
+  await people.fill("jon@example.org");
+  const lookup = options.getByRole("button", { name: "Check availability" });
+  await expect(lookup).toBeDisabled();
+  await options.getByRole("combobox", { name: /Choose an account/ }).click();
+  await page.getByRole("option").last().click();
+  await expect(options).toContainText("No invitations will be sent");
+  expect(checks).toHaveLength(0);
+  await lookup.click();
+  await expect(options).toContainText("Unknown");
+  await expect(options.getByTestId("time-option")).toHaveCount(0);
+  await people.fill("maya@example.org");
+  await expect(options).not.toContainText("Unknown");
+  await lookup.click();
+  await expect(options).toContainText("Shared openings");
+  await shot(page, "finder-guests");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
+  await page.getByRole("button", { name: "Guests and rooms", exact: true }).click();
+  const team = page.getByTestId("team-time");
+  const review = team.getByRole("button", { name: "Review changes" });
+  await expect(review).toBeDisabled();
+  await expect(team).not.toContainText("No one has been notified");
+  await team.getByRole("button", { name: "Add a guest or room" }).click();
+  await team.getByLabel("Guest email addresses").fill(Array.from({ length: 20 }, (_, i) => "guest" + i + "@example.org").join(", "));
+  await expect(team.getByRole("button", { name: "Check availability" })).toBeEnabled();
+  await expect(team).toContainText("19 guests");
+  await expect(review).toBeDisabled();
+  await page.keyboard.press("Escape");
+  await page.getByTestId("calendar-inspector-close").click();
+  existing = true;
+  await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
+  await page.getByRole("button", { name: "Guests and rooms", exact: true }).click();
+  await team.getByRole("button", { name: "Add a guest or room" }).click();
+  await team.getByLabel("Guest email addresses").fill("jon@example.org");
+  await team.getByLabel("Room email address").fill("studio@example.org");
+  await team.getByRole("button", { name: "Check availability" }).click();
+  await expect(team).toContainText("Checked with Google Calendar");
+  expect(checks.at(-1)?.addresses).toEqual(["maya@example.org", "jon@example.org", "studio@example.org"]);
+  await expect(team).toContainText(/maya@example.org.*Free.*jon@example.org.*Unknown.*studio@example.org.*Busy/s);
+  await shot(page, "team-results");
+  await axeBothModes(page, "[data-testid=team-time]");
+  await team.getByRole("button", { name: "Check later times" }).click();
+  await team.getByRole("button", { name: /Move to 10:30/ }).click();
+  expect(checks.at(-1)?.addresses).toEqual(["maya@example.org", "studio@example.org"]);
+  await expect(team).toContainText("Proposed time");
+  await expect(team).toContainText("Unknown");
+  await expect(team).not.toContainText("Busy");
+  await team.getByRole("switch").click();
+  await review.click();
+  await expect(team).toContainText(/2026.*2026/s);
+  await expect(team).toContainText("Google Calendar will send updates to all attendees");
+  await expect(team).toContainText("Unknown");
+  await shot(page, "team-review");
+  expect(updates).toHaveLength(0);
+  await team.getByRole("button", { name: "Back" }).click();
+  await team.getByRole("button", { name: "Check again" }).click();
+  await expect(team).toContainText("Busy");
+  await expect(team.getByRole("button", { name: "Check again" })).toBeFocused();
+  await page.keyboard.press("Escape");
+  await page.getByRole("button", { name: "Guests and rooms", exact: true }).click();
+  await expect(team).not.toContainText("Busy");
+  await team.getByRole("button", { name: "Edit guests or room" }).click();
+  await team.getByLabel("Room email address").fill("annex@example.org");
+  await expect(team).not.toContainText("Busy");
+  await review.click();
+  await expect(team).toContainText("Not checked");
+  await axeBothModes(page, "[data-testid=team-time]");
+  expect(updates).toHaveLength(0);
+  await team.getByRole("button", { name: "Update meeting and notify" }).click();
+  await expect(team).toHaveCount(0);
+  expect(updates).toMatchObject([{ guests: ["jon@example.org"], room: "annex@example.org", moveTo: Date.parse("2026-10-22T16:30:00Z"), conference: true }]);
+
+  await scenario("Spanish Outlook availability without organizer permission", async () => {
+    outlook = true;
+    await server.backend.server.invoke("settings.update", { language: "es" }, dev);
+    await fresh(page);
+    await page.keyboard.press("Meta+2");
+    await page.getByTestId("calendar-main").getByTestId("find-time").click();
+    await expect(options.getByTestId("time-option").first()).toBeInViewport();
+    await shot(page, "finder-es");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
+    await page.getByRole("button", { name: "Invitados y salas", exact: true }).click();
+    await expect(team).toContainText("Outlook");
+    await expect(team.getByRole("switch")).toHaveCount(0);
+    await expect(team.getByRole("button", { name: "Revisar cambios" })).toHaveCount(0);
+    await team.getByRole("button", { name: "Consultar disponibilidad" }).click();
+    await expect(team).toContainText("Libre");
+    await shot(page, "team-es");
+    expect(updates).toHaveLength(1);
+  });
 });
