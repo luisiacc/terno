@@ -87,3 +87,10 @@ Both read the draft against the code. Where they agreed it changed; where they d
 12. **A repeated clock hour** (the autumn change) and an unknown or ambiguous zone show nothing.
 13. **While writing** it joins the line above Send (`BeforeSend`), last in priority, after the typing pauses. It never counts the events made from this same conversation.
 14. **Several times** are short rows, each with its own state, and one Suggest another time for all.
+
+## Found while building
+
+- **A zone said once** ("All times ET", "(Horario de Madrid)", or the zone's name that Find a time writes above its times) is every time's zone. Read as the reader's, it would have claimed "You're free" at the wrong hour.
+- **"Instead" and "mejor"** are a change when something is already arranged, and a first offer otherwise.
+- **The reply's words** are the email's language and clock, not the app's.
+- **The line above Send** reads the same words as the reader's line. "Works for me" alone isn't checked there: the line above the email already says what's in the way.
