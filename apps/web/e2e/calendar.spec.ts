@@ -1888,6 +1888,12 @@ test.describe("Google Calendar demo", () => {
       const dialog = page.getByTestId("calendar-add-dialog");
       await expect(dialog.getByRole("textbox")).toBeFocused();
       await expect(dialog.getByRole("button", { name: "Add calendar" })).toBeDisabled();
+      const account = dialog.getByRole("combobox", { name: "Account" });
+      await account.click();
+      await expect(page.getByRole("option", { name: /Freelance.*hola@luiscordero.dev/ })).toBeVisible();
+      await shot(page, "add-calendar-accounts");
+      await page.getByRole("option", { name: /Acme Studio.*luis@acme.studio/ }).click();
+      await expect(account).toContainText("luis@acme.studio");
       await dialog.getByRole("button", { name: "Subscribe by URL" }).click();
       await dialog.getByRole("textbox", { name: /Calendar URL/ }).fill("https://calendar.example.test/demo.ics");
       await shot(page, "calendar-subscribe");
@@ -2074,6 +2080,10 @@ test.describe("Google Calendar demo", () => {
       await expect(menu).toHaveCount(0);
       await expect(sidebar.getByRole("checkbox")).toHaveCount(3);
       await expect(team).toBeVisible();
+      await sidebar.getByRole("button", { name: "Add calendar" }).click();
+      const account = page.getByTestId("calendar-add-dialog").getByRole("combobox");
+      await expect(account).toBeDisabled();
+      await expect(account).toContainText("luis@acme.studio");
     });
   });
 
@@ -2087,8 +2097,21 @@ test.describe("Google Calendar demo", () => {
     await server.backend.store.calendar.createCalendar({ syncId: "another-project", accountId: projects.accountId, source: "local", name, now: server.backend.now() });
     const personal = calendars.find((c) => c.name === "Personal")!;
     await server.backend.calendar.updateCalendar(personal.id, { name: "Home" });
+    const accounts = await server.backend.store.accounts.list();
+    const icloud = accounts.find((a) => a.displayName === "iCloud")!;
+    const freelance = accounts.find((a) => a.displayName === "Freelance")!;
+    await server.backend.store.accounts.update(icloud.id, { displayName: icloud.email.toUpperCase() });
+    await server.backend.store.accounts.update(freelance.id, { displayName: name });
     await fresh(page);
     await page.keyboard.press("Meta+2");
+    await page.getByTestId("calendar-add").click();
+    const account = page.getByTestId("calendar-add-dialog").getByRole("combobox");
+    await account.click();
+    await expect(page.getByRole("option").filter({ hasText: /@icloud.com/i })).toHaveText(icloud.email.toUpperCase());
+    await page.getByRole("option").filter({ hasText: freelance.email }).click();
+    const address = account.getByText(freelance.email);
+    expect(await address.evaluate((el) => el.scrollWidth <= el.clientWidth && el.getBoundingClientRect().right <= el.closest("button")!.querySelector("svg")!.getBoundingClientRect().left)).toBe(true);
+    await page.keyboard.press("Escape");
     const singleton = page.getByTestId("calendar-account").getByRole("button", { name: /Personal/ });
     await expect(singleton).not.toHaveAttribute("aria-haspopup", "menu");
     await singleton.click({ button: "right" });
