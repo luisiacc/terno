@@ -1,9 +1,7 @@
 import { readFileSync } from "node:fs";
-import { addressOnly, automatedLevel, DEFAULT_MEETING_MS, instantsAt, readConversation, regionClock, settle, unclear, withEvents, type ConversationScheduling, type ScheduledEvent, type ScheduledMessage, type SchedulingReading, type Settled, writtenText } from "@terno/core";
+import { addressOnly, automatedLevel, DEFAULT_MEETING_MS, instantsAt, readConversation, regionClock, scheduledWords, settle, unclear, withEvents, type ConversationScheduling, type ScheduledEvent, type ScheduledMessage, type SchedulingReading, type Settled } from "@terno/core";
 
 /** Plan 511: the test team's emails with what each should have shown, and how a reading of them is marked. No model here. */
-/** as the backend's: what it forwards is read too */
-const FORWARD = /^[>\s]*(?:-{2,}\s*)?(?:begin forwarded message|forwarded message|inicio del mensaje reenviado|mensaje reenviado|original message|mensaje original)\b/im;
 export const ZONE = "America/Mexico_City";
 const NINE = Date.parse("2026-10-22T15:00:00Z");
 
@@ -43,9 +41,10 @@ export const messagesOf = (c: LabelledCase): ScheduledMessage[] =>
 /** What the rules say, and whether the app would ask the AI after them. The rules read each message's own words. */
 export const rulesOf = (c: LabelledCase): { said: ConversationScheduling | null; unclear: boolean } => {
   const e = eventOf(c);
-  const messages = messagesOf(c).map((m) => ({ ...m, text: writtenText(m.text) }));
-  const read = readConversation(messages, { zone: ZONE, weekStartsOn: 0, events: e ? [e] : [] });
-  return { said: read.said, unclear: unclear(messagesOf(c).map((m, i) => (FORWARD.test(m.text) ? m : messages[i]!)), read, { zone: ZONE, events: e && !e.own ? [e] : [] }) };
+  // as the backend reads them (plan 520): their own words, what they forward, and both for `unclear`
+  const words = messagesOf(c).map((m) => ({ m, read: scheduledWords(m.text, { sentAt: m.sentAt, zone: ZONE }) }));
+  const read = readConversation(words.map(({ m, read: r }) => ({ ...m, text: r.words, ...(r.forwarded && { forwarded: r.forwarded }) })), { zone: ZONE, weekStartsOn: 0, events: e ? [e] : [] });
+  return { said: read.said, unclear: unclear(words.map(({ m, read: r }) => ({ ...m, text: r.whole })), read, { zone: ZONE, events: e && !e.own ? [e] : [] }) };
 };
 
 /** A model's reading of it, as the app would take it. */
@@ -53,7 +52,7 @@ export function settled(c: LabelledCase, reading: SchedulingReading | null): Set
   const e = eventOf(c);
   const messages = messagesOf(c);
   const message = (id: number) => messages.find((m) => m.id === id)!;
-  return settle(rulesOf(c).said, reading, { mine: (id) => message(id).mine, written: (id) => writtenText(message(id).text), sentAt: (id) => message(id).sentAt, events: e ? [e] : [] });
+  return settle(rulesOf(c).said, reading, { mine: (id) => message(id).mine, written: (id) => scheduledWords(message(id).text, { sentAt: message(id).sentAt, zone: ZONE }).words, sentAt: (id) => message(id).sentAt, events: e ? [e] : [] });
 }
 
 export type Mark = "right" | "asked" | "missed" | "wrong";

@@ -345,7 +345,7 @@ describe("an early read of mail just arrived (plan 519)", () => {
 });
 
 describe("a request above a forward (plan 520)", () => {
-  const FORWARDED = "Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: Wed, Oct 21, 2026 at 6:12 PM\nSubject: Panel\nTo: Ana <ana.ruiz@example.org>\n\nLet's meet Friday at 1pm for an hour.\n\nRob";
+  const FORWARDED = "Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: Wed, Oct 21, 2026 at 8:12 AM\nSubject: Panel\nTo: Ana <ana.ruiz@example.org>\n\nLet's meet Friday at 1pm for an hour.\n\nRob";
 
   it("offers the forward's time on the message that asks, with nothing left for the AI (Astra's critique)", async () => {
     const t = await setup({ ai: true });

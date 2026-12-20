@@ -76,4 +76,37 @@ describe("a request above a forward (plan 520)", () => {
     expect(said(offer, message(`Can you join this one?\n\n${body}`, {}, 2))).toEqual({ kind: "proposed", messageId: 2, options: [{ startMs: at(23, 13), endMs: null, window: false, zone: null }] });
     expect(said(message(`Can you join this one?\n\n${body}`), message("Sure, I'll be there.", { mine: true, from: "me@example.org" }, 2, NOW + HOUR))).toMatchObject({ kind: "agreed", messageId: 2, option: { startMs: at(23, 13), endMs: null } });
   });
+
+  it("what the code review found: no wrong time from the header, the year, a hidden other, or a later doubt (Astra's review)", () => {
+    const join = (forwarded: string, date: string | null = "Tue, Oct 20, 2026 at 9:00 AM") => said(message(`Can you join this one?\n\n${gmail("Jane <jane@example.org>", date)}${forwarded}`));
+    // a header date after the forward, or in another zone, isn't the clock its "tomorrow" is read by
+    expect(join("Can we meet tomorrow at 1pm?", "Fri, Oct 23, 2026 at 8:00 AM")).toBeNull();
+    expect(join("Can we meet tomorrow at 1pm?", "Wed, Oct 21, 2026 at 11:00 PM PDT")).toBeNull();
+    // with no header, a date already past isn't next year's
+    expect(join("Let's meet October 12 at 1pm.", null)).toBeNull();
+    // the other choice is unsure, or an edge: no one of them is offered
+    expect(join("Friday at 1pm or next Friday at 2pm?")).toBeNull();
+    expect(join("Friday at 1pm, or Saturday after 3pm?")).toBeNull();
+    // one time alone that reads two ways, or a window
+    expect(join("Can we meet Thursday at 5?", "Thu, Oct 22, 2026 at 8:00 AM")).toBeNull();
+    expect(join("I'm free Friday between 2 and 4.")).toBeNull();
+    // the same time, doubted further on
+    expect(join("Let's meet Friday at 1pm. Friday at 1pm is tentative.")).toBeNull();
+    // the body's first line isn't the header's once a blank line ended it
+    expect(said(message(`Can you join this one?\n\n${gmail("Jane <jane@example.org>", "Tue, Oct 20, 2026 at 9:00 AM")}Date: Friday at 1pm or\nSaturday at 2pm`))).toBeNull();
+    // they say not to come, they come themselves, or it isn't a meeting they ask about
+    const body = `${gmail("Rob <rob@example.org>", "Wed, Oct 21, 2026 at 6:12 PM")}Let's meet Friday, October 23 at 1pm.`;
+    for (const above of ["Please do not join this one.", "I will join this one.", "Can you go over the slides?", "No need to attend, just FYI.", "Can you make it? Actually no need to come after all."]) expect(said(message(`${above}\n\n${body}`)), above).toBeNull();
+    // "Original message attached" is no forward: its own words are read as before
+    expect(said(message("Original message attached for reference.\nCan we meet Friday, October 23 at 1pm?"))).toMatchObject({ kind: "proposed", options: [{ startMs: at(23, 13) }] });
+  });
+
+  it("a move of the forwarded meeting keeps its length (Astra's review)", () => {
+    const body = `${gmail("Rob <rob@example.org>", "Wed, Oct 21, 2026 at 6:12 PM")}Let's meet Friday, October 23 at 1pm for an hour.`;
+    expect(said(message(`Can you join this one?\n\n${body}`), message("Sure, I'll be there.", { mine: true, from: "me@example.org" }, 2, NOW + HOUR), message("Can we move it to Monday at 4pm?", {}, 3, NOW + 2 * HOUR))).toMatchObject({ kind: "moved", options: [{ startMs: at(26, 16), endMs: at(26, 17) }] });
+  });
+
+  it("looks for a header in the first few lines only (Astra's review: a long run of blank lines was read again and again)", () => {
+    expect(forwardParts(`Can you join this one?\n\n---------- Forwarded message ---------\n${"\n".repeat(7_800)}From: A <a@example.org>\nDate: Tue, Oct 20, 2026 at 9:00 AM`, { sentAt: NOW, zone })).toMatchObject({ sentAt: null });
+  });
 });

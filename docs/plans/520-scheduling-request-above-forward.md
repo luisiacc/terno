@@ -96,3 +96,20 @@ Astra (gpt-6.3-astra) made 12 points. These revisions replace the Design above w
    - Yes goes to the forwarder, at the forwarded time and zone.
 
 Not taken: **point 10**, holding an AI offer to the sender's own words. It would also catch readings plan 514 made right, and here the AI sees the header date the rules would need. A relative forwarded time stays the AI's to read where AI is on, as since plan 514.
+
+## What the code review changed
+
+Astra's code review made 10 findings, all fixed. Each fix has a regression test in `forward.test.ts`, or in the perf gate for the scan, and each test fails without its fix.
+
+1. **A header date after the forward is no clock**: past a 10-minute skew, it is read as none.
+2. **No header, no date far ahead.** A forwarded time more than 90 days ahead offers nothing, so "October 12" isn't taken for next year's.
+3. **Every time it names must be the one time, said plainly.** An unsure other, a window, "after 3" or a day on another date means nothing is offered. The check runs on all of them before any is left out.
+4. **The header ends at its blank line.** Only a blank line before any header line (Apple's "Begin forwarded message:") is skipped. The header is looked for in its first 12 lines.
+5. **Tentative anywhere in what's forwarded** offers nothing. `findTimes` names a time said twice only once, so a later "is tentative" wasn't seen.
+6. **A header in another zone is no clock** for "tomorrow".
+7. **The ask is narrower.** "Please do not join", "no need to come" and "I will join" don't count, and neither do "go" or "come over". The bare "join this" pattern is gone.
+8. **The marker must stand alone on its line**, so "Original message attached for reference." is no forward.
+9. **A forwarded meeting's length carries on** to a later move. It is reset only when the forward gives none.
+10. **The header scan is linear.** A perf case covers a forward with 7,800 blank lines after its marker.
+
+The scorer (`scripts/ai-real/scheduling-score.ts`) now reads messages through the same `scheduledWords` as the backend. On the 218 eval cases the rules alone give the same marks and the same `unclear` as before (161 right, 4 asked, 46 missed, 7 wrong), so the AI path is unchanged and nothing was spent. The eval corpus has no forwards with an ask.

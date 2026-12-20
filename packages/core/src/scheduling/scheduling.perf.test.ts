@@ -1,6 +1,7 @@
 /** Plan 511: what a conversation arranges is read whenever one shows, and a draft's times at every pause in typing. */
 import { expect, it } from "vitest";
 import { readConversation } from "./conversation";
+import { scheduledWords } from "./forward";
 import { readScheduling } from "./intent";
 import { unclear } from "./unclear";
 
@@ -60,6 +61,25 @@ it.each([
   for (let i = 0; i < 3; i++) {
     const t0 = performance.now();
     unclear(messages, read, { zone: o.zone, events: [] });
+    best = Math.min(best, performance.now() - t0);
+  }
+  expect(best).toBeLessThan(40);
+});
+
+// plan 520: a forward is split, its header read, and its words read again by its own date, at every read
+it.each([
+  ["blank lines after its marker", `Can you join this one?\n\n---------- Forwarded message ---------\n${"\n".repeat(7_800)}From: A`],
+  ["a long forward", `Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: Wed, Oct 21, 2026 at 6:12 PM\n\nLet's meet Friday, October 23 at 1pm. ${"We will go over the plan and the numbers. ".repeat(180)}`],
+])("forward: %s stay quick", (_, text) => {
+  const read = () => {
+    const { words, forwarded } = scheduledWords(text, o);
+    return readConversation([{ id: 1, from: "boss", mine: false, others: 0, sentAt: o.sentAt, text: words, ...(forwarded && { forwarded }) }], { zone: o.zone });
+  };
+  read();
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t0 = performance.now();
+    read();
     best = Math.min(best, performance.now() - t0);
   }
   expect(best).toBeLessThan(40);
