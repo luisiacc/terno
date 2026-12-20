@@ -93,8 +93,10 @@ const whenBefore = (e: { startMs: number; endMs: number; allDay: boolean }, next
 /** words any meeting's title, place or mail has, and days and months: they tell no meeting from another (plan 516) */
 const MINOR = new Set([
   ..."meeting meet call with chat catch sync about your from the and for you appointment reminder confirmed confirmation reservation booking booked today tonight tomorrow office room time week new quick fwd".split(" "),
+  // where many meetings are: a room's own name or number is what tells them apart (Astra's review)
+  ..."conference floor building street avenue suite hall online virtual zoom teams google piso edificio calle avenida planta".split(" "),
   ..."reunion llamada cita para sobre con que del los las una por recordatorio confirmada confirmado confirmacion reserva hoy manana noche oficina sala hora semana".split(" "),
-  ..."monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december".split(" "),
+  ..."monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "),
   ..."lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "),
 ]);
 const wordsOf = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/\p{L}{3,}/gu)?.filter((w) => !MINOR.has(w)));
@@ -139,7 +141,7 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
       const same = busy && !v.event ? sameMeeting(v, fit.conflict, o.startMs) : null;
       if (same) {
         opens ??= { id: same.eventId, startMs: same.startMs };
-        return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: t("scheduling.already", { title: same.title }), inTheWay: false };
+        return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: t("scheduling.already", { title: same.title || t("invitation.untitled") }), inTheWay: false };
       }
       return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
     });
@@ -198,21 +200,22 @@ export const anotherText = async ({ language }: Pick<SchedulingView, "language">
  */
 export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly Stretch[]; threadId: number | null }): Promise<ClashFinding | null> {
   const { threadId, ...at } = o;
-  const fitsWithout = (without: (hit: CalendarInstance) => boolean) => fitsOf(rpc, { ...at, without });
-  const clashes = (fits: readonly Fit[] | null) =>
-    o.spans.flatMap((span, i) => {
-      const fit = fits?.[i];
-      return fit?.kind === "busy" ? [{ ...span, title: fit.conflict.first.title || t("invitation.untitled") }] : [];
-    });
-  const fits = await fitsWithout(() => false);
-  let times = clashes(fits);
-  const view = times.length && threadId !== null ? (await rpc.call("scheduling.read", { threadId, zone: o.zone, accountIds: o.scope && [...o.scope] })).view : null;
-  if (view) {
-    // its own event, and the one already there that is this meeting (plan 516), aren't in its way: what else is, is
-    const own = view.event?.id ?? null;
-    const same = view.event ? [] : o.spans.flatMap((span, i) => { const fit = fits?.[i]; const m = fit?.kind === "busy" ? sameMeeting(view, fit.conflict, span.startMs) : null; return m ? [m] : []; });
-    if (own !== null || same.length) times = clashes(await fitsWithout((hit) => hit.eventId === own || same.some((m) => m.eventId === hit.eventId && m.occurrenceKey === hit.occurrenceKey)));
-  }
+  const fits = await fitsOf(rpc, at);
+  const busyAt = o.spans.flatMap((span, i) => {
+    const fit = fits?.[i];
+    return fit?.kind === "busy" ? [{ span, conflict: fit.conflict }] : [];
+  });
+  const view = busyAt.length && threadId !== null ? (await rpc.call("scheduling.read", { threadId, zone: o.zone, accountIds: o.scope && [...o.scope] })).view : null;
+  const own = view?.event?.id ?? null;
+  // what's in the way, but its own event, and the one already there that is this meeting at a time the mail offered
+  // (plan 516): from what was read, so nothing is read twice (Astra's review)
+  const times = busyAt.flatMap(({ span, conflict }) => {
+    const offered = view && !view.event && view.options.some((x) => !x.window && x.startMs === span.startMs);
+    const same = offered ? sameMeeting(view, conflict, span.startMs) : null;
+    const left = conflict.hits.filter((h) => h.eventId !== own && !(same && h.eventId === same.eventId && h.occurrenceKey === same.occurrenceKey));
+    const first = left.includes(conflict.first) ? conflict.first : left[0];
+    return first ? [{ ...span, title: first.title || t("invitation.untitled") }] : [];
+  });
   return times.length ? { kind: "clash", times } : null;
 }
 
