@@ -105,6 +105,13 @@ describe("what the line says (plan 511)", () => {
     expect(line(view({ title: "Cena de hoy en Oliva" }), [[THU, busy({ ...dinner, myAnswer: "declined" })]])!.rows[0]!.inTheWay).toBe(true);
   });
 
+  it("by the person alone, untitled by its place; never by a room, a building or May (Astra's review)", () => {
+    expect(line(view({ title: "Catching up" }), [[THU, busy(hit(THU, THU + HOUR, { title: "Lunch with Ana" }))]])!.rows[0]!.inTheWay).toBe(false);
+    expect(line(view({ title: "Tonight at Oliva!" }), [[THU, busy(hit(THU, THU + HOUR, { title: "", location: "Oliva" }))]])!.rows[0]!.status).toBe("Already in your calendar as Untitled event");
+    expect(line(view({ title: "Interview", place: "Conference Room A", person: null }), [[THU, busy(hit(THU, THU + HOUR, { title: "Budget review", location: "Conference Room B" }))]])!.rows[0]!.inTheWay).toBe(true);
+    expect(line(view({ title: "May planning", person: null }), [[THU, busy(hit(THU, THU + HOUR, { title: "May concert" }))]])!.rows[0]!.inTheWay).toBe(true);
+  });
+
   it("times to offer are in the email's language, with their zone as people say it", async () => {
     const slots = [{ startMs: Date.UTC(2026, 9, 29, 21), endMs: Date.UTC(2026, 9, 29, 22) }];
     expect((await timesText(slots, "America/Mexico_City", "en")).split("\n").at(-1)).toBe("(Mexico City time)");
@@ -516,5 +523,18 @@ describe("a draft that names a time that's taken (plan 511)", () => {
     expect(await ask(unlinked([dinner, hit(THU, THU + HOUR, { eventId: 91, title: "Dentist" })], cena))).toMatchObject({ times: [{ title: "Dentist" }] });
     // another meeting at that time is in the way
     expect(await ask(unlinked([dinner], view({ title: "Quarterly numbers", person: null })))).toMatchObject({ times: [{ title: "Dinner with Ana" }] });
+    // one calendar read: what's left is from what was read (Astra's review)
+    const once = unlinked([dinner, hit(THU, THU + HOUR, { eventId: 91, title: "Dentist" })], cena);
+    await ask(once);
+    expect(once.asked).toEqual(["calendar.state", "calendar.range", "scheduling.read"]);
+  });
+
+  it("only at a time the mail offered: another time the draft proposes is warned of, whatever it's called (Astra's review)", async () => {
+    const review = hit(FRI, FRI + HOUR, { eventId: 44, title: "Design review" });
+    const r = rpc([review], null);
+    const call = (r.rpc as { call: (m: string) => Promise<unknown> }).call;
+    const thursday = view({ options: [option(THU)] });
+    const asked = { call: async (m: string) => (m === "scheduling.read" ? { accountId: 7, unclear: false, view: thursday } : call(m)), on: () => () => {} } as never;
+    expect(await draftClash(asked, { now: NOW, zone: ZONE, spans: [spans[1]!], threadId: 1 })).toMatchObject({ times: [{ title: "Design review" }] });
   });
 });

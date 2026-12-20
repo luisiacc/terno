@@ -40,7 +40,7 @@ Plan 514 already built this, in the client: `looksLike` in `packages/client/src/
 
    So "Friday standup" at the office isn't "Dinner Friday at the office?".
 4. **The line is unchanged otherwise.** "Already in your calendar as Dinner with Ana", not in the way, with Open first and Add second. Opening it goes to that event, at that start. The other events in the way overlap the dinner that is already there, not something new, so they aren't said.
-5. **The note above Send leaves the match out too.** When a draft's time is busy, `draftClash` already reads the conversation's line, to leave out its own event. Without one, it now also leaves out the event `sameMeeting` finds at each time, by event and occurrence, and reads what's in the way again. Another event in the way is still named.
+5. **The note above Send leaves the match out too.** When a draft's time is busy, `draftClash` already reads the conversation's line, to leave out its own event. Without one, it now also leaves out the event `sameMeeting` finds at a time the mail offered, by event and occurrence. What's left in the way comes from the first read (see the code review below). Another event in the way is still named.
 
 Nothing new is read: the events in the way come from the read the line already makes, and the backend and the AI are untouched.
 
@@ -82,3 +82,16 @@ Astra critiqued the first version, which matched in the backend and joined the m
 Not taken:
 - the backend's query and its scope rules (points 9 and 11): there is no new query;
 - matching for moves and cancellations without an original time (point 8): out of scope above.
+
+## What the code review changed
+
+Astra reviewed `00d32d920`. All five findings are fixed, each with a test that fails without its fix:
+
+1. **The draft note leaves a match out only at a time the mail offered.** Before, a draft proposing Friday to a Thursday offer lost its warning about a different "Design review" already on Friday. Now only an exact, non-window option of the line counts. Test: "only at a time the mail offered".
+2. **A room, a building or a conferencing service tells no meeting from another.** "Conference", "floor", "building", "street", "suite", "hall", "online", "virtual", "Zoom", "Teams", "Google" and their Spanish are minor now. So "Conference Room A" isn't "Conference Room B": their letters are too short to count.
+3. **One calendar read in the draft note.** What's left in the way is worked out from the events the first read found (`Conflict.hits`), keeping the event most in the way when it's still there. Before, a second read could fail and drop a known clash. The own event is left out the same way, which also saves the read it took before.
+4. **"May" is a month** in the minor words.
+5. **An untitled event found by its place** says "Already in your calendar as Untitled event", not an empty name.
+
+The line's tests now also match by the person's name alone.
+
