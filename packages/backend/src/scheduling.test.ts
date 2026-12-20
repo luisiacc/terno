@@ -299,6 +299,17 @@ describe("an early read of mail just arrived (plan 519)", () => {
       ["archived", (t) => t.deliver(SHOOT, { inInbox: false })],
       ["invitation", (t) => t.deliver(SHOOT, { hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: 10 }] })],
       ["another space", (t) => t.deliver(SHOOT), [999]],
+      // the newest is in Trash: an older one isn't news (Astra's review)
+      ["trashed newest", async (t) => (await t.deliver(SHOOT), t.deliver("thanks", { isTrash: true, inInbox: false }))],
+      // an invitation further up than the twelve messages read (Astra's review)
+      [
+        "old invitation",
+        async (t) => {
+          await t.deliver("Invite", { hasAttachments: true, attachments: [{ filename: "invite.ics", mime: "text/calendar", size: 10 }] });
+          for (let i = 0; i < 12; i++) await t.deliver(`note ${i}`);
+          return t.deliver(SHOOT);
+        },
+      ],
     ];
     for (const [name, make, accountIds] of cases) {
       const t = await setup({ ai: true });
@@ -308,6 +319,16 @@ describe("an early read of mail just arrived (plan 519)", () => {
       await t.client.call("scheduling.read", { threadId, zone: ZONE, early: true, ...(accountIds && { accountIds }) });
       expect(seen, name).toHaveLength(0);
     }
+  });
+
+  it("an account whose AI is off has none of its mail read for it, not even by the rules (Astra's review)", async () => {
+    const t = await setup({ ai: true });
+    cloud(t.backend);
+    const { threadId } = await t.deliver(SHOOT);
+    await t.client.call("accounts.update", { id: t.account, ai: false });
+    const text = vi.spyOn(t.backend.store.aiSummaries, "text");
+    await t.client.call("scheduling.read", { threadId, zone: ZONE, early: true });
+    expect(text).not.toHaveBeenCalled();
   });
 
   it("a reading made with an event isn't another space's, without it (Astra's review)", async () => {

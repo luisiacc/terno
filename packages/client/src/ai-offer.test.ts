@@ -1,6 +1,6 @@
 import type { AiSettings, AppSettings } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
-import { accountAi, accountAiSwitchOffered, aiAllowed, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, summariesOffered, todayOffered } from "./ai-offer";
+import { accountAi, accountAiSwitchOffered, aiAllowed, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, schedulingArrivalsOffered, summariesOffered, todayOffered } from "./ai-offer";
 
 describe("what the AI features offer (plan 147)", () => {
   const set = (over: Partial<AiSettings> = {}) => ({ provider: "none", model: "", preset: null, baseURL: null, local: false, hasKey: false, keyConfirmed: false, keyUnreadable: false, keys: {}, ...over }) as AiSettings;
@@ -8,6 +8,14 @@ describe("what the AI features offer (plan 147)", () => {
   const writing = [summariesOffered, draftingOffered, askOffered, todayOffered];
   const every = [...writing, followupsOffered, repliesOffered];
   const ownKey = set({ provider: "anthropic", model: "m", hasKey: true, keyConfirmed: true, keys: { anthropic: { hasKey: true, keyHint: null } } });
+
+  it("plan 519: live mail is read early only where some account's own switch is on (Astra's review)", () => {
+    const s = (ai: boolean[]) => ({ devAi: null, settings: settings(ownKey), accounts: ai.map((on, id) => ({ id, ai: on, feed: true })) });
+    expect(schedulingArrivalsOffered(s([false, true]))).toBe(true);
+    expect(schedulingArrivalsOffered(s([false, false]))).toBe(false);
+    expect(schedulingArrivalsOffered(s([]))).toBe(false);
+    expect(schedulingArrivalsOffered({ devAi: null, settings: settings(set()), accounts: [{ id: 1, ai: true, feed: true }] })).toBe(false);
+  });
 
   it("a free install with nothing set up sees no writing feature", () => {
     for (const offered of writing) expect(offered({ devAi: null, settings: settings(set()) })).toBe(false);
