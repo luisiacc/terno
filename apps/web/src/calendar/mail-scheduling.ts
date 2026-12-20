@@ -89,5 +89,5 @@ export async function suggestTimes(view: SchedulingView, option: TimeOption): Pr
   const [key, intro] = await Promise.all([replyWith(view, null), anotherText(view)]);
   const span = spanIn(view, option);
   // any time of an afternoon: the length is the user's to say
-  if (key) askTimes({ draftKey: key, startMs: option.startMs, minutes: option.window ? 30 : Math.round((span.endMs - span.startMs) / 60_000), intro });
+  if (key) askTimes({ draftKey: key, startMs: option.startMs, endMs: span.endMs, minutes: option.window ? 30 : Math.round((span.endMs - span.startMs) / 60_000), intro, language: view.language });
 }

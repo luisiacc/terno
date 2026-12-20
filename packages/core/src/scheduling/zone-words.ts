@@ -1,20 +1,24 @@
+import type { LocaleId } from "@terno/i18n";
 import { ONE_WAY_ZONES } from "../today-items";
 import { regionClock } from "../zone-clock";
+import { fold } from "./fold";
 
 /** abbreviations used one way in mail, beside the ones a promise's words take */
-const MORE: Readonly<Record<string, string>> = { cet: "Europe/Madrid", cest: "Europe/Madrid", wet: "Europe/Lisbon", aest: "Australia/Sydney", aedt: "Australia/Sydney", jst: "Asia/Tokyo", sgt: "Asia/Singapore" };
+const MORE: Readonly<Record<string, string>> = { cet: "Europe/Madrid", cest: "Europe/Madrid", wet: "Europe/Lisbon", aest: "Australia/Sydney", aedt: "Australia/Sydney", jst: "Asia/Tokyo", sgt: "Asia/Singapore", bst: "Europe/London", ct: "America/Chicago", cdt: "America/Chicago", central: "America/Chicago" };
 
 /** a city's clock: "3 pm London time", "a las 16:00 hora de Madrid" */
 const CITIES = ["Europe/London", "Europe/Madrid", "Europe/Paris", "Europe/Berlin", "Europe/Lisbon", "Europe/Rome", "Europe/Amsterdam", "Europe/Dublin", "Europe/Zurich", "Europe/Stockholm", "America/New_York", "America/Chicago", "America/Denver", "America/Los_Angeles", "America/Toronto", "America/Mexico_City", "America/Bogota", "America/Lima", "America/Santiago", "America/Argentina/Buenos_Aires", "America/Sao_Paulo", "America/Costa_Rica", "America/Panama", "Asia/Tokyo", "Asia/Singapore", "Asia/Hong_Kong", "Asia/Kolkata", "Asia/Dubai", "Australia/Sydney"];
-const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/_/g, " ").trim();
-const CITY = new Map([...CITIES.map((z) => [plain(z.split("/").at(-1)!), z] as const), ["nueva york", "America/New_York"], ["ciudad de mexico", "America/Mexico_City"], ["cdmx", "America/Mexico_City"], ["londres", "Europe/London"], ["lisboa", "Europe/Lisbon"], ["este", "America/New_York"], ["pacifico", "America/Los_Angeles"]]);
+const plain = (s: string) => fold(s).replace(/_/g, " ").trim();
+const CITY = new Map([...CITIES.map((z) => [plain(z.split("/").at(-1)!), z] as const), ["nueva york", "America/New_York"], ["ciudad de mexico", "America/Mexico_City"], ["cdmx", "America/Mexico_City"], ["londres", "Europe/London"], ["lisboa", "Europe/Lisbon"], ["este", "America/New_York"], ["pacifico", "America/Los_Angeles"], ["roma", "Europe/Rome"], ["estocolmo", "Europe/Stockholm"], ["tokio", "Asia/Tokyo"], ["singapur", "Asia/Singapore"], ["uk", "Europe/London"], ["british", "Europe/London"], ["british summer", "Europe/London"], ["central european", "Europe/Madrid"], ["central european summer", "Europe/Madrid"], ["spanish", "Europe/Madrid"], ["greenwich mean", "UTC"], ["nyc", "America/New_York"], ["san francisco", "America/Los_Angeles"], ["sf", "America/Los_Angeles"], ["boston", "America/New_York"], ["washington", "America/New_York"], ["seattle", "America/Los_Angeles"], ["barcelona", "Europe/Madrid"], ["manchester", "Europe/London"], ["edinburgh", "Europe/London"], ["bangalore", "Asia/Kolkata"], ["mumbai", "Asia/Kolkata"], ["medellin", "America/Bogota"]]);
 /** abbreviations that mean more than one clock */
-const TWO_WAYS = new Set(["ct", "cst", "cdt", "ist", "bst", "ast", "gst", "central", "atlantic"]);
+const TWO_WAYS = new Set(["cst", "ist", "ast", "gst", "atlantic"]);
 
-const BESIDE = /^\s*\(?\s*(?:(?<abbr>[A-Z]{1,4}T|UTC|GMT|(?:Pacific|Mountain|Central|Eastern|Atlantic)\b)(?:\s+(?:Standard\s+|Daylight\s+)?[Tt]ime)?(?<offset>\s*[+-]\s?\d{1,2})?|(?<whose>your|my|our|their|local)\s+time\b|(?<tu>tu|su|mi|nuestra)\s+hora\b|(?:hora|horario)\s+(?:de\s+|del\s+)?(?<lugar>\p{L}[\p{L}\s]{1,24})|(?<city>\p{Lu}[\p{L}]*(?:\s\p{Lu}[\p{L}]*){0,2})\s+time\b)/u;
+const BESIDE = /^\s*\(?\s*(?:(?<abbr>(?:UTC|GMT|[A-Z]{1,4}T|(?:Pacific|Mountain|Central|Eastern|Atlantic)(?!\s+European))\b)(?:\s+(?:Standard\s+|Daylight\s+)?[Tt]ime)?(?<offset>\s?[+-]\s?\d{1,2}(?::?\d{2})?)?|(?<whose>your|my|our|their|local)\s+time\b|(?<tu>tu|su|mi|nuestra)\s+hora\b|(?:hora|horario)\s+(?:de\s+|del\s+)?(?<lugar>\p{L}[\p{L}\s]{1,24})|(?<city>\p{Lu}[\p{L}]*(?:\s\p{Lu}[\p{L}]*){0,2})\s+[Tt]ime\b)/u;
 
 /** "2pm eastern time", "2pm est", "3pm london time": typed with no capitals, so only words that are a zone's count */
 const TYPED_ABBR = /^\s*\(?\s*([a-z]{2,8})\b/;
+/** "16:00 London", "at 8pm in Madrid": the clock there, when it's a city whose clock is known */
+const PLACE = /^\s*(?:,\s*)?\(?(?:in\s+|en\s+)?(?<place>\p{Lu}[\p{L}]*(?:\s\p{Lu}[\p{L}]*){0,2})/u;
 const TYPED_CITY = /^\s*\(?\s*([\p{Ll} ]{3,20}?)\s+time\b/u;
 
 /**
@@ -31,22 +35,48 @@ export function zoneBeside(after: string): ZoneSaid {
       if (zone || TWO_WAYS.has(abbr)) return zone ?? "unknown";
     }
     const city = TYPED_CITY.exec(after)?.[1];
-    return (city && CITY.get(plain(city))) || null;
+    return (city && CITY.get(plain(city))) || cityOf(PLACE.exec(after)?.groups!.place);
   }
   const g = m.groups!;
   if (g.whose || g.tu) return g.whose === "your" || g.tu === "tu" || g.tu === "su" ? "reader" : "unknown";
   if (g.abbr) {
-    const zone = g.offset ? undefined : (ONE_WAY_ZONES[g.abbr.toLowerCase()] ?? MORE[g.abbr.toLowerCase()]);
+    const zone = g.offset ? offsetZone(g.abbr, g.offset) : (ONE_WAY_ZONES[g.abbr.toLowerCase()] ?? MORE[g.abbr.toLowerCase()]);
     return zone ?? "unknown";
   }
-  const named = plain(g.lugar ?? g.city ?? "");
-  // "hora de Madrid el martes": the place is its first words
-  for (let words = named.split(/\s+/); words.length; words = words.slice(0, -1)) {
+  const said = g.lugar ?? g.city ?? "";
+  return cityOf(said) ?? named(plain(said)) ?? "unknown";
+}
+
+/** cities Spanish, or their own people, write another way than the zone's name does */
+const ES_CITY: Readonly<Record<string, string>> = { "Mexico City": "Ciudad de México", "New York": "Nueva York", London: "Londres", Lisbon: "Lisboa", Rome: "Roma", Paris: "París", Berlin: "Berlín", Dublin: "Dublín", Zurich: "Zúrich", Stockholm: "Estocolmo", Tokyo: "Tokio", Singapore: "Singapur", "Sao Paulo": "São Paulo", Bogota: "Bogotá", Panama: "Panamá", "Los Angeles": "Los Ángeles", Sydney: "Sídney" };
+/** A zone as people say it: its city ("Mexico City", "Ciudad de México"). */
+export function zoneCity(zone: string, language: LocaleId): string {
+  const city = zone.split("/").at(-1)!.replaceAll("_", " ");
+  return (language === "es" ? ES_CITY[city] : undefined) ?? city;
+}
+const REGIONS = ["America", "Europe", "Asia", "Africa", "Australia", "Pacific", "Atlantic"];
+/** a city with a clock of its own name: "Guatemala time" */
+const named = (city: string) => REGIONS.map((r) => `${r}/${city.replace(/(?:^| )\p{L}/gu, (l) => l.toUpperCase()).replaceAll(" ", "_")}`).find((z) => regionClock(z)) ?? null;
+
+/** "Madrid el martes", "London Bridge": the place is its first words */
+function cityOf(said: string | undefined): string | null {
+  for (let words = plain(said ?? "").split(/\s+/); words.length; words = words.slice(0, -1)) {
     const zone = CITY.get(words.join(" "));
     if (zone && regionClock(zone)) return zone;
   }
-  return "unknown";
+  return null;
 }
+
+/** "UTC+1": the zones that keep whole hours from it have names, with the sign the other way round */
+function offsetZone(abbr: string, offset: string): string | undefined {
+  const [, sign, hours, minutes] = /([+-])\s?(\d{1,2})(?::?(\d{2}))?/.exec(offset)!;
+  if (!/^(?:UTC|GMT)$/.test(abbr) || Number(minutes ?? 0) || Number(hours) > 12) return undefined;
+  return Number(hours) ? `Etc/GMT${sign === "+" ? "-" : "+"}${Number(hours)}` : "UTC";
+}
+
+const AWAY = /\b(?:I['’]?m|I am|I['’]ll be|we['’]?re|we are|[Ee]stoy|[Ee]stamos|[Ee]star[eé])\s+(?:\p{Ll}+\s+){0,3}?(?:in|based in|en)\s+(?<place>\p{Lu}[\p{L}]*(?:\s\p{Lu}[\p{L}]*){0,2})/u;
+/** "I'm in New York this week": the writer may mean the clock there. Its zone; null: they don't say where they are. */
+export const writerZone = (line: string): string | null => cityOf(AWAY.exec(line)?.groups!.place);
 
 const REGION = /^\W*(?<zone>[A-Z][A-Za-z]+(?:\/[A-Za-z_-]+){1,2})\W*$/;
 const ALL_TIMES = /\b(?:(?:all|the|these|following) times|times|todas las horas|las horas|horas|horarios)\s+(?:(?:are|shown|listed|given|below|above|in|son|est[aá]n|en|the|hora|horario|de)\s+)*/iu;
@@ -61,7 +91,7 @@ export function zoneLine(line: string): ZoneSaid {
   const rest = all && line.slice(all.index + all[0].length);
   const said = rest && (zoneBeside(rest) ?? zoneBeside(`${rest.replace(/\W+$/, "")} time`));
   if (said) return said;
-  if (/\d/.test(line)) return null;
+  if (/\d/.test(line) || AWAY.test(line)) return null;
   const closing = CLOSING.exec(line)?.groups;
   // a line of its own that could be anything else ("(TEST)") names no zone
   const alone = line.length <= 40 ? zoneBeside(line.replace(/^(\W*)H(?=ora)/u, "$1h")) : null;

@@ -42,6 +42,8 @@ function firstPass(body: string): string[] {
     }
     if (QUOTED_BLOCK.test(t)) break;
     if (OUTLOOK_FROM.test(t) && OUTLOOK_NEXT.test(lines[i + 1]?.trim() ?? "")) break;
+    // inside one company Outlook names people without their addresses: the header under it says what it is
+    if (/^(?:from|de):\s\S/i.test(t) && /^(?:sent|enviado(?: el)?):\s/i.test(lines[i + 1]?.trim() ?? "") && OUTLOOK_NEXT.test(lines[i + 2]?.trim() ?? "")) break;
     if (line === "-- " || t === "--") {
       inSignature = true;
       continue;

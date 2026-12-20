@@ -68,8 +68,8 @@ export function parseWhen(phrase: string, o: WhenOptions): ParsedWhen | null {
   return said ? resolve(said, o) : null;
 }
 
-/** What a span that reads says, before it's placed (plan 511): a day, a clock, or both. Null: it doesn't read. */
-export function phraseSays(phrase: string): { day: boolean; clock: boolean } | null {
+/** What a span that reads says, before it's placed (plan 511): a day, a clock, or both, and an hour that could be either half of the day. Null: it doesn't read. */
+export function phraseSays(phrase: string): { day: boolean; clock: boolean; hour: number | null } | null {
   if (phrase.length > MAX_CHARS) return null;
   const t = tokens(phrase);
   const s = t.length > 0 && t.length <= MAX_TOKENS ? read(t) : null;
@@ -77,6 +77,8 @@ export function phraseSays(phrase: string): { day: boolean; clock: boolean } | n
   return {
     day: s.rel !== undefined || s.date !== undefined || s.dom !== undefined || s.weekday !== undefined,
     clock: s.clock !== undefined,
+    // an hour nothing says the half of: "at 7" is either
+    hour: s.clock && !s.clock.h24 && !s.am && !s.pm && !s.part && s.clock.h >= 1 && s.clock.h <= 12 ? s.clock.h : null,
   };
 }
 
@@ -161,7 +163,7 @@ const WEEKDAYS: Readonly<Record<string, number>> = {
   sunday: 0, sun: 0, domingo: 0,
   monday: 1, mon: 1, lunes: 1,
   tuesday: 2, tue: 2, tues: 2, martes: 2,
-  wednesday: 3, wed: 3, miercoles: 3,
+  wednesday: 3, wed: 3, weds: 3, miercoles: 3,
   thursday: 4, thu: 4, thur: 4, thurs: 4, jueves: 4,
   friday: 5, fri: 5, viernes: 5,
   saturday: 6, sat: 6, sabado: 6,

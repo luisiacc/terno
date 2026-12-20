@@ -24,4 +24,8 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     "Can we talk today at 9 AM?",
     "Happy to help with anything else!",
   ])("nothing: %s", (text) => expect(read(text)).toEqual([]));
+
+  it("claims neither day of a weekday written on itself", () => {
+    expect(draftTimes("Thursday at 5pm works for me.", { sentAt: Date.UTC(2026, 9, 22, 15), zone: "America/Mexico_City" })).toEqual([]);
+  });
 });

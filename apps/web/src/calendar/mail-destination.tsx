@@ -8,8 +8,8 @@ import { useMailEvent } from "./from-mail";
 import { newEvent, showOpening, useCalendar, useScopedCalendars } from "./state";
 
 type Pending = NonNullable<ReturnType<typeof useMailEvent.getState>["pending"]>;
-const open = ({ title, sourceMessageId, meetingUrl, span }: Pending, accountId?: number, calendarId?: number) =>
-  void newEvent(span && { ...span, onOpen: () => showOpening(span.startMs) }, { title, sourceMessageId, ...(meetingUrl && { meetingUrl }) }, accountId, calendarId);
+const open = ({ title, sourceMessageId, meetingUrl, location, span }: Pending, accountId?: number, calendarId?: number) =>
+  void newEvent(span && { ...span, onOpen: () => showOpening(span.startMs) }, { title, sourceMessageId, ...(meetingUrl && { meetingUrl }), ...(location && { location }) }, accountId, calendarId);
 const clear = () => useMailEvent.setState({ pending: null });
 
 export function MailDestination() {

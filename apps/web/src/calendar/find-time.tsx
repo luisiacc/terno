@@ -7,7 +7,7 @@ import { commonTimes, DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@ter
 import { addDays, dayStart, weekOf, type ViewRange } from "@terno/client/calendar/view";
 import { freeTimeText, hourText, openingTime } from "@terno/client/calendar/format";
 import { comparisonZone } from "./comparison-zone";
-import { getLocale, t } from "@terno/i18n";
+import { getLocale, t, type LocaleId } from "@terno/i18n";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { Button } from "@terno/ui/components/button";
 import { Checkbox } from "@terno/ui/components/checkbox";
@@ -29,9 +29,21 @@ import { newEvent, showOpening, weekStart, useCalendarState, useScopedCalendars 
 export interface TimesAsked {
   draftKey: string;
   startMs: number;
+  /** to the end of the stretch they asked for any time in; the meeting's own end otherwise */
+  endMs?: number;
   minutes: number;
   /** above the times picked: "Could we do one of these instead?" */
   intro?: string;
+  /** the email's, for the times as for the words above them */
+  language?: LocaleId;
+}
+/** Hours that hold what was asked when the usual ones don't (a dinner, a Saturday morning): an hour either side of it. */
+function askedHours({ startMs, endMs, minutes }: TimesAsked): Pick<SlotRequest, "startHour" | "endHour" | "weekends"> | null {
+  const from = new Date(startMs), hour = from.getHours(), weekend = from.getDay() % 6 === 0;
+  const until = hour + (from.getMinutes() * 60_000 + (endMs ?? startMs + minutes * 60_000) - startMs) / 3_600_000;
+  const outside = hour < DEFAULT_SLOTS.startHour || until > DEFAULT_SLOTS.endHour;
+  if (!outside && !weekend) return null;
+  return { startHour: outside ? Math.max(0, hour - 1) : DEFAULT_SLOTS.startHour, endHour: outside ? Math.min(24, Math.ceil(until) + 1) : DEFAULT_SLOTS.endHour, weekends: weekend };
 }
 const useTimesAsked = create<{ asked: TimesAsked | null }>(() => ({ asked: null }));
 export const askTimes = (asked: TimesAsked): void => useTimesAsked.setState({ asked });
@@ -74,7 +86,8 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const todayOffset = offsetOf(today);
   const viewDates = range && { baseMs: base, offset: 0, days: range.days.length };
   const defaults = { ...DEFAULT_SLOTS, ...viewDates };
-  const [request, set] = useState(() => ({ ...(searches.get(scope) ?? DEFAULT_SLOTS), ...viewDates, ...(asked && { offset: Math.max(0, offsetOf(dayStart(asked.startMs))), minutes: asked.minutes }) }));
+  const [beyond] = useState(() => asked && askedHours(asked));
+  const [request, set] = useState(() => ({ ...(searches.get(scope) ?? DEFAULT_SLOTS), ...viewDates, ...(asked && { offset: Math.max(0, offsetOf(dayStart(asked.startMs))), minutes: asked.minutes, ...beyond }) }));
   const [chosen, chooseCalendar] = useState<number>();
   const [picking, pick] = useState(false);
   const [reserve, setReserve] = useState(true);
@@ -89,7 +102,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const [page, setPage] = useState(0);
   const [picked, select] = useState<number[]>([]);
   const savedHours = useWorkingDays();
-  const [override, setOverride] = useState(false);
+  const [override, setOverride] = useState(beyond !== null);
   const schedule = override ? undefined : savedHours;
   const result = useFreeTimes(true, request, override);
   const update = (patch: Partial<SlotRequest>) => {
@@ -98,7 +111,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
     searches.delete(scope);
     if (searches.size >= 12) searches.delete(searches.keys().next().value!);
     // Share the filters, but never carry the Calendar view’s dates into a reply.
-    const keep = savedHours ? { ...next, startHour: mail.startHour, endHour: mail.endHour, weekends: mail.weekends } : next;
+    const keep = savedHours || beyond ? { ...next, startHour: mail.startHour, endHour: mail.endHour, weekends: mail.weekends } : next;
     searches.set(scope, range ? { ...keep, baseMs: undefined, offset: mail.offset, days: mail.days } : keep);
     set(next);
     setPage(0);
@@ -153,9 +166,9 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const current = slots.slice(at * pageSize, (at + 1) * pageSize);
   const submit = () => {
     if (draftKey) {
-      if (insertFreeTimes(draftKey, selection, zone, asked?.intro)) close();
+      void insertFreeTimes(draftKey, selection, asked).then((done) => done && close());
     } else {
-      void navigator.clipboard.writeText(zone + "\n" + freeTimesText(current))
+      void freeTimesText(current).then((text) => navigator.clipboard.writeText(text))
         .then(() => snack.success(t("calendar.findCopied")), () => snack.error(t("calendar.copyTimesFailed")));
     }
   };
@@ -184,7 +197,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
       <span className="ml-auto text-right text-xs text-muted-foreground">{city(zone)}{comparison && " · " + city(comparison)}</span>
     </header>
     <div className="flex flex-wrap items-center gap-1.5">
-      <Choice inline label={t("calendar.findLength")} value={String(request.minutes)} options={[15, 30, 45, 60, 90, 120].map(minutes)} onChange={(v) => update({ minutes: Number(v) })} />
+      <Choice inline label={t("calendar.findLength")} value={String(request.minutes)} options={[...new Set([15, 30, 45, 60, 90, 120, request.minutes])].sort((a, b) => a - b).map(minutes)} onChange={(v) => update({ minutes: Number(v) })} />
       <Choice inline label={t("calendar.findGap")} value={String(request.buffer)}
         options={[0, 5, 10, 15, 30, 45, 60].map((n) => ({ value: String(n), label: n ? t("calendar.findBuffer", { minutes: n }) : t("calendar.findNoBuffer") }))}
         onChange={(v) => update({ buffer: Number(v) })} />

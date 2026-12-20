@@ -1,11 +1,11 @@
-import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption } from "@terno/core";
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption, zoneCity } from "@terno/core";
 import { zonedAt } from "@terno/calendar/zoned";
-import { LOCALES, t, tIn } from "@terno/i18n";
+import { getLocale, LOCALES, t, tIn, type LocaleId } from "@terno/i18n";
 import type { Cell } from "./autosaved-list";
 import { fitsOf, type Conflict, type Fit, type Stretch } from "./calendar/availability";
 import { draftOf } from "./calendar/editing";
 import { inScope } from "./calendar/engine";
-import { dayShort, spanText, timeText, weekdayShort } from "./calendar/format";
+import { dayShort, freeTimeText, spanText, timeText, weekdayShort } from "./calendar/format";
 import type { RpcLike } from "./rpc";
 
 /**
@@ -52,8 +52,10 @@ export interface SchedulingLine {
   rows: SchedulingRow[];
   /** after it: "was Thu, 3:00 PM" */
   note: string | null;
-  /** at most two, the likeliest first; of several times each row has its own Add */
+  /** at most two, the likeliest first; of several times each row has its own (`each`) */
   actions: SchedulingAction[];
+  /** what each of several times does; null: there's one, or the event isn't one a press may change */
+  each: "add" | "update" | null;
 }
 
 /** "Thu, Oct 29, 3:00 PM", with its end when the mail says one; "between 2:00 and 5:00 PM" for any time in it */
@@ -81,8 +83,10 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
   if (v.kind === "saved" || v.kind === "cancelled") {
     if (!event || event.endMs <= now) return null;
     const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: false, status: null, inTheWay: false };
+    // what the mail does to it isn't plain: it's read, and the event opened, with no press that guesses
+    if (v.unsure) return { kind: v.kind, lead: t("scheduling.unsure"), rows: [row], note: t("scheduling.stillSaved"), actions: ["open"], each: null };
     const reply = v.kind === "saved" && !v.answered && v.person !== null;
-    return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"] };
+    return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"], each: null };
   }
   const rows = v.options
     .filter((o) => (o.window ? (o.endMs ?? 0) : o.startMs) > now)
@@ -90,19 +94,21 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
       const fit = fits?.get(o.startMs);
       // of a whole afternoon, only that it's all free is worth saying
       const busy = fit?.kind === "busy" && !o.window;
-      return { option: o, when: optionWhen(o), elsewhere: o.zone !== null, status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
+      return { option: o, when: optionWhen(o), elsewhere: o.zone !== null, status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
     });
   if (!rows.length) return null;
   // a time they settled isn't asked again, and mail no one reads isn't answered
   const suggest = v.person !== null && !(v.kind === "agreed" && !rows[0]!.inTheWay) && !(v.kind === "moved" && v.answered);
-  const act: SchedulingAction | null = v.kind === "moved" && event ? (event.plain ? "update" : "open") : rows.length === 1 && !rows[0]!.option.window ? "add" : null;
+  const each = rows.length === 1 && !rows[0]!.option.window;
+  const act: SchedulingAction | null = v.kind === "moved" && event ? (!event.plain ? "open" : each ? "update" : null) : each ? "add" : null;
   const both = [act, suggest ? ("suggest" as const) : null].filter((a) => a !== null);
   return {
     kind: v.kind,
     lead: null,
     rows,
-    note: v.kind === "moved" && event ? t("scheduling.instead", { when: whenBefore(event, rows[0]!.option.startMs) }) : null,
+    note: v.kind === "moved" && event && rows.length === 1 ? t("scheduling.instead", { when: whenBefore(event, rows[0]!.option.startMs) }) : null,
     actions: rows.length === 1 && rows[0]!.inTheWay ? both.reverse() : both,
+    each: rows.length === 1 ? null : v.kind === "moved" && event ? (event.plain ? "update" : null) : "add",
   };
 }
 
@@ -110,8 +116,21 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
 export async function yesText({ language }: Pick<SchedulingView, "language">, o: { startMs: number; zone: string | null }): Promise<string> {
   const { tag, time: clock } = dateStyle(language);
   const at = new Intl.DateTimeFormat(tag, { weekday: "long", month: "long", day: "numeric", ...(o.zone && { timeZone: o.zone }) }).format(o.startMs);
+  // "el miércoles 28 de octubre": no comma where Spanish has none
+  const day = language === "es" ? at.replace(",", "") : at;
   const time = new Intl.DateTimeFormat(tag, { ...clock, ...(o.zone && { timeZone: o.zone, timeZoneName: "short" }) }).format(o.startMs);
-  return tIn(language, await LOCALES[language].load(), "scheduling.yes", { day: at, time });
+  return tIn(language, await LOCALES[language].load(), "scheduling.yes", { day, time });
+}
+
+/**
+ * Times to offer, a line each and the zone they're in on its own below ("(Mexico City time)"): in the email's language when
+ * they answer one, and as `zoneLine` reads them back at the other end.
+ */
+export async function timesText(slots: readonly Stretch[], zone: string, language: LocaleId = getLocale()): Promise<string> {
+  const { tag, time } = dateStyle(language);
+  const f = new Intl.DateTimeFormat(tag, { weekday: "short", month: "short", day: "numeric", ...time, timeZone: zone });
+  const lines = slots.map((s) => (language === getLocale() ? freeTimeText(s) : f.formatRange(s.startMs, s.endMs)));
+  return [...lines, `(${tIn(language, await LOCALES[language].load(), "scheduling.zone", { city: zoneCity(zone, language) })})`].join("\n");
 }
 
 /** What goes above the times they suggest instead. */
@@ -159,6 +178,8 @@ export interface NewScheduled {
   accountId: number;
   title: string;
   meetingUrl: string | null;
+  /** where the mail says */
+  location: string | null;
   sourceMessageId: number;
   span: Stretch;
 }
@@ -185,7 +206,7 @@ interface Entry {
 const KEEP = 12;
 
 /** what a press on a line rests on */
-const meaning = (v: SchedulingView | null) => v && JSON.stringify([v.kind, v.options, v.event]);
+const meaning = (v: SchedulingView | null) => v && JSON.stringify([v.kind, v.options, v.event && { ...v.event, updatedMs: 0 }]);
 
 /** Where an event of an account's mail goes: its main calendar, or its only one. Null: the user picks. */
 export function calendarFor(calendars: readonly CalendarInfo[], accountId: number): CalendarInfo | null {
@@ -304,9 +325,9 @@ export function scheduling(host: SchedulingHost): Scheduling {
         const title = view.title || (view.person?.name ? t("scheduling.meetingWith", { name: view.person.name }) : t("scheduling.meeting"));
         const state = await host.rpc.call("calendar.state", {});
         const calendar = calendarFor(state.calendars.filter((c) => inScope(c, host.scope())), view.accountId);
-        if (!calendar) return host.pick({ accountId: view.accountId, title, meetingUrl: view.meetingUrl, sourceMessageId: view.sourceMessageId, span });
+        if (!calendar) return host.pick({ accountId: view.accountId, title, meetingUrl: view.meetingUrl, location: view.place, sourceMessageId: view.sourceMessageId, span });
         const zone = host.zone();
-        const draft: CalendarEventDraft = { calendarId: calendar.id, title, start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.sourceMessageId, ...(view.meetingUrl && { meetingUrl: view.meetingUrl }) };
+        const draft: CalendarEventDraft = { calendarId: calendar.id, title, start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.sourceMessageId, ...(view.meetingUrl && { meetingUrl: view.meetingUrl }), ...(view.place && { location: view.place }) };
         const { undo } = await host.rpc.call("calendar.save", { draft });
         host.said(t("scheduling.added", { title, calendar: calendar.name }), undoOf(undo));
       }),

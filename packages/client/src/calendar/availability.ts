@@ -142,8 +142,11 @@ function conflictIn(hits: readonly CalendarInstance[], zone: string, at: Stretch
   return result;
 }
 
-/** How a time sits among the user's events. `unknown`: a calendar there can't be read now, so nothing says it's free. */
-export type Fit = { kind: "free" } | { kind: "busy"; conflict: Conflict } | { kind: "unknown" };
+/**
+ * How a time sits among the user's events. `allDay`: only something that lasts the day, which says where they are or what
+ * day it is more often than that they can't. `unknown`: a calendar there can't be read now, so nothing says it's free.
+ */
+export type Fit = { kind: "free" } | { kind: "busy"; conflict: Conflict } | { kind: "allDay"; event: CalendarInstance } | { kind: "unknown" };
 
 /**
  * Plan 511: how each of a few times fits, from one read of the calendars in `scope` and one of the stretch they span (times
@@ -166,8 +169,11 @@ export async function fitsOf(rpc: RpcLike, o: { now: number; zone: string; scope
     g.hits = (await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds: calendars.map((c) => c.id) })).filter((hit) => !o.without?.(hit));
   }
   return o.spans.map((s): Fit => {
-    const conflict = conflictIn(groups.find((g) => s.startMs >= g.startMs && s.endMs <= g.endMs)!.hits!, o.zone, s);
-    return conflict ? { kind: "busy", conflict } : covered && calendars.every((c) => reaches(c, s.endMs)) ? { kind: "free" } : { kind: "unknown" };
+    const hits = groups.find((g) => s.startMs >= g.startMs && s.endMs <= g.endMs)!.hits!;
+    const conflict = conflictIn(hits.filter((hit) => !hit.allDay), o.zone, s);
+    if (conflict) return { kind: "busy", conflict };
+    const allDay = conflictIn(hits.filter((hit) => hit.allDay), o.zone, s);
+    return allDay ? { kind: "allDay", event: allDay.first } : covered && calendars.every((c) => reaches(c, s.endMs)) ? { kind: "free" } : { kind: "unknown" };
   });
 }
 

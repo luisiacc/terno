@@ -27,9 +27,19 @@ export type ConversationScheduling =
   | { kind: "proposed"; messageId: number; options: TimeOption[] }
   /** one time both sides said yes to, or a booking's confirmation; `answered`: the user said so themselves */
   | { kind: "agreed"; messageId: number; option: TimeOption; answered: boolean }
-  /** asked to another time, whatever was arranged before (`withEvents` knows whether it was saved); `from`: the old one, when named */
-  | { kind: "moved"; messageId: number; option: TimeOption; from: { startMs: number; allDay: boolean } | null; answered: boolean }
-  | { kind: "cancelled"; messageId: number; byUser: boolean; at: { startMs: number; allDay: boolean } | null };
+  /** asked to another time, or to one of several, whatever was arranged before (`withEvents` knows whether it was saved); `from`: the old one, when named */
+  | { kind: "moved"; messageId: number; options: TimeOption[]; from: { startMs: number; allDay: boolean } | null; answered: boolean }
+  | { kind: "cancelled"; messageId: number; byUser: boolean; at: { startMs: number; allDay: boolean } | null }
+  /** something arranged that this message seems to change, in words that don't say how */
+  | { kind: "unsure"; messageId: number };
+
+/** an event already made from one of its messages */
+export interface ArrangedEvent {
+  messageId: number;
+  startMs: number;
+  /** when it was last changed: a mail it was changed after has been dealt with */
+  updatedMs: number;
+}
 
 interface Open {
   messageId: number;
@@ -45,16 +55,28 @@ interface Open {
 const MESSAGES = 20;
 const DAY_MS = 86_400_000;
 
-export function conversationScheduling(messages: readonly ScheduledMessage[], o: { zone: string; weekStartsOn?: 0 | 1 }): ConversationScheduling | null {
+export function conversationScheduling(messages: readonly ScheduledMessage[], o: { zone: string; weekStartsOn?: 0 | 1; events?: readonly ArrangedEvent[] }): ConversationScheduling | null {
   let open: Open | null = null;
   let last: ConversationScheduling | null = null;
+  // how long it takes is said once, often before its time is
+  let length: number | null = null;
+  /** every time named so far, for what's moved "by half an hour" */
+  const known = new Set<number>();
+  const lasting = (p: TimeOption): TimeOption => (p.endMs === null && length && !p.window ? { ...p, endMs: p.startMs + length } : p);
   for (const m of messages.slice(-MESSAGES)) {
     const days: string[] = open ? [...new Set(open.options.map((p) => dayOf(p.startMs, o.zone)))] : [];
+    const before = (o.events ?? []).filter((e) => earlier(messages, e.messageId, m.id));
+    const saved = before.length === 1 ? before[0]! : null;
+    const agreed: number | null = last?.kind === "agreed" ? last.option.startMs : last?.kind === "moved" && last.answered ? last.options[0]!.startMs : null;
     // "4 PM works" is 4 PM of the day they're talking about, when there's one
-    const on = (day?: string) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, day });
-    const read = on(days.length === 1 ? days[0] : undefined);
-    const r = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, cancels: null } : read;
-    if (r.cancels && !one(r.proposes)) {
+    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, today: !open && !arranged });
+    const about: number | null = saved?.startMs ?? agreed;
+    const arranged: boolean = before.length > 0 || agreed !== null;
+    const read: MailScheduling = open && days.length === 1 && !saved ? on(open.options[0]!.startMs) : arranged ? on(open && days.length > 1 ? undefined : (about ?? undefined), true) : on();
+    const r: MailScheduling = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, shiftMs: null, cancels: null } : read;
+    length = r.lengthMs ?? length;
+    for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : [])]) known.add(p.startMs);
+    if (r.cancels && !one(r.proposes) && !r.moves) {
       open = null;
       last = { kind: "cancelled", messageId: m.id, byUser: m.mine, at: r.cancels.at };
       continue;
@@ -63,34 +85,51 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     let taken: TimeOption | null = answers && !r.cancels ? pick(open!.options, r) : null;
     if (answers && !taken && days.length > 1 && r.accepts) {
       // several days: the clock it names is one of theirs, or none's
-      const each = days.map((day) => pick(open!.options, on(day))).filter((p) => p !== null);
+      const each = open!.options.filter((p, i, all) => all.findIndex((q) => dayOf(q.startMs, o.zone) === dayOf(p.startMs, o.zone)) === i).map((p) => pick(open!.options, on(p.startMs))).filter((p) => p !== null);
       if (new Set(each.map((p) => p.startMs)).size === 1) taken = each[0]!;
     }
     if (open && taken) {
       const answered = open.mine || m.mine;
       // a move agreed to is still the same event's new time
-      last = open.move ? { kind: "moved", messageId: m.id, option: taken, from: open.move.from, answered } : { kind: "agreed", messageId: m.id, option: taken, answered };
+      last = open.move ? { kind: "moved", messageId: m.id, options: [taken], from: open.move.from, answered } : { kind: "agreed", messageId: m.id, option: lasting(taken), answered };
       open = null;
       continue;
     }
-    // "Thursday doesn't work any more. How about Friday at 10?" changes it as "can we move it" does
+    // "any of those works": which one is the user's to say now
+    if (answers && !m.mine && open!.options.length > 1 && r.accepts?.either && !r.declines && !r.proposes.length) {
+      last = open!.move ? { kind: "moved", messageId: m.id, options: open!.options, from: open!.move.from, answered: false } : { kind: "proposed", messageId: m.id, options: open!.options.map(lasting) };
+      open = { ...open!, messageId: m.id, mine: false, from: m.from, others: m.others };
+      continue;
+    }
+    // "Thursday doesn't work any more. How about Friday at 10?" changes it as "can we move it" does, and so does another
+    // time on the day something is arranged for
     const other = one(r.proposes);
-    const move = r.moves ?? (other && (r.declines || r.cancels) ? { to: other, from: r.cancels?.at ?? null } : null);
-    if (move) {
-      open = { messageId: m.id, mine: m.mine, from: m.from, options: [move.to], others: m.others, move: { from: move.from } };
+    const shifted: TimeOption | null = r.shiftMs === null || about === null ? null : shiftedTo(about, r.shiftMs, known);
+    const sameDay = other && about !== null && other.startMs !== about && dayOf(other.startMs, o.zone) === dayOf(about, o.zone);
+    const instead: TimeOption | null = r.moves?.to ?? shifted ?? (other && (r.declines || r.cancels || sameDay) ? other : null);
+    const choices: TimeOption[] | null = instead ? [instead] : arranged && r.declines && r.proposes.length > 1 ? r.proposes : null;
+    if (choices) {
+      const from = r.moves ? r.moves.from : (r.cancels?.at ?? null);
+      open = { messageId: m.id, mine: m.mine, from: m.from, options: choices, others: m.others, move: { from } };
       // the user's own ask waits on the other side, as an offer of theirs does
-      last = m.mine || m.copied ? null : { kind: "moved", messageId: m.id, option: move.to, from: move.from, answered: false };
+      last = m.mine || m.copied ? null : { kind: "moved", messageId: m.id, options: choices, from, answered: false };
       continue;
     }
-    if (r.settled) {
+    const settled: TimeOption | null = r.settled ?? (m.list || m.copied || open || arranged ? null : r.states);
+    if (settled) {
       open = null;
-      last = { kind: "agreed", messageId: m.id, option: r.settled, answered: m.mine };
+      last = { kind: "agreed", messageId: m.id, option: lasting(settled), answered: m.mine };
       continue;
     }
     if (r.proposes.length) {
       open = { messageId: m.id, mine: m.mine, from: m.from, options: r.proposes, others: m.others, move: null };
       // the user's own offer waits on the other side: nothing for them to do with it yet
-      last = m.mine || m.copied ? null : { kind: "proposed", messageId: m.id, options: r.proposes };
+      last = m.mine || m.copied ? null : { kind: "proposed", messageId: m.id, options: r.proposes.map(lasting) };
+      continue;
+    }
+    if (saved && !m.mine && last?.kind !== "cancelled" && (r.touches || r.shiftMs !== null) && !(saved.updatedMs > m.sentAt && !known.has(saved.startMs))) {
+      open = null;
+      last = { kind: "unsure", messageId: m.id };
       continue;
     }
     // anything else the user wrote back answered the question, if only by not taking it
@@ -100,6 +139,15 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     }
   }
   return last;
+}
+
+/** whether a message came before another; one no longer read did */
+const earlier = (messages: readonly ScheduledMessage[], a: number, b: number) => messages.findIndex((m) => m.id === a) < messages.findIndex((m) => m.id === b);
+
+/** "half an hour later" than the time they'd named; an event that's there already has been moved */
+function shiftedTo(about: number, shiftMs: number, known: ReadonlySet<number>): TimeOption | null {
+  const at = known.has(about) ? about + shiftMs : known.has(about - shiftMs) ? about : null;
+  return at === null ? null : { startMs: at, endMs: null, window: false, zone: null };
 }
 
 const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);

@@ -1,5 +1,5 @@
 import { beforeSendFinding, draftTimes, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type ClashFinding, type DraftChecks } from "@terno/core";
-import { t } from "@terno/i18n";
+import { getLocale, t } from "@terno/i18n";
 import { CalendarClock, MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { draftClash, optionWhen } from "@terno/client/scheduling";
@@ -28,14 +28,18 @@ import { OfferAction, OfferClose, OfferEnd } from "./offer-line";
 
 /** a pause in typing before the text is read again for an attachment (as long as the draft's own save waits) */
 const SCAN_PAUSE_MS = 800;
+/** and for the times it names: a short answer is written and sent in seconds, and the warning has to come before Send */
+const TIMES_PAUSE_MS = 250;
+/** this many times that are taken are named; more are counted */
+const NAMED_MAX = 3;
 const MINUTE = 60_000;
 
 /**
- * What `scan` finds in your own text (`nothing` while it isn't asked). Read from the editor itself 800 ms after typing
+ * What `scan` finds in your own text (`nothing` while it isn't asked). Read from the editor itself once typing
  * pauses (a save in flight can hold the stored text back for seconds), the stored text when there's no editor. A plain
  * value, so a pause that finds the same renders nothing.
  */
-function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, scan: (text: string) => T, nothing: T): T {
+function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, scan: (text: string) => T, nothing: T, pause = SCAN_PAUSE_MS): T {
   const c = useController(asks ? d.key : null);
   const text = d.bodyText;
   const stored = useMemo(() => (asks && !c ? scan(text) : nothing), [asks, c, text, scan, nothing]);
@@ -53,13 +57,13 @@ function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, sc
     look();
     const off = c.subscribeDoc(() => {
       if (timer) clearTimeout(timer);
-      timer = setTimeout(look, SCAN_PAUSE_MS);
+      timer = setTimeout(look, pause);
     });
     return () => {
       off();
       if (timer) clearTimeout(timer);
     };
-  }, [c, scan, nothing]);
+  }, [c, scan, nothing, pause]);
   return c ? live : stored;
 }
 
@@ -71,7 +75,7 @@ const timesIn = (text: string): string =>
 function useClash(d: LocalDraft, threadId: number | null, asks: boolean): ClashFinding | null {
   const on = useApp((s) => s.settings?.calendarEnabled === true) && asks;
   const space = useApp((s) => (on ? spaceKey(s) : null));
-  const times = useOwnText(d, on, timesIn, "");
+  const times = useOwnText(d, on, timesIn, "", TIMES_PAUSE_MS);
   const [found, setFound] = useState<{ times: string; clash: ClashFinding | null } | null>(null);
   useEffect(() => {
     if (!times) return;
@@ -150,7 +154,11 @@ function words(f: BeforeSendFinding, now: number, history: boolean): string {
     case "replied": return t("beforeSend.replied", { who: whoLabel(f.people), when: ago(f.newest, now), count: f.people.length });
     case "quote": return t(history ? "beforeSend.quote" : "beforeSend.quoteOne", { who: whoLabel(f.people), count: f.people.length });
     case "attachment": return t("beforeSend.attachment");
-    case "clash": return f.times.length > 1 ? t("beforeSend.clashes", { count: f.times.length }) : t("beforeSend.clash", { when: optionWhen({ ...f.times[0]!, endMs: null, window: false, zone: null }), title: f.times[0]!.title });
+    case "clash": {
+      const when = f.times.map((x) => optionWhen({ ...x, endMs: null, window: false, zone: null }));
+      if (when.length === 1) return t("beforeSend.clash", { when: when[0]!, title: f.times[0]!.title });
+      return when.length > NAMED_MAX ? t("beforeSend.clashes", { count: when.length }) : t("beforeSend.clashEach", { times: new Intl.ListFormat(getLocale(), { type: "conjunction" }).format(when) });
+    }
   }
 }
 

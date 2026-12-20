@@ -27,6 +27,7 @@ interface MailEvent {
   /** plan 511: the time the email gives, and where they'd meet */
   span?: { startMs: number; endMs: number };
   meetingUrl?: string | null;
+  location?: string | null;
 }
 
 /** A new event from the open conversation: Calendar shows, the inspector holds it with the subject as its title. */

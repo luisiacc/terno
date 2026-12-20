@@ -33,6 +33,9 @@ describe("the extractor", () => {
   it("stops at forwarded and Outlook blocks", () => {
     expect(writtenText("FYI\n\n---------- Forwarded message ----------\nFrom: x@y.example\nSecret")).toBe("FYI");
     expect(writtenText("See below.\n\nFrom: Ana <ana@x.example>\nSent: Monday\nTo: Tom\nOld mail")).toBe("See below.");
+    // Outlook leaves the address out inside one company
+    expect(writtenText("See below.\n\nFrom: Ana Ruiz\nSent: Monday, October 26\nTo: Tom\nOld mail")).toBe("See below.");
+    expect(writtenText("From: Monday I'm away.\nCall me.")).toBe("From: Monday I'm away.\nCall me.");
   });
 
   it("strips the exact signature as a suffix and leaves the same words mid-text", () => {

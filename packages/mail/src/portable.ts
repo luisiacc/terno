@@ -4,6 +4,7 @@ export * from "./net-errors";
 export * from "./demo";
 export * from "./join-memory";
 export * from "./mime";
+export { htmlToText } from "./visible-mail-text";
 export * from "./compose-portable";
 export * from "./gmail-api";
 export * from "./gmail-web";
