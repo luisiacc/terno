@@ -1,16 +1,15 @@
 // Plan 491. Edit the selected part of an event in place, keeping the same autosave session.
 import { draftOf, strandedIn } from "@terno/client/calendar/editing";
-import { allDayToggled, dayOf, endAfterDay, endBeforeStart, lastDayOf, movedStart, partsOf, withDate, withParts } from "@terno/client/calendar/draft";
+import { allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails } from "./event-details";
 import { Meeting, MeetingActions, MeetingMark } from "./meeting";
 import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popover";
 import { Choice, Reminders, Repeat, TimeZones, repeatSummary, reminderSummary } from "./scheduling";
-import { dayDate } from "@terno/client/calendar/view";
 import { CALENDAR_NOTES_MAX, calendarDescription, formatAddressList, isValidEmail, meetingLink, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
-import { EventDatePicker } from "./event-date-picker";
+import { When } from "./event-when";
 import { CalendarDot } from "~/calendar/calendar-colors";
 import { CalendarDisclosure } from "./disclosure";
 import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
@@ -24,12 +23,10 @@ import { CalendarOptions } from "~/calendar/calendar-options";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
-import { Time, TimeField } from "@terno/ui/components/time-field";
 import { cn } from "@terno/ui/lib/utils";
 import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pencil, Pin, Trash2, Users } from "@terno/ui/icons";
-import { useEffect, useId, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
-import { dayText } from "~/components/when-fields";
 import { useApp } from "~/state/app";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
@@ -533,63 +530,5 @@ function Field({ label, top, children }: { label: string; top?: boolean; childre
   );
 }
 
-/** A day (BoardUI's date picker) and, for a timed event, a time of day (its Time Field). */
-function When({ id, time, label, testId, disabled, invalid, complete, onCompleteChange, onChange }: { complete: boolean; onCompleteChange: (value: boolean) => void; id: string; time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
-  const [open, setOpen] = useState(false);
-  const { date, minutes } = partsOf(time);
-  const [typed, setTyped] = useState<number | null>(minutes);
-  useEffect(() => setTyped(minutes), [minutes]);
-  // React Aria resets a partially typed segment when the controlled Time object changes.
-  const value = useMemo(() => typed === null ? null : new Time(Math.floor(typed / 60), typed % 60), [typed]);
-  const day = dayOf(date);
-  return (
-    <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" onKeyDown={(e) => {
-      // Cover both the trigger and its portal while focus moves into the picker.
-      if (open && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
-    }}>
-      <Popover open={open} onOpenChange={setOpen}>
-        <PopoverTrigger
-          disabled={disabled}
-          render={
-            <Button type="button" id={id} variant="outline" data-testid={`${testId}-date`} aria-label={`${label}: ${dayText(day)}`} aria-invalid={invalid || undefined} className="h-8 min-w-28 flex-1 justify-start gap-1.5 rounded-md px-2 text-sm font-normal text-foreground [&_svg]:text-muted-foreground">
-              <CalendarDays className="size-[1.15em]" aria-hidden />
-              <span className="truncate">{dayText(day)}</span>
-            </Button>
-          }
-        />
-        <PopoverContent side="bottom" align="start" sideOffset={6} data-own-keys data-testid={`${testId}-picker`} aria-label={label}
-          className="max-h-(--available-height) w-auto max-w-(--available-width) flex-row gap-2.5 overflow-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
-          <EventDatePicker time={time} selected={day} onSelect={(d) => {
-            setOpen(false);
-            const next = dayDate(d.getTime());
-            if (next !== date) onChange(withDate(time, next));
-          }} />
-        </PopoverContent>
-      </Popover>
-      {minutes !== null && (
-        <div
-          // the time is saved when it's left whole (each segment typed isn't a save of its own)
-          onBlur={(e) => {
-            if (e.currentTarget.contains(e.relatedTarget as Node | null) || !complete || typed === null || typed === minutes) return;
-            onChange(withParts(time, date, typed));
-          }}
-        >
-          <TimeField
-            data-testid={`${testId}-time`}
-            aria-label={label}
-            locale={getLocale() === "en" ? "en-US" : getLocale()}
-            hourCycle={getLocale() === "en" ? 12 : 24}
-            isDisabled={disabled}
-            isInvalid={invalid || !complete}
-            onCompleteChange={onCompleteChange}
-            value={value}
-            onChange={(v) => setTyped(v ? v.hour * 60 + v.minute : null)}
-            className="w-30 shrink-0"
-          />
-        </div>
-      )}
-    </div>
-  );
-}
 
 
