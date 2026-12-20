@@ -1,0 +1,185 @@
+import type { CalendarEventDraft, CalendarInfo, CalendarInstance, SchedulingView, TimeOption } from "@terno/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { Fit } from "./calendar/availability";
+import { calendarFor, NO_SCHEDULING, scheduling, schedulingLine, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
+
+const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
+const HOUR = 3_600_000;
+const NOW = new Date(2026, 9, 26, 9).getTime();
+const THU = new Date(2026, 9, 29, 15).getTime();
+const FRI = new Date(2026, 9, 30, 10).getTime();
+beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
+afterEach(() => void vi.useRealTimers());
+
+const option = (startMs: number, over: Partial<TimeOption> = {}): TimeOption => ({ startMs, endMs: null, window: false, zone: null, ...over });
+const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 11, sourceMessageId: 11, kind: "proposed", options: [option(THU)], answered: false, title: "Design review", meetingUrl: null, language: "en", person: { name: "Ana", email: "ana@example.org" }, event: null, ...over });
+const event = (over: object = {}) => ({ id: 5, calendarId: 1, title: "Design review", startMs: THU, endMs: THU + HOUR, allDay: false, messageId: 11, plain: true, ...over });
+const hit = (startMs: number, endMs: number, over: Partial<CalendarInstance> = {}): CalendarInstance => ({ eventId: 90, occurrenceKey: "", calendarId: 1, startMs, endMs, allDay: false, title: "Standup", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false, ...over });
+const busy = (h: CalendarInstance, count = 1): Fit => ({ kind: "busy", conflict: { first: h, count, protectedOnly: false } });
+/** (a range's thin spaces read as plain ones here) */
+const line = (v: SchedulingView, fits: [number, Fit][] = []) => JSON.parse(JSON.stringify(schedulingLine({ view: v, fits: new Map(fits) }, NOW)).replace(/[\u2009\u202f]/g, " ")) as ReturnType<typeof schedulingLine>;
+
+describe("what the line says (plan 511)", () => {
+  it("a free time is added first; a busy one is answered first, and says what's there", () => {
+    expect(line(view(), [[THU, { kind: "free" }]])).toMatchObject({ rows: [{ when: "Thu, Oct 29, 3:00 PM", status: "You’re free", inTheWay: false }], actions: ["add", "suggest"] });
+    expect(line(view(), [[THU, busy(hit(THU - HOUR, THU + HOUR))]])).toMatchObject({ rows: [{ status: "Overlaps Standup", inTheWay: true }], actions: ["suggest", "add"] });
+    expect(line(view(), [[THU, busy(hit(THU, THU + HOUR))]])!.rows[0]!.status).toBe("Same time as Standup");
+    expect(line(view(), [[THU, busy(hit(THU, THU + HOUR), 3)]])!.rows[0]!.status).toBe("Overlaps Standup and 2 more");
+  });
+
+  it("claims nothing when a calendar can't be read, or hasn't been yet", () => {
+    expect(line(view(), [[THU, { kind: "unknown" }]])!.rows[0]!.status).toBeNull();
+    expect(schedulingLine({ view: view(), fits: null }, NOW)!.rows[0]).toMatchObject({ status: null, inTheWay: false });
+  });
+
+  it("says the mail's own length, another zone, and a whole afternoon as one", () => {
+    expect(line(view({ options: [option(THU, { endMs: THU + HOUR, zone: "Europe/London" })] }))!.rows[0]).toMatchObject({ when: "Thu, Oct 29, 3:00 – 4:00 PM", elsewhere: true });
+    const afternoon = option(THU, { endMs: THU + 2 * HOUR, window: true });
+    expect(line(view({ options: [afternoon] }), [[THU, busy(hit(THU, THU + HOUR))]])).toMatchObject({ rows: [{ when: "Thu, Oct 29, between 3:00 PM and 5:00 PM", status: null }], actions: ["suggest"] });
+  });
+
+  it("of several times, each has its state and one Suggest is for all; those past are gone", () => {
+    const v = view({ options: [option(NOW - HOUR), option(THU), option(FRI)] });
+    expect(line(v, [[THU, { kind: "free" }], [FRI, busy(hit(FRI, FRI + HOUR))]])).toMatchObject({ rows: [{ status: "You’re free" }, { status: "Same time as Standup" }], actions: ["suggest"] });
+    expect(line(view({ options: [option(NOW - HOUR)] }))).toBeNull();
+  });
+
+  it("a settled time is only added, and mail no one reads isn't answered", () => {
+    expect(line(view({ kind: "agreed", answered: true }), [[THU, { kind: "free" }]])!.actions).toEqual(["add"]);
+    expect(line(view({ kind: "agreed", answered: true }), [[THU, busy(hit(THU, THU + HOUR))]])!.actions).toEqual(["suggest", "add"]);
+    expect(line(view({ kind: "agreed", person: null }), [[THU, busy(hit(THU, THU + HOUR))]])!.actions).toEqual(["add"]);
+  });
+
+  it("a saved one offers the reply it still needs; a change and a cancellation open what isn't plain", () => {
+    expect(line(view({ kind: "saved", options: [], event: event() }))).toMatchObject({ lead: "In your calendar", rows: [{ when: "Thu, Oct 29, 3:00 – 4:00 PM" }], actions: ["reply", "open"] });
+    expect(line(view({ kind: "saved", options: [], answered: true, event: event() }))!.actions).toEqual(["open"]);
+    expect(line(view({ kind: "moved", options: [option(FRI)], event: event() }), [[FRI, { kind: "free" }]])).toMatchObject({ note: "was Thu, 3:00 PM", actions: ["update", "suggest"] });
+    expect(line(view({ kind: "moved", options: [option(FRI)], event: event({ plain: false }) }))!.actions).toEqual(["open", "suggest"]);
+    expect(line(view({ kind: "cancelled", options: [], event: event() }))).toMatchObject({ lead: "Cancelled", actions: ["remove"] });
+    expect(line(view({ kind: "cancelled", options: [], event: event({ plain: false }) }))!.actions).toEqual(["open"]);
+  });
+
+  it("the yes is in the email's language and on its clock", async () => {
+    expect(await yesText(view(), option(THU))).toBe("Thursday, October 29 at 3:00 PM works for me.");
+    expect(await yesText(view({ language: "es" }), option(THU))).toMatch(/^Me va bien el jueves, 29 de octubre a las 15:00\.$/);
+    expect(await yesText(view(), { startMs: Date.UTC(2026, 9, 29, 20), zone: "America/Los_Angeles" })).toBe("Thursday, October 29 at 1:00 PM PDT works for me.");
+  });
+});
+
+const cal = (id: number, accountId: number, over: Partial<CalendarInfo> = {}): CalendarInfo => ({ id, accountId, source: "local", name: `Calendar ${id}`, color: null, visible: true, primary: false, writable: true, ...over });
+
+function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hits?: CalendarInstance[] } = {}) {
+  let shown: SchedulingState = NO_SCHEDULING;
+  const w = { view: o.view === undefined ? view() : o.view, calendars: o.calendars ?? [cal(1, 7, { primary: true }), cal(2, 7)], hits: o.hits ?? [] };
+  const calls: { method: string; params: Record<string, unknown> }[] = [];
+  const listeners = new Map<string, () => void>();
+  const said: { text: string; undo: () => Promise<void> }[] = [], errors: string[] = [], picked: NewScheduled[] = [];
+  let gate: Promise<void> | null = null;
+  const answers: Record<string, () => unknown> = {
+    "scheduling.read": () => w.view,
+    "calendar.state": () => ({ enabled: true, calendars: w.calendars, connections: [], revision: 1 }),
+    "calendar.range": () => w.hits,
+    "calendar.save": () => ({ event: {}, undo: "token", occurrenceKey: null }),
+    "calendar.delete": () => ({ undo: "token" }),
+    "calendar.undo": () => true,
+    "calendar.event": () => ({ id: 5, calendarId: 1, title: "Design review", start: { kind: "zoned", local: "2026-10-29T15:00", zone: ZONE }, end: { kind: "zoned", local: "2026-10-29T16:00", zone: ZONE }, allDay: false, repeat: null, rrule: null, seriesId: null, attendees: [], alerts: [10], busy: true, location: null, notes: "Bring the deck", writable: true, canInvite: false }),
+  };
+  const engine = scheduling({
+    rpc: {
+      call: async (method: string, params: Record<string, unknown>) => {
+        calls.push({ method, params });
+        if (method === "calendar.save") await gate;
+        return answers[method]!();
+      },
+      on: (name: string, f: () => void) => (listeners.set(name, f), () => listeners.delete(name)),
+    } as never,
+    state: { get: () => shown, set: (next) => void (shown = next) },
+    zone: () => ZONE,
+    weekStartsOn: () => 1,
+    scope: () => undefined,
+    said: (text, undo) => said.push({ text, undo }),
+    error: (text) => errors.push(text),
+    pick: (draft) => picked.push(draft),
+  });
+  const settled = () => new Promise((r) => setTimeout(r, 0));
+  return { engine, w, calls, said, errors, picked, listeners, settled, answers, shown: () => shown, hold: (p: Promise<void> | null) => (gate = p), count: (m: string) => calls.filter((c) => c.method === m).length };
+}
+
+describe("the engine (plan 511)", () => {
+  it("reads a conversation once it shows, its calendars in one read, and again when they change while it's on screen", async () => {
+    const t = setup({ view: view({ options: [option(THU), option(FRI)] }), hits: [hit(FRI, FRI + HOUR)] });
+    const release = t.engine.watch(1);
+    await t.settled();
+    expect(t.count("calendar.range")).toBe(1);
+    expect(t.shown().byThread.get(1)!.fits).toEqual(new Map([[THU, { kind: "free" }], [FRI, expect.objectContaining({ kind: "busy" })]]));
+    t.w.hits = [];
+    t.listeners.get("calendar")!();
+    await t.settled();
+    expect(t.shown().byThread.get(1)!.fits!.get(FRI)).toEqual({ kind: "free" });
+    release();
+    t.listeners.get("calendar")!();
+    await t.settled();
+    expect(t.count("scheduling.read")).toBe(2);
+  });
+
+  it("nothing arranged reads no calendar, and the line goes when a later read finds none", async () => {
+    const t = setup();
+    t.engine.watch(1);
+    await t.settled();
+    expect(t.shown().byThread.has(1)).toBe(true);
+    t.w.view = null;
+    t.engine.refresh();
+    await t.settled();
+    expect(t.shown().byThread.has(1)).toBe(false);
+    expect(t.count("calendar.range")).toBe(1);
+  });
+
+  it("adds to the account's main calendar once, however often it's pressed, with an exact Undo", async () => {
+    const t = setup({ view: view({ meetingUrl: "https://meet.google.com/abc-defg-hij" }) });
+    t.engine.watch(1);
+    await t.settled();
+    let open!: () => void;
+    t.hold(new Promise((r) => (open = r)));
+    const first = t.engine.add(1, option(THU));
+    const second = t.engine.add(1, option(THU));
+    await t.settled();
+    expect(t.shown().busy.has(1)).toBe(true);
+    open();
+    await Promise.all([first, second]);
+    expect(t.count("calendar.save")).toBe(1);
+    const draft = t.calls.find((c) => c.method === "calendar.save")!.params.draft as CalendarEventDraft;
+    expect(draft).toMatchObject({ calendarId: 1, title: "Design review", sourceMessageId: 11, meetingUrl: "https://meet.google.com/abc-defg-hij", allDay: false, start: { kind: "zoned", local: "2026-10-29T15:00" }, end: { kind: "zoned", local: "2026-10-29T15:30" } });
+    expect(t.said[0]!.text).toBe("Added “Design review” to Calendar 1");
+    await t.said[0]!.undo();
+    expect(t.calls.at(-1)).toMatchObject({ method: "calendar.undo", params: { token: "token" } });
+    expect(t.shown().busy.size).toBe(0);
+  });
+
+  it("asks where it goes when the account has no one calendar for it", async () => {
+    const t = setup({ calendars: [cal(1, 7), cal(2, 7), cal(3, 9, { primary: true })] });
+    t.engine.watch(1);
+    await t.settled();
+    await t.engine.add(1, option(THU, { endMs: THU + HOUR }));
+    expect(t.count("calendar.save")).toBe(0);
+    expect(t.picked).toEqual([{ accountId: 7, title: "Design review", meetingUrl: null, sourceMessageId: 11, span: { startMs: THU, endMs: THU + HOUR } }]);
+    expect(calendarFor([cal(1, 7, { writable: false }), cal(2, 7)], 7)?.id).toBe(2);
+  });
+
+  it("moves the event keeping its length and everything else, and refuses one that isn't plain any more", async () => {
+    const t = setup({ view: view({ kind: "moved", options: [option(FRI)], event: event() }) });
+    t.engine.watch(1);
+    await t.settled();
+    await t.engine.update(1, option(FRI));
+    expect(t.calls.find((c) => c.method === "calendar.save")!.params).toMatchObject({ id: 5, draft: { notes: "Bring the deck", alerts: [10], start: { local: "2026-10-30T10:00" }, end: { local: "2026-10-30T11:00" } } });
+    expect(t.said[0]!.text).toBe("Moved “Design review” to Fri, Oct 30, 10:00 AM");
+    const plain = t.answers["calendar.event"]!;
+    t.answers["calendar.event"] = () => ({ ...(plain() as object), attendees: [{ email: "bo@example.org" }] });
+    await t.engine.update(1, option(FRI));
+    await t.engine.remove(1);
+    expect(t.count("calendar.save") + t.count("calendar.delete")).toBe(1);
+    expect(t.errors).toHaveLength(2);
+    t.answers["calendar.event"] = plain;
+    await t.engine.remove(1);
+    expect(t.count("calendar.delete")).toBe(1);
+  });
+});

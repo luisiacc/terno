@@ -38,6 +38,8 @@ export const weekdayShort = (day: number) => fmt("wd", { weekday: "short" }).for
 export const weekdayNarrow = (day: number) => fmt("wdn", { weekday: "narrow" }).format(day);
 export const weekdayLong = (day: number) => fmt("wdl", { weekday: "long" }).format(day);
 export const dayNumber = (day: number) => fmt("dn", { day: "numeric" }).format(day);
+/** "Thu, Oct 29" (another year: with it) */
+export const dayShort = (day: number) => fmt(new Date(day).getFullYear() === new Date().getFullYear() ? "ds" : "dsy", { weekday: "short", month: "short", day: "numeric", ...(new Date(day).getFullYear() !== new Date().getFullYear() && { year: "numeric" }) }).format(day);
 /** "Tuesday, January 5" (another year: with it) */
 export const dayLong = (day: number) => fmt(new Date(day).getFullYear() === new Date().getFullYear() ? "dl" : "dly", { weekday: "long", month: "long", day: "numeric", ...(new Date(day).getFullYear() !== new Date().getFullYear() && { year: "numeric" }) }).format(day);
 
