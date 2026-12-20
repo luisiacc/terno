@@ -227,8 +227,8 @@ describe("how the times an email names fit (plan 511)", () => {
     expect((await read(connected({})))!.map((f) => f.kind)).toEqual(["busy", "unknown"]);
     expect((await read(connected({ mirrorReady: true })))!.map((f) => f.kind)).toEqual(["busy", "free"]);
     // Outlook's copy ends at a day: past it, an empty stretch says nothing
-    const outlook = { enabled: true, calendars: [{ ...cal(1, 7), source: "graph" as const, mirrorReady: true, mirrorEndMs: at(4, 0) }], connections: [{ accountId: 7, provider: "graph" as const, grant: "granted" as const, checkedAt: at(1, 9), trouble: null }], revision: 1 };
-    expect((await read(outlook as CalendarState))!.map((f) => f.kind)).toEqual(["busy", "unknown"]);
+    const outlook: CalendarState = { enabled: true, calendars: [{ ...cal(1, 7), source: "graph" as const, mirrorReady: true, mirrorEndMs: at(4, 0) }], connections: [{ accountId: 7, provider: "outlook" as const, grant: "granted" as const, checkedAt: at(1, 9), trouble: null }], revision: 1 };
+    expect((await read(outlook))!.map((f) => f.kind)).toEqual(["busy", "unknown"]);
     expect(await read({ enabled: true, calendars: [], connections: [], revision: 1 })).toEqual([{ kind: "unknown" }, { kind: "unknown" }]);
     expect(await read({ enabled: false, calendars: [], connections: [], revision: 0 })).toBeNull();
   });
