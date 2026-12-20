@@ -2,6 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
+import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { workTime, workWeek } from "~/calendar/working-hours";
 import { Choice } from "~/calendar/scheduling";
 import type { CalendarWorkHours, WorkDay, Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
@@ -16,7 +17,7 @@ import { Upload } from "@terno/ui/icons";
 import { presentCalendars, type DisplayCalendar } from "~/calendar/calendar-groups";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useCalendarImport } from "~/calendar/import-review";
-import { calendarColor } from "@terno/client/calendar/format";
+import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
@@ -58,33 +59,50 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
 }
 
 function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: SettingsUpdate }) {
-  const options = hours.enabled ? Array.from({ length: 49 }, (_, i) => ({ value: String(i * 30), label: workTime(i * 30) })) : [];
+  const week = workWeek(hours.days);
+  const on = week.filter(({ day }) => day.enabled);
+  const names = on.length === 7 ? t("calendar.findDaily") :
+    on.length === 5 && !hours.days[0]!.enabled && !hours.days[6]!.enabled ? t("calendar.findWeekdays") :
+      on.map(({ index }) => weekdayShort(+new Date(2023, 0, 1 + index))).join(", ");
+  const first = on[0]?.day;
+  const summary = !first ? t("calendar.repeat.never") : on.every(({ day }) => day.start === first.start && day.end === first.end)
+    ? names + " · " + workTime(first.start) + " – " + workTime(first.end) : names + " · " + t("calendar.repeat.custom");
   return (
     <SettingsGroup testId="working-hours">
       <SettingsRow find="calendar.hours" label={t("calendar.findHours")} hint={t("settings.calendar.hoursHint")}>
         {(a) => <Switch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} />}
       </SettingsRow>
-      {hours.enabled && workWeek(hours.days).map(({ index, day, label }) => {
-        const change = (patch: Partial<WorkDay>) => {
-          void update({ calendarWorkHours: { day: { index, ...patch } } });
-        };
-        return (
-          <SettingsRow key={index} find={false} label={label}>
-            {(a) => <div className="flex flex-wrap items-center justify-end gap-2 tabular-nums">
-              {day.enabled ? <>
-                <Choice inline label={label + " · " + t("calendar.field.starts")} value={String(day.start)}
-                  options={options.slice(0, day.end / 30)} onChange={(v) => change({ start: Number(v) })} />
-                <span className="text-muted-foreground">–</span>
-                <Choice inline label={label + " · " + t("calendar.field.ends")} value={String(day.end)}
-                  options={options.slice(day.start / 30 + 1)} onChange={(v) => change({ end: Number(v) })} />
-              </> : <span className="text-xs text-muted-foreground">{t("calendar.workOff")}</span>}
-              <Switch {...a} className="ml-1" checked={day.enabled} onCheckedChange={(enabled) => change({ enabled })} />
-            </div>}
-          </SettingsRow>
-        );
-      })}
+      {hours.enabled && <Collapsible>
+        <CollapsibleTrigger className="rounded-md py-2.5 text-sm" data-testid="edit-work-week">
+          <span className="min-w-0 truncate">{summary}</span>
+          <span className="text-xs text-muted-foreground group-data-panel-open/disclosure:hidden">{t("common.edit")}</span>
+        </CollapsibleTrigger>
+        <CollapsiblePanel>
+          <WorkWeek week={week} update={update} />
+        </CollapsiblePanel>
+      </Collapsible>}
     </SettingsGroup>
   );
+}
+
+function WorkWeek({ week, update }: { week: ReturnType<typeof workWeek>; update: SettingsUpdate }) {
+  const options = Array.from({ length: 49 }, (_, i) => ({ value: String(i * 30), label: workTime(i * 30) }));
+  return <div className="@container space-y-px pb-2.5">
+    {week.map(({ index, day, label }) => {
+      const change = (patch: Partial<WorkDay>) => void update({ calendarWorkHours: { day: { index, ...patch } } });
+      return <div key={index} className="flex min-h-8 flex-wrap items-center justify-end gap-x-2 gap-y-1 text-sm tabular-nums @max-sm:py-1">
+        <span className="mr-auto">{label}</span>
+        {day.enabled ? <div className="flex shrink-0 items-center gap-2 @max-sm:order-last @max-sm:w-full @max-sm:justify-between">
+          <Choice inline label={label + " · " + t("calendar.field.starts")} value={String(day.start)}
+            options={options.slice(0, day.end / 30)} onChange={(v) => change({ start: Number(v) })} />
+          <span className="text-muted-foreground">–</span>
+          <Choice inline label={label + " · " + t("calendar.field.ends")} value={String(day.end)}
+            options={options.slice(day.start / 30 + 1)} onChange={(v) => change({ end: Number(v) })} />
+        </div> : <span className="text-xs text-muted-foreground">{t("calendar.workOff")}</span>}
+        <Switch aria-label={label} className="ml-1" checked={day.enabled} onCheckedChange={(enabled) => change({ enabled })} />
+      </div>;
+    })}
+  </div>;
 }
 
 /** Stage 5: changes to the Terno calendar the server hasn't taken: kept here, said, and sent again on Try again. */
