@@ -77,7 +77,7 @@ export function splitZoneNote(text: string): { text: string; note: string | null
 }
 
 /** Zones a promise's words may name that read one way only (IST, CST and the like don't): their places. */
-const ZONES: Readonly<Record<string, string>> = {
+export const ONE_WAY_ZONES: Readonly<Record<string, string>> = {
   pt: "America/Los_Angeles", pst: "America/Los_Angeles", pdt: "America/Los_Angeles", pacific: "America/Los_Angeles",
   mt: "America/Denver", mst: "America/Denver", mdt: "America/Denver", mountain: "America/Denver",
   et: "America/New_York", est: "America/New_York", edt: "America/New_York", eastern: "America/New_York",
@@ -121,7 +121,7 @@ export function statedClock(text: string): StatedClock | null {
   }
   if (h > 23 || min > 59) return null;
   // a zone named that doesn't read one way (CST, IST, BST…): its time can't be placed, so the promise keeps its words, untimed
-  const zone = m[4] ? (ZONES[m[4].toLowerCase()] ?? undefined) : null;
+  const zone = m[4] ? (ONE_WAY_ZONES[m[4].toLowerCase()] ?? undefined) : null;
   if (zone === undefined) return null;
   const said = m[0].trim().replace(/^(?:at|by|a las|antes de las)\s+/iu, "");
   return { time: `${String(h).padStart(2, "0")}:${String(min).padStart(2, "0")}`, zone, note: said, rest: `${text.slice(0, m.index)}${text.slice(m.index + m[0].length)}`.replace(/\s{2,}/gu, " ").trim() };

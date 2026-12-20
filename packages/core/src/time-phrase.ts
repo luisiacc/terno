@@ -68,6 +68,18 @@ export function parseWhen(phrase: string, o: WhenOptions): ParsedWhen | null {
   return said ? resolve(said, o) : null;
 }
 
+/** What a span that reads says, before it's placed (plan 511): a day, a clock, or both. Null: it doesn't read. */
+export function phraseSays(phrase: string): { day: boolean; clock: boolean } | null {
+  if (phrase.length > MAX_CHARS) return null;
+  const t = tokens(phrase);
+  const s = t.length > 0 && t.length <= MAX_TOKENS ? read(t) : null;
+  if (!s) return null;
+  return {
+    day: s.rel !== undefined || s.date !== undefined || s.dom !== undefined || s.weekday !== undefined,
+    clock: s.clock !== undefined,
+  };
+}
+
 // ---- reading the words ----
 
 type Weekday = { wd: number; mod: "bare" | "this" | "next" };
