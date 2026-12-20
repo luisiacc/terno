@@ -85,3 +85,7 @@ Astra reviewed `fe02cdc57` (six findings, all fixed, each with a test that fails
 
 Not taken: checking a message revision inside the backend's calendar write. The client checks right before each write, and with point 1 the window is the time between the backend's event and the write's own call.
 
+## The eval after it
+
+`unclear` changed, so the AI eval ran again (`scripts/ai-real/scheduling.real.ts`, Luna, fictional round-3 corpus, 218 cases). One more case goes to the model (rhea-15, "Either is fine", still right). As the app shows it: 213 right, 2 asked, 2 missed, 1 wrong; the one wrong was lin-4, the model reading "push the recce to fri 9ish" of a recce next Thursday as this Friday, sure (it had said unsure in the run before). `settle` now checks a change a day or more before the event it moves when that event was a week or more ahead of the message (`sentAt`), the doubt `unclear` already asks the model about; test in `unclear.test.ts`. Run again: lin-4 right. A different case, dev-14, came out wrong that time: an airline confirmation whose outbound leg the model left with no end, called sure, where the two runs before asked. Left for the wordings batch (round 4's item 7). Spend: $0.25 for both runs on the plan 514 ledger ($1.62 of $5 in all).
+

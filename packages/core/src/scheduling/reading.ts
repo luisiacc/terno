@@ -29,6 +29,7 @@ export interface Settled {
   doubt: string | null;
 }
 
+const DAY_MS = 86_400_000;
 export const squeezed = (s: string): string => fold(s).replace(/[’‘]/g, "'").replace(/[–—]/g, "-").replace(/\s+/g, " ").trim();
 
 /**
@@ -38,7 +39,7 @@ export const squeezed = (s: string): string => fold(s).replace(/[’‘]/g, "'")
 export function settle(
   rules: ConversationScheduling | null,
   r: SchedulingReading | null,
-  o: { mine: (messageId: number) => boolean; written: (messageId: number) => string; events: readonly { id: number; startMs: number; allDay: boolean }[] },
+  o: { mine: (messageId: number) => boolean; written: (messageId: number) => string; sentAt: (messageId: number) => number; events: readonly { id: number; startMs: number; allDay: boolean }[] },
 ): Settled {
   // nothing for the user, as it reads it; that the rules saw a change to what's saved still stands
   if (!r) return { said: rules?.kind === "unsure" ? rules : null, doubt: null };
@@ -49,6 +50,9 @@ export function settle(
     r.sure &&
     (!changes || ((event !== undefined || o.events.length === 0) && squeezed(o.written(messageId)).includes(squeezed(r.words)))) &&
     !(r.about === "changed" && rules?.kind === "moved" && r.times.length > 0 && rules.options[0]!.startMs !== r.times[0]!.startMs) &&
+    // "push it to fri" of something a week or more ahead: this week's Friday or that one's, the doubt `unclear` asks the
+    // model about; a day before the event it moves is checked, never taken (plan 515's eval)
+    !(r.about === "changed" && event !== undefined && r.times.length > 0 && event.startMs - o.sentAt(messageId) > 6 * DAY_MS && r.times[0]!.startMs < event.startMs - DAY_MS) &&
     // "cancel Thursday's, move it to Friday at 10": the rules read a time in the same words, so it isn't called off (Astra's review)
     !(r.about === "cancelled" && rules !== null && rules.kind !== "unsure" && rules.kind !== "cancelled" && rules.messageId === messageId);
   const from = event ? { startMs: event.startMs, allDay: event.allDay } : null;

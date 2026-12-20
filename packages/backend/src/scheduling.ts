@@ -120,7 +120,7 @@ export class Scheduling {
       if (found) {
         taken = true;
         ({ reading } = found);
-        ({ said, doubt } = settle(rules.said, reading, { mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", events }));
+        ({ said, doubt } = settle(rules.said, reading, { mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", sentAt: (id) => spoken.find((m) => m.id === id)?.sentAt ?? 0, events }));
       }
       left = !found && !this.host.ai.gaveUp(key);
     }
