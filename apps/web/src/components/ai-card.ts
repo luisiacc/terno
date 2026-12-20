@@ -15,6 +15,11 @@ export const AI_CARD = "ai-card";
 export const AI_INSET = "px-5";
 export const AI_PAD = `${AI_INSET} pb-4`;
 /**
+ * Plan 511 (the owner: on the bare page it read as the message's own first words): what Terno says above a message about its
+ * time, an arrangement's or an invitation's. No model wrote it, but nor did the sender, so it has the same surface.
+ */
+export const CALENDAR_CARD = `${AI_CARD} ${AI_INSET} mb-4 py-2.5 text-sm`;
+/**
  * The header's glyph, the size of the header's text: the spinner while a card works, and a card's own task glyph (the
  * follow-up's clock). Plan 181: in the AI colour (`--ai`: the accent, or Terno's indigo where the accent is an ink or a grey;
  * the owner's exception to AGENTS.md's muted icon beside a label). A written card has no mark: its title starts it (the owner)

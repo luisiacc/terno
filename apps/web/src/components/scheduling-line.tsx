@@ -6,13 +6,14 @@ import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useRef } from "react";
 import { openEventFromMail } from "~/calendar/from-mail";
 import { addTime, removeTime, replyYes, suggestTimes, updateTime, useScheduling } from "~/calendar/mail-scheduling";
+import { AI_ACTIONS, CALENDAR_CARD } from "./ai-card";
 
 const LABEL = { add: "scheduling.add", suggest: "scheduling.suggest", update: "scheduling.update", remove: "scheduling.remove", reply: "actions.reply", open: "common.open" } as const satisfies Record<SchedulingAction, TextKey>;
 
 /**
- * Plan 511: one line above the message that arranges something, where an invitation's line sits and with its look: when it
- * is on the reader's clock, how it sits in their calendar, and at most two things to do about it. Several times are a row
- * each, and one Suggest another time for all.
+ * Plan 511: one line above the message that arranges something, on an invitation's card and in its place: when it is on the
+ * reader's clock, how it sits in their calendar, and at most two things to do about it, under the words where they don't
+ * fit beside them. Several times are a row each, and one Suggest another time for all.
  */
 export function SchedulingLine({ threadId }: { threadId: number }) {
   const shown = useScheduling((s) => s.byThread.get(threadId));
@@ -38,16 +39,16 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
     if (action === "reply") return replyYes(view, view.options[0] ?? first);
     return view.event ? openEventFromMail(view.event) : undefined;
   };
-  const buttons = line.actions.map((action, i) => (
-    <Button key={action} size="sm" variant={i === 0 && !several ? "secondary" : "ghost"} disabled={busy} focusableWhenDisabled data-testid={`scheduling-${action}`} onClick={() => void run(action)}>
+  const buttons = line.actions.map((action) => (
+    <Button key={action} size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled data-testid={`scheduling-${action}`} onClick={() => void run(action)}>
       {t(LABEL[action])}
     </Button>
   ));
   return (
-    <section ref={section} onClickCapture={() => (pressed.current = true)} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className="mb-3 flex flex-col gap-1 border-b border-border pb-2.5 text-sm">
+    <section ref={section} onClickCapture={() => (pressed.current = true)} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
       {line.rows.map((row, i) => (
-        <div key={row.option.startMs} className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="scheduling-row">
-          <p className="flex min-w-0 items-center gap-2 tabular">
+        <div key={row.option.startMs} className="flex min-h-7 flex-wrap items-center gap-y-2" data-testid="scheduling-row">
+          <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
             <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
             <span className="min-w-0 wrap-anywhere">
               {line.lead && <span className="font-medium">{line.lead} · </span>}
@@ -58,15 +59,15 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
             </span>
           </p>
           {several && line.each && !row.option.window ? (
-            <Button size="sm" variant={row.inTheWay ? "ghost" : "secondary"} className="ml-auto" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={() => void (line.each === "add" ? addTime : updateTime)(threadId, row.option)}>
+            <Button size="sm" variant="outline" className="ml-6 text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={() => void (line.each === "add" ? addTime : updateTime)(threadId, row.option)}>
               {t(LABEL[line.each])}
             </Button>
           ) : (
-            !several && <div className={cn("ml-auto flex flex-wrap items-center gap-1", buttons.length > 1 && "-mr-2.5")}>{buttons}</div>
+            !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
           )}
         </div>
       ))}
-      {several && buttons.length > 0 && <div className="flex justify-end">{buttons}</div>}
+      {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
     </section>
   );
 }

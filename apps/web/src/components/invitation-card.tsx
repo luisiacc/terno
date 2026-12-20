@@ -7,6 +7,7 @@ import { useEffect, useId, useState } from "react";
 import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
 import { offerTip, tipShown, usePendingTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
+import { CALENDAR_CARD } from "./ai-card";
 import { Tip } from "./tip";
 import { TipPicture, TipRow } from "./tip-picture";
 
@@ -43,9 +44,9 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
     if (next !== answer && !busy) void answerInvitation(threadId, v, next);
   };
   return (
-    <section data-invitation={anchor} data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className="mb-3 border-b border-border pb-2.5 text-sm">
-      <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5">
-        <p data-testid="invitation-when" className="flex min-w-0 items-center gap-2 text-foreground tabular">
+    <section data-invitation={anchor} data-testid="invitation-card" data-status={v.status} aria-label={t("invitation.label")} className={CALENDAR_CARD}>
+      <div className="flex min-h-7 flex-wrap items-center gap-y-2">
+        <p data-testid="invitation-when" className="mr-auto flex min-w-0 items-center gap-2 text-foreground tabular">
           <CalendarDays aria-hidden className="size-4 shrink-0 text-muted-foreground" />
           <span className="min-w-0">
             {when?.main}
@@ -59,7 +60,7 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
             value={answer ? [answer] : []}
             onValueChange={(next: string[]) => next[0] && pick(next[0] as InvitationAnswer)}
             variant="segmented"
-            className="ml-auto"
+            className="ml-6"
             data-testid="invitation-answers"
           >
             {INVITATION_ANSWERS.map((a) => (
@@ -69,7 +70,7 @@ function InvitationCard({ threadId, view: v, line, busy }: { threadId: number; v
             ))}
           </ToggleGroup>
         ) : (
-          line.overtaken && <p data-testid="invitation-note" className="text-muted-foreground">{line.overtaken}</p>
+          line.overtaken && <p data-testid="invitation-note" className="pl-6 text-muted-foreground">{line.overtaken}</p>
         )}
       </div>
       {v.route === "email" && line.canAnswer && <CalendarTip attachment={v.attachmentId} anchor={anchor} />}

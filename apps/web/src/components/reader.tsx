@@ -467,9 +467,8 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
       </div>}
       {/* the region is always there (aria-controls); its content is mounted only while open */}
       <div id={bodyId}>
-        {/* a little wider than the text: a quiet button at its edge keeps its hover shape whole */}
-        <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)} className="-mr-3">
-          <div className={cn("pr-3 pb-4", headless ? "pt-3" : "pt-2")}>
+        <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
+          <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
             {above}
             {m.bodyHtml ? (
               <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} fullHeader={above} />
