@@ -719,3 +719,40 @@ it("starts a toolbar event on the selected date and keeps explicit slots", async
   await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
   expect(f.editing.get().editing?.draft.start).toMatchObject({ local: "2027-03-01T09:00" });
 });
+
+it("defaults new all-day events to Free and follows the toggle across autosave until a status is chosen", async () => {
+  const f = fixture({ "calendar.save": () => ({ event: view(7), occurrenceKey: null, undo: "u" }) });
+  await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+  f.edit.edit({ title: "Festival" });
+  expect(await f.edit.saveEditing()).toBe(true);
+  const busy = () => f.editing.get().editing?.draft.busy;
+  f.edit.edit({ allDay: true });
+  expect(busy()).toBe(false);
+  f.edit.edit({ allDay: false });
+  expect(busy()).toBe(true);
+  f.edit.edit({ busy: true });
+  f.edit.edit({ allDay: true });
+  expect(busy()).toBe(true);
+
+  const month = fixture({});
+  const startMs = Date.UTC(2027, 2, 1);
+  await month.edit.newEvent({ allDay: true, startMs, endMs: startMs + 86_400_000 });
+  expect(month.editing.get().editing?.draft.busy).toBe(false);
+  month.edit.edit({ busy: false });
+  month.edit.edit({ allDay: false });
+  expect(month.editing.get().editing?.draft.busy).toBe(false);
+});
+
+it("keeps a saved event's status on conversion to all-day", async () => {
+  const f = fixture({ "calendar.event": () => view(7, { busy: true }) });
+  await f.edit.openInstance({ eventId: 7, occurrenceKey: "", recurring: false });
+  f.edit.edit({ allDay: true });
+  expect(f.editing.get().editing?.draft.busy).toBe(true);
+});
+
+it("does not turn explicitly protected time into free time", async () => {
+  const f = fixture({});
+  const protection = { kind: "away", before: 0, after: 0, departure: false } as const;
+  await f.edit.newEvent({ allDay: true, startMs: NINE, endMs: NINE + 86_400_000 }, { protection });
+  expect(f.editing.get().editing?.draft).toMatchObject({ busy: true, protection });
+});

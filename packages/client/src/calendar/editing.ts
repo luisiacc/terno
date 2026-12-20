@@ -29,6 +29,8 @@ export interface Editing {
   draft: CalendarEventDraft;
   /** a new event's first field takes the caret */
   fresh: boolean;
+  /** Follow the timed/all-day default until a status is chosen in this creation session. */
+  automaticBusy?: boolean;
   /** Focus the title (keyboard activation or Open from the menu). */
   keyboard?: boolean;
   /** Input that started the request, before any saves or reads. */
@@ -617,12 +619,12 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         const allDay = span?.allDay === true;
         const zone = host.zone();
         const draft: CalendarEventDraft = allDay
-          ? { calendarId, title: "", start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
+          ? { calendarId, title: "", busy: !!fields.protection, start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
           : // (in the hour the clocks go back, a wall time names two instants: the one given is kept, Astra's review #5)
             { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false };
         host.engine.select(null);
         // (a new event from an email is made with its title and link at once: Astra round 2 #5)
-        set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, ...opening }, scopeAsk: null });
+        set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, automaticBusy: !fields.protection, ...opening }, scopeAsk: null });
         // Let the caller reveal the chosen time before the editor measures its anchor.
         span?.onOpen?.();
       });
@@ -630,7 +632,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
     edit(patch) {
       cancelSwitch();
-      set((s) => (s.editing ? { editing: { ...s.editing, draft: { ...s.editing.draft, ...patch } } } : {}));
+      set(({ editing }) => {
+        if (!editing) return {};
+        const automaticBusy = editing.automaticBusy && patch.busy === undefined && !patch.protection;
+        const draft = { ...editing.draft, ...patch };
+        if (automaticBusy && patch.allDay !== undefined) draft.busy = !patch.allDay;
+        return { editing: { ...editing, automaticBusy, draft } };
+      });
     },
 
     async retime(i, startMs, endMs) {
