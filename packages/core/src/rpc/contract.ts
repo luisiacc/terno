@@ -1336,7 +1336,7 @@ export const contract = {
   /** plan 475: the calendars and whether Calendar is on (off: an empty list) */
   "calendar.state": m<import("../calendar").CalendarState>()(z.object({})),
   /** plan 475: the instances overlapping [fromMs, toMs), from the visible calendars or those given */
-  "calendar.range": m<import("../calendar").CalendarInstance[]>()(z.object({ fromMs: z.number().int(), toMs: z.number().int(), calendarIds: z.array(id).optional() }).refine((r) => r.toMs > r.fromMs && r.toMs - r.fromMs <= CALENDAR_RANGE_MAX_MS)),
+  "calendar.range": m<import("../calendar").CalendarInstance[]>()(z.object({ fromMs: z.number().int(), toMs: z.number().int(), calendarIds: z.array(id).optional(), includeProtection: z.boolean().optional() }).refine((r) => r.toMs > r.fromMs && r.toMs - r.fromMs <= CALENDAR_RANGE_MAX_MS)),
   /** plan 475: one event as the editor shows it (an occurrence's key: that occurrence of a series) */
   "calendar.event": m<import("../calendar").CalendarEventView | null>()(z.object({ id, occurrenceKey: z.string().max(64).optional() })),
   /** plan 475: makes an event, or changes one (a series: this occurrence or all of them); with the token its Undo takes */
@@ -1371,7 +1371,8 @@ export const contract = {
   "calendar.organize": m<{ ok: true }>()(z.object({ id, revision: z.string().min(1).max(2048), moveTo: z.number().int().min(0).max(253402300799000).optional(), conference: z.boolean(), guests: z.array(z.string().trim().email().max(320)).max(19), room: z.string().trim().email().max(320).optional() }).refine((r) => r.conference || r.guests.length || r.room || r.moveTo !== undefined), { timeoutMs: 90_000 }),
   "calendar.history": m<import("../calendar").CalendarHistory>()(z.object({ continuation: z.string().max(128).optional(), ids: z.array(id).min(1).max(512), query: z.string().trim().min(1).max(256) }), { timeoutMs: 60_000 }),
   "calendar.exportCalendar": m<{ filename: string; ics: string }>()(z.object({ id, roster: z.union([z.boolean(), z.literal("public")]).optional() }), { timeoutMs: 60_000 }),
-  "calendar.export": m<{ filename: string; ics: string }>()(z.object({ id })),
+  "calendar.export": m<{ filename: string; ics: string; schedule?: { startMs: number; endMs: number; allDay: boolean; title: string; location: string | null; nonpublic: boolean }[] }>()(
+    z.object({ id, schedule: z.object({ at: z.number().int().min(-8e15).max(8e15), locations: z.boolean() }).optional() }), { timeoutMs: 60_000 }),
   /**
    * plan 475 stages 2–3: shows a Google or Outlook account's calendars: one consent for its mail and calendar (the
    * browser), checked for what was granted. Refused: nothing changes but the record of it. The state after.

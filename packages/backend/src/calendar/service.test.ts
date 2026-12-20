@@ -168,6 +168,16 @@ describe("Calendar on and off (plan 475)", () => {
 });
 
 describe("events (plan 475)", () => {
+  it("includes only requested protection across view boundaries", async () => {
+    const t = await setup();
+    const e = await t.save({ draft: await t.draft({ protection: { before: 15, after: 15, kind: "busy", departure: false } }) });
+    const fromMs = madrid("2027-01-05T10:00");
+    const toMs = fromMs + 60_000;
+    expect(await t.range(fromMs, toMs)).toEqual([]);
+    expect(await t.client.call("calendar.range", { fromMs, toMs, includeProtection: true })).toMatchObject([{ eventId: e.id }]);
+    expect(await t.client.call("calendar.range", { fromMs: fromMs + 900000, toMs: toMs + 900000, includeProtection: true })).toEqual([]);
+  });
+
   it("an event keeps its time as written and is found by the instant it names; a floating time is pinned to the calendar's zone", async () => {
     const t = await setup();
     const e = await t.save({ draft: await t.draft({ location: " Room 4 ", notes: "Agenda", alerts: [10] }) });
@@ -1435,12 +1445,21 @@ it("shares only explicit public shift titles and times, respecting private excep
   const occurrenceKey = rows[1]!.occurrenceKey;
   const view = (await t.client.call("calendar.event", { id: s.id, occurrenceKey }))!;
   await t.client.call("calendar.save", { id: s.id, scope: "this", occurrenceKey,
-    draft: { ...draft, start: view.start, end: view.end, title: "Private swap", visibility: "private" } });
+    draft: { ...draft, start: view.start, end: view.end, title: "Private swap", visibility: "private", busy: false } });
   await t.client.call("calendar.delete", { id: s.id, scope: "this", occurrenceKey: rows[2]!.occurrenceKey });
   await t.save({ draft: await t.draft({ title: "Unmarked" }) });
   const { ics } = await t.client.call("calendar.exportCalendar", { id: s.calendarId, roster: "public" });
   expect(ics.match(/BEGIN:VEVENT/g)).toHaveLength(1);
   expect(ics).toContain("SUMMARY:Pier crew");
+  const schedule = (locations: boolean) => t.client.call("calendar.export", { id: s.id, schedule: { at: rows[1]!.startMs, locations } });
+  const limited = await schedule(false);
+  expect(limited.ics).not.toMatch(/STATUS:TENTATIVE|TRANSP:TRANSPARENT/);
+  expect(limited.schedule).toMatchObject([{ title: "Pier crew", nonpublic: false }, { title: "Private swap", nonpublic: true }]);
+  expect(limited.ics.match(/BEGIN:VEVENT/g)).toHaveLength(2);
+  expect(limited.ics).not.toMatch(/RRULE|RECURRENCE-ID|LOCATION|Unmarked|call sheet|VALARM|ATTENDEE|ORGANIZER/);
+  const withPlace = await schedule(true);
+  expect(withPlace.ics).toContain("LOCATION:West dock");
+  expect(withPlace.ics).not.toContain("call sheet");
   expect(ics).toContain("DTSTART:20270105T080000Z");
   expect(ics).toContain("DTEND:20270105T090000Z");
   expect(ics).not.toMatch(/West dock|Private swap|Unmarked|call sheet|ORGANIZER|ATTENDEE|VALARM|RRULE|EXDATE|RECURRENCE-ID/);

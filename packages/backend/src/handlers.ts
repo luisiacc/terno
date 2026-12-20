@@ -1175,7 +1175,7 @@ export function createHandlers(b: Backend): Handlers {
     },
     // plan 475: the calendar (agents read and change it through AGENT_METHODS, stage 4; files and calendar settings are the user's)
     "calendar.state": () => b.calendar.state(),
-    "calendar.range": ({ fromMs, toMs, calendarIds }) => b.calendar.range(fromMs, toMs, calendarIds),
+    "calendar.range": ({ fromMs, toMs, calendarIds, includeProtection }) => b.calendar.range(fromMs, toMs, calendarIds, includeProtection),
     "calendar.event": ({ id, occurrenceKey }) => b.calendar.event(id, occurrenceKey),
     "calendar.save": (p) => b.calendar.save(p),
     "calendar.delete": (p) => b.calendar.delete(p),
@@ -1198,7 +1198,7 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.organize": (p) => b.calendar.organize(p),
     "calendar.history": ({ ids, query, continuation }) => b.calendar.history(ids, query, continuation),
     "calendar.exportCalendar": ({ id, roster }) => b.calendar.exportCalendar(id, roster),
-    "calendar.export": ({ id }) => b.calendar.exportIcs(id),
+    "calendar.export": ({ id, schedule }) => b.calendar.exportIcs(id, schedule),
     "calendar.connect": async ({ accountId }) => {
       await b.calendar.canConnect(accountId);
       await reconnectAccount(b, accountId, undefined, { calendar: true, required: true });

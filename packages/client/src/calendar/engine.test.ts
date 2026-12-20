@@ -123,7 +123,7 @@ describe("the Calendar engine (plan 475)", () => {
     await t.answer(0, STATE); // the first question, late: dropped before it reads a range
     expect(t.calls).toHaveLength(3);
     expect(t.shown().instances.map((i) => i.eventId)).toEqual([2]);
-    expect(t.calls[2]!.params).toEqual({ fromMs: new Date(2027, 0, 11).getTime(), toMs: new Date(2027, 0, 18).getTime() });
+    expect(t.calls[2]!.params).toEqual({ includeProtection: true, fromMs: new Date(2027, 0, 11).getTime(), toMs: new Date(2027, 0, 18).getTime() });
   });
 
   it("the backend's word that the calendar changed reads again, and a selection that's gone is let go", async () => {

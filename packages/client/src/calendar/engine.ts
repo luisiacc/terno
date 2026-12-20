@@ -129,7 +129,7 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
       if (ask !== asked || !running) return;
       const scope = host.scope?.();
       const calendarIds = scope ? shownIn(state, scope) : undefined;
-      const instances = state.enabled ? (calendarIds?.length === 0 ? [] : await host.rpc.call("calendar.range", { fromMs, toMs, ...(calendarIds && { calendarIds }) })) : [];
+      const instances = state.enabled ? (calendarIds?.length === 0 ? [] : await host.rpc.call("calendar.range", { fromMs, toMs, ...((view === "day" || view === "week") && { includeProtection: true }), ...(calendarIds && { calendarIds }) })) : [];
       // a newer question was asked meanwhile, or the surface went: this answer is old
       if (ask !== asked || !running) return;
       const selected = get().selected;

@@ -960,10 +960,15 @@ export class CalendarService {
   // ───────────────────────────── reading ─────────────────────────────
 
   /** The instances overlapping [fromMs, toMs): the series reaching into it extended first (bounded per read). */
-  async range(fromMs: number, toMs: number, calendarIds?: readonly number[]): Promise<CalendarInstance[]> {
+  async range(fromMs: number, toMs: number, calendarIds?: readonly number[], includeProtection = false): Promise<CalendarInstance[]> {
     await this.on();
-    await this.serial(() => this.extend(toMs));
-    const hits = await this.cal.range(fromMs, toMs, calendarIds);
+    // Edge events may reserve time inside a day even when the meeting itself falls outside it.
+    const pad = includeProtection ? 240 * 60_000 : 0;
+    await this.serial(() => this.extend(toMs + pad));
+    const rows = await this.cal.range(fromMs - pad, toMs + pad, calendarIds);
+    const hits = includeProtection ? rows.filter((h) =>
+      h.startMs - (h.allDay ? 0 : h.protection?.before ?? 0) * 60_000 < toMs &&
+      (h.startMs >= fromMs || h.endMs + (h.allDay ? 0 : h.protection?.after ?? 0) * 60_000 > fromMs)) : rows;
     return hits.map((h) => ({ eventId: h.eventId, occurrenceKey: h.occurrenceKey, calendarId: h.calendarId, startMs: h.startMs, endMs: h.endMs, allDay: h.allDay, title: h.title, location: h.location, status: h.status, myAnswer: h.myAnswer, busy: h.busy, ...(h.protection && { protection: h.protection }), recurring: h.recurring }));
   }
 
@@ -2092,9 +2097,51 @@ export class CalendarService {
   }
 
   /** An event (with its series and changed occurrences) as an .ics file. */
-  async exportIcs(id: number): Promise<{ filename: string; ics: string }> {
+  async exportIcs(id: number, schedule?: { at: number; locations: boolean }) {
     await this.on();
     const store = this.cal;
+    if (schedule) return this.serial(async () => {
+      const event = await store.event(id);
+      if (!event) throw gone();
+      // Keep nearby earlier exceptions when the user opens the menu mid-series.
+      const family = await store.eventsByUid(event.calendarId, event.uid);
+      const records = new Map(family.map((e) => [e.id, e]));
+      const first = family.reduce((n, e) => Math.min(n, e.firstMs), schedule.at);
+      const from = schedule.at - first < 89 * DAY_MS ? first : schedule.at - 7 * DAY_MS;
+      const until = from + 90 * DAY_MS;
+      await this.extend(until);
+      const master = family.find((e) => !e.recurrenceId && e.rrule);
+      if (master && ((await store.event(master.id))?.expandedTo ?? 0) < until) {
+        throw new RpcError("BAD_REQUEST", L("calendar.exportIncomplete"));
+      }
+      const hits = await store.range(from, until, [event.calendarId]);
+      const rows = [];
+      const events: ReturnType<typeof engineEvent>[] = [];
+      const time = (ms: number, allDay: boolean) => allDay
+        ? { kind: "date" as const, date: new Date(ms).toISOString().slice(0, 10) }
+        : { kind: "zoned" as const, local: new Date(ms).toISOString().slice(0, 19), zone: "UTC" };
+      let size = 0;
+      for (const h of hits) {
+        const record = records.get(h.eventId);
+        if (!record || h.myAnswer === "declined" || h.status === "cancelled") continue;
+        const { startMs, endMs, title, allDay } = h;
+        const location = schedule.locations && h.location && !/(?:[a-z]+:|www\.|\b[\w-]+\.[a-z]{2,}\b|@)/i.test(h.location) ? h.location : null;
+        size += title.length + (location?.length ?? 0);
+        if (rows.length >= 5000 || size > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+        rows.push({ startMs, endMs, title, allDay, location, nonpublic: record.detail.visibility !== "public" });
+        // A detached snapshot. Never carry through recurrence, provider IDs or private fields.
+        const uid = this.host.uuid() + "@terno";
+        events.push({
+          id: uid, calendarId: "", uid, title, location, start: time(startMs, allDay), end: time(endMs, allDay),
+          recurrence: null, recurrenceId: null, busy: true, status: "confirmed", description: null, organizer: null,
+          attendees: [], alerts: [], sequence: 0, stampMs: null, remoteId: null, etag: null, extra: {},
+        });
+        if (events.length % 64 === 0) await this.host.yieldTurn();
+      }
+      const ics = exportIcs(events, "", this.host.now());
+      if (new TextEncoder().encode(ics).length > CALENDAR_FILE_MAX) throw new RpcError("BAD_REQUEST", L("calendar.exportLarge"));
+      return { ics, filename: "schedule.ics", schedule: rows };
+    });
     const e = await store.event(id);
     if (!e) throw gone();
     const family = await store.eventsByUid(e.calendarId, e.uid);
