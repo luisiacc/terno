@@ -182,6 +182,9 @@ it("explains all-day blockers and counts an existing feedback buffer only once",
   const query = { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 1, buffer: 15 } };
   const blocker = inst(Date.UTC(2027, 2, 1), Date.UTC(2027, 2, 2), { allDay: true, title: "Trip" });
   expect(await freeTimes(rpc(state, [blocker]).rpc, query)).toEqual({ kind: "free", slots: [], blockers: [blocker] });
+  // plan 514: the user's word that what lasts the day doesn't take it
+  const counted = await freeTimes(rpc(state, [blocker]).rpc, { ...query, request: { ...query.request, allDayFree: true } });
+  expect(counted.kind === "free" && counted.slots.length).toBeGreaterThan(0);
   const meeting = inst(at(1, 9), at(1, 10), { protection: { before: 0, after: 15, kind: "busy", departure: false } });
   const result = await freeTimes(rpc(state, [meeting]).rpc, query);
   expect(result.kind === "free" && result.slots[0]?.startMs).toBe(at(1, 10, 15));

@@ -36,6 +36,8 @@ export interface SlotRequest {
   buffer: number;
   weekends: boolean;
   exclude: readonly number[];
+  /** plan 514: an all-day event doesn't take its days (the user said so, when it left nothing) */
+  allDayFree?: boolean;
 }
 
 export const DEFAULT_SLOTS: SlotRequest = { startHour: 9, endHour: 18, offset: 0, days: 7, minutes: 30, buffer: 0, weekends: false, exclude: [] };
@@ -71,7 +73,7 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
   const pad = r.buffer * MINUTE_MS;
   // Previous feedback time counts toward spacing. New feedback must finish before the next trip starts.
-  const busy = hits.flatMap((hit) => busyStretches([hit], o.zone).map((b) => ({
+  const busy = hits.filter((hit) => !(r.allDayFree && hit.allDay)).flatMap((hit) => busyStretches([hit], o.zone).map((b) => ({
     event: hit,
     startMs: b.startMs - pad,
     endMs: Math.max(b.endMs, (hit.allDay ? b : hit).endMs + pad),

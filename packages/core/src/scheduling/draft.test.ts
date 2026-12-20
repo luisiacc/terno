@@ -14,6 +14,10 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     ["Could we do Tuesday at 2 pm for an hour?", ["10-27 14:00–15:00"]],
     ["Could we do one of these instead?\nAmerica/Mexico_City\nFri, Oct 30, 9:00 – 9:45 AM\nFri, Oct 30, 1:00 – 1:45 PM", ["10-30 09:00–09:45", "10-30 13:00–13:45"]],
     ["Can we move our call to Friday, October 30 at 10 AM?", ["10-30 10:00–10:30"]],
+    // plan 514, the test team's third round: the writer's clock, a bare day and time, and the one after a no
+    ["Could we do Monday at 11:30am my time?", ["10-26 11:30–12:00"]],
+    ["el lunes a las 10", ["10-26 10:00–10:30"]],
+    ["9am PT is tight for me, how about 1pm PT on Monday?", ["10-26 14:00–14:30"]],
   ])("%s", (text, expected) => expect(read(text)).toEqual(expected));
 
   it.each([
@@ -22,6 +26,7 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     "The report is due Friday, October 30 at 5 PM.",
     "I'm free Friday, October 30 between 2 and 5 PM.",
     "Can we talk today at 9 AM?",
+    "The report is due Monday at 5 PM.",
     "Happy to help with anything else!",
   ])("nothing: %s", (text) => expect(read(text)).toEqual([]));
 
