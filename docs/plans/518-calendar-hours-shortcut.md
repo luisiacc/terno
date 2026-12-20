@@ -13,3 +13,9 @@ Check opening by keyboard, enabling, changing a day and time, closing and reopen
 ## Revisions after the Codex review
 
 Keep the button in CalendarMain and the search marker in CalendarTab. Share the settings save function including appearance reconciliation and quiet errors. Read the full schedule in the mounted popover and send individual changes using original weekday indices. Bound the popover to the viewport, keep nested Escape handling intact, and check the narrow Spanish toolbar alongside the existing event dismissal behavior.
+
+## Verification and review
+
+The first capture showed the narrow editor stacking time fields below weekdays. A slightly wider panel keeps one row per day with room for the narrow fallback. Axe caught a skipped heading level, now fixed. Reviewed light and dark captures and the Spanish Day toolbar. The 12 Calendar end-to-end cases passed across six designs. A separate demo check confirmed opening the editor while a series decision is pending leaves the decision and typed notes intact, and Saturday is reachable in a 405 px tall window. All 30 selected unit tests, touched-file lint and UI and web typechecks passed.
+
+The code review found the padding on the animated Settings panel would leave a jump on collapse. A regression check reproduced the 10 px minimum. Moving that spacing inside the panel restored the zero-height close and the updated test passed in all six designs.
