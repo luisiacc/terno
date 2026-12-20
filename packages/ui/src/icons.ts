@@ -18,6 +18,7 @@ export { Bold } from "./iconset/generated/Bold";
 export { BookmarkPlus } from "./iconset/generated/BookmarkPlus";
 export { Bot } from "./iconset/generated/Bot";
 export { Braces } from "./iconset/generated/Braces";
+export { Briefcase } from "./iconset/generated/Briefcase";
 export { CalendarClock } from "./iconset/generated/CalendarClock";
 export { CalendarDays } from "./iconset/generated/CalendarDays";
 export { CaseSensitive } from "./iconset/generated/CaseSensitive";

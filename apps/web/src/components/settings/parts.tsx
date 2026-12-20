@@ -1,5 +1,4 @@
 import { CATEGORY_COLORS, type CategoryColor } from "@terno/core";
-import type { SettingsPatch } from "@terno/core/rpc";
 import { AlertDialog, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { Button } from "@terno/ui/components/button";
 import { Collapsible, CollapsiblePanel } from "@terno/ui/components/collapsible";
@@ -23,8 +22,7 @@ export { COLOR_LABEL };
  * the control receives the ids through `a11y`.
  */
 
-/** Saves a settings patch; errors show as a snack, or are thrown to the caller with `quiet` (a field showing its own). */
-export type SettingsUpdate = (patch: SettingsPatch, options?: { quiet?: boolean }) => Promise<void>;
+export type { SettingsUpdate } from "~/lib/update-settings";
 
 export interface RowA11y {
   id: string;
