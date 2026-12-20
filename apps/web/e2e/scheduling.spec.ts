@@ -28,7 +28,8 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     const id = `sched-${++n}`, root = roots.get(subject);
     const { touched } = await store.sync.ingest([msg({ accountId: account.id, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: root ? `Re: ${subject}` : subject, from: ana, to: [me], date: E2E_NOW - HOUR + n * 60_000, bodyText, ...(root && { inReplyTo: root, references: [root] }), ...over })], { applyFilters: false, now: E2E_NOW, classifier: null });
     if (!root) roots.set(subject, `<${id}@example.org>`);
-    rpc.emit("threads.changed" as never, { ids: touched } as never);
+    // as live mail does: the conversation on screen refetches
+    rpc.emit("changed", { threadIds: touched });
     return touched[0]!;
   };
   const calendars = async () => (await rpc.invoke("calendar.state", {}, dev)).calendars;
@@ -263,5 +264,29 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await expect(check.getByRole("alert")).toHaveText("The clocks change at that time that day. Pick another time.");
     await expect(check.getByTestId("scheduling-check-done")).toBeDisabled();
     await page.keyboard.press("Escape");
+  });
+
+  await scenario("plan 515: a reply that comes while the conversation is open replaces its line, and an old Add saves nothing", async () => {
+    // the account's AI off first: nothing reads what the rules can't
+    await rpc.invoke("accounts.update", { id: account.id, ai: false }, dev);
+    const rehearsal = await deliver("Rehearsal", `Could you do ${day(at(12, 20))} at 8 PM or ${day(at(13, 20))} at 8 PM?`);
+    await page.reload();
+    await selectThread(page, rehearsal, "subject:Rehearsal");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(2);
+    // an answer the rules take nothing from: their words, to check the time by
+    await deliver("Rehearsal", "go with the second one but make it half eight, traffic");
+    await expect(line.getByTestId("scheduling-quote")).toHaveText("“go with the second one but make it half eight, traffic”");
+    await expect(line).toContainText("Check the time");
+    await line.getByTestId("scheduling-add").first().click();
+    const check = page.getByTestId("scheduling-check");
+    await expect(check).toBeVisible();
+    await page.keyboard.press("Escape");
+    // with the AI on, one it reads: the line becomes what it read, in place
+    await rpc.invoke("accounts.update", { id: account.id, ai: true }, dev);
+    await deliver("Rehearsal", "scratch that, call time 6:30am sat at the hall, wrap by 5");
+    await expect(line).toContainText(/Sat, .*6:30\sAM\s–\s5:00\sPM/);
+    await expect(line).not.toContainText("Check the time");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
+    expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Rehearsal")).toEqual([]);
   });
 });

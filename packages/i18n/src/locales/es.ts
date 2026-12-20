@@ -6130,6 +6130,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "scheduling.replyYes": "Responder que sí",
   "scheduling.change": "Cambiar la hora",
   "scheduling.checkTitle": "¿Cuándo es?",
+  "scheduling.readingReply": "Leyendo la última respuesta…",
   "scheduling.starts": "Empieza",
   "scheduling.ends": "Termina",
   "scheduling.timeZone": "Zona horaria",

@@ -21,7 +21,10 @@ const LABEL = { add: "scheduling.add", suggest: "scheduling.suggest", update: "s
  */
 export function SchedulingLine({ threadId }: { threadId: number }) {
   const shown = useScheduling((s) => s.byThread.get(threadId));
-  const busy = useScheduling((s) => s.busy.has(threadId));
+  const pressing = useScheduling((s) => s.busy.has(threadId));
+  // plan 515: a newer message is being read, and what shows may be an older one's: it takes no press until it's read
+  const reading = useScheduling((s) => s.reading.get(threadId));
+  const busy = pressing || reading !== undefined;
   const line = shown && schedulingLine(shown);
   // what a press or its Undo did shows: focus that fell out of the page goes to what can be done next, or the conversation
   const section = useRef<HTMLElement>(null);
@@ -51,7 +54,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   };
   /** Add or Update, as a button, or opening the time to check first; `quiet`: the pencil beside it */
   const checked = (action: "add" | "update", option: TimeOption, button: React.ReactElement) => (
-    <SchedulingCheck view={view} option={option} label={t(LABEL[action])} trigger={button} onDone={(c, seen) => press(() => change(action, option, seen)(c))()} />
+    <SchedulingCheck view={view} option={option} label={t(LABEL[action])} waiting={busy} trigger={button} onDone={(c, seen) => press(() => change(action, option, seen)(c))()} />
   );
   const button = (action: SchedulingAction) => {
     const plain = (
@@ -66,7 +69,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   const fixable = !several && !line.quote && line.actions.find((a): a is "add" | "update" => a === "add" || a === "update");
   if (fixable) buttons.push(<span key="change" className="contents">{checked(fixable, first, <IconButton label={t("scheduling.change")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-change"><Pencil aria-hidden /></IconButton>)}</span>);
   return (
-    <section ref={section} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
+    <section ref={section} aria-label={t("scheduling.label")} aria-busy={reading !== undefined || undefined} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
       {line.rows.map((row, i) => (
         // several times share their columns: a long one wraps its words, never its button
         <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
@@ -93,7 +96,12 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
           )}
         </div>
       ))}
-      {line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>}
+      {/* a newer message is being read: it says so where the words to check go, and those may be the older message's (plan 515) */}
+      {reading === "ai" ? (
+        <p data-testid="scheduling-reading" role="status" className="pl-6 text-sm text-muted-foreground">{t("scheduling.readingReply")}</p>
+      ) : (
+        line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>
+      )}
       {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
     </section>
   );

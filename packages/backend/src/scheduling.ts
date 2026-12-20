@@ -12,6 +12,7 @@ import {
   regionClock,
   settle,
   unclear,
+  unreadAnswer,
   withEvents,
   wroteSpanish,
   writtenText,
@@ -100,10 +101,11 @@ export class Scheduling {
     const tell = spoken.map((m) => ({ ...m, text: told.get(m.id)! }));
     let { said, doubt }: Settled = { said: rules.said, doubt: null };
     let reading: SchedulingReading | null = null;
+    let taken = false;
     // a list's mail is no one's to tell the AI of, and the subject of a reply to one is still the list's (Astra's review)
     let left = clientId !== null && !messages.some((m) => m.list) && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
     if (left) {
-      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, m.text.length])]);
+      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, fingerprint(m.text)])]);
       if (p.ai)
         await this.host.ai.read(
           {
@@ -116,11 +118,15 @@ export class Scheduling {
         );
       const found = this.host.ai.reading(key);
       if (found) {
+        taken = true;
         ({ reading } = found);
         ({ said, doubt } = settle(rules.said, reading, { mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", events }));
       }
       left = !found && !this.host.ai.gaveUp(key);
     }
+    // plan 515: an answer to what's offered that nothing read (no AI, or it couldn't): their words, for the user to check the time by
+    const answer = taken ? null : unreadAnswer(asked, rules, { events });
+    if (answer) doubt = squeezeWords(words.get(answer.id) ?? "");
     const read = { accountId: sources.accountId, unclear: left };
     const order = new Map(messages.map((m, i) => [m.id, i]));
     const line = withEvents(said, events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);
@@ -197,6 +203,15 @@ export class Scheduling {
     return { events: out, accounts: [...of] };
   }
 }
+
+/** what the AI would be told of a message, in a few characters: another text is another reading (FNV-1a) */
+function fingerprint(text: string): string {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) h = Math.imul(h ^ text.charCodeAt(i), 0x01000193);
+  return `${text.length}:${(h >>> 0).toString(36)}`;
+}
+/** a message's words as the line quotes them: one line, and not past what a line can hold */
+const squeezeWords = (text: string): string | null => text.replace(/\s+/g, " ").trim().slice(0, 200) || null;
 
 /** The newest link to a meeting service among their words (a plain link isn't where they'd meet). */
 function link(texts: readonly string[]): string | null {

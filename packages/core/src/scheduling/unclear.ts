@@ -33,6 +33,7 @@ export function unclear(messages: readonly ScheduledMessage[], read: ReadConvers
   if (people.some((m) => clocksIn(m.text).some((minutes) => !known.has(minutes)))) return true;
   // the newest word is another message's, and nothing was made of it
   if (last.mine || said?.messageId === last.id || !(said || o.events.some((e) => e.messageId !== last.id))) return false;
+  if (unreadAnswer(messages, read, o)) return true;
   return (said !== null && clocksIn(last.text).length > 0) || CHANGE.test(fold(last.text.slice(0, MAX_TEXT)));
 }
 
@@ -50,3 +51,15 @@ function clocksIn(text: string): number[] {
     return h > 24 || min > 59 ? [] : [(h % 12) * 60 + min];
   });
 }
+
+/**
+ * Plan 515: the newest message, when it answers times still open and saved nowhere yet in words the rules took nothing from
+ * ("go with the second one", "Tuesday's better"). What's offered may be settled by it: the line would offer it still. Never
+ * the user's own, a copy's, a machine's or a list's.
+ */
+export function unreadAnswer(messages: readonly ScheduledMessage[], { said }: ReadConversation, o: { events: readonly unknown[] }): ScheduledMessage | null {
+  const last = messages.filter((m) => !m.list).at(-1);
+  if (!last || !said || last.mine || last.automated || last.copied || said.messageId === last.id || o.events.length) return null;
+  return said.kind === "proposed" || (said.kind === "moved" && !said.answered) ? last : null;
+}
+
