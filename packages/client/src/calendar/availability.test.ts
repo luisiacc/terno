@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, laterOpening, conflictingEvent, fitsOf, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, conflictingEvent, fitsOf, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -290,4 +290,12 @@ it("clips a missing 2:30 AM boundary at the clock jump and respects an entirely 
   expect(await freeTimes(rpc(state, []).rpc, query)).toEqual({ kind: "free", slots: [
     { startMs: at(28, 3), endMs: at(28, 3, 30) },
   ] });
+});
+
+describe("what a search leaves for the next one (plan 514, Astra's review)", () => {
+  it("never all-day events as free, nor the Calendar view's dates; the mail's own hours where they're the user's", () => {
+    const next = { ...DEFAULT_SLOTS, minutes: 60, allDayFree: true, startHour: 7, baseMs: 1, offset: 3, days: 5 };
+    expect(rememberedSearch(next, DEFAULT_SLOTS, { hours: false, dates: false })).toEqual({ ...next, allDayFree: undefined });
+    expect(rememberedSearch(next, DEFAULT_SLOTS, { hours: true, dates: true })).toEqual({ ...DEFAULT_SLOTS, minutes: 60, allDayFree: undefined, baseMs: undefined });
+  });
 });

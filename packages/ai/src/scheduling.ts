@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { instantsAt, regionClock, squeezed, type SchedulingReading } from "@terno/core";
+import { instantsAt, regionClock, squeezed, writerZone, zoneClock, zonesIn, type SchedulingReading } from "@terno/core";
 import { cappedTransport } from "./capped";
 import type { StructuredTask } from "./ladder";
 import { wellFormed, type ModelTransport } from "./types";
@@ -117,27 +117,39 @@ const zoneNamed = (zone: string): string => zone.replace(/^(?:UTC|GMT) ?([+-]) ?
 const WORD_HOURS = ["twelve", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven"];
 const HORAS = ["doce", "una", "dos", "tres", "cuatro", "cinco", "seis", "siete", "ocho", "nueve", "diez", "once"];
 const DAYS = ["sun|dom", "mon|lun", "tue|mar", "wed|mie", "thu|jue", "fri|vie", "sat|sab"];
-/** Whether words say this clock: "2:30pm", "14:30" and "half past two" say 14:30; "Oct 14" and "2pm" don't. */
+/** an "am" or "pm" right after a clock that says the other half of the day */
+const otherHalf = (after: string, h: number) => {
+  const m = /^\s?([ap])\.?\s?m(?![a-z])/.exec(after);
+  return m !== null && (m[1] === "a") !== h < 12;
+};
+/** Whether words say this clock: "2:30pm", "14:30" and "half past two" say 14:30; "Oct 14", "2pm" and "2:30am" don't. */
 function saysClock(words: string, time: string): boolean {
   const [h, m] = time.split(":").map(Number) as [number, number];
-  if (h % 12 === 0 && m === 0 && /\b(?:noon|midday|midnight|mediodia|medianoche)\b/.test(words)) return true;
+  // noon isn't midnight (Astra's review)
+  if (m === 0 && ((h === 12 && /\b(?:noon|midday|mediodia)\b/.test(words)) || (h === 0 && /\b(?:midnight|medianoche)\b/.test(words)))) return true;
+  /** a match whose am or pm, when it has one, is this hour's */
+  const said = (re: string) => [...words.matchAll(new RegExp(re, "g"))].some((x) => !otherHalf(words.slice(x.index + x[0].length), h));
   const mm = String(m).padStart(2, "0");
   const hour = [h, h % 12 || 12].map((x) => `0?${x}`).join("|");
-  const digits = m ? String.raw`(?<![\d:.])(?:${hour})\s?[:.h]?\s?${mm}(?!\d)` : String.raw`(?<![\d:.])(?:${hour})(?:[:.h]?00)?(?![\d:]|\.\d)`;
-  if (new RegExp(digits).test(words)) return true;
-  const spoken = (x: number) => String.raw`(?:${WORD_HOURS[x % 12]}|${HORAS[x % 12]}|${x % 12 || 12})\b`;
-  if (m === 30) return new RegExp(String.raw`\bhalf (?:past )?${spoken(h)}|\b${spoken(h)} (?:y media|thirty)`).test(words);
-  if (m === 15) return new RegExp(String.raw`\bquarter past ${spoken(h)}|\b${spoken(h)} y cuarto`).test(words);
-  if (m === 45) return new RegExp(String.raw`\bquarter to ${spoken(h + 1)}|\b${spoken(h + 1)} menos cuarto`).test(words);
-  return m === 0 && new RegExp(String.raw`\b${spoken(h)}`).test(words);
+  if (said(m ? String.raw`(?<![\d:.])(?:${hour})\s?[:.h]?\s?${mm}(?!\d)` : String.raw`(?<![\d:.])(?:${hour})(?:[:.h]?00)?(?![\d:]|[.h]\d)`)) return true;
+  // a whole number alone, never the hour of "6:30"
+  const spoken = (x: number) => String.raw`(?:(?:${WORD_HOURS[x % 12]}|${HORAS[x % 12]})\b|(?<![\d:.])${x % 12 || 12}(?![\d:]|[.h]\d))`;
+  if (m === 30) return said(String.raw`\bhalf (?:past )?${spoken(h)}|\b${spoken(h)} (?:y media|thirty)`);
+  if (m === 15) return said(String.raw`\bquarter past ${spoken(h)}|\b${spoken(h)} y cuarto`);
+  if (m === 45) return said(String.raw`\bquarter to ${spoken(h + 1)}|\b${spoken(h + 1)} menos cuarto`);
+  return m === 0 && said(String.raw`(?<![\w:.])${spoken(h)}`);
 }
 /** Whether the only weekdays words name leave this date's out: read off the calendar a day wrong. */
 function otherDay(words: string, day: string): boolean {
   const named = DAYS.flatMap((d, i) => (new RegExp(String.raw`\b(?:${d})(?:[a-z]*day|s|es|rs|nes|tes|rcoles|ves|rnes|ado|ingo)?\b`).test(words) ? [i] : []));
   return named.length > 0 && !named.includes(new Date(`${day}T00:00:00Z`).getUTCDay()) && !new RegExp(String.raw`(?<!\d)0?${Number(day.slice(8))}(?:st|nd|rd|th)?(?!\d|:)`).test(words);
 }
-/** words that say how long, from which an end is worked out */
-const LENGTH = /\b(?:min(?:ute)?s?|minutos?|h(?:ou)?rs?|horas?|h|half an hour|media hora|quick)\b|\d\s?(?:h|m|min|hrs?)\b/;
+/** The lengths words say, in minutes: "45 min", "2 hours", "an hour and a half", "media hora". */
+function lengthsIn(words: string): number[] {
+  const out = [...words.matchAll(/(?<![\d:.])(\d+(?:[.,]\d+)?)\s?(h|hrs?|hours?|horas?|m|mins?|minutes?|minutos?)\b/g)].map((x) => Number(x[1]!.replace(",", ".")) * (x[2]!.startsWith("h") ? 60 : 1));
+  for (const [re, minutes] of [[/\b(?:half an hour|media hora)\b/, 30], [/\b(?:an|one|una) (?:hour|hora)\b/, 60], [/\b(?:an |one )?hour and a half\b|\bhora y media\b/, 90], [/\btwo hours\b|\bdos horas\b/, 120]] as const) if (re.test(words)) out.push(minutes);
+  return out;
+}
 
 /** The instants a zone's clock shows this wall time, two in an autumn overlap; null: no such day, hour or zone. */
 function instantsOf(day: string, time: string, zone: string): number[] | null {
@@ -155,6 +167,13 @@ export function schedulingTask(input: SchedulingInput): StructuredTask<Schedulin
   const messages = recent(input);
   const said = messages.map((m) => squeezed(m.text));
   const everything = `${squeezed(input.subject)}\n${said.join("\n")}`;
+  const lengths = lengthsIn(everything);
+  // the clocks the mail names: as written (a zone's name has capitals), and where the writer says they are
+  const raw = [input.subject, ...messages.map((m) => m.text)];
+  const named = [...raw.flatMap((text) => zonesIn(text)), ...raw.flatMap((text) => text.split("\n").map(writerZone))].filter((z): z is string => z !== null && z !== "unknown" && z !== "reader");
+  const offset = (zone: string, ms: number) => zoneClock(zone)(ms) - Math.floor(ms / 1000) * 1000;
+  /** the user's own clock where the words read name no other; another only where the mail names one that shows the same time */
+  const zoneSaid = (zone: string, ms: number, quote: string) => (zone === input.zone ? zonesIn(quote).every((z) => z === null || z === "unknown" || z === "reader" || offset(z, ms) === offset(zone, ms)) : named.some((z) => offset(z, ms) === offset(zone, ms)));
   return {
     system: SYSTEM,
     prompt: schedulingPrompt(input),
@@ -181,14 +200,17 @@ export function schedulingTask(input: SchedulingInput): StructuredTask<Schedulin
         // a clock the mail doesn't hold is a guess, however sure it sounds, and so is an hour the clocks show twice
         if (t.zone === "unknown" || starts.length > 1 || !saysClock(everything, t.start) || otherDay(quote, t.date)) sure = false;
         const startMs = starts[0]!;
+        // a clock the mail doesn't name is the model's (Astra's review): sure only on the one the mail's words give
+        if (!zoneSaid(zone, startMs, w.quote)) sure = false;
         const endZone = t.endZone && t.endZone !== "unknown" ? zoneNamed(t.endZone) : zone;
         const ends = t.end === null ? null : instantsOf(t.date, t.end, endZone);
         if (t.end !== null && !ends) return { ok: false, error: `end must be HH:MM or null, not ${JSON.stringify(t.end)}` };
         // past midnight, the next day's
-        let endMs = ends && (ends[0]! > startMs ? ends[0]! : (instantsOf(dayAfter(t.date), t.end!, endZone)?.[0] ?? null));
-        // an end nothing in the mail gives isn't the mail's: the app's own length stands in
-        if (endMs !== null && (endMs - startMs >= DAY_MS || !(saysClock(everything, t.end!) || LENGTH.test(everything)))) endMs = null;
-        if (t.endZone === "unknown") sure = false;
+        const endings = ends && (ends[0]! > startMs ? ends : instantsOf(dayAfter(t.date), t.end!, endZone));
+        let endMs = endings?.[0] ?? null;
+        // an end nothing in the mail gives isn't the mail's: its clock, or a length it says (Astra's review); else the app's own length
+        if (endMs !== null && (endMs - startMs >= DAY_MS || !(saysClock(everything, t.end!) || lengths.includes((endMs - startMs) / 60_000)))) endMs = null;
+        if (t.endZone === "unknown" || (endMs !== null && endings!.length > 1)) sure = false;
         if (times.some((x) => x.startMs === startMs)) continue;
         times.push({ startMs, endMs, window: t.anytime && endMs !== null, zone: zone === input.zone ? null : zone });
       }

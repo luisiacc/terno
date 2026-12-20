@@ -229,6 +229,15 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "saved", unsure: true, event: { id: event.id } });
   });
 
+  it("a conversation a list's mail is in tells it nothing, not even its subject (Astra's review)", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    const { threadId } = await t.deliver("This week's picks from the Quarry Club", { listId: "<club.example.org>", subject: "Quarry Club picks" });
+    await t.deliver(SHOOT, { listId: undefined });
+    expect((await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true })).unclear).toBe(false);
+    expect(seen).toHaveLength(0);
+  });
+
   it("tells it of the events made from the conversation", async () => {
     const t = await setup({ ai: true });
     const seen = spyOnReading(t.backend);

@@ -264,7 +264,7 @@ interface Entry {
 const KEEP = 12;
 
 /** what a press on a line rests on: everything it would write, and what it would change */
-const meaning = (v: SchedulingView | null) =>
+export const schedulingMeaning = (v: SchedulingView | null) =>
   v && JSON.stringify([v.kind, v.accountId, v.messageId, v.sourceMessageId, v.options, v.doubt, v.title, v.place, v.meetingUrl, v.event && { ...v.event, updatedMs: 0 }]);
 
 /** Where an event of an account's mail goes: its main calendar, or its only one. Null: the user picks. */
@@ -355,8 +355,8 @@ export function scheduling(host: SchedulingHost): Scheduling {
     publish();
     try {
       // what was pressed is what's shown, still so, and its own time: never a model's new reading of it (a kept one is taken)
-      if (meaning(view) !== meaning(seen) || (option && !seen.options.some((o) => o.startMs === option.startMs))) throw new Error(t("calendar.menu.changed"));
-      if (meaning((await said(threadId)).view) !== meaning(view)) throw new Error(t("calendar.menu.changed"));
+      if (schedulingMeaning(view) !== schedulingMeaning(seen) || (option && !seen.options.some((o) => o.startMs === option.startMs))) throw new Error(t("calendar.menu.changed"));
+      if (schedulingMeaning((await said(threadId)).view) !== schedulingMeaning(view)) throw new Error(t("calendar.menu.changed"));
       await run(view);
     } catch (error) {
       host.error(error instanceof Error ? error.message : String(error));
@@ -413,7 +413,8 @@ export function scheduling(host: SchedulingHost): Scheduling {
         const event = await plain(view);
         const span = checked?.span ?? spanIn(view, option);
         const zone = checked?.zone ?? host.zone();
-        const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false };
+        // set from this message now: read again, its move is done, at the time read or the one the user put right (Astra's review)
+        const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.messageId };
         delete draft.guests;
         const { undo } = await host.rpc.call("calendar.save", { id: event.id, draft });
         host.said(t("scheduling.updated", { title: event.title || t("invitation.untitled"), when: optionWhen({ ...option, startMs: span.startMs, endMs: null }) }), undoOf(undo));

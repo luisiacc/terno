@@ -43,6 +43,16 @@ export interface SlotRequest {
 export const DEFAULT_SLOTS: SlotRequest = { startHour: 9, endHour: 18, offset: 0, days: 7, minutes: 30, buffer: 0, weekends: false, exclude: [] };
 
 /**
+ * What a search leaves for the next one in its window and Space: its filters, the hours where they're the user's own
+ * (`hours`: the mail's), never the Calendar view's dates (`dates`), and never all-day events as free: that was said of
+ * the dates in front of the user, and a later search ignoring a day away would say it's free (plan 514, Astra's review).
+ */
+export function rememberedSearch(next: SlotRequest, mail: SlotRequest, o: { hours: boolean; dates: boolean }): SlotRequest {
+  const keep: SlotRequest = { ...next, allDayFree: undefined, ...(o.hours && { startHour: mail.startHour, endHour: mail.endHour, weekends: mail.weekends }) };
+  return o.dates ? { ...keep, baseMs: undefined, offset: mail.offset, days: mail.days } : keep;
+}
+
+/**
  * The user's free stretches from `now` to the end of the seventh day (today the first), in their zone, between the events of
  * the calendars in `scope` (a space's accounts; undefined: every one).
  */

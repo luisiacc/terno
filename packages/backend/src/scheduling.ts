@@ -100,15 +100,17 @@ export class Scheduling {
     const tell = spoken.map((m) => ({ ...m, text: told.get(m.id)! }));
     let { said, doubt }: Settled = { said: rules.said, doubt: null };
     let reading: SchedulingReading | null = null;
-    let left = clientId !== null && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
+    // a list's mail is no one's to tell the AI of, and the subject of a reply to one is still the list's (Astra's review)
+    let left = clientId !== null && !messages.some((m) => m.list) && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
     if (left) {
       const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, m.text.length])]);
       if (p.ai)
         await this.host.ai.read(
           {
             accountId: sources.accountId,
+            accounts,
             key,
-            input: { subject: baseSubject(sources.subject), zone: p.zone, events, messages: recent.flatMap((m, i) => (m.list ? [] : [{ ...tell[i]!, from: m.fromName || m.fromEmail }])) },
+            input: { subject: baseSubject(sources.subject), zone: p.zone, events, messages: recent.map((m, i) => ({ ...tell[i]!, from: m.fromName || m.fromEmail })) },
           },
           clientId!,
         );

@@ -49,6 +49,34 @@ describe("what the model says an email arranges", () => {
     expect(value("call time 6:30am sat, wrap by 5", wire({ time: { end: "17:00" } }))!.sure).toBe(true);
   });
 
+  it("a clock's am or pm, its minutes, noon and midnight are the mail's own (Astra's review)", () => {
+    expect(value("call time 6:30am sat", wire({ time: { start: "18:30" } }))!.sure).toBe(false);
+    expect(value("call time 6:30am sat", wire({ time: { start: "06:00" } }))!.sure).toBe(false);
+    expect(value("call time 6pm sat", wire({ quote: "call time 6pm sat", time: { start: "06:00" } }))!.sure).toBe(false);
+    expect(value("call time 6h30 sat", wire({ quote: "call time 6h30 sat", time: { start: "06:00" } }))!.sure).toBe(false);
+    expect(value("lunch at noon sat", wire({ quote: "lunch at noon sat", time: { start: "00:00" } }))!.sure).toBe(false);
+    expect(value("lunch at noon sat", wire({ quote: "lunch at noon sat", time: { start: "12:00" } }))!.sure).toBe(true);
+    expect(value("call at six sat", wire({ quote: "call at six sat", time: { start: "18:00" } }))!.sure).toBe(true);
+  });
+
+  it("a clock the mail doesn't name is the model's guess; one it names, or a city the writer is in, isn't (Astra's review)", () => {
+    expect(value("call time 6:30am sat", wire({ time: { zone: "Europe/London" } }))!.sure).toBe(false);
+    expect(value("call time 6:30am sat CET", wire({ quote: "call time 6:30am sat CET", time: { zone: "Europe/London" } }))!.sure).toBe(false);
+    expect(value("call time 6:30am sat CET", wire({ quote: "call time 6:30am sat CET", time: { zone: "Europe/Paris" } }))!.sure).toBe(true);
+    expect(value("call time 6:30am sat\n\nI'm in London this week", wire({ time: { zone: "Europe/London" } }))!.sure).toBe(true);
+    // on the user's clock where the words read name another
+    expect(value("call time 6:30am sat London time", wire({ quote: "call time 6:30am sat London time" }))!.sure).toBe(false);
+  });
+
+  it("an end is the mail's clock or a length it says, never one the model made up (Astra's review)", () => {
+    expect(value("call time 6:30am sat for 30 minutes", wire({ time: { end: "17:00" } }))!.times[0]!.endMs).toBeNull();
+    expect(value("call time 6:30am sat for 30 minutes", wire({ time: { end: "07:00" } }))!.times[0]!.endMs).toBe(at(24, 7));
+    expect(value("quick call time 6:30am sat", wire({ time: { end: "07:00" } }))!.times[0]!.endMs).toBeNull();
+    expect(value("call time 6:30am sat, an hour and a half", wire({ time: { end: "08:00" } }))!.times[0]!.endMs).toBe(at(24, 8));
+    // an end the clocks show twice (London's autumn change) can't be sure
+    expect(value("night call 11pm sat until 1:30am", wire({ quote: "night call 11pm sat", time: { start: "23:00", end: "01:30", zone: "Europe/London" } }), { messages: [{ id: 40, from: "Marta", mine: false, sentAt: NINE, text: "night call 11pm sat until 1:30am London time" }] })!.sure).toBe(false);
+  });
+
   it("a title or a place it made up is left out; one in the mail is kept", () => {
     expect(value("call time 6:30am sat at the quarry gate", wire({ title: "Book flights now", place: "quarry gate" }))).toMatchObject({ title: null, place: "quarry gate" });
   });

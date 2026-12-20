@@ -51,4 +51,12 @@ describe("a model's reading, in the place of the rules'", () => {
     expect(settle(null, reading({ about: "cancelled", times: [], sure: false }), o).said).toEqual({ kind: "unsure", messageId: 2 });
     expect(settle(null, reading({ about: "cancelled", times: [] }), o).said).toMatchObject({ kind: "cancelled", at: { startMs: at(29, 15) } });
   });
+
+  it("a cancellation in the words the rules read a new time in calls nothing off (Astra's review)", () => {
+    // "cancel Thursday's call, move it to Friday at 10"
+    const friday = { kind: "moved" as const, messageId: 2, options: [{ startMs: at(30, 10), endMs: null, window: false, zone: null }], from: null, answered: false };
+    expect(settle(friday, reading({ about: "cancelled", times: [] }), o).said).toEqual({ kind: "unsure", messageId: 2 });
+    // a time the rules read in an earlier message doesn't stand in its way
+    expect(settle({ ...friday, messageId: 1 }, reading({ about: "cancelled", times: [] }), o).said).toMatchObject({ kind: "cancelled" });
+  });
 });

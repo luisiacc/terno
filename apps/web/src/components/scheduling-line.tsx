@@ -41,7 +41,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
     focusLanding.want(threadId);
     void run();
   };
-  const change = (action: "add" | "update", option: TimeOption) => (checked?: CheckedTime) => (action === "add" ? addTime : updateTime)(threadId, view, option, checked);
+  const change = (action: "add" | "update", option: TimeOption, seen = view) => (checked?: CheckedTime) => (action === "add" ? addTime : updateTime)(threadId, seen, option, checked);
   const run = (action: SchedulingAction) => {
     if (action === "add" || action === "update") return change(action, first)();
     if (action === "suggest") return suggestTimes(view, first);
@@ -51,7 +51,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   };
   /** Add or Update, as a button, or opening the time to check first; `quiet`: the pencil beside it */
   const checked = (action: "add" | "update", option: TimeOption, button: React.ReactElement) => (
-    <SchedulingCheck view={view} option={option} label={t(LABEL[action])} trigger={button} onDone={(c) => press(() => change(action, option)(c))()} />
+    <SchedulingCheck view={view} option={option} label={t(LABEL[action])} trigger={button} onDone={(c, seen) => press(() => change(action, option, seen)(c))()} />
   );
   const button = (action: SchedulingAction) => {
     const plain = (

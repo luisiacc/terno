@@ -3,7 +3,7 @@ import { CalendarDisclosure } from "./disclosure";
 import { isValidEmail } from "@terno/core";
 import { Input } from "@terno/ui/components/input";
 import { client } from "~/rpc/connection";
-import { commonTimes, DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
+import { commonTimes, DEFAULT_SLOTS, rememberedSearch, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
 import { addDays, dayStart, weekOf, type ViewRange } from "@terno/client/calendar/view";
 import { freeTimeText, hourText, openingTime } from "@terno/client/calendar/format";
 import { comparisonZone } from "./comparison-zone";
@@ -110,9 +110,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
     const mail = searches.get(scope) ?? DEFAULT_SLOTS;
     searches.delete(scope);
     if (searches.size >= 12) searches.delete(searches.keys().next().value!);
-    // Share the filters, but never carry the Calendar view’s dates into a reply.
-    const keep = savedHours || beyond ? { ...next, startHour: mail.startHour, endHour: mail.endHour, weekends: mail.weekends } : next;
-    searches.set(scope, range ? { ...keep, baseMs: undefined, offset: mail.offset, days: mail.days } : keep);
+    searches.set(scope, rememberedSearch(next, mail, { hours: !!(savedHours || beyond), dates: !!range }));
     set(next);
     setPage(0);
     select([]);
@@ -193,7 +191,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
     <header className="flex items-center justify-between gap-2">
       <h2 className="font-semibold">{t("calendar.find")}</h2>
       {(override || JSON.stringify(request) !== JSON.stringify(defaults)) &&
-        <Button variant="link-secondary" size="xs" onClick={() => { setOverride(false); update(defaults); }}>{t("common.reset")}</Button>}
+        <Button variant="link-secondary" size="xs" onClick={() => { setOverride(false); update({ ...defaults, allDayFree: undefined }); }}>{t("common.reset")}</Button>}
       <span className="ml-auto text-right text-xs text-muted-foreground">{city(zone)}{comparison && " · " + city(comparison)}</span>
     </header>
     <div className="flex flex-wrap items-center gap-1.5">

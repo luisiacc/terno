@@ -256,11 +256,12 @@ describe("the engine (plan 511)", () => {
   });
 
   it("moves the event keeping its length and everything else, and refuses one that isn't plain any more", async () => {
-    const t = setup({ view: view({ kind: "moved", options: [option(FRI)], event: event() }) });
+    const t = setup({ view: view({ kind: "moved", messageId: 12, sourceMessageId: 12, options: [option(FRI)], event: event() }) });
     t.engine.watch(1);
     await t.settled();
     await t.engine.update(1, t.seen(), option(FRI));
-    expect(t.calls.find((c) => c.method === "calendar.save")!.params).toMatchObject({ id: 5, draft: { notes: "Bring the deck", alerts: [10], start: { local: "2026-10-30T10:00" }, end: { local: "2026-10-30T11:00" } } });
+    // set from the message that moved it: read again, the move is done (Astra's review)
+    expect(t.calls.find((c) => c.method === "calendar.save")!.params).toMatchObject({ id: 5, draft: { notes: "Bring the deck", alerts: [10], start: { local: "2026-10-30T10:00" }, end: { local: "2026-10-30T11:00" }, sourceMessageId: 12 } });
     expect(t.said[0]!.text).toBe("Moved “Design review” to Fri, Oct 30, 10:00 AM");
     const plain = t.answers["calendar.event"]!;
     t.answers["calendar.event"] = () => ({ ...(plain() as object), attendees: [{ email: "bo@example.org" }] });

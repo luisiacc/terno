@@ -77,3 +77,20 @@ Not taken: separating a forward's instruction from what it forwards in the promp
 ## Evaluation after the review
 
 The stricter checks ask the user more often and are wrong less often. Round 3 (218), rules with the AI where unclear: Luna 213 right, 3 asked, 1 missed, 1 wrong; Haiku 214 right, 3 asked, 1 wrong. The earlier sentences (214): Haiku 194, Luna 191. The rules alone, after faults 2, 3 and 7: 161 right, 7 wrong (was 9). Spend for the whole series: $2.48 of the $5 ledger.
+
+## What the code review changed
+
+Astra reviewed `719be58f2..73eca20dc` (12 findings). Each fix has a test that fails without it.
+
+1. **A switch turned off before the request listened.** `SchedulingAi.ask` registers under the permission first, then looks again at every account it tells the model of (the thread's and the events' calendars'), just before sending (`scheduling-ai.test.ts`).
+2. **Lists in a conversation.** A conversation with any list message isn't read by the AI at all: a reply to a newsletter still carries its subject (`scheduling.test.ts`).
+3. **"Cancel Thursday's, move it to Friday at 10".** A cancellation the model reads in the same message the rules read a time in is unsure, so Remove isn't offered (`unclear.test.ts`).
+4. **The check panel holds what it opened on.** It keeps the view and the option it opened with, gives them back with Done, and closes when the line's meaning changes under it (`scheduling-check.test.tsx`).
+5. **Clocks.** An `am` or `pm` after the clock has to be the hour's half, the hour of "6:30" isn't "6", "6h30" isn't 6:00, and noon isn't midnight (`ai/scheduling.test.ts`).
+6. **Zones.** A zone the model gives is sure only when the mail names one with the same offset at that instant (a zone word, or the city the writer says they're in). The user's own clock is sure only when the quoted words name no other.
+7. **Ends.** An end is kept when the mail says its clock or a length that matches it ("30 minutes", "an hour and a half"); "quick" no longer allows any end. An end the clocks show twice isn't sure.
+8. **A corrected move offered again.** Update now sets the event's source message to the message that moved it, so a reread finds it already made from there, at the time read or the one the user put right (`view.test.ts`, the client's update test).
+9. **Daylight-saving changes in the check panel.** A start or end the clocks skip or show twice is marked, says "The clocks change at that time that day. Pick another time." and can't be saved (e2e: New York, November 1, 1:30 AM).
+10. **"Count all-day events as free" applies only to the current search.** It isn't remembered for the next search (`rememberedSearch`), and Reset clears it.
+11. **Two at once.** A displaced read leaves the running set at once, and its own cleanup removes only itself (`scheduling-ai.test.ts`).
+12. **Day words are whole words.** `DAYISH` no longer takes "money", "friend", "market" or "maybe", and "may" counts only beside a date (`conversation.test.ts`).
