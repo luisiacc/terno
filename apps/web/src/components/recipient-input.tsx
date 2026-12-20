@@ -61,6 +61,7 @@ export function RecipientInput({
   others,
   className,
   placeholder,
+  inputLabel,
   describedBy,
   onInvalid,
   label,
@@ -82,6 +83,7 @@ export function RecipientInput({
   /** what's made a chip and can't be an address (never what's still being typed), for saying so in words */
   onInvalid?: (entry: string | null) => void;
   placeholder?: string;
+  inputLabel?: string;
   /** the field's name ("To"), for the chips' list */
   label: string;
 }) {
@@ -627,6 +629,7 @@ export function RecipientInput({
         data-testid={testId}
         // room to type only once there's typing: an empty input beside a chip doesn't take the row to a second line
         className={cn(className, "h-7 pl-1.5", field.text ? "min-w-24 basis-24" : "min-w-6 basis-6")}
+        aria-label={inputLabel}
         aria-describedby={describedBy}
         aria-invalid={describedBy ? true : undefined}
         value={field.text}

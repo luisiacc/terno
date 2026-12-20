@@ -4,6 +4,7 @@
  * never has pages. Plan 473: Back and Forward also go through places, in
  * both layouts (lib/nav-history).
  */
+import { useDateReturn } from "~/calendar/date-return";
 import { dwellOn, resumeDwell } from "~/lib/open-dwell";
 import { returnFromMailReaderView } from "~/components/mail-reader-back";
 import { focusSearch } from "~/components/thread-list";
@@ -159,7 +160,10 @@ const searching = (s: Pick<AppState, "query" | "actionPreview"> = getApp()) => s
 /** ⌘[ / the menu's Back / the mouse's back button / a swipe. */
 export function goBack(): void {
   // plan 475: Back from Calendar is Mail, where it was (Mail's own history is untouched)
-  if (shownSurface(getApp()) === "calendar") return setSurface("mail");
+  if (shownSurface(getApp()) === "calendar") {
+    const { go } = useDateReturn.getState();
+    return go ? go() : setSurface("mail");
+  }
   if (returnFromMailReaderView()) return;
   if (listLayout() && currentPage() !== "list") {
     // plan 251: List's Back from a newsletter the digest opened is the digest's page (the button above it went); only from

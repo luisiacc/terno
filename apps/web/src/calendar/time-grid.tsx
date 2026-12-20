@@ -16,7 +16,7 @@ import { HOUR_PX, placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
+import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 // A whole line and the gap to its neighbour must fit within the collision bounds.
 const minMinutes = (16 / HOUR_PX) * 60;
@@ -64,7 +64,7 @@ function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | n
     if (!draft || !calendars.some((c) => c.id === draft.calendarId)) return null;
     const startMs = deviceWallMs(draft.start), endMs = deviceWallMs(draft.end);
     if (startMs === null || endMs === null || Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
-    return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: true, recurring: false };
+    return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: draft.busy !== false, protection: draft.protection ?? undefined, recurring: false };
   }, [draft, calendars]);
 }
 
@@ -85,6 +85,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
   const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d, minMinutes))), [instances, days]);
+  const protectedEvents = useMemo(() => instances.filter((i) => i.protection && !i.allDay && i.busy && i.myAnswer !== "declined" && i.status !== "cancelled"), [instances]);
   const today = dayStart(now);
 
   // first shown: the hour before now on a stretch with today, else 8 in the morning
@@ -260,6 +261,10 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
               }}>
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
                 {/* the now line, under the events (never through their words), a dot where the day begins */}
+                {protectedEvents.map((i) => ghostOf && sameOccurrence(i, ghostOf) ? null :
+                  <ReservedTime key={eventKey(i)} event={i} day={d} color={color(i)} />)}
+                {ghostOf?.protection && <ReservedTime event={ghostOf} day={d} color={color(ghostOf)} />}
+                {fresh?.protection && <ReservedTime event={fresh} day={d} color={color(fresh)} />}
                 {d === today && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
                     <span className="absolute -top-1.25 -left-1 size-2 rounded-full bg-destructive" />
@@ -297,6 +302,24 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     const startMs = snapped(day, minutesOf(i.startMs) + d.minutes);
     return { startMs, endMs: startMs + (i.endMs - i.startMs) };
   }
+}
+
+function ReservedTime({ event, day, color }: { event: CalendarInstance; day: number; color: ReturnType<typeof calendarColor> }) {
+  const next = addDays(day, 1);
+  const scale = 24 * HOUR_PX / (next - day);
+  return (["before", "after"] as const).map((side) => {
+    const minutes = event.protection?.[side];
+    if (!minutes) return null;
+    const start = Math.max(day, side === "before" ? event.startMs - minutes * MIN : event.endMs);
+    const end = Math.min(next, side === "before" ? event.startMs : event.endMs + minutes * MIN);
+    if (end <= start) return null;
+    const height = (end - start) * scale;
+    return <div key={side} data-testid={`calendar-reserved-${side}`}
+      className="pointer-events-none absolute inset-x-0.5 flex items-center overflow-hidden rounded-sm border border-dashed border-(color:--calendar-color)/60 bg-(--calendar-color)/10 px-1.5 text-2xs text-(color:--calendar-ink)"
+      style={{ ...calendarPaint(color), top: (start - day) * scale, height }}>
+      <span className={height < 14 ? "sr-only" : "truncate"}>{t(side === "before" ? "calendar.travelSummary" : "calendar.afterSummary", { minutes })}</span>
+    </div>;
+  });
 }
 
 const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });

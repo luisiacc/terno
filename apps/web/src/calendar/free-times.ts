@@ -22,10 +22,12 @@ export type FreeTimesShown = (FreeTimes & { refreshing?: boolean }) | { kind: "f
  * (Astra's review #4). Null until the read is back.
  */
 export function useFreeTimes(active: boolean, request?: SlotRequest): FreeTimesShown | null {
+  const [loaded, loadedRequest] = useState(request);
   const [found, setFound] = useState<FreeTimesShown | null>(null);
   const space = useApp((s) => active ? spaceKey(s) : null);
   useEffect(() => {
     if (!active) return setFound(null);
+    loadedRequest(request);
     let asked = 0;
     const read = () => {
       const ask = ++asked;
@@ -44,7 +46,7 @@ export function useFreeTimes(active: boolean, request?: SlotRequest): FreeTimesS
       off();
     };
   }, [active, space, request]);
-  return found;
+  return loaded === request ? found : null;
 }
 
 /** The text a pick puts in the draft: one stretch a line. */

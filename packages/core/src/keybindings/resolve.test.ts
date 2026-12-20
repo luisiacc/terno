@@ -385,6 +385,7 @@ describe("surfaces (plan 475)", () => {
 
   it("mail's keys never fire in Calendar, and Calendar's never in Mail", () => {
     const ask = key("k", { meta: true, shift: true });
+    expect(resolveKey(key("/"), ctx("calendar"), null).command).toBe("calendar.ask");
     expect(resolveKey(ask, ctx("calendar"), null).command).toBe("calendar.ask");
     expect(resolveKey(ask, ctx("mail"), null).command).toBe("ask.open");
     expect(resolveKey(key("e"), ctx("calendar"), null).command).toBeNull();

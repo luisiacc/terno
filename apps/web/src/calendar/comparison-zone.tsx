@@ -7,14 +7,15 @@ import { useMemo, useState } from "react";
 import { ZonePicker } from "./zones";
 
 const storageKey = "terno.calendar.compareZone";
-export function useComparison(days: readonly number[]) {
-  const [zone, set] = useState(() => {
+export function comparisonZone() {
     try {
       const value = localStorage.getItem(storageKey);
       if (value) new Intl.DateTimeFormat(undefined, { timeZone: value });
       return value;
     } catch { return null; }
-  });
+}
+export function useComparison(days: readonly number[]) {
+  const [zone, set] = useState(comparisonZone);
   const pick = (value: string | null) => {
     set(value);
     try {
@@ -44,7 +45,12 @@ export function ComparisonZone({ zone, pick }: Pick<ReturnType<typeof useCompari
     <PopoverTrigger render={zone ? <Button size="xs" className="max-w-full" variant="ghost" aria-label={label + " · " + zone.split("/").at(-1)!.replaceAll("_", " ")} title={zone} /> : <IconButton label={label} />}>
       {zone ? <span className="truncate">{zone.split("/").at(-1)!.replaceAll("_", " ")}</span> : <Clock />}
     </PopoverTrigger>
-    <PopoverContent className="flex w-72 flex-col gap-2 p-3 text-sm" align="start" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
+    <PopoverContent className="flex w-72 flex-col gap-2 p-3 text-sm" align="start" onKeyDownCapture={(e) => {
+      if (e.key !== "Escape" || e.nativeEvent.isComposing || (e.target as Element).getAttribute("aria-expanded") === "true") return;
+      e.preventDefault();
+      e.stopPropagation();
+      setOpen(false);
+    }} onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
       <span className="font-medium">{label}</span>
       {open && <ZonePicker label={label} zones={["UTC", ...Intl.supportedValuesOf("timeZone")]} value={zone ?? "UTC"} disabled={false}
         pick={(z) => { pick(z); setOpen(false); }} />}

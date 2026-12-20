@@ -17,7 +17,7 @@ function minutes(raw: string, inherit?: string) {
 
 // Require both a named day and a clock. Never consume ordinary numbers in the title.
 export function quickEntry(text: string, now: number, zone: string): Pick<CalendarEventDraft, "title" | "start" | "end" | "allDay" | "location"> | null {
-  const match = /^(.+?)\s+(\p{L}+)\s+(?:(?:at|a las)\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)(?:\s*[-–]\s*(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)|\s+(\d{1,3})\s*(min(?:utes|utos)?|m|h(?:ours?|oras?)?))?(?:\s+(?:at|en)\s+(.+))?$/iu.exec(text.trim());
+  const match = /^(.+?)\s+(\p{L}+)\s+(?:(?:at|a las)\s+)?(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)(?:(?:\s*[-–]\s*|\s+(?:to|a)\s+)(\d{1,2}(?::\d\d)?(?:\s?[ap]m)?)|\s+(\d{1,3})\s*(min(?:utes|utos)?|m|h(?:ours?|oras?)?))?(?:\s+(?:at|en)\s+(.+))?$/iu.exec(text.trim());
   if (!match) return null;
   const [, title, day, from, to, duration, unit, location] = match;
   // A bare number after a weekday can be a date ("Launch Mar 15") or part of the title.

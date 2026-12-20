@@ -6,6 +6,8 @@ it("suggests a slot and an optional place in English and Spanish, without guessi
   expect(parse("Strategy call with Elena tomorrow 2pm-3pm at Blue Bottle")).toMatchObject({
     title: "Strategy call with Elena", location: "Blue Bottle", start: { local: "2027-01-05T14:00" }, end: { local: "2027-01-05T15:00" },
   });
+  expect(parse("Lunch tomorrow 1pm to 2pm at Cafe Central")).toEqual(parse("Lunch tomorrow 1pm-2pm at Cafe Central"));
+  expect(parse("Almuerzo mañana 13:00 a 14:00 en Centro")?.end).toMatchObject({ local: "2027-01-05T14:00" });
   expect(parse("Travel tue 4:45am 45 min")?.end).toMatchObject({ local: "2027-01-05T05:30" });
   expect(parse("Viaje mañana a las 23:30 1 hora en Madrid")?.end).toMatchObject({ local: "2027-01-06T00:30" });
   expect(parse("Lunch today 12-1pm")?.start).toMatchObject({ local: "2027-01-04T12:00" });

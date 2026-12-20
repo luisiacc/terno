@@ -1,0 +1,66 @@
+import { importFeedback } from "@terno/client/calendar/format";
+import { t } from "@terno/i18n";
+import { Button } from "@terno/ui/components/button";
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
+import { Textarea } from "@terno/ui/components/textarea";
+import { useEffect, useState } from "react";
+import { snack } from "~/lib/snack";
+import { spaceKey } from "~/lib/spaces";
+import { client } from "~/rpc/connection";
+import { useApp } from "~/state/app";
+import type { DisplayCalendar } from "./calendar-groups";
+
+export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
+  const space = useApp(spaceKey);
+  const [pending, setPending] = useState<{ file: File; id: number; space: string }>();
+  const [busy, setBusy] = useState(false);
+  const target = calendars.find((c) => c.id === pending?.id && c.writable && (c.source === "local" || c.simulated));
+  const [text, setText] = useState("");
+  const pick = (file: File | undefined, id: number) => {
+    if (!file || busy) return;
+    if (file.size > 5 * 1024 * 1024) return void snack.error(t("settings.calendar.importTooBig"));
+    setText("");
+    setPending({ file, id, space });
+  };
+  useEffect(() => {
+    if (!pending) return;
+    if (!target || pending.space !== space) return setPending(undefined);
+    let active = true;
+    void pending.file.text().then((ics) => {
+      if (!active) return;
+      if (ics.trim()) setText(ics);
+      else { snack.error(t("calendar.import.unreadable")); setPending(undefined); }
+    }, () => {
+      if (active) { snack.error(t("calendar.import.unreadable")); setPending(undefined); }
+    });
+    return () => { active = false; };
+  }, [pending, space, target?.id]);
+  const submit = async () => {
+    if (busy || !text || !target || pending?.space !== space) return;
+    setBusy(true);
+    try {
+      const result = await client.call("calendar.import", { calendarId: target.id, ics: text });
+      snack(importFeedback(result, target.label));
+    } catch (e) {
+      snack.error(e instanceof Error ? e.message : String(e));
+    } finally {
+      setPending(undefined);
+      setBusy(false);
+      setText("");
+    }
+  };
+  const review = pending?.space === space && pending && target && <Dialog open onOpenChange={(open) => {
+    if (!open && !busy) { setPending(undefined); setText(""); }
+  }}>
+    <DialogContent data-testid="calendar-import-review">
+      <DialogHeader><DialogTitle>{t("settings.calendar.import")}</DialogTitle></DialogHeader>
+      <p className="text-sm wrap-anywhere">{t("calendar.reviewImport", { file: pending.file.name, calendar: target.label })}</p>
+      <Textarea readOnly className="h-44 resize-none text-xs" aria-label={pending.file.name} value={text} />
+      <DialogFooter>
+        <Button variant="ghost" disabled={busy} onClick={() => { setPending(undefined); setText(""); }}>{t("common.cancel")}</Button>
+        <Button disabled={!text} loading={busy} onClick={() => void submit()}>{t("settings.calendar.import")}</Button>
+      </DialogFooter>
+    </DialogContent>
+  </Dialog>;
+  return { busy, pick, review };
+}

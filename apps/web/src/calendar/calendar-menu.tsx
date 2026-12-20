@@ -6,8 +6,8 @@ import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
   ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
-import { importFeedback } from "@terno/client/calendar/format";
-import { saveBlob } from "~/lib/attachments";
+import { useCalendarImport } from "./import-review";
+import { reviewExport } from "./export-review";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
 import { FileDown, ExternalLink, Eye, Layers, Plus, Trash2 } from "@terno/ui/icons";
@@ -25,32 +25,6 @@ import { sharingLink } from "./sharing-link";
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
 
 // Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
-async function saveCalendar(id: number, roster: boolean | "public" = false) {
-  try {
-    const { filename, ics } = await client.call("calendar.exportCalendar", { id, roster });
-    if (roster) return saveBlob(new Blob([JSON.stringify({ kind: "roster", ics })], { type: "application/json" }), roster === "public" ? "schedule.terno.json" : "availability.terno.json");
-    saveBlob(new Blob([ics], { type: "text/calendar;charset=utf-8" }), filename);
-  } catch (e) {
-    snack.error(e instanceof Error ? e.message : t("calendar.exportFailed"));
-  }
-}
-
-function importFile(target: DisplayCalendar) {
-  const file = document.createElement("input");
-  file.type = "file";
-  file.accept = ".ics,text/calendar";
-  file.onchange = async () => {
-    const source = file.files?.[0];
-    if (!source) return;
-    if (source.size > 5 * 1024 * 1024) return void snack.error(t("settings.calendar.importTooBig"));
-    try {
-      snack(importFeedback(await client.call("calendar.import", { calendarId: target.id, ics: await source.text() }), target.label));
-    } catch (e) {
-      snack.error(e instanceof Error ? e.message : String(e));
-    }
-  };
-  file.click();
-}
 
 function moveInPalette(e: KeyboardEvent<HTMLElement>) {
   if (e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return;
@@ -70,6 +44,7 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
   parents: readonly DisplayCalendar[]; manage: (request: CalendarAction) => void;
   calendars: readonly DisplayCalendar[]; accounts: readonly Account[]; children: ReactNode;
 }) {
+  const { pick, review } = useCalendarImport(calendars);
   const [selection, setSelection] = useState<CalendarSelection>(null);
   const opener = useRef<HTMLElement | null>(null);
   const target = typeof selection === "number" ? calendars.find((c) => c.id === selection) : undefined;
@@ -95,6 +70,8 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
   }, [open, selection]);
 
   return (
+    <>
+    {review}
     <ContextMenu open={open} onOpenChange={(open, details) => {
       if (!open) return setSelection(null);
       const row = rowOf(details.event?.target ?? null);
@@ -128,14 +105,20 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
         {target && <ContextMenuSub>
           <ContextMenuSubTrigger><FileDown />{t("calendar.exportCalendar")}</ContextMenuSubTrigger>
           <ContextMenuSubContent className="w-72" data-testid="calendar-exports">
-            <ContextMenuItem onClick={() => void saveCalendar(target.id)}>{t("calendar.exportFile")}</ContextMenuItem>
+            <ContextMenuItem onClick={() => reviewExport({ kind: "calendar", id: target.id, label: target.label, roster: false })}>{t("calendar.exportFile")}</ContextMenuItem>
             <ContextMenuSeparator />
-            <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => void saveCalendar(target.id, true)}>{t("calendar.exportRoster")}</ContextMenuItem>
+            <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => reviewExport({ kind: "calendar", id: target.id, label: target.label, roster: true })}>{t("calendar.exportRoster")}</ContextMenuItem>
             {target.writable && (target.source === "local" || target.simulated) &&
-              <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => void saveCalendar(target.id, "public")}>{t("calendar.exportPublic")}</ContextMenuItem>}
+              <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => reviewExport({ kind: "calendar", id: target.id, label: target.label, roster: "public" })}>{t("calendar.exportPublic")}</ContextMenuItem>}
           </ContextMenuSubContent>
         </ContextMenuSub>}
-        {target?.writable && target.source === "local" && <ContextMenuItem onClick={() => importFile(target)}>{t("settings.calendar.importButton")}</ContextMenuItem>}
+        {target?.writable && (target.source === "local" || target.simulated) && <ContextMenuItem onClick={() => {
+          const input = document.createElement("input");
+          input.type = "file";
+          input.accept = ".ics,text/calendar";
+          input.onchange = () => pick(input.files?.[0], target.id);
+          input.click();
+        }}>{t("settings.calendar.importButton")}</ContextMenuItem>}
         {target?.source === "feed" && <ContextMenuItem onClick={() => void client.call("calendar.refreshFeed", { id: target.id }).then(
           () => snack.success(t("calendar.feedRefreshed")), () => snack.error(t("calendar.feedUnavailable")))}>{t("calendar.refreshFeed")}</ContextMenuItem>}
         {target?.deleteKey && <ContextMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: target })}>
@@ -160,5 +143,6 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
         </>}
       </ContextMenuContent>
     </ContextMenu>
+    </>
   );
 }
