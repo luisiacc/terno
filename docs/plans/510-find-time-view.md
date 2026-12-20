@@ -13,3 +13,9 @@ Exercise visible and offscreen times, another week, Month, Day and List, includi
 ## Revisions after the Codex review
 
 Use the displayed range and locale week start to avoid a redundant load. Scope the reveal to the active form and consume it on the grid after the date layout settles, before measuring the preview for the popover. Keep List’s existing toolbar editor for unsaved events, since only saved events have rows. Start List at the chosen day and reset its offset.
+
+## Code review and verification
+
+Review caught two issues. A delayed range read could show the editor against the toolbar before moving it to the slot. The successful draft creation now requests the reveal synchronously, and the editor waits for the destination layout before measuring. A background flash could reduce text contrast, so the accent uses the calendar color on the outline. Both regression assertions failed on the initial implementation and passed after the fixes.
+
+Lint, client and web typechecks, 85 focused unit tests and 12 Playwright cases across six designs passed. Checked the evening draft beside its editor in light and dark. Calendar is outside the standard UI rating screens.

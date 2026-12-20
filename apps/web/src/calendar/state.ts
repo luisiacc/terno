@@ -4,7 +4,7 @@
 
 import { calendarEditing, NOT_EDITING, type Editing, type EditingState } from "@terno/client/calendar/editing";
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
-import { weekStartFor, type CalendarView } from "@terno/client/calendar/view";
+import { dayStart, viewRange, weekStartFor, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
@@ -96,7 +96,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; paired?: boolean }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; paired?: boolean; revealOpening?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -111,7 +111,7 @@ export function editingKey(editing: Editing) {
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
-  useEventForm.setState({ title: !!editing?.fresh, section: null, paired: undefined });
+  useEventForm.setState({ title: !!editing?.fresh, section: null }, true);
   const at = document.activeElement;
   const inside = at?.closest("[data-testid=calendar-inspector]");
   if (editing) {
@@ -220,6 +220,20 @@ export const listPosition = {
   offset: 0,
   current: null as HTMLDivElement | null,
 };
+
+/** Find a time has opened a draft. Keep the current grid and its scroll position when possible. */
+export function showOpening(startMs: number) {
+  const { view, anchor } = useCalendar.getState();
+  if (view === "list") {
+    listPosition.offset = 0;
+    listPosition.current?.scrollTo(0, 0);
+    if (dayStart(startMs) !== anchor) calendar.goTo(startMs);
+    return;
+  }
+  if (view === "month") calendar.goTo(startMs, "day");
+  else if (!viewRange(view, anchor, weekStart()).days.includes(dayStart(startMs))) calendar.goTo(startMs);
+  useEventForm.setState({ revealOpening: true });
+}
 
 export function dismissCalendarQuestion() {
   const { scopeAsk, editing } = useEditing.getState();

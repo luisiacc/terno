@@ -2,8 +2,9 @@
 import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
+import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
-import { dismissCalendarQuestion, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, type Editing } from "./state";
+import { dismissCalendarQuestion, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, type Editing } from "./state";
 
 export type EventOrigin = { button: HTMLElement; key: string; rect: DOMRect };
 
@@ -12,12 +13,23 @@ export function rememberEvent(origin: RefObject<EventOrigin | null>, target: Eve
   if (button) origin.current = { button, key: button.dataset.calendarInstance!, rect: button.getBoundingClientRect() };
 }
 
-function anchorFor(origin: EventOrigin | null, editing: Editing) {
+function revealPreview(block: HTMLElement) {
+  const grid = block.closest("[data-testid=calendar-hours]");
+  if (!grid) return;
+  const bounds = grid.getBoundingClientRect();
+  const rect = block.getBoundingClientRect();
+  if (rect.top < bounds.top || rect.bottom > bounds.bottom) block.scrollIntoView({ block: "center", inline: "nearest" });
+  const duration = motionNow();
+  if (duration) block.animate([{ outline: "3px solid var(--calendar-color)" }, {}], { duration, id: "calendar-opening" });
+}
+
+function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean) {
   const key = editingKey(editing);
   const captured = key && origin?.key === key ? origin : null;
   const target = captured?.button.isConnected && captured.button.dataset.calendarInstance === key ? captured.button : key
     ? document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`)
     : document.querySelector<HTMLElement>("[data-testid=calendar-ghost]");
+  if (reveal && target && !editing.event) revealPreview(target);
   const rect = target?.getBoundingClientRect() ?? captured?.rect;
   const toolbar = document.querySelector<HTMLElement>("[data-testid=calendar-new]");
   const fallback = !rect || (!editing.event && (rect.y > innerHeight || rect.bottom < 0));
@@ -72,15 +84,20 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   const [placement, setPlacement] = useState<ReturnType<typeof anchorFor> | null>(null);
   const instances = useCalendar((s) => s.instances);
   const view = useCalendar((s) => s.view);
+  const opening = useEventForm((s) => s.revealOpening);
+  // The destination's all-day band determines how many hours actually fit.
+  const waiting = useCalendar((s) => !!opening && s.loading);
   useLayoutEffect(() => {
+    if (waiting) return;
     // Saving replaces the preview. Changing view or refreshing can replace the occurrence button.
-    setPlacement(anchorFor(origin.current, editing));
-  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view]);
+    setPlacement(anchorFor(origin.current, editing, !!opening));
+    if (opening) useEventForm.setState({ revealOpening: false });
+  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting]);
   // A move can replace the preview with a different anchor in the same form.
   useLayoutEffect(() => {
     expansion.setLimit(undefined);
   }, [view, editing.session]);
-  if (!placement) return null;
+  if (waiting || !placement) return null;
   const { popup, limit, growth } = expansion;
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
