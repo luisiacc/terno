@@ -329,7 +329,8 @@ export function scheduling(host: SchedulingHost): Scheduling {
   /** `changed`: its messages changed, and what shows may be an older message's until this read says otherwise (plan 515) */
   const read = async (threadId: number, e: Entry, changed = false): Promise<void> => {
     const asked = ++e.asked;
-    if (changed && e.shown) {
+    // a hold an older read had is this one's now: that one's end, whichever comes first, lets go of nothing (Astra's review)
+    if ((changed && e.shown) || e.reading) {
       e.reading = { asked, ai: false };
       publish();
     }
@@ -374,6 +375,18 @@ export function scheduling(host: SchedulingHost): Scheduling {
   const listen = () => {
     if (offs.length || stopped) return;
     offs.push(host.rpc.on("calendar", refresh));
+    // mail that came to a conversation on screen: no press goes on from what it may change, from now, before the reader
+    // has even fetched it (Astra's review)
+    offs.push(
+      host.rpc.on("changed", ({ arrived }) => {
+        for (const id of arrived ?? []) {
+          const e = entries.get(id);
+          if (!e || e.watchers === 0) continue;
+          e.changes++;
+          void read(id, e, true);
+        }
+      }),
+    );
     if (host.onAttach) offs.push(host.onAttach(refresh));
   };
 

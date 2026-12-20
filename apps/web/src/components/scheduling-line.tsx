@@ -69,40 +69,44 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   const fixable = !several && !line.quote && line.actions.find((a): a is "add" | "update" => a === "add" || a === "update");
   if (fixable) buttons.push(<span key="change" className="contents">{checked(fixable, first, <IconButton label={t("scheduling.change")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-change"><Pencil aria-hidden /></IconButton>)}</span>);
   return (
-    <section ref={section} aria-label={t("scheduling.label")} aria-busy={reading !== undefined || undefined} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
-      {line.rows.map((row, i) => (
-        // several times share their columns: a long one wraps its words, never its button
-        <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
-          <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
-            <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
-            <span className="min-w-0 wrap-anywhere">
-              {line.lead && <span className="font-medium">{line.lead} · </span>}
-              {row.when}
-              {row.elsewhere && <span className="text-muted-foreground"> · {row.elsewhere}</span>}
-              {line.note && <span className="text-muted-foreground"> · {line.note}</span>}
-              {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
-            </span>
-          </p>
-          {several && line.each && !row.option.window ? (
-            line.quote ? (
-              checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
+    <>
+      <section ref={section} aria-label={t("scheduling.label")} aria-busy={reading !== undefined || undefined} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
+        {line.rows.map((row, i) => (
+          // several times share their columns: a long one wraps its words, never its button
+          <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
+            <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
+              <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
+              <span className="min-w-0 wrap-anywhere">
+                {line.lead && <span className="font-medium">{line.lead} · </span>}
+                {row.when}
+                {row.elsewhere && <span className="text-muted-foreground"> · {row.elsewhere}</span>}
+                {line.note && <span className="text-muted-foreground"> · {line.note}</span>}
+                {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
+              </span>
+            </p>
+            {several && line.each && !row.option.window ? (
+              line.quote ? (
+                checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
+              ) : (
+                <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={press(() => change(line.each!, row.option)())}>
+                  {t(LABEL[line.each])}
+                </Button>
+              )
             ) : (
-              <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={press(() => change(line.each!, row.option)())}>
-                {t(LABEL[line.each])}
-              </Button>
-            )
-          ) : (
-            !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
-          )}
-        </div>
-      ))}
-      {/* a newer message is being read: it says so where the words to check go, and those may be the older message's (plan 515) */}
-      {reading === "ai" ? (
-        <p data-testid="scheduling-reading" role="status" className="pl-6 text-sm text-muted-foreground">{t("scheduling.readingReply")}</p>
-      ) : (
-        line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>
-      )}
-      {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
-    </section>
+              !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
+            )}
+          </div>
+        ))}
+        {/* a newer message is being read: it says so where the words to check go, and those may be the older message's (plan 515) */}
+        {reading === "ai" ? (
+          <p data-testid="scheduling-reading" aria-hidden className="pl-6 text-sm text-muted-foreground">{t("scheduling.readingReply")}</p>
+        ) : (
+          line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>
+        )}
+        {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
+      </section>
+      {/* said to a screen reader from a region that stays, outside the busy line, so it isn't held back with it (Astra's review) */}
+      <p role="status" className="sr-only">{reading === "ai" ? t("scheduling.readingReply") : ""}</p>
+    </>
   );
 }

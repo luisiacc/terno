@@ -69,5 +69,19 @@ Astra critiqued the plan against the code (12 points). Changes:
 7. **The AI reading's key holds a fingerprint of each message's text** (FNV-1a over what the AI is told), not its length: a corrected text of the same length is another reading.
 8. **The open time panel waits too.** While the line reads, the panel's Done is disabled and its fields stay.
 9. **A clockless, changeless reply is tested** ("the second one please"), which the old `unclear` called clear.
-10. **The line says why it waits**: "Reading the newest reply…", muted, on its own line where the words to check go (it took the place of an older quote: after the time it wrapped a row in two, seen in the screenshots), with `role="status"`. The buttons stay focusable while disabled, so focus survives the replacement.
+10. **The line says why it waits**: "Reading the newest reply…", muted, on its own line where the words to check go (it took the place of an older quote: after the time it wrapped a row in two, seen in the screenshots), said to screen readers from a status region that stays outside the busy line (see the code review below). The buttons stay focusable while disabled, so focus survives the replacement.
 11. **Not taken**: a time-check panel that keeps its fields when a press is refused. Done is disabled while the line reads, so a refusal from the panel is rare.
+
+## What the code review changed
+
+Astra reviewed `fe02cdc57` (six findings, all fixed, each with a test that fails without its fix):
+
+1. **Mail that comes stops a press at once.** The press check counted only the reader's watches, which come after the conversation is fetched again and rendered: a calendar call that answered first could still save. The engine now listens for the backend's `changed` event and, for a conversation on screen that mail `arrived` to, counts a change and holds the line right away. Mail that only changed (read, moved) holds nothing. Test: client, "mail that comes stops a press on its way before the reader has fetched it".
+2. **An answer with none of its words here offers no time as sure.** `squeezeWords` gave null for an empty body (one still coming, a picture alone), and a null doubt means sure: the older offer came back pressable. Now no line shows for it until its words are there (the reader's key holds the body's state, so it is read again then). Test: backend, the plan 515 test's empty reply.
+3. **A saved event no longer turns the check off for the whole conversation.** Only an event made from what's offered, or from a later message, means it was saved since; an event from before it (a move still to answer) asks. Test: unclear, "Could we move it to Friday … or Saturday … at 10 AM?" then "the second one please" with Thursday's event saved.
+4. **A read that a newer one passed lets go of nothing.** A calendar refresh (unchanged messages) started after a message's read didn't take its hold, so the older read's end released the buttons while the newest still read. A read now takes any hold there is. Test: client, both orders of the two reads' ends.
+5. **A screen reader hears why the line waits.** The `role="status"` text sat inside the `aria-busy` line and went with it. A visually hidden status region now stays beside the line, outside it, and the visible text is hidden from assistive technology.
+6. **The e2e presses during the read.** The fake model's reading is held on its way: the reading text and status show, the line's Add and the open check's Done are disabled, axe passes in light and dark; once let go, the line becomes the reading and the check on the older line closes. Nothing is saved.
+
+Not taken: checking a message revision inside the backend's calendar write. The client checks right before each write, and with point 1 the window is the time between the backend's event and the write's own call.
+

@@ -126,7 +126,12 @@ export class Scheduling {
     }
     // plan 515: an answer to what's offered that nothing read (no AI, or it couldn't): their words, for the user to check the time by
     const answer = taken ? null : unreadAnswer(asked, rules, { events });
-    if (answer) doubt = squeezeWords(words.get(answer.id) ?? "");
+    if (answer) {
+      doubt = squeezeWords(words.get(answer.id) ?? "");
+      // none of their words here (a body still coming, a picture alone): nothing to check a time by, so none is offered
+      // as sure; it comes back once there are (Astra's review)
+      if (doubt === null) said = null;
+    }
     const read = { accountId: sources.accountId, unclear: left };
     const order = new Map(messages.map((m, i) => [m.id, i]));
     const line = withEvents(said, events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);

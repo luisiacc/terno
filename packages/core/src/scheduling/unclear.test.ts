@@ -39,6 +39,9 @@ describe("an email the rules can't settle", () => {
     expect(isUnclear(messages(offer, "me: let me check and come back to you"))).toBe(false);
     expect(isUnclear(messages(offer, "ana: looping in Sam").map((m, i) => (i === 1 ? { ...m, copied: true } : m)))).toBe(false);
     expect(isUnclear(messages(offer, "ana: thanks, see you then"), [{ messageId: 1, startMs: at(27, 20), endMs: at(27, 21) }])).toBe(false);
+    // a move of what's saved, still to answer: the event from before it asks all the same (Astra's review)
+    const moving = messages("ana: Can we meet Thursday, October 29 at 3 PM?", "ana: Could we move it to Friday, October 30 at 10 AM or Saturday, October 31 at 10 AM?", "ana: the second one please");
+    expect(isUnclear(moving, [{ messageId: 1, startMs: at(29, 15), endMs: at(29, 16) }])).toBe(true);
   });
 
   it("is never a list's", () => {

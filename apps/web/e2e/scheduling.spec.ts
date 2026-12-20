@@ -280,13 +280,29 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await line.getByTestId("scheduling-add").first().click();
     const check = page.getByTestId("scheduling-check");
     await expect(check).toBeVisible();
-    await page.keyboard.press("Escape");
-    // with the AI on, one it reads: the line becomes what it read, in place
+    // with the AI on, one it reads, held on its way: while it reads, nothing on the line or in its open check takes a press
     await rpc.invoke("accounts.update", { id: account.id, ai: true }, dev);
+    let answer!: () => void;
+    const answered = new Promise<void>((r) => (answer = r));
+    const ai = server.backend.aiService, forTask = ai.forTask.bind(ai);
+    ai.forTask = (async (job, o) => {
+      const tasks = await forTask(job, o);
+      return job === "scheduling" ? { ...tasks, readScheduling: async (...a: Parameters<typeof tasks.readScheduling>) => (await answered, tasks.readScheduling(...a)) } : tasks;
+    }) as typeof ai.forTask;
     await deliver("Rehearsal", "scratch that, call time 6:30am sat at the hall, wrap by 5");
+    await expect(line.getByTestId("scheduling-reading")).toHaveText("Reading the newest reply…");
+    await expect(page.getByRole("status").filter({ hasText: "Reading the newest reply…" })).toHaveCount(1);
+    await expect(check.getByTestId("scheduling-check-done")).toBeDisabled();
+    await expect(line.getByTestId("scheduling-add").first()).toBeDisabled();
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("reading");
+    answer();
+    // the line becomes what it read, in place, and the check on the older one closes
     await expect(line).toContainText(/Sat, .*6:30\sAM\s–\s5:00\sPM/);
+    await expect(check).toHaveCount(0);
     await expect(line).not.toContainText("Check the time");
     await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
     expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Rehearsal")).toEqual([]);
+    ai.forTask = forTask;
   });
 });
