@@ -60,3 +60,39 @@ One extra `findTimes` pass, two at most, for a message that forwards and asks, o
 - **"can offer Monday … at 1:00 p.m." read as an offer outside a forward.** That is a wording gap (item 7).
 - **Several times in a forward** ("any of these?") offered as a choice. Who is asked to choose is unclear, so nothing is offered.
 - **The header's date as the clock for the forwarded words.** The two-reads check covers the wrong-day risk without parsing headers.
+
+## Revisions after the Codex review
+
+Astra (gpt-6.3-astra) made 12 points. These revisions replace the Design above where they differ.
+
+1. **The forward's own date is the clock** (point 1). Two reads two days apart can't tell an old Friday from the next one. Instead:
+   - The header's Date or Sent line is read with `findTimes` from 60 days before the forward, and the forwarded words are read from that date.
+   - With no header date, only a time with an explicit date counts: it must read the same from the forward's date and from eight days before. So "Friday at 11am" with no header offers nothing, and Elena's case is no longer expected to.
+   - A time already past at the forward's date offers nothing.
+2. **One split, at a forward marker that isn't quoted** (point 2). `forwardParts` splits the text at the first marker line that doesn't start with `>`. The words above it and the words below it are each cleaned by `writtenText`.
+3. **The time's own sentence** (points 3 and 5). `findTimes` runs on the cleaned forwarded words with their own sentences. The sentence that holds the time must not be:
+   - past (`notAMeeting`);
+   - a deadline or opening hours;
+   - tentative: maybe, tbc, tbd, tentative, pencil, quizás, tal vez, provisional.
+
+   `readScheduling` of the forwarded words must find no cancellation, decline or move. "Friday at 11am is cancelled" offers nothing.
+4. **What counts as one time** (point 4). A time counts only if it is sure, has a clock, and is not all-day, a window, an edge or one of two readings (`or`). The same start said twice is one time only when the ends agree. The time keeps its end and its zone.
+5. **A narrower ask** (point 6). It must ask the user to join, attend, come, make it or be there:
+   - "can/could/would you … join/attend/come/make it/be there/sit in";
+   - "please join/attend/come";
+   - "join us/me/this/the call/the meeting";
+   - "are you free/available for/to";
+   - "¿puedes/podrías/quieres … sumarte/unirte/asistir/venir/estar";
+   - "te sumas/unes/apuntas".
+
+   "Please sort", "can you make slides" and "on my behalf" alone don't count, so Dev's "pls sort" offers nothing. Mail from a machine offers nothing, and neither do own words with any day or clock in them (`DAYISH`, or a `findTimes` hit).
+6. **Its own length** (point 7). The end is the forwarded range's end, then the length the forwarded words give, then the default. It is never inherited from an earlier meeting.
+7. **A fresh offer** (point 8). The forward's time becomes the open offer, and it is registered in `named` and `known`. It never goes into `r.proposes`, where `pick()` would take it as a yes to an earlier offer at that time. A later yes to it is agreed.
+8. **`unclear()` sees the cleaned words** (point 9). For a forwarding message, `whole` is the words above the forward plus the forwarded words, without the header, so the header's timestamps aren't times left unread. The AI is still told the raw text, header date included, which is its clock. The test runs with AI on and allowed.
+9. **Plan 515 and events** (points 11 and 12) are tested:
+   - an unread reply after a recognized forward is quoted;
+   - a forward whose time an event already has is saved, not offered again;
+   - a forward at another time is offered and never updates the event;
+   - Yes goes to the forwarder, at the forwarded time and zone.
+
+Not taken: **point 10**, holding an AI offer to the sender's own words. It would also catch readings plan 514 made right, and here the AI sees the header date the rules would need. A relative forwarded time stays the AI's to read where AI is on, as since plan 514.
