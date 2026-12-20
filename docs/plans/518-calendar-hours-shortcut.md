@@ -1,0 +1,15 @@
+# 518. Working hours from Calendar
+
+> we need a quick way of adding the work hours from the calendar itself, without having to go to settings, like a small icon button or something somewhere that's easy to reach from the calendar,without drawing too much attention
+
+Plan 513 keeps the weekly schedule in device settings. Find a time has a temporary exception, but setting up the week needs a trip to Settings.
+
+Add a muted briefcase icon beside Find a time in the Calendar toolbar, with a Working hours tooltip. Open a small, anchored popover with the existing master switch and device hint. Show the seven day controls immediately when enabled. Opening alone changes nothing. Reuse the weekday rows and the same settings patch path and error reporting as Settings. Preserve the compact summary in Settings. Keep the calendar view, date and scroll position, and allow Escape and outside dismissal.
+
+Only mount the editor while open, with no background requests, extra subscriptions at rest or new storage. No change to Mail, availability logic, provider calendars or temporary overrides.
+
+Check opening by keyboard, enabling, changing a day and time, closing and reopening, propagation to Settings and suggested times, and disabling without losing the week. Cover small windows, light and dark screenshots and accessibility in the Calendar end-to-end suite. Run affected type checks, lint and Calendar ratings.
+
+## Revisions after the Codex review
+
+Keep the button in CalendarMain and the search marker in CalendarTab. Share the settings save function including appearance reconciliation and quiet errors. Read the full schedule in the mounted popover and send individual changes using original weekday indices. Bound the popover to the viewport, keep nested Escape handling intact, and check the narrow Spanish toolbar alongside the existing event dismissal behavior.
