@@ -15,7 +15,6 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Users } from "@terno/ui/icons";
 import { useState } from "react";
-import { saveBlob } from "~/lib/attachments";
 import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
@@ -121,12 +120,6 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
     }
   };
   const current = slots.slice(at * pageSize, (at + 1) * pageSize);
-  const withinHorizon = () => current.every((s) => s.startMs > Date.now() && s.endMs <= Date.now() + 90 * 86_400_000);
-  const prepare = () => {
-    if (!withinHorizon()) return void snack.error(t("calendar.bookingLimit"));
-    const output = { kind: "slots", zone, slots: current.map(({ startMs, endMs }) => ({ startMs, endMs })) };
-    saveBlob(new Blob([JSON.stringify(output)], { type: "application/json" }), "booking.terno.json");
-  };
   const submit = () => {
     if (draftKey) {
       if (insertFreeTimes(draftKey, selection, zone)) close();
@@ -251,11 +244,9 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
       {!!current.length && <Openings slots={current} picked={draftKey ? picked : undefined}
         disabled={!draftKey && (!destination || creating)} compared={compared} choose={choose} />}
     </div>
-    {!draftKey && !withinHorizon() && <p className="text-xs text-muted-foreground">{t("calendar.bookingLimit")}</p>}
     {!sources.length && calendars.some((c) => c.simulated) && <p className="text-xs text-muted-foreground">{t("calendar.noDemoSchedules")}</p>}
-    {!!slots.length && <div className="flex flex-wrap items-center gap-1 border-t border-hairline pt-3">
-      {!draftKey && <Button variant="ghost" size="sm" disabled={!withinHorizon()} onClick={prepare}>{t("calendar.bookingFile")}</Button>}
-      <Button className="ml-auto" size="sm" disabled={!!draftKey && !selection.length} onClick={submit}>{draftKey ? t("calendar.findInsert") + " · " + selection.length : t("calendar.findCopy")}</Button>
+    {!!slots.length && <div className="flex justify-end border-t border-hairline pt-3">
+      <Button size="sm" disabled={!!draftKey && !selection.length} onClick={submit}>{draftKey ? t("calendar.findInsert") + " · " + selection.length : t("calendar.findCopy")}</Button>
     </div>}
   </div>;
 }

@@ -2593,7 +2593,14 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   await page.getByTestId("calendar-main").getByTestId("find-time").click();
   const options = page.getByTestId("time-options");
   await expect(options.getByTestId("time-option").first()).toBeInViewport();
+  await expect(options).not.toContainText(/Booking file/);
   await shot(page, "finder");
+  await page.evaluate(() => Object.defineProperty(navigator, "clipboard", {
+    value: { writeText: async (value: string) => { document.body.dataset.copied = value; } },
+  }));
+  const visible = await options.getByTestId("time-option").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("title")));
+  await options.getByRole("button", { name: "Copy times" }).click();
+  await expect(page.locator("body")).toHaveAttribute("data-copied", ["America/Mexico_City", ...visible].join("\n"));
   await options.getByRole("button", { name: /9 AM.*6 PM/ }).click();
   await page.getByRole("checkbox", { name: "Include weekends" }).click();
   await page.keyboard.press("Escape");

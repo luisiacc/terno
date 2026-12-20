@@ -19,3 +19,13 @@ Exercise Calendar and Mail scheduling, inspect Find a time in light and dark, an
 ## Revisions after the Codex review
 
 Keep publish, serve, revoke and purge for feeds only. Scope every SQLite lookup, update, cleanup and capacity check to roster payloads so that old IDs, tombstones and related records are left alone. Preserve receipt rollback and reject outdated replacements. Test old databases, empty feed replacements, removed guest endpoints and availability copying with its time zone. Retain create-on calendar selection and reserve-after buffers. Document the difference between local feed testing and subscribing by HTTPS.
+
+## Verification
+
+- Three Calendar and Mail scenarios passed with synthetic data, including the read-only export options, Copy times, guest schedule checks, draft insertion and creating a buffered event. Inspected Find a time in light and dark.
+- All 88 focused calendar service, feed subscription and availability tests passed. Three standalone feed tests passed. Used a temporary database for an additional command-line check of publication, empty replacement at the same URL, rejection of retired actions, revocation and cleanup.
+- Lint and typecheck passed. No deployment, user profile, live calendar or email was involved.
+
+## Changes after code review
+
+The review found no functional issues. Added the missing retirement link beside the historical booking limit in plan 503 and verified the local links in plans 500, 503 and 505.
