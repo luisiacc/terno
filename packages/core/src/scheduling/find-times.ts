@@ -1,6 +1,6 @@
 import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
-import { zoneBeside } from "./zone-words";
+import { zoneBeside, zoneLine } from "./zone-words";
 
 /**
  * Plan 511: the times an email's own words name, English and Spanish, with no model. This finds the spans ("Thursday at 3",
@@ -244,6 +244,8 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
   let carried: string | null = null;
   let carriedAt = -2;
   const sentences = sentencesOf(text);
+  // said once for the whole mail, above its times or below them
+  let all: string | null | undefined;
   for (const [n, sentence] of sentences.entries()) {
     if (sentence.length > 600) continue;
     // a clock alone belongs to the day the sentence before it named, never to one further up
@@ -254,7 +256,8 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
     carried = pieces.length === 1 || day ? day : null;
     carriedAt = carried ? n : -2;
     for (const p of pieces) {
-      const time = placed(p, spoken, ranges, o);
+      if (all === undefined) all = sentences.reduce<string | null>((zone, line) => zone ?? zoneLine(line), null);
+      const time = placed(p, spoken, ranges, o, all);
       if (!time || seen.has(time.startMs)) continue;
       seen.add(time.startMs);
       out.push({ ...time, sentence: n });
@@ -267,11 +270,11 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
 /** "next week, Thursday October 29": the week only leads to the day that follows it */
 const WEEK_LEAD = /^(?:(?:the )?(?:next|this|following) week|(?:la )?(?:pr[oó]xima|siguiente) semana|(?:la )?semana que viene|esta semana)[\s,:]+(?:on\s+|el\s+)?(?=\S)/iu;
 
-function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions): Omit<MailTime, "sentence"> | null {
+function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, all: string | null): Omit<MailTime, "sentence"> | null {
   const words = [p.day, p.clock].filter(Boolean).join(" ");
   const says = phraseSays(words);
   if (!says) return null;
-  const named = says.clock ? zoneBeside(text.slice(p.end)) : null;
+  const named = says.clock ? (zoneBeside(text.slice(p.end)) ?? all) : null;
   const zone = named === "unknown" || !named ? o.zone : named;
   const read = (w: string) => parseWhen(w, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn });
   let when = read(words);

@@ -5,7 +5,7 @@ import { normalizeText } from "../text";
 import type { Address, MessageDetail, ThreadDetail } from "../types";
 
 /**
- * Plan 433: before you send. Three local checks over a draft and the conversation it answers (no AI, no requests); the
+ * Plan 433: before you send. Four local checks over a draft and the conversation it answers (no AI, no requests); the
  * composer shows the first that finds something as one line.
  */
 
@@ -18,9 +18,11 @@ export interface DraftChecks {
   attachment?: true;
   /** plan 434: the file offer put away (×), by the message whose ask it answered (a reply to another asks again) */
   sentFile?: number[];
+  /** plan 511: times it names that something is in the way of, put away: their starts */
+  times?: number[];
 }
 
-export const DRAFT_CHECKS_MAX = { replied: 200, quote: 500, sentFile: 50 } as const;
+export const DRAFT_CHECKS_MAX = { replied: 200, quote: 500, sentFile: 50, times: 50 } as const;
 
 export const draftChecksSchema = z
   .object({
@@ -28,6 +30,7 @@ export const draftChecksSchema = z
     quote: z.array(z.string().min(1).max(340)).max(DRAFT_CHECKS_MAX.quote).optional(),
     attachment: z.literal(true).optional(),
     sentFile: z.array(z.number().int().positive()).max(DRAFT_CHECKS_MAX.sentFile).optional(),
+    times: z.array(z.number().int()).max(DRAFT_CHECKS_MAX.times).optional(),
   })
   .strict();
 
@@ -51,7 +54,8 @@ export function withChecks(was: DraftChecks | null | undefined, add: DraftChecks
   const replied = merge(was?.replied, add.replied, DRAFT_CHECKS_MAX.replied);
   const quote = merge(was?.quote, add.quote, DRAFT_CHECKS_MAX.quote);
   const sentFile = merge(was?.sentFile, add.sentFile, DRAFT_CHECKS_MAX.sentFile);
-  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment || add.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}) };
+  const times = merge(was?.times, add.times, DRAFT_CHECKS_MAX.times);
+  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment || add.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}), ...(times ? { times } : {}) };
 }
 
 /** The checks with some taken out again (an Undo of ×, rating round 2): anything added since stays. */
@@ -63,7 +67,8 @@ export function withoutChecks(was: DraftChecks | null | undefined, remove: Draft
   const replied = drop(was?.replied, remove.replied);
   const quote = drop(was?.quote, remove.quote);
   const sentFile = drop(was?.sentFile, remove.sentFile);
-  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment && !remove.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}) };
+  const times = drop(was?.times, remove.times);
+  return { ...(replied ? { replied } : {}), ...(quote ? { quote } : {}), ...(was?.attachment && !remove.attachment ? { attachment: true as const } : {}), ...(sentFile ? { sentFile } : {}), ...(times ? { times } : {}) };
 }
 
 /** My addresses in a conversation (`identitiesIn`). */
@@ -89,7 +94,13 @@ export interface QuoteFinding {
 /** What a × on the quote keeps: these people, for this message's quote (a reply turned to another, by any path, asks again). */
 export const quoteDismissal = (f: QuoteFinding): string[] => f.people.map((p) => `${f.sourceId}:${personKey(p.email)}`);
 
-export type BeforeSendFinding = RepliedFinding | QuoteFinding | { kind: "attachment" };
+/** Plan 511: times the draft offers or says yes to that something in the calendar is in the way of, the earliest first. */
+export interface ClashFinding {
+  kind: "clash";
+  times: { startMs: number; endMs: number; title: string }[];
+}
+
+export type BeforeSendFinding = RepliedFinding | QuoteFinding | ClashFinding | { kind: "attachment" };
 
 const after = (a: MessageDetail, b: MessageDetail) => a.date > b.date || (a.date === b.date && a.id > b.id);
 
@@ -214,7 +225,7 @@ export function mentionsAttachment(text: string): boolean {
   return ownWords(text).split(/(?<=[.!?:;\n])|(?=[(¡¿])/).some(sentenceSays);
 }
 
-/** One line at a time: a reply that came in, then the quote's newcomers, then the missing file. */
-export function beforeSendFinding(found: { replied: RepliedFinding | null; quote: QuoteFinding | null; attachment: boolean }): BeforeSendFinding | null {
-  return found.replied ?? found.quote ?? (found.attachment ? { kind: "attachment" } : null);
+/** One line at a time: a reply that came in, then the quote's newcomers, then the missing file, then a time that's taken. */
+export function beforeSendFinding(found: { replied: RepliedFinding | null; quote: QuoteFinding | null; attachment: boolean; clash?: ClashFinding | null }): BeforeSendFinding | null {
+  return found.replied ?? found.quote ?? (found.attachment ? { kind: "attachment" } : (found.clash ?? null));
 }

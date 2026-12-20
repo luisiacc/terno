@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import type { Address, MessageDetail, ThreadDetail } from "../types";
-import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, quoteDismissal, quoteNewcomers, repliedSince, withChecks, withoutChecks } from "./before-send";
+import { beforeSendFinding, DRAFT_CHECKS_MAX, draftChecksSchema, mentionsAttachment, parseDraftChecks, quoteDismissal, quoteNewcomers, repliedSince, withChecks, withoutChecks } from "./before-send";
 
 describe("mentionsAttachment: someone else's attachment isn't yours to send", () => {
   it.each([
@@ -225,6 +225,11 @@ describe("the draft's checks", () => {
     expect(withChecks({ attachment: true, sentFile: [5] }, { sentFile: [5, 9] })).toEqual({ attachment: true, sentFile: [5, 9] });
     const files = withChecks(null, { sentFile: Array.from({ length: 80 }, (_, i) => i + 1) });
     expect(files.sentFile).toHaveLength(DRAFT_CHECKS_MAX.sentFile);
+    // plan 511: the times put away, as bounded, and read back as stored
+    const times = withChecks({ sentFile: [5], times: [1, 2] }, { times: [2, 3] });
+    expect(times).toEqual({ sentFile: [5], times: [1, 2, 3] });
+    expect(parseDraftChecks(JSON.stringify(times))).toEqual(times);
+    expect(withChecks(null, { times: Array.from({ length: 80 }, (_, i) => i) }).times).toHaveLength(DRAFT_CHECKS_MAX.times);
     expect(draftChecksSchema.safeParse(files).success).toBe(true);
   });
   it("the schema refuses what isn't a check", () => {
@@ -237,6 +242,7 @@ describe("the draft's checks", () => {
 describe("withoutChecks (an Undo of ×, rating round 2)", () => {
   it("takes out only what it names; anything added since stays", () => {
     expect(withoutChecks({ replied: [1, 2], quote: ["7:a"], attachment: true, sentFile: [5, 9] }, { sentFile: [5] })).toEqual({ replied: [1, 2], quote: ["7:a"], attachment: true, sentFile: [9] });
+    expect(withoutChecks({ attachment: true, times: [1, 2] }, { times: [1] })).toEqual({ attachment: true, times: [2] });
     expect(withoutChecks({ attachment: true, replied: [3] }, { attachment: true })).toEqual({ replied: [3] });
     expect(withoutChecks({ quote: ["7:a", "7:b"] }, { quote: ["7:a", "7:b"] })).toEqual({});
     expect(withoutChecks(null, { replied: [1] })).toEqual({});

@@ -1,4 +1,4 @@
-import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type SchedulingView, type TimeOption } from "@terno/core";
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption } from "@terno/core";
 import { zonedAt } from "@terno/calendar/zoned";
 import { LOCALES, t, tIn } from "@terno/i18n";
 import type { Cell } from "./autosaved-list";
@@ -110,6 +110,27 @@ export async function yesText({ language }: Pick<SchedulingView, "language">, o:
 
 /** What goes above the times they suggest instead. */
 export const anotherText = async ({ language }: Pick<SchedulingView, "language">): Promise<string> => tIn(language, await LOCALES[language].load(), "scheduling.another");
+
+// ───────────────────────────── while writing ─────────────────────────────
+
+/**
+ * The times a draft names that something is in the way of (`draftTimes`). Never the events made from its own conversation,
+ * asked for only when something is. Null: none, or Calendar is off.
+ */
+export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly Stretch[]; threadId: number | null }): Promise<ClashFinding | null> {
+  const { threadId, ...at } = o;
+  const clashing = async (own: number | null) => {
+    const fits = await fitsOf(rpc, { ...at, without: (hit) => hit.eventId === own });
+    return o.spans.flatMap((span, i) => {
+      const fit = fits?.[i];
+      return fit?.kind === "busy" ? [{ ...span, title: fit.conflict.first.title || t("invitation.untitled") }] : [];
+    });
+  };
+  let times = await clashing(null);
+  const own = times.length && threadId !== null ? ((await rpc.call("scheduling.read", { threadId, zone: o.zone }))?.event?.id ?? null) : null;
+  if (own !== null) times = await clashing(own);
+  return times.length ? { kind: "clash", times } : null;
+}
 
 // ───────────────────────────── the engine ─────────────────────────────
 

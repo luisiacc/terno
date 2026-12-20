@@ -2830,6 +2830,8 @@ const es = {
   "beforeSend.attach": "Adjuntar un archivo",
   "beforeSend.quote": { one: "{who} verá los mensajes anteriores citados en esta respuesta", other: "{who} verán los mensajes anteriores citados en esta respuesta" },
   "beforeSend.quoteOne": { one: "{who} verá el mensaje anterior citado en esta respuesta", other: "{who} verán el mensaje anterior citado en esta respuesta" },
+  "beforeSend.clash": "{when} coincide con {title}",
+  "beforeSend.clashes": { one: "{count} de estas horas coincide con algo de tu calendario", other: "{count} de estas horas coinciden con eventos de tu calendario" },
   "beforeSend.dismiss": "No volver a mostrar en este borrador",
   "beforeSend.hidden": "Oculto en este borrador",
   "beforeSend.undoHide": "Volver a mostrar este aviso",

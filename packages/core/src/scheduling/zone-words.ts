@@ -32,3 +32,17 @@ export function zoneBeside(after: string): string | null | "unknown" {
   }
   return "unknown";
 }
+
+const REGION = /^\W*(?<zone>[A-Z][A-Za-z]+(?:\/[A-Za-z_-]+){1,2})\W*$/;
+const ALL_TIMES = /\b(?:(?:all|the|these|following) times|times|todas las horas|las horas|horas|horarios)\s+(?:(?:are|shown|listed|given|below|above|in|son|est[aá]n|en|the|hora|horario|de)\s+)*/iu;
+
+/** A line that says the zone of every time in the mail: "All times ET", "(Madrid time)", or a zone's own name, as Find a time writes it. */
+export function zoneLine(line: string): string | null | "unknown" {
+  const region = REGION.exec(line)?.groups!.zone;
+  if (region) return regionClock(region) ? region : null;
+  const all = ALL_TIMES.exec(line);
+  const rest = all && line.slice(all.index + all[0].length);
+  if (rest) return zoneBeside(rest) ?? zoneBeside(`${rest.replace(/\W+$/, "")} time`);
+  const alone = line.length <= 40 && !/\d/.test(line) ? zoneBeside(line.replace(/^(\W*)H(?=ora)/u, "$1h")) : null;
+  return alone === "unknown" ? null : alone;
+}

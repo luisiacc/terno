@@ -2858,6 +2858,8 @@ const en = {
   "beforeSend.attach": "Attach a file",
   "beforeSend.quote": { one: "{who} will see the earlier messages quoted in this reply", other: "{who} will see the earlier messages quoted in this reply" },
   "beforeSend.quoteOne": { one: "{who} will see the earlier message quoted in this reply", other: "{who} will see the earlier message quoted in this reply" },
+  "beforeSend.clash": "{when} overlaps {title}",
+  "beforeSend.clashes": { one: "{count} of these times overlaps something in your calendar", other: "{count} of these times overlap events in your calendar" },
   "beforeSend.dismiss": "Don’t show this again for this draft",
   "beforeSend.hidden": "Hidden for this draft",
   "beforeSend.undoHide": "Show this again",

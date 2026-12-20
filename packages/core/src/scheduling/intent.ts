@@ -1,4 +1,5 @@
 import { findTimes, lengthIn, sentencesOf, type FindTimesOptions, type MailTime } from "./find-times";
+import { zoneLine } from "./zone-words";
 
 /**
  * Plan 511: what an email does with the times it names, English and Spanish, with no model. Silent unless its own words ask
@@ -89,6 +90,8 @@ interface Sentence {
   times: MailTime[];
   no: boolean;
   blocked: boolean;
+  /** a line that only says the zone of the times around it */
+  zone: boolean;
 }
 
 /** "here are some times that work on our side" introduces a list, it agrees to nothing */
@@ -102,7 +105,7 @@ export function readScheduling(text: string, o: FindTimesOptions): MailSchedulin
   const found = findTimes(text, o);
   const sentences = sentencesOf(text).map((s, n): Sentence => {
     const words = fold(s);
-    return { words, times: found.filter((t) => t.sentence === n), no: NO.test(words), blocked: NOT_ONE.test(words) };
+    return { words, times: found.filter((t) => t.sentence === n), no: NO.test(words), blocked: NOT_ONE.test(words), zone: zoneLine(s) !== null };
   });
   const length = lengthIn(text);
   const option = (t: MailTime): TimeOption => ({ startMs: t.startMs, endMs: t.endMs ?? (length ? t.startMs + length : null), window: t.window, zone: t.zone });
@@ -164,7 +167,7 @@ function listed(sentences: readonly Sentence[], n: number): boolean {
   const bare = sentences[n]!.words.split(/\s+/).length <= 9;
   if (!bare) return false;
   const asks = (s: Sentence | undefined) => !!s && !s.no && !s.blocked && (ASKS.test(s.words) || OFFERS.test(s.words) || LIST_HEAD.test(s.words));
-  const up = sentences.slice(0, n).findLast((s) => !s.times.length);
+  const up = sentences.slice(0, n).findLast((s) => !s.times.length && !s.zone);
   const down = sentences.slice(n + 1).find((s) => !s.times.length);
   return asks(up) || (!!down && ASKS.test(down.words) && !down.no && !down.blocked);
 }
