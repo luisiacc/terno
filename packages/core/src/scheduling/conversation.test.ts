@@ -1,0 +1,73 @@
+import { describe, expect, it } from "vitest";
+import { conversationScheduling, type ConversationScheduling } from "./conversation";
+
+const zone = "America/New_York";
+/** Monday, October 26, 2026, 9:00 */
+const start = Date.UTC(2026, 9, 26, 13, 0);
+const THU_3PM = Date.UTC(2026, 9, 29, 19, 0);
+const FRI_10AM = Date.UTC(2026, 9, 30, 14, 0);
+
+/** "ana: …" or "me: …", an hour apart; `others`: how many besides the user each went to */
+function talk(lines: string[], others = 0): ConversationScheduling | null {
+  return conversationScheduling(
+    lines.map((l, i) => {
+      const [, who, text] = /^(\w+): ([\s\S]+)$/.exec(l)!;
+      return { id: i + 1, from: `${who}@example.org`, mine: who === "me", others, sentAt: start + i * 3_600_000, text: text! };
+    }),
+    { zone },
+  );
+}
+const ask = "ana: Can we meet Thursday at 3 PM to review the designs?";
+
+describe("what a conversation is arranging", () => {
+  it("offers what someone asked, on their message", () => {
+    expect(talk([ask])).toMatchObject({ kind: "proposed", messageId: 1, options: [{ startMs: THU_3PM }] });
+    // a message that says nothing of it leaves the question where it was asked
+    expect(talk([ask, "ana: Also, the deck is attached."])).toMatchObject({ kind: "proposed", messageId: 1 });
+  });
+
+  it("is agreed once either side takes the other's only time", () => {
+    expect(talk([ask, "me: Works for me!"])).toMatchObject({ kind: "agreed", messageId: 2, option: { startMs: THU_3PM }, answered: true });
+    expect(talk(["me: Does Thursday at 3 PM work?", "ana: Perfect, talk then"])).toMatchObject({ kind: "agreed", messageId: 2, option: { startMs: THU_3PM } });
+    expect(talk(["me: ¿Te va bien el jueves a las 15:00?", "ana: Sí, perfecto"])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM } });
+    // and a thanks after it moves nothing
+    expect(talk([ask, "me: Works for me!", "ana: Thank you, have a good week."])).toMatchObject({ kind: "agreed", messageId: 2 });
+  });
+
+  it("takes the time an answer names out of several, and none when it doesn't say which", () => {
+    const two = "ana: Could you do Thursday at 3 PM or Friday at 10 AM?";
+    expect(talk([two, "me: Friday works for me"])).toMatchObject({ kind: "agreed", option: { startMs: FRI_10AM } });
+    expect(talk([two, "me: The second one works"])).toMatchObject({ kind: "agreed", option: { startMs: FRI_10AM } });
+    expect(talk([two, "me: Sounds good"])).toBeNull();
+    expect(talk(["ana: I'm free between 2 PM and 5 PM on Thursday", "me: Thursday at 3 PM works for me"])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM, endMs: null } });
+  });
+
+  it("follows a counter-offer, and waits for the answer to the user's own", () => {
+    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?"])).toBeNull();
+    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?", "ana: That works!"])).toMatchObject({ kind: "agreed", messageId: 3, option: { startMs: FRI_10AM } });
+    expect(talk(["me: Does Thursday at 3 PM work?", "ana: I can't do Thursday. How about Friday at 10 AM?"])).toMatchObject({ kind: "proposed", messageId: 2, options: [{ startMs: FRI_10AM }] });
+  });
+
+  it("stops asking once the user wrote back, whatever they said", () => {
+    expect(talk([ask, "me: Let me check with the team and come back to you."])).toBeNull();
+    expect(talk([ask, "me: Sorry, I can't make it."])).toBeNull();
+  });
+
+  it("never takes one person's yes for a group's", () => {
+    expect(talk(["me: Does Thursday at 3 PM work for everyone?", "ana: Works for me!"], 3)).toBeNull();
+    expect(talk([ask, "ben: Works for me too"], 3)).toMatchObject({ kind: "proposed", messageId: 1 });
+    expect(talk([ask, "me: Works for me"], 3)).toMatchObject({ kind: "agreed", messageId: 2 });
+  });
+
+  it("knows a move, agreed to or not, and a cancellation", () => {
+    const agreed = [ask, "me: Works for me!"];
+    const move = "ana: Can we move our call from Thursday at 3 PM to Friday at 10 AM?";
+    expect(talk([...agreed, move])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM }, from: { startMs: THU_3PM }, answered: false });
+    expect(talk([...agreed, move, "me: Sure, no problem"])).toMatchObject({ kind: "moved", messageId: 4, option: { startMs: FRI_10AM }, answered: true });
+    expect(talk([...agreed, "ana: I have to cancel our call, sorry!"])).toMatchObject({ kind: "cancelled", messageId: 3, byUser: false });
+  });
+
+  it("is settled by a booking's own word", () => {
+    expect(talk(["clinic: Your appointment is confirmed for October 29 at 3 PM."])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM }, answered: false });
+  });
+});
