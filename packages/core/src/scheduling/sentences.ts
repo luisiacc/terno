@@ -32,7 +32,8 @@ const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
   // "Monday 26th is 6:30am"
   [/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day(?: \d{1,2}(?:st|nd|rd|th)?)?|tomorrow|today) is (?=\d{1,2}(?:[:.]\d{2}|\s?[ap]\.?m))/giu, (_, day) => `${day} at `],
   // "so 10 instead of 9"
-  [/(?<![:.\d])\b(\d{1,2}) (instead of|rather than|en vez de|en lugar de) (\d{1,2})\b(?!\s*(?:min|hour|hr|people|%|min|horas?|personas))/giu, (_, to, over, old) => `at ${to} ${over} at ${old}`],
+  // (and not "we'll be 10 instead of 9", "10 instead of 9 chairs")
+  [/(?<![:.\d]|\b(?:be|are|is|need|have|has|got|with|for|of|somos|seremos|son|hay|necesitamos|con|para) )\b(\d{1,2}) (instead of|rather than|en vez de|en lugar de) (\d{1,2})\b(?=\s*(?:[.,;!?)]|$))/gimu, (_, to, over, old) => `at ${to} ${over} at ${old}`],
   // "make it 7, not 8"
   [/\b(make (?:it|that)) (?=\d{1,2}(?::\d{2}|\.\d{2})?(?:\s?[ap]\.?m\b|\s*(?:[,.!?;]|$|not\b|instead\b|if\b|rather\b)))/gimu, (_, make) => `${make} at `],
   // "… at 8:00 p.m. Please let me know": that full stop ends a sentence too

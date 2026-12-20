@@ -323,3 +323,36 @@ describe("the day and the clock the conversation is on (the test team's second r
     ["¿Vemos la locación en Xochimilco el martes a las 10? Nos vemos en el Embarcadero Nativitas.", "el Embarcadero Nativitas"],
   ])("%s is at %s", (text, place) => expect(placeIn(text)).toBe(place));
 });
+
+describe("somebody else's, only maybe, or not a time at all (Astra's last review)", () => {
+  const ASK = "them: Can we meet Friday at 9am for the design review?";
+  it.each([
+    ["I cancelled my other meeting, see you Friday at 9am.", "saved"],
+    ["We may need to cancel.", "unsure"],
+    ["If we have to cancel, I'll call you.", "unsure"],
+    ["¿Tenemos que cancelar?", "unsure"],
+    ["Can we cancel?", "cancelled"],
+    ["¿Podemos cancelar la reunión?", "cancelled"],
+    ["I can't do 10 instead of 9.", "saved"],
+    ["No puedo a las 10 en vez de las 9.", "unsure"],
+    ["Please don't start at 10am.", "saved"],
+    ["Can we do 10 instead of 9?", "moved 10-23 10:00"],
+    ["Make it 10, not 9.", "moved 10-23 10:00"],
+    ["My next meeting starts at 11am.", "saved"],
+    ["The train starts at 10am.", "saved"],
+    ["School starts at 10am.", "saved"],
+    ["The review now starts at 10am.", "moved 10-23 10:00"],
+    ["There will be 10 instead of 9 of us.", "unsure"],
+    ["We need 10 instead of 9 chairs.", "unsure"],
+    ["Somos 10 en vez de 9.", "unsure"],
+  ])("%s", (text, expected) => expect(line([ASK, `them: ${text}`], "10-23 09:00").replace(/ #\d$/, "")).toBe(expected));
+
+  it.each([
+    ["Can you work Friday 18:00-08:00?", "proposed 10-23 18:00–08:00 #1"],
+    ["Can you work Friday 10-6am?", "proposed 10-23 22:00–06:00 #1"],
+    ["Can you work Friday 7am to 7pm?", "proposed 10-23 07:00–19:00 #1"],
+    ["Can you work Friday 10-6pm?", "proposed 10-23 10:00–18:00 #1"],
+    ["Can you pick up 2 boxes Friday at 3pm?", ""],
+    ["Can you take 10 minutes to read this on Friday at 3pm?", ""],
+  ])("%s", (text, expected) => expect(line(text)).toBe(expected));
+});

@@ -125,6 +125,9 @@ function oneClockEach(sentence: string): { text: string; ranges: Range[]; back: 
   return { text, ranges, back };
 }
 
+const DAY_MINUTES = 24 * 60;
+/** a night shift, a long day: past it, "7 am to 11 pm" is opening hours */
+const LONGEST = 14 * 60;
 function rangeStart(m: RegExpExecArray, sentence: string): { words: string; minutes: number; window: boolean } | null {
   const { lead: asked = "", from: a, to: b } = m.groups as { lead?: string; from: string; to: string };
   const lead = asked.trim().toLowerCase();
@@ -138,10 +141,12 @@ function rangeStart(m: RegExpExecArray, sentence: string): { words: string; minu
   const from = minutesOf(a, said);
   const to = minutesOf(b, halfOf(b) ?? said);
   if (from === null || to === null) return null;
-  // "11–1 pm" starts in the morning
-  const half = !halfOf(a) && said === "pm" && from > to ? "am" : said;
-  const minutes = (to - from + 24 * 60) % (12 * 60) || 12 * 60;
-  if (minutes > 10 * 60) return null;
+  // "11–1 pm" starts in the morning, and a night that ends at 6 am the evening before
+  const half = !halfOf(a) && from > to ? (said === "pm" ? "am" : said === "am" ? "pm" : said) : said;
+  // "18:00-08:00", "7am to 7pm": each end says its half, so it's as long as it says
+  const plain = (halfOf(a) && halfOf(b)) || (!said && (from >= 13 * 60 || to >= 13 * 60 || /^0\d/.test(clean(a)) || /^0\d/.test(clean(b))));
+  const minutes = plain ? (to - from + DAY_MINUTES) % DAY_MINUTES : (to - from + DAY_MINUTES) % (12 * 60) || 12 * 60;
+  if (!minutes || minutes > (plain ? LONGEST : 10 * 60)) return null;
   return { words: `at ${clean(a).replace(/(?:am|pm|hr?s?)$/, "")}${half ?? ""}`, minutes, window };
 }
 
@@ -355,8 +360,9 @@ const isoDay = (ms: number, zone: string) => wallOf(ms, zone).day;
 export function sameTimeAs(text: string, o: FindTimesOptions): ((after: string) => string) | undefined {
   const { near } = o;
   if (near === undefined) return undefined;
+  let all: ZoneSaid | undefined;
   return (after) => {
-    const said = zoneBeside(after) ?? zoneOfAll(text.slice(0, MAX_TEXT).split("\n"), o);
+    const said = zoneBeside(after) ?? (all === undefined ? (all = zoneOfAll(text.slice(0, MAX_TEXT).split("\n"), o)) : all);
     const { minutes } = wallOf(near, said === null || said === "unknown" || said === "reader" ? o.zone : said);
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   };

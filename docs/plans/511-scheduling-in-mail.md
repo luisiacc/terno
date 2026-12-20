@@ -144,3 +144,7 @@ Lin, Dev, Elena and Omar came back with harder mail (about 170 emails): 5, 6, 6 
 - **Shifts and call times**: overnight ("Friday 11 pm to Saturday 7 am") is one time, "14-22" and "7a-3p" are read, and a call time that's stated gets a line.
 
 Still out: all-day and several-day holds, forwarded invitations (the sender may be passing on someone else's plan), "any time Tuesday afternoon", and a meal's own length (30 minutes unless the mail says).
+
+### Astra's last review
+
+Eight findings, each with a test: "my other meeting" and "if we have to cancel" never offer Remove; a refused change ("I can't do 10 instead of 9") and someone else's start ("my next meeting starts at 11") never offer Update; a headcount isn't a clock; "18:00-08:00" and "10-6am" are whole nights; "pick up 2 boxes" is an errand; and "same time" looks for its zone once, however often it's said.
