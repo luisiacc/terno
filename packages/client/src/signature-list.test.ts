@@ -23,6 +23,22 @@ it("a deleted signature comes back with restore, and only to the defaults still 
   expect(set).toEqual([[1, "signatureNew", "g_sig000000001"]]);
 });
 
+it("plan 504: one started from a draft is its From's on its first save only; one started in Settings is nobody's", async () => {
+  const { rpc, calls } = recorder();
+  const fields = { name: "Work", html: "", text: "Luis" };
+  const backend = signatureBackend(rpc, { accounts: () => [], setDefault: async () => {}, startedFrom: (id) => (id === "g_a" ? { accountId: 2, sendAs: null } : id === "g_b" ? { accountId: 2, sendAs: "studio@x.test" } : undefined) });
+  await backend.save("g_a", fields, null, false);
+  await backend.save("g_a", fields, 5, false);
+  await backend.save("g_b", fields, null, false);
+  await backend.save("g_c", fields, null, false);
+  expect(calls.map(([, p]) => p)).toEqual([
+    { ...fields, id: "g_a", base: null, forAccount: 2 },
+    { ...fields, id: "g_a", base: 5 },
+    { ...fields, id: "g_b", base: null, forAccount: 2, forAlias: "studio@x.test" },
+    { ...fields, id: "g_c", base: null },
+  ]);
+});
+
 it("saves over another device's only when asked to", async () => {
   const { rpc, calls } = recorder();
   const snippets = snippetBackend(rpc);

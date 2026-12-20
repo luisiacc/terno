@@ -6,6 +6,7 @@ import { changeFrom, emptyMessage, sendDraft } from "@terno/client/send-draft";
 import { askedSend, canWaitForReply, sendsAt, type Later } from "@terno/client/send-later";
 import { reminderWhen } from "@terno/client/when";
 import { chooseSignature, picturesIn, resolveSignature } from "@terno/client/signature-choice";
+import { rememberSignature } from "@terno/client/signature-list";
 import { insertSnippet, type SnippetInserted } from "@terno/client/snippet-fill";
 import { formatBytes } from "@terno/client/format";
 import { derive, serialize, type FieldState } from "@terno/client/recipient-field";
@@ -328,7 +329,11 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
 
   /** Plan 382 §4: this draft's signature, another, or none (its pictures go with the one they belong to); `edit` refuses while the AI writes */
   const pickSignature = () => {
-    const use = (id: string | null) => () => edit(chooseSignature(session.fields, id, accounts, signatures));
+    const use = (id: string | null) => () => {
+      edit(chooseSignature(session.fields, id, accounts, signatures));
+      // plan 504: a From with none of its own keeps it (once the draft took it: `edit` refuses while the AI writes)
+      if (id && session.fields.signature?.id === id) rememberSignature(client, session.fields, id);
+    };
     pick(t("compose.signature"), [
       { key: "none", label: t("compose.signature.none"), checked: !signature, onPress: use(null) },
       ...(signatures ?? []).map((s): MenuEntry => ({ key: s.id, label: s.name || t("signatures.untitled"), checked: signature?.id === s.id, onPress: use(s.id) })),

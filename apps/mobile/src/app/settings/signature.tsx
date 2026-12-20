@@ -1,5 +1,6 @@
 import { picturesIn, textAndPictures, type SignaturePicture } from "@terno/client/signature-choice";
-import type { Signature, SignatureFields } from "@terno/core";
+import { usedFor } from "@terno/client/signature-list";
+import { senderChoices, type Signature, type SignatureFields } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useLocalSearchParams } from "expo-router";
 import { useState } from "react";
@@ -8,6 +9,7 @@ import { useClient } from "../../client-context";
 import { pickSignaturePicture } from "../../host/pick-picture";
 import { addSignaturePicture } from "../../lib/add-signature-picture";
 import { useSignaturePictures } from "../../lib/signature-pictures";
+import { useBoot } from "../../lib/boot";
 import { useWatched, useWriting } from "../../lib/use-writing";
 import { signatureEdit, type SignatureView } from "../../lib/writing-edit";
 import { usePalette } from "../../theme";
@@ -44,6 +46,9 @@ export default function SignaturePage() {
   const shown: SignaturePicture[] = rich ? picturesIn(e.stored!.html) : e.value.pictures;
   // read only while this page is open, let go with it
   const pictures = useSignaturePictures(shown.map((x) => x.hash));
+  // plan 504: whose it is; a new one is the only account's when it's the first, and nobody's until used with several (or aliases)
+  const accounts = useBoot()?.accounts ?? [];
+  const used = e.stored ? (usedFor(e.stored, accounts) ?? t("signatures.unused")) : accounts.length === 1 && !senderChoices(accounts[0]!).length && items?.length === 0 ? t("signatures.firstDefault") : t("signatures.unused");
   const [adding, setAdding] = useState(false);
   const [problem, setProblem] = useState<string | null>(null);
   const name = e.value.name || t("signatures.untitled");
@@ -91,7 +96,7 @@ export default function SignaturePage() {
         <Section title={t("signatures.name")}>
           <FieldRow first value={e.value.name} placeholder={t("signatures.namePlaceholder")} onChangeText={(v) => e.change({ name: v })} returnKeyType="done" accessibilityLabel={t("signatures.name")} />
         </Section>
-        <Section title={t("signatures.body")} note={rich ? t("mobile.signatures.rich") : items?.length === 0 && !e.stored ? t("signatures.firstDefault") : undefined}>
+        <Section title={t("signatures.body")} note={rich ? t("mobile.signatures.rich") : used}>
           {rich ? (
             <Row first label={e.value.text} />
           ) : (

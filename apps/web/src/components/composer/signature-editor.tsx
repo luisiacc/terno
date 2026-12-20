@@ -1,4 +1,5 @@
 import { SIGNATURE_HTML_MAX, SIGNATURE_IMAGES_PER, SIGNATURE_TEXT_MAX, signatureImageCid, signatureImageHash, signatureImages, type Signature, type SignatureFields } from "@terno/core";
+import { usedFor } from "@terno/client/signature-list";
 import { t } from "@terno/i18n";
 import { parseHtml, schema, signatureText, SIGNATURE_PICTURE_WIDTH } from "@terno/richtext";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -71,9 +72,8 @@ function Status({ id, problem, onTheirs }: { id: string; problem: string | null;
 /** The signature being edited (or a new one, `fresh`, created on its first change). */
 export default function SignatureEditor({ id, fresh }: { id: string; fresh: boolean }) {
   const stored = useSignatures((s) => s.list?.find((x) => x.id === id) ?? null);
-  // said only where it's so: the first one made is every account's, but an import is its own account's (round 2 #8)
-  const everyAccount = useApp((s) => s.accounts.length > 0 && s.accounts.every((a) => a.signatureNew === id && a.signatureReply === id));
-  const only = useSignatures((s) => (s.list?.length ?? 0) <= 1) && everyAccount;
+  // plan 504: whose it is, said under it
+  const accounts = useApp((s) => s.accounts);
   const said = useSignatureEditor((s) => s.said);
   // what the editor started from; "Load theirs" starts it again (a new key remounts the text)
   const [start, setStart] = useState<{ signature: Pick<Signature, "name" | "html" | "text"> | null; n: number }>(() => ({ signature: unsavedContent(id) ?? stored, n: 0 }));
@@ -222,7 +222,7 @@ export default function SignatureEditor({ id, fresh }: { id: string; fresh: bool
         />
       </div>
       {said && <p role="status" className="mt-1.5 px-1 text-xs text-muted-foreground" data-testid="signature-said">{said}</p>}
-      {only && stored && <p className="mt-1.5 px-1 text-xs text-muted-foreground" data-testid="signature-first-default">{t("signatures.firstDefault")}</p>}
+      {stored && <p className="mt-1.5 px-1 text-xs text-muted-foreground [overflow-wrap:anywhere]" data-testid="signature-used">{usedFor(stored, accounts) ?? t("signatures.unused")}</p>}
 
       <div className="mt-6 flex items-center justify-between">
         {stored ? (

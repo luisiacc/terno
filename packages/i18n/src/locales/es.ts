@@ -317,7 +317,7 @@ const es = {
   // plan 351: firmas
   "settings.tab.signatures": "Firmas",
   "signatures.yours": "Tus firmas",
-  "signatures.empty": "Aún no hay firmas. Crea una y irá al final del correo que envíes.",
+  "signatures.empty": "Aún no hay firmas. Van al final del correo que envíes desde las cuentas que las usen.",
   "signatures.footer": "La de cada cuenta se elige en Ajustes → Cuentas. En un borrador, el botón de firma elige otra, o ninguna.",
   "signatures.new": "Nueva firma",
   "signatures.untitled": "Firma sin nombre",
@@ -335,7 +335,8 @@ const es = {
   "signatures.usedFor.new": "Mensajes nuevos · {accounts}",
   "signatures.usedFor.reply": "Respuestas y reenvíos · {accounts}",
   "signatures.usedFor.both": "Mensajes nuevos y respuestas · {accounts}",
-  "signatures.firstDefault": "Se usa en los mensajes nuevos y las respuestas de todas las cuentas. Cámbialo en Ajustes → Cuentas.",
+  "signatures.firstDefault": "Se usa en tus mensajes nuevos y respuestas.",
+  "signatures.unused": "Ninguna cuenta la usa todavía. Elígela en un mensaje: si la cuenta no tiene firma, se la queda.",
   "signatures.import": "Importar de Gmail",
   "signatures.importFrom": "Importar de {email}",
   "signatures.import.primary": "Principal",

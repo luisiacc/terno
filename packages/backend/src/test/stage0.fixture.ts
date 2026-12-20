@@ -58,7 +58,7 @@ export interface DeviceSettings {
   /** the accounts' display name, the reader's name in every prompt */
   displayName: string;
   language: "en" | "es";
-  /** plan 351: one signature with this text, every account's default; null: none */
+  /** plan 351: one signature with this text, picked for every account; null: none */
   signature: string | null;
   /** sender addresses muted in What matters */
   mutes: readonly string[];
@@ -263,8 +263,11 @@ export async function openDevice(dataset: MockDataset, o: DeviceOptions): Promis
     apply: (st) =>
       inZone(zone, async () => {
         for (const id of accountIds) await client.call("accounts.update", { id, displayName: st.displayName });
-        // plan 351: the first signature made is every account's default for new mail and replies
-        if (st.signature !== null) await client.call("signatures.save", { id: "g_stage0signature", base: null, name: "Signature", html: st.signature.split("\n").map((line) => `<div>${line ? lineHtml(line) : "<br>"}</div>`).join(""), text: st.signature });
+        // every account's default for new mail and replies
+        if (st.signature !== null) {
+          await client.call("signatures.save", { id: "g_stage0signature", base: null, name: "Signature", html: st.signature.split("\n").map((line) => `<div>${line ? lineHtml(line) : "<br>"}</div>`).join(""), text: st.signature });
+          for (const id of accountIds) await client.call("signatures.use", { id: "g_stage0signature", accountId: id });
+        }
         await client.call("settings.update", { language: st.language });
         for (const email of st.mutes) await client.call("dated.mute", { on: "sender", key: addressKey(email), name: email });
         for (const email of st.shown) await client.call("today.showSender", { email, name: email });

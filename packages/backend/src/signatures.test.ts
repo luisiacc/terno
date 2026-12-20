@@ -150,23 +150,95 @@ describe("plan 351: signatures", () => {
     expect(await fetch()).toBeNull();
   });
 
-  it("the first one made is every account's (new and replies); later ones aren't; defaults name only signatures there are", async () => {
+  it("the first one made is the only account's (new and replies); an account added later starts blank; defaults name only signatures there are", async () => {
     const { client } = start();
     const a = await client.call("accounts.addImap", imap("luis@work.test"));
-    const b = await client.call("accounts.addImap", imap("luis@home.test"));
     const events: Signature[][] = [];
     client.on("signatures", (list) => events.push(list));
     const work = await client.call("signatures.save", sig("g_work0001", "Work", "Luis · Acme"));
     expect(work).toMatchObject({ id: "g_work0001", name: "Work", text: "Luis · Acme", createdAt: NOW, updatedAt: NOW });
-    const accounts = (await client.call("app.bootstrap", {})).accounts;
-    for (const id of [a.id, b.id]) expect(accounts.find((x) => x.id === id)).toMatchObject({ signatureNew: "g_work0001", signatureReply: "g_work0001" });
+    const b = await client.call("accounts.addImap", imap("luis@home.test"));
     await client.call("signatures.save", sig("g_home0001", "Home", "Luis"));
-    expect(((await client.call("app.bootstrap", {})).accounts).find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_work0001" });
+    const accounts = (await client.call("app.bootstrap", {})).accounts;
+    expect(accounts.find((x) => x.id === a.id)).toMatchObject({ signatureNew: "g_work0001", signatureReply: "g_work0001" });
+    expect(accounts.find((x) => x.id === b.id)).toMatchObject({ signatureNew: null, signatureReply: null });
     expect((await client.call("signatures.list", {})).map((s) => s.name)).toEqual(["Home", "Work"]);
     expect(events.at(-1)!.map((s) => s.id)).toEqual(["g_home0001", "g_work0001"]);
     await client.call("accounts.update", { id: b.id, signatureNew: "g_home0001", signatureReply: null });
     expect(((await client.call("app.bootstrap", {})).accounts).find((x) => x.id === b.id)).toMatchObject({ signatureNew: "g_home0001", signatureReply: null });
     expect(await errorOf(client.call("accounts.update", { id: b.id, signatureNew: "g_nothere01" }))).toMatchObject({ code: "BAD_REQUEST" });
+  });
+
+  it("plan 504: with several accounts the first one is nobody's until used: made from a draft, or picked in one by an address with none of its own", async () => {
+    const { backend, client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const b = await client.call("accounts.addImap", imap("luis@home.test"));
+    const defaults = async (id: number) => {
+      const x = (await client.call("app.bootstrap", {})).accounts.find((x) => x.id === id)!;
+      return [x.signatureNew, x.signatureReply];
+    };
+    await client.call("signatures.save", sig("g_work0001", "Work", "Luis · Acme"));
+    expect([await defaults(a.id), await defaults(b.id)]).toEqual([[null, null], [null, null]]);
+    // picked in a draft of one account: that one keeps it, the other stays blank
+    await client.call("signatures.use", { id: "g_work0001", accountId: a.id });
+    expect([await defaults(a.id), await defaults(b.id)]).toEqual([["g_work0001", "g_work0001"], [null, null]]);
+    // made from the other's draft
+    await client.call("signatures.save", { ...sig("g_home0001", "Home", "Luis"), forAccount: b.id });
+    expect([await defaults(a.id), await defaults(b.id)]).toEqual([["g_work0001", "g_work0001"], ["g_home0001", "g_home0001"]]);
+    // an address that chose (one default, the other None on purpose) keeps its choice: the pick is that message's
+    await client.call("accounts.update", { id: a.id, signatureReply: null });
+    await client.call("signatures.use", { id: "g_home0001", accountId: a.id });
+    expect(await defaults(a.id)).toEqual(["g_work0001", null]);
+    // one there isn't changes nothing
+    await client.call("accounts.update", { id: b.id, signatureNew: null, signatureReply: null });
+    await client.call("signatures.use", { id: "g_nothere01", accountId: b.id });
+    expect(await defaults(b.id)).toEqual([null, null]);
+    // Codex code review 6: defaults another device set, their signature still on its way, aren't taken for none
+    await backend.store.accounts.update(b.id, { signatureNew: "g_coming001", signatureReply: "g_coming001" });
+    await client.call("signatures.use", { id: "g_home0001", accountId: b.id });
+    expect(await defaults(b.id)).toEqual(["g_coming001", "g_coming001"]);
+  });
+
+  it("plan 504, Codex code review 4: a signature saved while a new one gets its account isn't lost from the list told last", async () => {
+    const { backend, client } = start();
+    const a = await client.call("accounts.addImap", imap("luis@work.test"));
+    const events: Signature[][] = [];
+    client.on("signatures", (list) => events.push(list));
+    const update = backend.store.accounts.update;
+    let release!: () => void;
+    let reached!: () => void;
+    const gate = new Promise<void>((r) => { release = r; });
+    const waiting = new Promise<void>((r) => { reached = r; });
+    backend.store.accounts.update = async (...args) => {
+      reached();
+      await gate;
+      return update.apply(backend.store.accounts, args);
+    };
+    const first = client.call("signatures.save", { ...sig("g_work0001", "Work", "Luis"), forAccount: a.id });
+    await waiting;
+    await client.call("signatures.save", { ...sig("g_home0001", "Home", "Luis"), restore: true });
+    release();
+    await first;
+    backend.store.accounts.update = update;
+    expect(events.at(-1)!.map((s) => s.id)).toEqual(["g_home0001", "g_work0001"]);
+    expect((await client.call("signatures.list", {})).map((s) => s.id)).toEqual(["g_home0001", "g_work0001"]);
+  });
+
+  it("plan 504: an alias remembers apart from its account, and only one the account has", async () => {
+    const { backend, client } = start();
+    await backend.ready;
+    const alias = { name: "Studio", email: "studio@example.test", isDefault: false };
+    const { account: { id } } = await backend.store.accounts.create({ email: "me@example.test", kind: "gmail", displayName: "Me", color: "brown", now: NOW });
+    await backend.store.accounts.update(id, { sendAs: [alias] });
+    // Codex code review 3: one account with an alias is two addresses, so one made in Settings is nobody's yet
+    await client.call("signatures.save", sig("g_studio01", "Studio", "Studio"));
+    expect(await backend.store.accounts.get(id)).toMatchObject({ signatureNew: null, signatureReply: null });
+    await client.call("signatures.use", { id: "g_studio01", accountId: id, sendAs: "other@example.test" });
+    expect((await backend.store.accounts.get(id))?.aliasSignatures ?? []).toEqual([]);
+    await client.call("signatures.use", { id: "g_studio01", accountId: id, sendAs: alias.email });
+    const account = await backend.store.accounts.get(id);
+    expect(account).toMatchObject({ signatureNew: null, signatureReply: null });
+    expect(account?.aliasSignatures).toEqual(["new", "reply"].map((mode) => ({ email: alias.email, mode, id: "g_studio01" })));
   });
 
   it("Codex code review 1, 11: an Undo's save makes no defaults; an import's makes its account's empty slots only", async () => {

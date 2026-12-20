@@ -224,8 +224,9 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
   it("favourites per account; account settings by address, kept for an account a Mac doesn't hold and applied when it's added; removal pushes nothing", async () => {
     const { A, B } = await pair({ a: [ANA, WORK], b: [ANA] });
     await A.client.call("folders.favorite", { accountId: A.accounts[0]!.id, folder: null, view: "archive", on: true });
-    // plan 351: the first signature made is every account's default for new mail and replies; Ana's replies take none
+    // both accounts use it; Ana's replies take none
     const sig = await A.client.call("signatures.save", { id: "g_anasignature", base: null, name: "Ana", html: "<div>Ana</div>", text: "Ana" });
+    for (const a of A.accounts) await A.client.call("signatures.use", { id: sig.id, accountId: a.id });
     await A.client.call("accounts.update", { id: A.accounts[0]!.id, signatureReply: null, followups: false });
     await A.client.call("accounts.update", { id: A.accounts[1]!.id, displayName: "Work" });
     await A.flush();

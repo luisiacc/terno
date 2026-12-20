@@ -147,31 +147,52 @@ export class SignatureBook {
     const missing = await this.missingImages(p.html);
     if (missing) throw new RpcError("BAD_REQUEST", L("signatures.error.imageMissing"));
     const r = await list.save(this.store, p, now, this.sync());
-    await this.put(r.list);
-    // §2.2: who a new one is the default of. An Undo's puts back its own slots (Codex code review 1); an import's is
-    // its account's, where empty (11); else the first one made is every account's with none
-    if (r.created && !o.restore) {
-      let touched = false;
-      for (const a of await this.store.accounts.list()) {
-        if (o.forAccount !== undefined ? a.id !== o.forAccount : r.list.length !== 1 || a.signatureNew || a.signatureReply) continue;
-        if (o.forAlias) {
-          for (const mode of ["new", "reply"] as const) {
-            if (a.aliasSignatures?.some((s) => sameSender(s.email, o.forAlias) && s.mode === mode && r.list.some((item) => item.id === s.id))) continue;
-            await this.store.accounts.update(a.id, { aliasSignature: { email: o.forAlias, mode, id: r.item.id } });
-            touched = true;
-          }
-          continue;
-        }
-        const patch: AccountPatch = {};
-        if (!a.signatureNew) patch.signatureNew = r.item.id;
-        if (!a.signatureReply) patch.signatureReply = r.item.id;
-        if (!Object.keys(patch).length) continue;
-        await this.setDefaults(a, patch);
-        touched = true;
+    this.cached = null;
+    // plan 504: who a new one is the default of. An Undo's puts back its own slots (Codex code review 1); one imported for
+    // an address or made from its draft is that address's, where empty (11); one made in Settings is the only address's
+    // when it's the first, and with several (accounts, or an account's aliases) nobody's until it's used
+    try {
+      if (r.created && !o.restore) {
+        const accounts = await this.store.accounts.list();
+        const owner = o.forAccount !== undefined ? accounts.find((a) => a.id === o.forAccount) : accounts.length === 1 && !senderChoices(accounts[0]!).length && r.list.length === 1 ? accounts[0] : undefined;
+        if (owner) await this.giveTo(owner, r.item.id, o.forAlias);
       }
-      if (touched) await this.changed.accounts();
+    } finally {
+      // told last, so no window shows it as nobody's for a moment; the list as it is now (another save may have come in)
+      this.cached = null;
+      this.changed.signatures(await this.list());
     }
     return r.item;
+  }
+
+  /**
+   * Plan 504: which of an address's defaults are empty. An account's that names a signature not here yet is one its other
+   * device set (plan 348: it may come first), never empty; an alias's stay on this device, so one gone was deleted.
+   */
+  private async emptySlots(a: Account, sendAs?: string | null): Promise<Kind[]> {
+    const kinds = ["new", "reply"] as const;
+    if (!sendAs) return kinds.filter((kind) => !defaultOf(a, kind));
+    const list = await this.list();
+    return kinds.filter((kind) => !a.aliasSignatures?.some((s) => sameSender(s.email, sendAs) && s.mode === kind && list.some((x) => x.id === s.id)));
+  }
+
+  /** Makes it an address's defaults, where empty (the account's own address, or its alias `sendAs`). */
+  private async giveTo(a: Account, id: string, sendAs?: string | null): Promise<void> {
+    const empty = await this.emptySlots(a, sendAs);
+    if (!empty.length) return;
+    if (sendAs) for (const mode of empty) await this.store.accounts.update(a.id, { aliasSignature: { email: sendAs, mode, id } });
+    else await this.setDefaults(a, Object.assign({}, ...empty.map((kind) => patchOf(kind, id))));
+    await this.changed.accounts();
+  }
+
+  /**
+   * Plan 504: picked in a draft from this address: one with no signature of its own keeps it, for new messages and
+   * replies. One that has either default chose already: the pick is that message's alone.
+   */
+  async use(id: string, accountId: number, sendAs?: string | null): Promise<void> {
+    const a = await this.store.accounts.get(accountId);
+    if (!a || !(await this.exists(id)) || (sendAs && !senderChoices(a).some((s) => sameSender(s.ref, sendAs)))) return;
+    if ((await this.emptySlots(a, sendAs)).length === 2) await this.giveTo(a, id, sendAs);
   }
 
   /** Deletes one and clears it from the defaults that named it (what Undo puts back). */

@@ -326,7 +326,7 @@ const en = {
   // plan 351: signatures
   "settings.tab.signatures": "Signatures",
   "signatures.yours": "Your signatures",
-  "signatures.empty": "No signatures yet. Make one and it goes at the end of the mail you send.",
+  "signatures.empty": "No signatures yet. One goes at the end of the mail you send from the accounts that use it.",
   "signatures.footer": "Each account’s choice is in Settings → Accounts. In a draft, the signature button picks another one, or none.",
   "signatures.new": "New signature",
   "signatures.untitled": "Untitled signature",
@@ -344,7 +344,8 @@ const en = {
   "signatures.usedFor.new": "New messages · {accounts}",
   "signatures.usedFor.reply": "Replies and forwards · {accounts}",
   "signatures.usedFor.both": "New messages and replies · {accounts}",
-  "signatures.firstDefault": "Used for new messages and replies from every account. Change that in Settings → Accounts.",
+  "signatures.firstDefault": "Used for your new messages and replies.",
+  "signatures.unused": "No account uses it yet. Choose it in a message, and an account with no signature keeps it.",
   "signatures.import": "Import from Gmail",
   "signatures.importFrom": "Import from {email}",
   "signatures.import.primary": "Primary",

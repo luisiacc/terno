@@ -11,7 +11,7 @@ import type { EditorView } from "prosemirror-view";
 import { useEffect, useRef, useState } from "react";
 import { draftEditsHeld, editDraft, useDrafts, type LocalDraft } from "~/lib/drafts";
 import { openSettings } from "~/lib/settings-place";
-import { chooseSignature, openSignatureEditor, newSignatureId, resolveSignature, signatureImageUrl, useSignatures, type ResolvedSignature } from "~/lib/signatures";
+import { chooseSignature, resolveSignature, signatureImageUrl, signaturePicked, startSignatureFrom, useSignatures, type ResolvedSignature } from "~/lib/signatures";
 import { getApp, useApp } from "~/state/app";
 import { controllerFor, registerSignatureFocus, setFormatTarget } from "./controller";
 import { serialize } from "./editor";
@@ -142,7 +142,10 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
   const sig = useDraftSignature(d);
   const list = useSignatures((s) => s.list) ?? [];
   const value = sig?.id ?? "none";
-  const choose = (id: string) => editDraft(d.key, chooseSignature(d, id === "none" ? null : id, getApp().accounts, list));
+  const choose = (id: string) => {
+    editDraft(d.key, chooseSignature(d, id === "none" ? null : id, getApp().accounts, list));
+    if (id !== "none") signaturePicked(d, id);
+  };
   const saved = sig?.edited && sig.id !== null && list.some((s) => s.id === sig.id);
   return (
     <DropdownMenuContent align="start" className="min-w-52" data-testid="compose-signature-options">
@@ -171,7 +174,10 @@ function SignatureMenuItems({ d }: { d: LocalDraft }) {
       ) : (
         <DropdownMenuItem
           onClick={() => {
-            openSignatureEditor(newSignatureId(), true);
+            // made for this message: a choice it had (none, or one since deleted) gives way to its From's, never words
+            // edited here (Codex code review 1)
+            if (d.signature && d.signature.html === undefined) editDraft(d.key, { signature: null });
+            startSignatureFrom(d);
             openSettings("signatures");
           }}
           data-testid="compose-signature-create"

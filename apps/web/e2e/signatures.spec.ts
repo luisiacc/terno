@@ -1,7 +1,7 @@
 /**
  * Plan 351: signatures. Made in Settings → Signatures with the composer's own
- * editor (bold, a picture), every account's default when it's the first;
- * chosen per account in Settings → Accounts; in a draft under the text,
+ * editor (bold, a picture), from a draft: its account's alone until another
+ * uses it (plan 504); chosen per account in Settings → Accounts; in a draft under the text,
  * picked from the Signature menu (none, another), edited for one message;
  * sent as made: the text part under "-- ", the HTML without it, the picture
  * an inline part.
@@ -23,14 +23,28 @@ async function captured(server: { smtp: CapturedMail[] }, n = 1): Promise<Captur
   return server.smtp[n - 1]!;
 }
 
-test("made in Settings, every account's at first, chosen and edited in a draft, sent as made", async ({ app: page, server }) => {
+test("made from a draft, its account's alone until another uses it, chosen and edited in a draft, sent as made", async ({ app: page, server }) => {
   const { accounts } = await server.backend.server.invoke("app.bootstrap", {}, dev);
 
-  await scenario("Settings → Signatures: a name, bold text and a picture, autosaved; the first is every account's", async () => {
-    await page.keyboard.press("ControlOrMeta+Comma");
-    await page.getByTestId("tab-signatures").click();
-    await expect(page.getByTestId("signatures-empty")).toBeVisible();
-    await page.getByTestId("settings-signature-new").click();
+  const from = page.getByTestId("compose-from");
+  const defaults = async () => (await server.backend.server.invoke("app.bootstrap", {}, dev)).accounts.map((a) => [a.id, a.signatureNew, a.signatureReply]);
+  const chooseFrom = async (a: { displayName: string; email: string }) => {
+    await from.click();
+    await page.getByRole("option", { name: a.email }).click();
+    await expect(from).toContainText(a.email);
+  };
+  let own = accounts[0]!;
+  let other = accounts[1]!;
+
+  await scenario("a draft's Create a signature…: a name, bold text and a picture, autosaved; it's that account's alone", async () => {
+    await focusList(page);
+    await page.keyboard.press("c");
+    const shown = (await from.innerText()) + (await from.getAttribute("title"));
+    own = accounts.find((a) => shown.includes(a.email))!;
+    other = accounts.find((a) => a.id !== own.id)!;
+    await expect(sigBody(page)).toHaveCount(0);
+    await page.getByTestId("compose-signature-menu").click();
+    await page.getByTestId("compose-signature-create").click();
     await expect(page.getByTestId("signature-name")).toBeFocused();
     await page.keyboard.type("Work");
     await page.getByTestId("signature-body").click();
@@ -43,7 +57,7 @@ test("made in Settings, every account's at first, chosen and edited in a draft, 
     await page.getByTestId("signature-picture-input").setInputFiles({ name: "logo.png", mimeType: "image/png", buffer: PNG });
     await expect(page.getByTestId("signature-body").locator("img.rt-image")).toHaveCount(1);
     await expect(page.getByTestId("signature-status")).toHaveText("Saved");
-    await expect(page.getByTestId("signature-first-default")).toBeVisible();
+    await expect(page.getByTestId("signature-used")).toHaveText(`New messages and replies · ${own.email}`);
     for (const theme of ["light", "dark"] as const) {
       await page.emulateMedia({ colorScheme: theme });
       expect((await new AxeBuilder({ page }).include("[data-testid=signature-editor]").analyze()).violations).toEqual([]);
@@ -52,15 +66,33 @@ test("made in Settings, every account's at first, chosen and edited in a draft, 
     await page.getByTestId("signature-done").click();
     const row = page.getByTestId("settings-signature");
     await expect(row).toContainText("Work");
-    await expect(row.getByTestId("settings-signature-used")).toContainText("New messages and replies");
+    await expect(row.getByTestId("settings-signature-used")).toHaveText(`New messages and replies · ${own.email}`);
     const [stored] = (await server.backend.server.invoke("signatures.list", {}, dev)) as { id: string; html: string; text: string }[];
     expect(stored!.html).toMatch(/<b>Acme<\/b>/);
     expect(stored!.html).toMatch(/src="cid:terno-sig-[0-9a-f]{32}@terno"/);
-    const boot = await server.backend.server.invoke("app.bootstrap", {}, dev);
-    for (const a of boot.accounts) expect(a).toMatchObject({ signatureNew: stored!.id, signatureReply: stored!.id });
+    expect(await defaults()).toEqual(accounts.map((a) => (a.id === own.id ? [a.id, stored!.id, stored!.id] : [a.id, null, null])));
+    await page.keyboard.press("Escape");
   });
 
-  await scenario("Settings → Accounts: each account's two selects name it", async () => {
+  await scenario("plan 504: the draft shows it; From another account it's blank, and back it shows; picked there, that account keeps it", async () => {
+    await expect(sigBody(page)).toContainText("Luis Cordero");
+    await chooseFrom(other);
+    await expect(sigBody(page)).toHaveCount(0);
+    await chooseFrom(own);
+    await expect(sigBody(page)).toContainText("Luis Cordero");
+    await chooseFrom(other);
+    await page.getByTestId("compose-signature-menu").click();
+    await page.getByTestId("compose-signature-option").filter({ hasText: "Work" }).click();
+    await expect(sigBody(page)).toContainText("Luis Cordero");
+    const [{ id }] = (await server.backend.server.invoke("signatures.list", {}, dev)) as [{ id: string }];
+    await expect.poll(defaults).toEqual(accounts.map((a) => (a.id === own.id || a.id === other.id ? [a.id, id, id] : [a.id, null, null])));
+    await page.getByTestId("compose-body").click();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("composer")).toHaveCount(0);
+  });
+
+  await scenario("Settings → Accounts: an account's two selects name it", async () => {
+    await page.keyboard.press("ControlOrMeta+Comma");
     await page.getByTestId("tab-accounts").click();
     await page.getByTestId("account-toggle").first().click();
     await expect(page.getByTestId("account-signature-new").first()).toHaveText(/Work/);
@@ -120,5 +152,21 @@ test("made in Settings, every account's at first, chosen and edited in a draft, 
     await expect.poll(() => img.evaluate((el) => (el as HTMLImageElement).complete && (el as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
   });
 
-  expect(accounts.length).toBeGreaterThan(0);
+  await scenario("plan 504, Codex code review 1: with the saved one deleted, Create a signature… left empty keeps this message's own words", async () => {
+    await sigBody(page).getByText("Luis Cordero").click();
+    await page.keyboard.type("Hasta pronto ");
+    await expect(sigBody(page)).toContainText("Hasta pronto");
+    await page.keyboard.press("ControlOrMeta+Comma");
+    await page.getByTestId("tab-signatures").click();
+    await page.getByTestId("settings-signature-delete").click();
+    await expect(page.getByTestId("settings-signature-deleted")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("compose-signature-menu").click();
+    await page.getByTestId("compose-signature-create").click();
+    await expect(page.getByTestId("signature-name")).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(sigBody(page)).toContainText("Hasta pronto");
+  });
+
+  expect(accounts.length).toBeGreaterThan(1);
 });

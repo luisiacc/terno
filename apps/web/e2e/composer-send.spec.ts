@@ -211,8 +211,9 @@ test("a formatted new message arrives as written: multipart/alternative, inline 
 });
 
 test("a formatted reply: the signature and the quote as HTML (attribution, blockquote), threaded; the text part quotes with >", async ({ app: page, server }) => {
-  // plan 351: the first signature made is every account's, for new messages and replies
+  // whichever account the conversation is in uses it
   await server.backend.server.invoke("signatures.save", { id: "g_e2ework01", base: null, name: "Work", html: "<div><b>Luis</b></div><div>Acme &lt;Studio&gt;</div>", text: "Luis\nAcme <Studio>" }, ctx);
+  for (const a of await server.backend.store.accounts.list()) await server.backend.server.invoke("signatures.use", { id: "g_e2ework01", accountId: a.id }, ctx);
   await openRow(page, 0);
   await focusList(page);
   await page.keyboard.press("r");

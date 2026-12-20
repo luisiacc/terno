@@ -19,7 +19,7 @@ import { autosavedList, newItemId } from "./autosaved-list";
 import type { Undo } from "./snack";
 import { create } from "zustand";
 import { resolveSignature, type ResolvedSignature } from "@terno/client/signature-choice";
-import { signatureBackend, unstagedPictures, type Cleared } from "@terno/client/signature-list";
+import { rememberSignature, signatureBackend, unstagedPictures, type Cleared, type SignatureSender } from "@terno/client/signature-list";
 import { fitsSignature, JPEG_BACKDROP, keptAsIs, signatureEncodings, signatureSizes } from "@terno/client/signature-image";
 
 /**
@@ -28,8 +28,11 @@ import { fitsSignature, JPEG_BACKDROP, keptAsIs, signatureEncodings, signatureSi
  * the backend's `signatures` event, so a composer never waits for it.
  */
 
+/** plan 504: the From of the draft a new one was started from, by its id (its first save says it, after the editor too) */
+const startedFrom = new Map<string, SignatureSender>();
+
 const signatures = autosavedList<Signature, SignatureFields, Cleared>(
-  signatureBackend(client, { accounts: () => getApp().accounts, setDefault: (accountId, field, id) => patchAccount(accountId, { [field]: id }) }),
+  signatureBackend(client, { accounts: () => getApp().accounts, setDefault: (accountId, field, id) => patchAccount(accountId, { [field]: id }), startedFrom: (id) => startedFrom.get(id) }),
 );
 
 export const useSignatures = signatures.useList;
@@ -55,6 +58,14 @@ export interface SignatureEditorState {
 export const useSignatureEditor = create<SignatureEditorState>(() => ({ editing: null, fresh: false, deleted: null, said: null, focusImport: false }));
 export const openSignatureEditor = (id: string, fresh = false, said: string | null = null): void =>
   useSignatureEditor.setState({ editing: id, fresh, said, focusImport: !!said });
+/** Plan 504: a new one from a draft: its From's once it's saved. */
+export function startSignatureFrom({ accountId, sendAs }: SignatureSender): void {
+  const id = newSignatureId();
+  startedFrom.set(id, { accountId, sendAs });
+  openSignatureEditor(id, true);
+}
+/** Plan 504: a signature picked in a draft: its From keeps it when it has none of its own. */
+export const signaturePicked = (from: SignatureSender, id: string): void => rememberSignature(client, from, id);
 export const closeSignatureEditor = (): void => useSignatureEditor.setState({ editing: null, fresh: false, said: null, focusImport: false });
 
 /** The bootstrap's list, then the backend's word on every change (another window's saves included). */

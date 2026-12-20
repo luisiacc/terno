@@ -1258,6 +1258,10 @@ export function createHandlers(b: Backend): Handlers {
 
     "signatures.list": () => b.signatures.list(),
     "signatures.save": ({ id, base, force, name, html, text, restore, forAccount, forAlias }) => b.signatures.save({ id, base, force, name, html, text }, b.now(), { restore, forAccount, forAlias }),
+    "signatures.use": async ({ id, accountId, sendAs }) => {
+      await b.signatures.use(id, accountId, sendAs);
+      return { ok: true as const };
+    },
     "signatures.delete": async ({ id }) => ({ cleared: await b.signatures.remove(id) }),
     "signatures.putImage": ({ dataBase64 }) => b.signatures.putImage(dataBase64),
     "signatures.image": async ({ hash }) => {

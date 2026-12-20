@@ -1266,10 +1266,13 @@ export const contract = {
   "signatures.list": m<Signature[]>()(empty),
   /** As snippets.save: `base` null creates (or puts back a deleted one), else must be the stored version; `force` saves over it. */
   /**
-   * A new one becomes defaults (§2.2): every account's with none when it's the first, else none; `forAccount` (an
-   * import) that account's empty slots only; `restore` (Undo of a delete) none (Undo puts back its own).
+   * A new one becomes defaults (plan 504): `forAccount` (an import, one made from a draft) that address's, where empty;
+   * else the only account's when it's the first, and with several accounts nobody's; `restore` (Undo of a delete) none
+   * (Undo puts back its own).
    */
   "signatures.save": m<Signature>()(signatureFieldsSchema.extend({ id: signatureIdSchema, base: z.number().int().min(0).nullable(), force: z.boolean().optional(), restore: z.boolean().optional(), forAccount: id.optional(), forAlias: senderRef.optional() })),
+  /** plan 504: picked in a draft from this address, which keeps it when it has no signature of its own */
+  "signatures.use": m<{ ok: true }>()(z.object({ id: signatureIdSchema, accountId: id, sendAs: senderRef.nullable().optional() })),
   /** deletes it; the defaults it was, now none (Undo puts back those still empty) */
   "signatures.delete": m<{ cleared: { accountId: number; kind: "new" | "reply" }[] }>()(z.object({ id: signatureIdSchema })),
   /** keeps a picture (PNG, JPEG, GIF or WebP by its bytes, already prepared); its hash */

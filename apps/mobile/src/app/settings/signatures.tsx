@@ -1,7 +1,8 @@
 import { usedFor } from "@terno/client/signature-list";
-import { signaturePreview, type Account, type Signature } from "@terno/core";
+import { sameSender, senderChoices, signaturePreview, type AccountPatch, type Signature } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Stack, useRouter, type Href } from "expo-router";
+import { Fragment } from "react";
 import { ScrollView, StyleSheet } from "react-native";
 import { useClient } from "../../client-context";
 import { useBoot } from "../../lib/boot";
@@ -14,7 +15,8 @@ import { snack } from "../../ui/snack-store";
 
 /**
  * Settings → Signatures (plan 382 §4): yours, each with where it's used and its own page, New Signature; then each
- * account's choice for new messages and for replies and forwards, as Settings → Accounts has it on the desktop.
+ * address's choice (an account's own and its aliases': plan 504) for new messages and for replies and forwards, as
+ * Settings → Accounts has it on the desktop.
  */
 export default function Signatures() {
   const router = useRouter();
@@ -27,17 +29,17 @@ export default function Signatures() {
   if (!boot || !list) return <Loading label={t("settings.tab.signatures")} />;
   const open = (id: string | null) => router.push({ pathname: "/settings/signature", params: id ? { id } : {} } as Href);
   const nameOf = (id: string | null) => (id === null ? t("account.signature.none") : (list.find((s) => s.id === id)?.name || t("signatures.untitled")));
-  const choose = (account: Account, field: "signatureNew" | "signatureReply") =>
+  const choose = (accountId: number, mode: "new" | "reply", current: string | null, patch: (id: string | null) => Pick<AccountPatch, "signatureNew" | "signatureReply" | "aliasSignature">) =>
     menuSheet.open(
       [null, ...list].map(
         (s: Signature | null): MenuEntry => ({
           key: s?.id ?? "none",
           label: s ? s.name || t("signatures.untitled") : t("account.signature.none"),
-          checked: account[field] === (s?.id ?? null),
-          onPress: () => void client.call("accounts.update", { id: account.id, [field]: s?.id ?? null }).catch((e: unknown) => snack.error(t("mobile.categories.saveFailed", { error: e instanceof Error ? e.message : String(e) }))),
+          checked: current === (s?.id ?? null),
+          onPress: () => void client.call("accounts.update", { id: accountId, ...patch(s?.id ?? null) }).catch((e: unknown) => snack.error(t("mobile.categories.saveFailed", { error: e instanceof Error ? e.message : String(e) }))),
         }),
       ),
-      t(field === "signatureNew" ? "account.signatureNew" : "account.signatureReply"),
+      t(mode === "new" ? "account.signatureNew" : "account.signatureReply"),
     );
   return (
     <>
@@ -54,10 +56,20 @@ export default function Signatures() {
         </Section>
         {list.length > 0 &&
           boot.accounts.map((a) => (
-            <Section key={a.id} title={a.email}>
-              <Row first label={t("account.signatureNew")} value={nameOf(a.signatureNew)} accessory={{ kind: "next" }} onPress={() => choose(a, "signatureNew")} />
-              <Row first={false} label={t("account.signatureReply")} value={nameOf(a.signatureReply)} accessory={{ kind: "next" }} onPress={() => choose(a, "signatureReply")} />
-            </Section>
+            <Fragment key={a.id}>
+              <Section title={a.email}>
+                <Row first label={t("account.signatureNew")} value={nameOf(a.signatureNew)} accessory={{ kind: "next" }} onPress={() => choose(a.id, "new", a.signatureNew, (id) => ({ signatureNew: id }))} />
+                <Row first={false} label={t("account.signatureReply")} value={nameOf(a.signatureReply)} accessory={{ kind: "next" }} onPress={() => choose(a.id, "reply", a.signatureReply, (id) => ({ signatureReply: id }))} />
+              </Section>
+              {senderChoices(a).map((alias) => (
+                <Section key={alias.ref} title={alias.email}>
+                  {(["new", "reply"] as const).map((mode, i) => {
+                    const current = a.aliasSignatures?.find((s) => sameSender(s.email, alias.ref) && s.mode === mode)?.id ?? null;
+                    return <Row key={mode} first={i === 0} label={t(mode === "new" ? "account.signatureNew" : "account.signatureReply")} value={nameOf(current)} accessory={{ kind: "next" }} onPress={() => choose(a.id, mode, current, (id) => ({ aliasSignature: { email: alias.ref, mode, id } }))} />;
+                  })}
+                </Section>
+              ))}
+            </Fragment>
           ))}
       </ScrollView>
     </>

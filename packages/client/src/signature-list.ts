@@ -7,7 +7,7 @@ import type { ResolvedSignature } from "./signature-choice";
 
 /**
  * Plan 382: how snippets (plan 93) and signatures (plan 351) are kept by the backend, as the autosaved list asks, for
- * every host. A deleted signature's Undo saves it back with `restore` (so a lone one doesn't become every account's
+ * every host. A deleted signature's Undo saves it back with `restore` (so a lone one doesn't become its account's
  * default again) and gives back the defaults it was only where they're still empty (Codex critique 5: never over a newer
  * choice).
  */
@@ -33,12 +33,31 @@ export interface SignatureHost {
   accounts(): readonly Account[];
   /** sets an account's default (the host shows it as it does any account change) */
   setDefault(accountId: number, field: "signatureNew" | "signatureReply", id: string): Promise<unknown>;
+  /** plan 504: the address whose draft a new one was started from (its first save makes it that address's) */
+  startedFrom?(id: string): SignatureSender | undefined;
+}
+
+/** Plan 504: the address a draft goes out from. */
+export interface SignatureSender {
+  accountId: number;
+  sendAs?: string | null;
+}
+
+/**
+ * Plan 504: a signature picked in a draft: its From keeps it when it has none of its own (the backend decides). The
+ * draft has its choice whatever comes of this, so a failure isn't said.
+ */
+export function rememberSignature(rpc: RpcLike, from: SignatureSender, id: string): void {
+  void rpc.call("signatures.use", { id, accountId: from.accountId, sendAs: from.sendAs ?? null }).catch(() => {});
 }
 
 export function signatureBackend(rpc: RpcLike, host: SignatureHost): ListBackend<Signature, SignatureFields, Cleared> {
   return {
     list: () => rpc.call("signatures.list", {}),
-    save: (id, fields, base, force) => rpc.call("signatures.save", { ...fields, id, base, ...(force ? { force: true } : {}) }),
+    save: (id, fields, base, force) => {
+      const from = base === null ? host.startedFrom?.(id) : undefined;
+      return rpc.call("signatures.save", { ...fields, id, base, ...(force ? { force: true } : {}), ...(from && { forAccount: from.accountId, ...(from.sendAs && { forAlias: from.sendAs }) }) });
+    },
     remove: async (id) => (await rpc.call("signatures.delete", { id })).cleared,
     restore: async (id, fields, cleared) => {
       const saved = await rpc.call("signatures.save", { ...fields, id, base: null, restore: true });

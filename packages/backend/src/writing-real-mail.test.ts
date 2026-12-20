@@ -51,7 +51,7 @@ describe("a real mailbox", () => {
 
   it("a signature set in the app is the one the model is told is added", async () => {
     const t = await setup();
-    // plan 351: the first signature made is every account's
+    // plan 351: the first signature made is the only account's
     await t.client.call("signatures.save", { id: "g_realmail1", base: null, name: "Work", html: "<div>signature</div>", text: SIGNATURE });
     await t.sentMany(10, (i) => ({ bodyText: REPLY(i), date: START - day * (i + 1) }));
     await t.learned();
