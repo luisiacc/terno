@@ -1,0 +1,70 @@
+# 511. Scheduling where the email is
+
+> we said this, lets make a plan for this, groom the plan with astra and neon for how it would better work and make it work nicely. after you're done, get our calendar team tester to test that functionality with multiple ways they have to write and receive emails and give feedback once implemented, then take action on that feedback on what makes sense
+
+"This" is the recommendation the owner quoted: a quiet contextual action above a message that names a time ("can we meet next Thursday at 3 PM to review the new designs?"), saying the day, whether you're free or what's in the way, with **Add to calendar** and **Suggest another time**. It also covers several proposed times, rescheduling, cancellations, and reservations and flights. Detection is in three stages: local words, what What matters already read, then JEV for the unclear ones, under the user's AI and privacy settings.
+
+## What exists
+
+| Piece | Where | Use here |
+| --- | --- | --- |
+| One line above a message's body | `InvitationCards` in `apps/web/src/components/reader.tsx`, shared logic in `packages/client/src/invitations.ts` | the place, the look and the engine's shape (watch, one read a conversation, versioned) |
+| Words to an instant, English and Spanish, DST-safe | `packages/core/src/time-phrase.ts` (`parseWhen`, whole span only) | reads each span the finder cuts out |
+| Days and clocks a mail names | `dated-days.ts`, the zone helpers in `today-items.ts`, `zone-clock.ts` | "4 PM PT", "15:00 CET" |
+| Conflicts and free times | `packages/client/src/calendar/availability.ts` (`conflictingEvent`, `freeTimes`, coverage, Spaces) | "You're free", the event in the way, "can't tell" |
+| An event made from an email | `apps/web/src/calendar/from-mail.ts`, `MailDestination`, `sourceMessageId` on the event | prefill, the account's calendar, the link back |
+| Suggest times in a reply | `find-time.tsx`, `free-times.ts` | Suggest another time |
+| Dated events read by AI | `dated.ofThread` rows of kind `event` (plan 204) | reservations, flights, appointments, no new request |
+| One JEV question with a text-model fallback | `packages/ai/src/file-ask.ts`, `packages/backend/src/file-ask.ts` (plan 434) | the unclear cases |
+
+JEV picks among fixed options and reports a probability. It writes nothing, so it can't extract a date. It can only say which of the times found locally is meant, and what the mail does with it.
+
+## What the user sees
+
+One line above the message it's about, in the invitation line's place and with its look. Never two lines for one thing: an invitation's line wins over it.
+
+- **A proposal.** `📅 Thu, Oct 29 · 3:00 – 4:00 PM   You're free`  **Add to calendar** · **Suggest another time**. Busy: `Overlaps Brand review, 3:00 – 4:00 PM` in place of "You're free". When a calendar couldn't be read: no claim at all, never "free".
+- **Several times.** Each is a row with its own state; a pick adds that one. Nothing is added by itself.
+- **An agreed time.** "Works for me" (theirs or yours) after a message with one open time is that time, so the line sits on the latest message and says the time it's about.
+- **Added.** The line becomes `In your calendar · Thu, Oct 29, 3:00 PM` with **Open**. It survives reload, because it's read from the event's link to the conversation.
+- **A move.** The conversation already has an event and a later message gives a new time: `Moved to Fri, Oct 30 · 10:00 AM (was Thu 3:00 PM)` with **Update event**.
+- **A cancellation.** `Cancelled?` with **Remove event**, only when an event is linked. Nothing to remove, nothing shown.
+- **A reservation or a flight.** What matters' event row for that message: its words, its time, **Add to calendar**.
+
+**Add to calendar** opens the event for review, as "New event from this email" does: title (the subject without Re:/Fwd:, or What matters' words), time, length (the mail's own, else an hour), the mail's meeting link, an explicitly labelled place, and the link back. The sender is offered as a guest, never invited. **Update** and **Remove** apply at once with Undo, except on an event with guests or a repeating one, which open for review with the change made in the form. Nothing is ever sent by itself.
+
+**Suggest another time** opens the reply with Find a time on it, the asked length and day kept. What's picked goes into the draft as text.
+
+**While writing.** A draft that names a time you're busy says so in one quiet line by the draft's controls: `Thu 3:00 PM overlaps Brand review`. Nothing when you're free, nothing about the past, and no AI.
+
+Off where it can't be right: Spam and Trash (plan rule: spam triggers nothing), lists and bulk mail, your own unsent drafts, quoted history, a time already past, and everywhere while Calendar is off.
+
+## Design
+
+1. **`packages/core/src/scheduling/`, pure.**
+   - `find-times.ts`: sentences to spans to `MailTime { startMs, endMs, allDay, quote, sure }`. A cheap test for a day or clock word comes first. Each span goes through `parseWhen` as of when the message was sent, in the reader's zone unless the mail names another. Ranges ("3–4 pm", "from 3 to 4"), lists ("Tue at 2 or Wed at 4", "Thursday at 3 or 4"), and lengths ("30 minutes") are read here.
+   - `intent.ts`: what a sentence does with its time: propose, agree, move, cancel, decline, or only mention it ("we shipped it on Tuesday", "the deadline is Friday").
+   - `conversation.ts`: the messages in order to one state for the conversation: open times, agreed, moved, cancelled.
+2. **Backend `scheduling.read({ threadId })`.** Reads the conversation's own words (history and signatures out), the dated rows and the events linked to its messages, and returns views. Read when a conversation shows, never for lists, nothing stored. Linked events need a bounded lookup by source message (an index on `source_message_id` in both stores).
+3. **The unclear ones.** A new AI job `scheduling`, shaped as `fileAsk`: JEV when it routes there, a small text model otherwise, never a local user's mail to JEV. Asked only when the local reading is unsure: what does this mail do (propose, agree, move, cancel, only mention) with which of these found times. One request a message, remembered for the session, under the account's AI switch and the same deadline. Below the probability bar, or with AI off, an unsure reading shows nothing.
+4. **`packages/client/src/scheduling.ts`.** The engine every host shares: watching, availability of each option through `conflictingEvent`, refreshed on the `calendar` event, and what the line says.
+5. **Web.** `SchedulingLine` in the reader, one row component. `from-mail.ts` grows from title-only to a prefilled draft, and `MailDestination` carries it.
+
+## Stages
+
+1. Core detection with a corpus of written cases, English and Spanish (this decides whether it's useful).
+2. Backend read, the linked-event lookup, the client engine, the reader line for proposals, several times, agreed and added.
+3. Moves, cancellations, What matters' events.
+4. The AI question for unclear mail.
+5. The busy warning while writing.
+6. The test team, then its fixes.
+
+## Tests and cost
+
+- A corpus file of real-shaped mail with the expected reading, including what must stay silent. Precision first: a wrong line costs more than a missing one.
+- Backend and store conformance for the lookup; client engine tests; e2e for the line's flows in both themes with axe; demo mail that shows each case.
+- Detection under 2 ms for a usual message and bounded by characters; a 50k-thread mailbox adds nothing to lists; no timers, no request while idle.
+
+## Out of scope
+
+The phone's line (the engine is shared so it can follow), replying or accepting without the user, other people's availability beyond Find a time's explicit lookup, provider-side scheduling links, a setting of its own.
