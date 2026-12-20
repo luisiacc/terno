@@ -1,53 +1,75 @@
-import { schedulingLine, type SchedulingAction } from "@terno/client/scheduling";
+import { schedulingLine, type CheckedTime, type SchedulingAction } from "@terno/client/scheduling";
+import type { TimeOption } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CalendarDays } from "@terno/ui/icons";
+import { IconButton } from "@terno/ui/components/icon-button";
+import { CalendarDays, Pencil } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useRef } from "react";
 import { openEventFromMail } from "~/calendar/from-mail";
-import { addTime, removeTime, replyYes, suggestTimes, updateTime, useScheduling } from "~/calendar/mail-scheduling";
+import { addTime, focusLanding, removeTime, replyYes, suggestTimes, updateTime, useScheduling } from "~/calendar/mail-scheduling";
 import { AI_ACTIONS, CALENDAR_CARD } from "./ai-card";
+import { SchedulingCheck } from "./scheduling-check";
 
-const LABEL = { add: "scheduling.add", suggest: "scheduling.suggest", update: "scheduling.update", remove: "scheduling.remove", reply: "actions.reply", open: "common.open" } as const satisfies Record<SchedulingAction, TextKey>;
+const LABEL = { add: "scheduling.add", suggest: "scheduling.suggest", update: "scheduling.update", remove: "scheduling.remove", reply: "scheduling.replyYes", open: "common.open" } as const satisfies Record<SchedulingAction, TextKey>;
 
 /**
  * Plan 511: one line above the message that arranges something, on an invitation's card and in its place: when it is on the
  * reader's clock, how it sits in their calendar, and at most two things to do about it, under the words where they don't
- * fit beside them. Several times are a row each, and one Suggest another time for all.
+ * fit beside them. Several times are a row each, and one Suggest another time for all. Plan 514: when the time can be read
+ * another way, the sender's words are under it, and Add opens the time to check first; any one time can be put right so.
  */
 export function SchedulingLine({ threadId }: { threadId: number }) {
   const shown = useScheduling((s) => s.byThread.get(threadId));
   const busy = useScheduling((s) => s.busy.has(threadId));
   const line = shown && schedulingLine(shown);
-  // the pressed button goes as what it did shows: focus moves to what can be done next, never out of the page's order
+  // what a press or its Undo did shows: focus that fell out of the page goes to what can be done next, or the conversation
   const section = useRef<HTMLElement>(null);
-  const pressed = useRef(false);
   const says = line ? line.kind + line.actions.join() + line.rows.length : "";
   useLayoutEffect(() => {
-    if (pressed.current && document.activeElement === document.body) section.current?.querySelector("button")?.focus();
-    pressed.current = false;
-  }, [says]);
+    // while it's on its way, what's next isn't there yet
+    if (busy || !focusLanding.wanted(threadId)) return;
+    const next = section.current?.querySelector<HTMLElement>("button");
+    if (next) next.focus();
+    else focusLanding.park(threadId);
+  }, [says, busy, threadId]);
   if (!shown || !line) return null;
   const { view } = shown;
   const several = line.rows.length > 1;
   const first = line.rows[0]!.option;
-  const run = (action: SchedulingAction) => {
-    if (action === "add") return addTime(threadId, first);
-    if (action === "suggest") return suggestTimes(view, first);
-    if (action === "update") return updateTime(threadId, first);
-    if (action === "remove") return removeTime(threadId);
-    if (action === "reply") return replyYes(view, view.options[0] ?? first);
-    return view.event ? openEventFromMail(view.event) : undefined;
+  const press = (run: () => unknown) => () => {
+    focusLanding.want(threadId);
+    void run();
   };
-  const buttons = line.actions.map((action) => (
-    <Button key={action} size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled data-testid={`scheduling-${action}`} onClick={() => void run(action)}>
-      {t(LABEL[action])}
-    </Button>
-  ));
+  const change = (action: "add" | "update", option: TimeOption) => (checked?: CheckedTime) => (action === "add" ? addTime : updateTime)(threadId, view, option, checked);
+  const run = (action: SchedulingAction) => {
+    if (action === "add" || action === "update") return change(action, first)();
+    if (action === "suggest") return suggestTimes(view, first);
+    if (action === "remove") return removeTime(threadId, view);
+    if (action === "reply") return replyYes(view, view.options[0] ?? first);
+    return line.opens ? openEventFromMail(line.opens) : undefined;
+  };
+  /** Add or Update, as a button, or opening the time to check first; `quiet`: the pencil beside it */
+  const checked = (action: "add" | "update", option: TimeOption, button: React.ReactElement) => (
+    <SchedulingCheck view={view} option={option} label={t(LABEL[action])} trigger={button} onDone={(c) => press(() => change(action, option)(c))()} />
+  );
+  const button = (action: SchedulingAction) => {
+    const plain = (
+      <Button key={action} size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled data-testid={`scheduling-${action}`} onClick={line.quote && (action === "add" || action === "update") ? undefined : press(() => run(action))}>
+        {t(LABEL[action])}
+      </Button>
+    );
+    return line.quote && (action === "add" || action === "update") ? <span key={action} className="contents">{checked(action, first, plain)}</span> : plain;
+  };
+  const buttons = line.actions.map(button);
+  // one time to add or move, read for sure: it can still be put right first
+  const fixable = !several && !line.quote && line.actions.find((a): a is "add" | "update" => a === "add" || a === "update");
+  if (fixable) buttons.push(<span key="change" className="contents">{checked(fixable, first, <IconButton label={t("scheduling.change")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-change"><Pencil aria-hidden /></IconButton>)}</span>);
   return (
-    <section ref={section} onClickCapture={() => (pressed.current = true)} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
+    <section ref={section} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
       {line.rows.map((row, i) => (
-        <div key={row.option.startMs} className="flex min-h-7 flex-wrap items-center gap-y-2" data-testid="scheduling-row">
+        // several times share their columns: a long one wraps its words, never its button
+        <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
           <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
             <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
             <span className="min-w-0 wrap-anywhere">
@@ -59,14 +81,19 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
             </span>
           </p>
           {several && line.each && !row.option.window ? (
-            <Button size="sm" variant="outline" className="ml-6 text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={() => void (line.each === "add" ? addTime : updateTime)(threadId, row.option)}>
-              {t(LABEL[line.each])}
-            </Button>
+            line.quote ? (
+              checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
+            ) : (
+              <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={press(() => change(line.each!, row.option)())}>
+                {t(LABEL[line.each])}
+              </Button>
+            )
           ) : (
             !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
           )}
         </div>
       ))}
+      {line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>}
       {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
     </section>
   );

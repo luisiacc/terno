@@ -57,7 +57,9 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
   await scenario("free: added in one press, with Undo, and the conversation stays", async () => {
     await selectThread(page, review, "subject:Design");
     await expect(line).toHaveText(new RegExp(`${say(at(7, 15), { weekday: "short", month: "short", day: "numeric" })}, 3:00\\sPM · You’re free`));
-    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time"]);
+    // the time can be put right first (plan 514): the pencil, named "Change the time"
+    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time", ""]);
+    await expect(line.getByTestId("scheduling-change")).toHaveAccessibleName("Change the time");
     // on a card: bare, it read as the message's own first words (the owner)
     await expect(line).toHaveClass(/\bai-card\b/);
     await axeBothModes(page, "[data-testid=scheduling-line]");
@@ -121,12 +123,19 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await line.getByTestId("scheduling-remove").click();
     await expect(line).toHaveCount(0);
     expect(await events()).toEqual([]);
+    // the keyboard's place isn't lost with the line: it's on the conversation, and Undo brings the line back to it
+    await expect(page.getByTestId("reader")).toBeFocused();
+    await page.keyboard.press("z");
+    await expect(line).toHaveAttribute("data-kind", "cancelled");
+    await expect(line.getByTestId("scheduling-remove")).toBeFocused();
+    await line.getByTestId("scheduling-remove").click();
+    await expect(line).toHaveCount(0);
   });
 
   await scenario("busy: another time is suggested from the reply, on the day they asked", async () => {
     await selectThread(page, busy, "subject:Quarterly");
     await expect(line).toContainText("Overlaps Dentist");
-    await expect(line.getByRole("button")).toHaveText(["Suggest another time", "Add to calendar"]);
+    await expect(line.getByRole("button")).toHaveText(["Suggest another time", "Add to calendar", ""]);
     await shot("busy");
     await line.getByTestId("scheduling-suggest").click();
     const finder = page.getByTestId("time-options");
@@ -185,7 +194,7 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await selectThread(page, lunch, "subject:Lunch");
     await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
     await expect(line).toContainText(/1:00\sPM · Off-site week, all day/);
-    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time"]);
+    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time", ""]);
     await shot("all-day");
     await line.getByTestId("scheduling-add").click();
     await expect(line).toHaveAttribute("data-kind", "saved");
@@ -205,5 +214,43 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await selectThread(page, quiet, "subject:Release");
     await expect(page.getByTestId("message")).toContainText("We shipped it");
     await expect(line).toHaveCount(0);
+  });
+
+  await scenario("plan 514: an email the rules can't settle is read by the AI; one that reads two ways is checked first", async () => {
+    await rpc.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+    const shoot = await deliver("Quarry shoot", "Hey! call time 6:30am sat at the quarry gate, wrap by 5. bring layers");
+    await page.reload();
+    await selectThread(page, shoot, "subject:Quarry");
+    await expect(line).toContainText(/Sat, .*6:30\sAM\s–\s5:00\sPM/);
+    await expect(line).not.toContainText("Check the time");
+    await shot("ai");
+    // the pencil opens the time to put right; as it is, it goes in as said
+    await line.getByTestId("scheduling-change").click();
+    const check = page.getByTestId("scheduling-check");
+    await expect(check).toBeVisible();
+    await axeBothModes(page, "[data-testid=scheduling-check]");
+    await shot("change");
+    await check.getByTestId("scheduling-check-done").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    const [made] = (await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Quarry shoot");
+    expect(made!.endMs - made!.startMs).toBe(10.5 * HOUR);
+
+    const recce = await deliver("Recce", "maybe call time 7:30am sun, wrap by 4? tbc");
+    await page.reload();
+    await selectThread(page, recce, "subject:Recce");
+    await expect(line).toContainText(/Check the time · Sun, .*7:30\sAM\s–\s4:00\sPM/);
+    await expect(line.getByTestId("scheduling-quote")).toHaveText("“call time 7:30am sun”");
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("check");
+    // its Add asks first, and adds nothing until it's done
+    await line.getByTestId("scheduling-add").click();
+    await expect(check).toBeVisible();
+    await expect(check).toContainText("“call time 7:30am sun”");
+    await page.keyboard.press("Escape");
+    await expect(line).toHaveAttribute("data-kind", "agreed");
+    expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Recce")).toEqual([]);
+    await line.getByTestId("scheduling-add").click();
+    await check.getByTestId("scheduling-check-done").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
   });
 });

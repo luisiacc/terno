@@ -2,7 +2,7 @@
 // and the replies its presses open: in the conversation, with words ready to edit, never over the user's own and never sent.
 
 import { conversationInvitationKey } from "@terno/client/invitations";
-import { anotherText, NO_SCHEDULING, scheduling, spanIn, yesText, type SchedulingState } from "@terno/client/scheduling";
+import { anotherText, NO_SCHEDULING, scheduling, spanIn, yesText, type CheckedTime, type SchedulingState } from "@terno/client/scheduling";
 import { parseAddressList, type MessageDetail, type SchedulingView, type TimeOption } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect } from "react";
@@ -10,10 +10,12 @@ import { create } from "zustand";
 import { controllerFor } from "~/components/composer/controller";
 import { composeLanding } from "~/lib/compose";
 import { editDraft, materialize, type LocalDraft } from "~/lib/drafts";
+import { focusReader } from "~/lib/pane-focus";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
-import { useApp } from "~/state/app";
+import { schedulingAiOffered } from "~/lib/ai";
+import { getApp, useApp } from "~/state/app";
 import { askTimes } from "./find-time";
 import { newEventAt } from "./from-mail";
 import { weekStart } from "./state";
@@ -27,10 +29,32 @@ const engine = scheduling({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
   weekStartsOn: () => (weekStart() === 0 ? 0 : 1),
   scope: () => windowAccounts(),
-  said: (text, undo) => snack(text, { action: { label: t("common.undo"), undo: registerUndo(undo) } }),
+  // its Undo brings the line back where the keyboard was
+  said: (text, undo) => snack(text, { action: { label: t("common.undo"), undo: registerUndo(async () => (focusLanding.again(), await undo())) } }),
   error: (text) => snack.error(text),
   pick: newEventAt,
+  ai: (accountId) => schedulingAiOffered(getApp(), accountId),
 });
+
+/**
+ * Where the keyboard goes once a press, or its Undo, has changed the line: the line's next button, or the conversation when
+ * there's no line any more. Only for a moment after it, and only when focus fell out of the page.
+ */
+export const focusLanding = (() => {
+  let at: { threadId: number; until: number; parked: Element | null } | null = null;
+  const LAND_MS = 3_000;
+  return {
+    want: (threadId: number) => void (at = { threadId, until: Date.now() + LAND_MS, parked: null }),
+    again: () => void (at = at && { ...at, until: Date.now() + LAND_MS }),
+    /** focus is nowhere, or where this put it while the line was gone */
+    wanted: (threadId: number) => at !== null && at.threadId === threadId && Date.now() < at.until && (document.activeElement === document.body || document.activeElement === at.parked),
+    /** the line is gone: the conversation holds the keyboard's place */
+    park(threadId: number) {
+      if (!this.wanted(threadId) || !focusReader()) return;
+      at!.parked = document.activeElement;
+    },
+  };
+})();
 
 /** What would make the conversation's line differ: its messages, their text and places. Null: a calendar's own invitation is here, which says it better. */
 function schedulingKey(messages: readonly MessageDetail[]): string | null {
@@ -48,9 +72,13 @@ export function useSchedulingRead(threadId: number, messages: readonly MessageDe
   return key === null ? null : at;
 }
 
-export const addTime = (threadId: number, option: TimeOption) => engine.add(threadId, option);
-export const updateTime = (threadId: number, option: TimeOption) => engine.update(threadId, option);
-export const removeTime = (threadId: number) => engine.remove(threadId);
+export const addTime = (threadId: number, seen: SchedulingView, option: TimeOption, checked?: CheckedTime) => engine.add(threadId, seen, option, checked);
+export const updateTime = (threadId: number, seen: SchedulingView, option: TimeOption, checked?: CheckedTime) => engine.update(threadId, seen, option, checked);
+export const removeTime = async (threadId: number, seen: SchedulingView) => {
+  await engine.remove(threadId, seen);
+  // a line that's gone takes its place in the page with it
+  if (!useScheduling.getState().byThread.has(threadId)) focusLanding.park(threadId);
+};
 
 /** what a press last wrote in a draft: still there untouched, the next press's words take its place */
 let wrote: { key: string; words: string } | null = null;
