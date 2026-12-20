@@ -1,0 +1,27 @@
+import { describe, expect, it } from "vitest";
+import { draftTimes } from "./draft";
+
+const zone = "America/Mexico_City";
+/** Thursday, October 22, 2026, 10:00 there */
+const sentAt = Date.UTC(2026, 9, 22, 16);
+const at = (ms: number) => new Date(ms - 6 * 3_600_000).toISOString().slice(5, 16).replace("T", " ");
+const read = (text: string) => draftTimes(text, { sentAt, zone }).map((t) => `${at(t.startMs)}–${at(t.endMs).slice(6)}`);
+
+describe("the times a draft offers or agrees to (plan 511)", () => {
+  it.each([
+    ["Thursday, October 29 at 3:00 PM works for me.", ["10-29 15:00–15:30"]],
+    ["Me va bien el jueves, 29 de octubre a las 15:00.", ["10-29 15:00–15:30"]],
+    ["Could we do Tuesday at 2 pm for an hour?", ["10-27 14:00–15:00"]],
+    ["Could we do one of these instead?\nAmerica/Mexico_City\nFri, Oct 30, 9:00 – 9:45 AM\nFri, Oct 30, 1:00 – 1:45 PM", ["10-30 09:00–09:45", "10-30 13:00–13:45"]],
+    ["Can we move our call to Friday, October 30 at 10 AM?", ["10-30 10:00–10:30"]],
+  ])("%s", (text, expected) => expect(read(text)).toEqual(expected));
+
+  it.each([
+    "Sorry, I can't do Thursday, October 29 at 3 PM.",
+    "We met on Tuesday at 3 PM and it went well.",
+    "The report is due Friday, October 30 at 5 PM.",
+    "I'm free Friday, October 30 between 2 and 5 PM.",
+    "Can we talk today at 9 AM?",
+    "Happy to help with anything else!",
+  ])("nothing: %s", (text) => expect(read(text)).toEqual([]));
+});

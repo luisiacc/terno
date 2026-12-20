@@ -1,0 +1,33 @@
+/** Plan 511: what a conversation arranges is read whenever one shows, and a draft's times at every pause in typing. */
+import { expect, it } from "vitest";
+import { readScheduling } from "./intent";
+
+const o = { sentAt: Date.UTC(2026, 9, 22, 16), zone: "America/Mexico_City" };
+const least = (text: string, runs = 7) => {
+  readScheduling(text, o);
+  let best = Infinity;
+  for (let i = 0; i < runs; i++) {
+    const t0 = performance.now();
+    readScheduling(text, o);
+    best = Math.min(best, performance.now() - t0);
+  }
+  return best;
+};
+
+it("an ordinary email is read in a couple of milliseconds", () => {
+  const ask = "Hi Sam,\n\nCould we meet next week, Tuesday, October 27 at 3 PM or Wednesday at 10:30, to go over the designs? It should take 45 minutes. https://meet.google.com/abc-defg-hij\n\nBest,\nAna";
+  const news = "The team shipped the new reader last week and we are collecting what people say about it. Thanks to everyone who wrote in.\n".repeat(12);
+  expect(least(news)).toBeLessThan(2);
+  expect(least(`${ask}\n${news}`)).toBeLessThan(4);
+});
+
+// within what's read, the worst a paste holds still takes a bounded time
+it.each([
+  ["blank lines", "Meet at 3 PM?" + "\n".repeat(7_900)],
+  ["spaces", `Tuesday${" ".repeat(7_900)}at 3 PM`],
+  ["a table of times", "Tue 9:00 10:00 11:00 12:00 13:00 14:00\n".repeat(200)],
+  ["days with no clock", "Monday Tuesday Wednesday Thursday Friday ".repeat(190)],
+  ["clocks with no day", "3 or 4 or 5 or 6 or 7 to 8 to 9 ".repeat(250)],
+  ["one long word", "monday".repeat(1_300)],
+  ["questions", "can we do any of the ".repeat(380)],
+])("%s stay quick", (_, text) => expect(least(text, 3)).toBeLessThan(40));

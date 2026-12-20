@@ -29,7 +29,7 @@ export interface TimesAsked {
   startMs: number;
   minutes: number;
   /** above the times picked: "Could we do one of these instead?" */
-  intro: string;
+  intro?: string;
 }
 const useTimesAsked = create<{ asked: TimesAsked | null }>(() => ({ asked: null }));
 export const askTimes = (asked: TimesAsked): void => useTimesAsked.setState({ asked });

@@ -28,6 +28,7 @@ describe("what an email does with a time", () => {
     ["Can we meet Thursday at 3 PM to review the designs?", "asks 10-29 15:00"],
     ["Got 20 minutes tomorrow at 10am?", "asks 10-27 10:00–10:20"],
     ["Are you free Wed 14:30?", "asks 10-28 14:30"],
+    ["Could we do one of these instead?\nAmerica/New_York\nFri, Oct 30, 9:00 – 9:45 AM\nFri, Oct 30, 1:00 – 1:45 PM", "asks 10-30 09:00–09:45, 10-30 13:00–13:45"],
     ["Coffee Friday at noon?", "asks 10-30 12:00"],
     ["Let's talk Thursday from 3 to 4 pm.", "asks 10-29 15:00–16:00"],
     ["Can you do Tue 2 PM or Wed 11 AM?", "asks 10-27 14:00, 10-28 11:00"],

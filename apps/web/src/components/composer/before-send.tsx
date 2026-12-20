@@ -1,7 +1,10 @@
-import { beforeSendFinding, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type DraftChecks } from "@terno/core";
+import { beforeSendFinding, draftTimes, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type ClashFinding, type DraftChecks } from "@terno/core";
 import { t } from "@terno/i18n";
-import { MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
+import { CalendarClock, MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { draftClash, optionWhen } from "@terno/client/scheduling";
+import { askTimes } from "~/calendar/find-time";
+import { weekStart } from "~/calendar/state";
 import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
 import { ownAddresses, identitiesIn } from "~/lib/compose-fields";
@@ -15,6 +18,8 @@ import { sentFiles } from "~/lib/inline-images";
 import { whoLabel } from "~/lib/people-label";
 import { useRecipientTyping } from "~/lib/recipient-typing";
 import { revealSummaryMessage } from "~/lib/summaries";
+import { spaceKey, windowAccounts } from "~/lib/spaces";
+import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { loadThread, useThreads } from "~/state/threads";
 import { unquotedText } from "./body-text";
@@ -26,23 +31,24 @@ const SCAN_PAUSE_MS = 800;
 const MINUTE = 60_000;
 
 /**
- * Plan 433: whether your own text says it sends a file. Read from the editor itself 800 ms after typing pauses (a save
- * in flight can hold the stored text back for seconds), the stored text when there's no editor; only while it has no file.
+ * What `scan` finds in your own text (`nothing` while it isn't asked). Read from the editor itself 800 ms after typing
+ * pauses (a save in flight can hold the stored text back for seconds), the stored text when there's no editor. A plain
+ * value, so a pause that finds the same renders nothing.
  */
-function useMentionsAttachment(d: LocalDraft, asks: boolean): boolean {
+function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, scan: (text: string) => T, nothing: T): T {
   const c = useController(asks ? d.key : null);
   const text = d.bodyText;
-  const stored = useMemo(() => asks && !c && mentionsAttachment(text), [asks, c, text]);
-  const [live, setLive] = useState(false);
+  const stored = useMemo(() => (asks && !c ? scan(text) : nothing), [asks, c, text, scan, nothing]);
+  const [live, setLive] = useState(nothing);
   useEffect(() => {
     if (!c) {
-      setLive(false);
+      setLive(nothing);
       return;
     }
     let timer: ReturnType<typeof setTimeout> | null = null;
     const look = () => {
       timer = null;
-      setLive(mentionsAttachment(unquotedText(c.bodyText(ATTACH_SCAN_LIMIT))));
+      setLive(scan(unquotedText(c.bodyText(ATTACH_SCAN_LIMIT))));
     };
     look();
     const off = c.subscribeDoc(() => {
@@ -53,8 +59,44 @@ function useMentionsAttachment(d: LocalDraft, asks: boolean): boolean {
       off();
       if (timer) clearTimeout(timer);
     };
-  }, [c]);
+  }, [c, scan, nothing]);
   return c ? live : stored;
+}
+
+/** Plan 511: the times your own text offers or agrees to, as "start-end" words: the same ones are the same value. */
+const timesIn = (text: string): string =>
+  draftTimes(text, { sentAt: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, weekStartsOn: weekStart() === 0 ? 0 : 1 }).map((s) => `${s.startMs}-${s.endMs}`).join();
+
+/** Plan 511: the ones something in your calendar is in the way of, read again as the calendar changes. */
+function useClash(d: LocalDraft, threadId: number | null, asks: boolean): ClashFinding | null {
+  const on = useApp((s) => s.settings?.calendarEnabled === true) && asks;
+  const space = useApp((s) => (on ? spaceKey(s) : null));
+  const times = useOwnText(d, on, timesIn, "");
+  const [found, setFound] = useState<{ times: string; clash: ClashFinding | null } | null>(null);
+  useEffect(() => {
+    if (!times) return;
+    let newest = 0;
+    const spans = times.split(",").map((s) => {
+      const [startMs, endMs] = s.split("-").map(Number);
+      return { startMs: startMs!, endMs: endMs! };
+    });
+    const look = () => {
+      const asked = ++newest;
+      void draftClash(client, { now: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, scope: windowAccounts(), spans, threadId })
+        .then((clash) => asked === newest && setFound({ times, clash }), () => {});
+    };
+    look();
+    const off = client.on("calendar", look);
+    return () => {
+      newest = -1;
+      off();
+    };
+  }, [times, threadId, space]);
+  const put = d.checks?.times;
+  return useMemo(() => {
+    const left = found && times && found.times === times ? (found.clash?.times.filter((x) => !put?.includes(x.startMs)) ?? []) : [];
+    return left.length ? { kind: "clash", times: left } : null;
+  }, [found, times, put]);
 }
 
 /**
@@ -93,9 +135,10 @@ export function useBeforeSend(d: LocalDraft, threadId: number | null, o: { reade
   const coming = useFilesOnTheirWay(d.key);
   const joining = useForwardFiles((s) => s[d.key]?.status === "fetching");
   const asks = !busy && !checks?.attachment && !files && !coming && !joining && !o.fileOffered;
-  const attachment = useMentionsAttachment(d, asks) && asks;
+  const attachment = useOwnText(d, asks, mentionsAttachment, false) && asks;
+  const clash = useClash(d, threadId, !busy);
   if (busy) return null;
-  return beforeSendFinding({ replied, quote, attachment });
+  return beforeSendFinding({ replied, quote, attachment, clash });
 }
 
 /**
@@ -107,6 +150,7 @@ function words(f: BeforeSendFinding, now: number, history: boolean): string {
     case "replied": return t("beforeSend.replied", { who: whoLabel(f.people), when: ago(f.newest, now), count: f.people.length });
     case "quote": return t(history ? "beforeSend.quote" : "beforeSend.quoteOne", { who: whoLabel(f.people), count: f.people.length });
     case "attachment": return t("beforeSend.attachment");
+    case "clash": return f.times.length > 1 ? t("beforeSend.clashes", { count: f.times.length }) : t("beforeSend.clash", { when: optionWhen({ ...f.times[0]!, endMs: null, window: false, zone: null }), title: f.times[0]!.title });
   }
 }
 
@@ -130,7 +174,7 @@ function useMinuteClock(since: number | null): number {
  * plan 433 (the owner's pick A1): the kind's glyph, quiet: the words say it, so it's hidden from assistive tech. Quoted
  * history is a bar beside lines, as a quote is drawn (rating round 2: the quote marks read as "66")
  */
-const KIND_ICON = { replied: MessageSquareReply, quote: TextQuoted, attachment: Paperclip } as const;
+const KIND_ICON = { replied: MessageSquareReply, quote: TextQuoted, attachment: Paperclip, clash: CalendarClock } as const;
 function KindIcon({ kind }: { kind: BeforeSendFinding["kind"] }) {
   const Icon = KIND_ICON[kind];
   return <Icon data-kind-icon={kind} className="size-[1.15em]" />;
@@ -138,7 +182,7 @@ function KindIcon({ kind }: { kind: BeforeSendFinding["kind"] }) {
 
 /** What a × keeps: this finding, so it doesn't come back (another reply, another new person still would). */
 const dismissal = (f: BeforeSendFinding): DraftChecks =>
-  f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: quoteDismissal(f) } : { attachment: true };
+  f.kind === "replied" ? { replied: f.messageIds } : f.kind === "quote" ? { quote: quoteDismissal(f) } : f.kind === "clash" ? { times: f.times.map((x) => x.startMs) } : { attachment: true };
 
 /**
  * Plan 433: one quiet line above Send when something is almost certainly wrong: what, and one fix. It blocks nothing;
@@ -172,6 +216,9 @@ export function BeforeSend({ d, threadId, reader, load, fileOffered }: { d: Loca
     } else if (finding.kind === "quote") {
       removeQuotedText(d.key);
       backToText();
+    } else if (finding.kind === "clash") {
+      const [first] = finding.times;
+      askTimes({ draftKey: d.key, startMs: first!.startMs, minutes: Math.round((first!.endMs - first!.startMs) / MINUTE) });
     } else {
       // the caret first: the picker gives focus back to the text, a file or not
       backToText();
@@ -204,7 +251,7 @@ export function BeforeSend({ d, threadId, reader, load, fileOffered }: { d: Loca
               <OfferEnd
                 action={
                   <OfferAction data-testid="before-send-fix" onClick={fix}>
-                    {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : t("beforeSend.attach")}
+                    {finding.kind === "replied" ? t("beforeSend.read") : finding.kind === "quote" ? t("compose.quote.remove") : finding.kind === "clash" ? t("calendar.find") : t("beforeSend.attach")}
                   </OfferAction>
                 }
                 close={<OfferClose label={t("beforeSend.dismiss")} data-testid="before-send-dismiss" onClick={dismiss} />}

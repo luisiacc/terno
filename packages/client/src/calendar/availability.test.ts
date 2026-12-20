@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, laterOpening, conflictingEvent, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, laterOpening, conflictingEvent, fitsOf, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -208,4 +208,28 @@ it("finds a future shared half hour between meetings and rounds busy seconds up,
   expect(await laterOpening(provider, args)).toBeNull();
   expect(await laterOpening(provider, { ...args, addresses: [address, "missing@example.org"] })).toBeUndefined();
   expect(await laterOpening(provider, { ...args, now: at(1, 11) })).toBeUndefined();
+});
+
+describe("how the times an email names fit (plan 511)", () => {
+  const span = (day: number, h: number) => ({ startMs: at(day, h), endMs: at(day, h + 1) });
+
+  it("one read for times close together, one a month for those apart; each with its own answer", async () => {
+    const r = rpc({ enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 }, [inst(at(2, 10), at(2, 11), { title: "Standup" })]);
+    const far = { startMs: at(2, 10) + 90 * 86_400_000, endMs: at(2, 11) + 90 * 86_400_000 };
+    expect(await fitsOf(r.rpc, { now: at(1, 9), zone: MADRID, spans: [span(5, 9), far, span(2, 10)] })).toMatchObject([{ kind: "free" }, { kind: "free" }, { kind: "busy", conflict: { first: { title: "Standup" }, count: 1 } }]);
+    expect(r.asked.map((a) => a.method)).toEqual(["calendar.state", "calendar.range", "calendar.range"]);
+    expect(await fitsOf(r.rpc, { now: at(1, 9), zone: MADRID, spans: [span(2, 10)], without: (hit) => hit.title === "Standup" })).toEqual([{ kind: "free" }]);
+  });
+
+  it("never free when a calendar there can't be read, still busy when something's there; null with Calendar off", async () => {
+    const connected = (more: object) => ({ enabled: true, calendars: [{ ...cal(1, 7), source: "google" as const, ...more }], connections: [{ accountId: 7, provider: "google" as const, grant: "granted" as const, checkedAt: at(1, 9), trouble: null }], revision: 1 });
+    const read = (state: CalendarState) => fitsOf(rpc(state, [inst(at(2, 10), at(2, 11))]).rpc, { now: at(1, 9), zone: MADRID, spans: [span(2, 10), span(5, 9)] });
+    expect((await read(connected({})))!.map((f) => f.kind)).toEqual(["busy", "unknown"]);
+    expect((await read(connected({ mirrorReady: true })))!.map((f) => f.kind)).toEqual(["busy", "free"]);
+    // Outlook's copy ends at a day: past it, an empty stretch says nothing
+    const outlook = { enabled: true, calendars: [{ ...cal(1, 7), source: "graph" as const, mirrorReady: true, mirrorEndMs: at(4, 0) }], connections: [{ accountId: 7, provider: "graph" as const, grant: "granted" as const, checkedAt: at(1, 9), trouble: null }], revision: 1 };
+    expect((await read(outlook as CalendarState))!.map((f) => f.kind)).toEqual(["busy", "unknown"]);
+    expect(await read({ enabled: true, calendars: [], connections: [], revision: 1 })).toEqual([{ kind: "unknown" }, { kind: "unknown" }]);
+    expect(await read({ enabled: false, calendars: [], connections: [], revision: 0 })).toBeNull();
+  });
 });

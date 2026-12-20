@@ -1,7 +1,7 @@
 import type { CalendarEventDraft, CalendarInfo, CalendarInstance, SchedulingView, TimeOption } from "@terno/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Fit } from "./calendar/availability";
-import { calendarFor, NO_SCHEDULING, scheduling, schedulingLine, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
+import { calendarFor, draftClash, NO_SCHEDULING, scheduling, schedulingLine, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const HOUR = 3_600_000;
@@ -181,5 +181,33 @@ describe("the engine (plan 511)", () => {
     t.answers["calendar.event"] = plain;
     await t.engine.remove(1);
     expect(t.count("calendar.delete")).toBe(1);
+  });
+});
+
+describe("a draft that names a time that's taken (plan 511)", () => {
+  const spans = [{ startMs: THU, endMs: THU + HOUR }, { startMs: FRI, endMs: FRI + HOUR }];
+  const rpc = (hits: CalendarInstance[], linked: number | null) => {
+    const asked: string[] = [];
+    const call = async (method: string) => {
+      asked.push(method);
+      if (method === "calendar.state") return { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
+      return method === "calendar.range" ? hits : linked && view({ kind: "saved", event: event({ id: linked }) });
+    };
+    return { asked, rpc: { call, on: () => () => {} } as never };
+  };
+  const ask = (r: ReturnType<typeof rpc>, threadId: number | null = 1) => draftClash(r.rpc, { now: NOW, zone: ZONE, spans, threadId });
+
+  it("says which, with what's in the way; nothing when they're free, and nothing more is read", async () => {
+    expect(await ask(rpc([hit(FRI, FRI + HOUR)], null))).toEqual({ kind: "clash", times: [{ ...spans[1], title: "Standup" }] });
+    const free = rpc([], null);
+    expect(await ask(free)).toBeNull();
+    expect(free.asked).toEqual(["calendar.state", "calendar.range"]);
+  });
+
+  it("the event made from this very conversation isn't in its way", async () => {
+    expect(await ask(rpc([hit(THU, THU + HOUR)], 90))).toBeNull();
+    expect(await ask(rpc([hit(THU, THU + HOUR), hit(THU, THU + HOUR, { eventId: 91, title: "Dentist" })], 90))).toMatchObject({ times: [{ title: "Dentist" }] });
+    // a new message is no conversation's yet
+    expect(await ask(rpc([hit(THU, THU + HOUR)], 90), null)).toMatchObject({ times: [{ title: "Standup" }] });
   });
 });

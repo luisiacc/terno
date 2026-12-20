@@ -41,6 +41,17 @@ describe("the times an email names", () => {
     expect(times("Tuesday at 4 PM your time")).toEqual(["10-27 16:00"]);
   });
 
+  it("reads a zone said once for every time, above or below them", () => {
+    const eastern = ["10-27 12:00 America/New_York", "10-28 14:00 America/New_York"];
+    const two = "Tuesday at 2 PM or Wednesday at 4 PM?";
+    for (const text of [`All times ET.\n${two}`, `${two}\n(All times are in Eastern Time)`, `${two}\nTimes in New York`, `America/New_York\n${two}`]) expect(times(text), text).toEqual(eastern);
+    expect(times("El martes a las 16:00 o el miércoles a las 17:00\n(Horario de Madrid)")).toEqual(["10-27 09:00 Europe/Madrid", "10-28 10:00 Europe/Madrid"]);
+    // one beside a clock is that clock's, and one that reads two ways is no one's
+    expect(times("All times ET\nTuesday at 4 PM PT")).toEqual(["10-27 17:00 America/Los_Angeles"]);
+    expect(times(`All times CST\n${two}`)).toEqual(["10-27 14:00 ?", "10-28 16:00 ?"]);
+    expect(times(`${two}\nMany times before\nBest, Pat`)).toEqual(["10-27 14:00", "10-28 16:00"]);
+  });
+
   it("isn't sure of a day or an hour that reads two ways", () => {
     expect(times("next Friday at 11am")).toEqual(["10-30 11:00 ?"]);
     expect(times("Thursday at 3pm")).toEqual(["10-29 15:00 ?"]);

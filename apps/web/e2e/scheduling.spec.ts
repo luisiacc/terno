@@ -125,6 +125,26 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await shot("suggested");
   });
 
+  await scenario("writing a time that's taken says so above Send, and another is one press away", async () => {
+    const note = page.getByTestId("before-send"), body = page.getByTestId("compose-body");
+    await body.press("ControlOrMeta+a");
+    await body.pressSequentially(`${day(busyAt)} at 11 AM works for me.`);
+    await expect(note).toHaveAttribute("data-kind", "clash");
+    await expect(note).toContainText(/11:00\sAM overlaps Dentist/);
+    await axeBothModes(page, "[data-testid=before-send]");
+    await shot("clash");
+    await note.getByTestId("before-send-fix").click();
+    await expect(page.getByTestId("time-options")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await note.getByTestId("before-send-dismiss").click();
+    await expect(note).toHaveCount(0);
+    // a free one says nothing
+    await body.press("ControlOrMeta+a");
+    await body.pressSequentially(`${day(at(9, 16))} at 4 PM works for me.`);
+    await page.waitForTimeout(1_200);
+    await expect(note).toHaveCount(0);
+  });
+
   await scenario("several times say which fit, and one is picked; mail that arranges nothing has no line", async () => {
     await selectThread(page, options, "subject:Coffee");
     await expect(line.getByTestId("scheduling-row")).toHaveCount(3);
