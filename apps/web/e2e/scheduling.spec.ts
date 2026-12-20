@@ -170,6 +170,14 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await body.pressSequentially(`${day(at(9, 16))} at 4 PM works for me.`);
     await page.waitForTimeout(1_200);
     await expect(note).toHaveCount(0);
+    // plan 517: a window with something in it is said as the window, and Find a time looks inside it
+    await body.press("ControlOrMeta+a");
+    await body.pressSequentially(`I'm free ${day(busyAt)} between 10 AM and 1 PM.`);
+    await expect(note).toContainText(/between 10:00\sAM and 1:00\sPM overlaps Dentist/);
+    await shot("clash-window");
+    await note.getByTestId("before-send-fix").click();
+    await expect(page.getByTestId("time-options")).toBeVisible();
+    await page.keyboard.press("Escape");
   });
 
   await scenario("a pinned forward to someone else never gets the answer", async () => {

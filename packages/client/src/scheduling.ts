@@ -198,7 +198,7 @@ export const anotherText = async ({ language }: Pick<SchedulingView, "language">
  * The times a draft names that something is in the way of (`draftTimes`). Never the events made from its own conversation,
  * asked for only when something is. Null: none, or Calendar is off.
  */
-export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly Stretch[]; threadId: number | null }): Promise<ClashFinding | null> {
+export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly (Stretch & { window?: true })[]; threadId: number | null }): Promise<ClashFinding | null> {
   const { threadId, ...at } = o;
   const fits = await fitsOf(rpc, at);
   const busyAt = o.spans.flatMap((span, i) => {
@@ -210,7 +210,8 @@ export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; s
   // what's in the way, but its own event, and the one already there that is this meeting at a time the mail offered
   // (plan 516): from what was read, so nothing is read twice (Astra's review)
   const times = busyAt.flatMap(({ span, conflict }) => {
-    const offered = view && !view.event && view.options.some((x) => !x.window && x.startMs === span.startMs);
+    // never of a window: the match is for the exact time the mail offered
+    const offered = view && !view.event && !span.window && view.options.some((x) => !x.window && x.startMs === span.startMs);
     const same = offered ? sameMeeting(view, conflict, span.startMs) : null;
     const left = conflict.hits.filter((h) => h.eventId !== own && !(same && h.eventId === same.eventId && h.occurrenceKey === same.occurrenceKey));
     const first = left.includes(conflict.first) ? conflict.first : left[0];

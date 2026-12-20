@@ -97,7 +97,8 @@ export const quoteDismissal = (f: QuoteFinding): string[] => f.people.map((p) =>
 /** Plan 511: times the draft offers or says yes to that something in the calendar is in the way of, the earliest first. */
 export interface ClashFinding {
   kind: "clash";
-  times: { startMs: number; endMs: number; title: string }[];
+  /** `window`: any time in it, and something's in it (plan 517) */
+  times: { startMs: number; endMs: number; window?: true; title: string }[];
 }
 
 export type BeforeSendFinding = RepliedFinding | QuoteFinding | ClashFinding | { kind: "attachment" };
