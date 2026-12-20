@@ -20,6 +20,13 @@ describe("a conversation's words beside the events made from it (plan 511)", () 
     expect(withEvents(confirmed, [event({ updatedMs: HOUR })], order, sentAt)).toMatchObject({ kind: "agreed", event: null });
   });
 
+  it("a move already made from its message is saved, at the time read or the one the user put right (Astra's review)", () => {
+    // read as Friday at 9 from the event's own time; the user made it Friday at 11 and pressed Update, which set it from message 2
+    const read: ConversationScheduling = { kind: "moved", messageId: 2, options: [option(FRI - HOUR)], from: { startMs: FRI + 2 * HOUR, allDay: false }, answered: false };
+    expect(withEvents(read, [event({ startMs: FRI + 2 * HOUR, endMs: FRI + 3 * HOUR, messageId: 2 })], order)).toMatchObject({ kind: "saved", event: { id: 1 } });
+    expect(withEvents(read, [event({ startMs: FRI + 2 * HOUR, endMs: FRI + 3 * HOUR })], order)).toMatchObject({ kind: "moved", event: { id: 1 } });
+  });
+
   it("says what's offered when nothing is saved, and that it's saved when it is", () => {
     expect(withEvents(proposed, [], order)).toMatchObject({ kind: "proposed", options: [{ startMs: THU }, { startMs: FRI }], event: null });
     expect(withEvents(proposed, [event()], order)).toMatchObject({ kind: "saved", messageId: 2, answered: false, event: { id: 1 } });

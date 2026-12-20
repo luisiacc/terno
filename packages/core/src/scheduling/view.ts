@@ -83,8 +83,8 @@ export function withEvents(said: ConversationScheduling | null, events: readonly
   const longer = (e: ScheduledEvent) => said.kind === "moved" && !e.allDay && options.some((o) => o.startMs === e.startMs && !o.window && o.endMs !== null && o.endMs !== e.endMs);
   const same = events.find((e) => at(e) && !longer(e));
   if (same) return saved(same, said.messageId, answered, [{ ...at(same)!, startMs: same.startMs }]);
-  // put somewhere else by hand: what it was made from doesn't ask again
-  const own = said.kind === "moved" ? undefined : events.find((e) => e.messageId === said.messageId);
+  // put somewhere else by hand: what it was made from, or last set from (an Update, the time as the user put it right), doesn't ask again
+  const own = events.find((e) => e.messageId === said.messageId);
   if (own) return saved(own);
   if (said.kind === "moved" && only) return { messageId: said.messageId, kind: "moved", options, answered, unsure: false, event: only };
   // changed since it was said, as a later message asked ("Thursday now needs to be 4"): what it said is old news (plan 514)

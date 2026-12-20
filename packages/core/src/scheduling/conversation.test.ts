@@ -56,6 +56,10 @@ describe("what a conversation is arranging", () => {
   it("a clock alone after a day named in words it didn't read isn't today's (plan 514, the test team's third round)", () => {
     expect(talk(["me: What times do you have open tomorrow?", "ana: Would any of these 30-minute slots work for you tomorrow, October 27? 1pm, 2pm or 4pm.", "me: 2pm works"])).toBeNull();
     expect(talk(["ana: Can you call me at 5?"])).toMatchObject({ kind: "proposed", options: [{ startMs: start + 8 * 3_600_000 }] });
+    // words that only begin like a day's name name none (Astra's review)
+    for (const said of ["Thanks for the money!", "My friend says hi", "Saw you at the market, maybe next time", "You may want the deck"])
+      expect(talk([`ana: ${said}`, "ana: Can you call me at 5?"])).toMatchObject({ kind: "proposed", options: [{ startMs: start + 8 * 3_600_000 }] });
+    expect(talk(["ana: Free on May 3?", "ana: Can you call me at 5?"])).toBeNull();
   });
 
   it("a yes that names another hour isn't a yes to the one offered (Astra's review)", () => {

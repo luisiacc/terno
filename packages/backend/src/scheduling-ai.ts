@@ -16,6 +16,8 @@ const FAILED_MS = 60_000;
 
 export interface SchedulingAiRequest {
   accountId: number;
+  /** every account whose mail or calendar it's told of: each one's switch, looked at again once a switch turned off stops it */
+  accounts: readonly number[];
   /** what it would be read from, as it stands */
   key: string;
   input: SchedulingInput;
@@ -48,14 +50,22 @@ export class SchedulingAi {
     const already = this.running.get(p.key);
     if (already) return already.settled;
     if (this.kept.has(p.key) || this.gaveUp(p.key)) return;
-    if (this.running.size >= AT_ONCE) this.running.values().next().value!.stop.abort();
+    if (this.running.size >= AT_ONCE) {
+      // it no longer counts while its abort settles (Astra's review): a third and fourth would otherwise run beside it
+      const [oldest, entry] = this.running.entries().next().value!;
+      this.running.delete(oldest);
+      entry.stop.abort();
+    }
     const stop = new AbortController();
-    const settled = this.ask(p, clientId, stop.signal).finally(() => this.running.delete(p.key));
-    this.running.set(p.key, { settled, stop });
-    return settled;
+    const entry = { settled: Promise.resolve(), stop };
+    entry.settled = this.ask(p, clientId, stop.signal).finally(() => {
+      if (this.running.get(p.key) === entry) this.running.delete(p.key);
+    });
+    this.running.set(p.key, entry);
+    return entry.settled;
   }
 
-  private async ask({ accountId, key, input }: SchedulingAiRequest, clientId: string, stopped: AbortSignal): Promise<void> {
+  private async ask({ accountId, accounts, key, input }: SchedulingAiRequest, clientId: string, stopped: AbortSignal): Promise<void> {
     const { b } = this;
     // a provider changed, a key come or gone, the account's switch turned off or the window closed stops it
     const begun = b.aiService.begin(`scheduling:${crypto.randomUUID()}`, clientId);
@@ -63,6 +73,8 @@ export class SchedulingAi {
     const { signal, done } = b.writing.underPermission(accountId, AbortSignal.any([deadline, stopped, begun.signal, b.aiService.reroutes()]));
     try {
       const ai = await b.aiService.forTask("scheduling", { foreground: true });
+      // a switch turned off before this was listening stopped nothing (Astra's review): looked at again, now that one would
+      for (const id of new Set([accountId, ...accounts])) if (!(await this.allowed(id))) return;
       signal.throwIfAborted();
       const reading = await ai.readScheduling(input, signal);
       signal.throwIfAborted();

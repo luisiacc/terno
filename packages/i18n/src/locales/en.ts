@@ -5978,6 +5978,7 @@ It contains none of your mail, contacts, settings or keys.
   "scheduling.starts": "Starts",
   "scheduling.ends": "Ends",
   "scheduling.timeZone": "Time zone",
+  "scheduling.clockChange": "The clocks change at that time that day. Pick another time.",
   "scheduling.endBeforeStart": "It has to end after it starts.",
   // plan 475 stage 5: the phone's Calendar tab
   "mobile.tab.calendar": "Calendar",

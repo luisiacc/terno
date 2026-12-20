@@ -252,5 +252,16 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await line.getByTestId("scheduling-add").click();
     await check.getByTestId("scheduling-check-done").click();
     await expect(line).toHaveAttribute("data-kind", "saved");
+
+    // on a clock that shows its time twice that night, it can't be told which: it says so, and saves nothing (Astra's review)
+    const night = await deliver("Night shoot", "Can we do the night shoot on Sunday, November 1 at 1:30 AM?");
+    await page.reload();
+    await selectThread(page, night, "subject:Night");
+    await line.getByTestId("scheduling-change").click();
+    await check.getByLabel("Time zone").fill("New York");
+    await page.getByRole("option", { name: "America/New York" }).click();
+    await expect(check.getByRole("alert")).toHaveText("The clocks change at that time that day. Pick another time.");
+    await expect(check.getByTestId("scheduling-check-done")).toBeDisabled();
+    await page.keyboard.press("Escape");
   });
 });

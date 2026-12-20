@@ -48,7 +48,9 @@ export function settle(
   const sure =
     r.sure &&
     (!changes || ((event !== undefined || o.events.length === 0) && squeezed(o.written(messageId)).includes(squeezed(r.words)))) &&
-    !(r.about === "changed" && rules?.kind === "moved" && r.times.length > 0 && rules.options[0]!.startMs !== r.times[0]!.startMs);
+    !(r.about === "changed" && rules?.kind === "moved" && r.times.length > 0 && rules.options[0]!.startMs !== r.times[0]!.startMs) &&
+    // "cancel Thursday's, move it to Friday at 10": the rules read a time in the same words, so it isn't called off (Astra's review)
+    !(r.about === "cancelled" && rules !== null && rules.kind !== "unsure" && rules.kind !== "cancelled" && rules.messageId === messageId);
   const from = event ? { startMs: event.startMs, allDay: event.allDay } : null;
   const doubt = sure ? null : r.words;
   // what might be off is never offered for removal

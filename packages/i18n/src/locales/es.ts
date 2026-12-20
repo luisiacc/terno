@@ -5908,6 +5908,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "scheduling.starts": "Empieza",
   "scheduling.ends": "Termina",
   "scheduling.timeZone": "Zona horaria",
+  "scheduling.clockChange": "Ese día los relojes cambian a esa hora. Elige otra hora.",
   "scheduling.endBeforeStart": "Tiene que terminar después de empezar.",
   "mobile.tab.calendar": "Calendario",
   "mobile.calendar.hint": "Tus eventos en una pestaña propia. Cada dispositivo activa Calendario por su cuenta: al desactivarlo aquí se oculta y tus eventos se conservan.",
