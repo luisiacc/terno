@@ -10,7 +10,8 @@ import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import type { WorkDay } from "@terno/core";
 import { getApp, useApp, type AppState } from "~/state/app";
-import { freeTimeText } from "@terno/client/calendar/format";
+import { timesText } from "@terno/client/scheduling";
+import type { LocaleId } from "@terno/i18n";
 
 const zone = () => Intl.DateTimeFormat().resolvedOptions().timeZone;
 
@@ -65,15 +66,17 @@ export function useWorkingDays(active = true) {
   return useApp(select);
 }
 
-/** The text a pick puts in the draft: one stretch a line. */
-export const freeTimesText = (slots: readonly Stretch[]): string => slots.map(freeTimeText).join("\n");
+/** Times as text, a line each, with the zone they're in. `language`: the email's they answer. */
+export const freeTimesText = (slots: readonly Stretch[], language?: LocaleId): Promise<string> => timesText(slots, zone(), language);
 
-/** Puts the stretches into a draft on screen at its caret. False when it can't take them now (gone, sending, no editor). */
-export function insertFreeTimes(key: string, slots: readonly Stretch[], zoneLabel?: string, intro?: string): boolean {
+/** Puts the stretches into a draft on screen, on lines of their own where its caret is. False when it can't take them now (gone, sending, no editor). */
+export async function insertFreeTimes(key: string, slots: readonly Stretch[], asked?: { intro?: string; language?: LocaleId } | null): Promise<boolean> {
+  if (!slots.length) return false;
+  const text = await freeTimesText(slots, asked?.language);
   // Calendar turned off while the page was open: its rows no longer say anything (Astra's review #4)
   if (getApp().settings?.calendarEnabled !== true) return false;
   const d = useDrafts.getState().drafts[key];
   const c = controllerFor(key);
-  if (!d || d.sending || !c || !slots.length) return false;
-  return c.insertSnippet("", (intro ? intro + "\n" : "") + (zoneLabel ? zoneLabel + "\n" : "") + freeTimesText(slots), {}) !== null;
+  if (!d || d.sending || !c) return false;
+  return c.insertSnippet("", (asked?.intro ? asked.intro + "\n" : "") + text, {}, { ownLines: true }) !== null;
 }

@@ -1,7 +1,7 @@
 import type { CalendarEventDraft, CalendarInfo, CalendarInstance, SchedulingView, TimeOption } from "@terno/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Fit } from "./calendar/availability";
-import { calendarFor, draftClash, NO_SCHEDULING, scheduling, schedulingLine, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
+import { calendarFor, draftClash, NO_SCHEDULING, scheduling, schedulingLine, timesText, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const HOUR = 3_600_000;
@@ -12,8 +12,8 @@ beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
 
 const option = (startMs: number, over: Partial<TimeOption> = {}): TimeOption => ({ startMs, endMs: null, window: false, zone: null, ...over });
-const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 11, sourceMessageId: 11, kind: "proposed", options: [option(THU)], answered: false, title: "Design review", meetingUrl: null, language: "en", person: { name: "Ana", email: "ana@example.org" }, event: null, ...over });
-const event = (over: object = {}) => ({ id: 5, calendarId: 1, title: "Design review", startMs: THU, endMs: THU + HOUR, allDay: false, messageId: 11, plain: true, ...over });
+const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 11, sourceMessageId: 11, kind: "proposed", options: [option(THU)], answered: false, unsure: false, place: null, title: "Design review", meetingUrl: null, language: "en", person: { name: "Ana", email: "ana@example.org" }, event: null, ...over });
+const event = (over: object = {}) => ({ id: 5, calendarId: 1, title: "Design review", startMs: THU, endMs: THU + HOUR, allDay: false, messageId: 11, plain: true, updatedMs: 0, ...over });
 const hit = (startMs: number, endMs: number, over: Partial<CalendarInstance> = {}): CalendarInstance => ({ eventId: 90, occurrenceKey: "", calendarId: 1, startMs, endMs, allDay: false, title: "Standup", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false, ...over });
 const busy = (h: CalendarInstance, count = 1): Fit => ({ kind: "busy", conflict: { first: h, count, protectedOnly: false } });
 /** (a range's thin spaces read as plain ones here) */
@@ -59,9 +59,32 @@ describe("what the line says (plan 511)", () => {
     expect(line(view({ kind: "cancelled", options: [], event: event({ plain: false }) }))!.actions).toEqual(["open"]);
   });
 
+  it("something that lasts the day is said, and isn't in the way", () => {
+    const holiday: Fit = { kind: "allDay", event: hit(THU, THU + HOUR, { title: "Off-site week", allDay: true }) };
+    expect(line(view(), [[THU, holiday]])).toMatchObject({ rows: [{ status: "Off-site week, all day", inTheWay: false }], actions: ["add", "suggest"] });
+  });
+
+  it("says a saved one may have changed when the mail doesn't plainly say how", () => {
+    expect(line(view({ kind: "saved", options: [], unsure: true, event: event() }))).toMatchObject({ lead: "This may have changed", note: "still in your calendar", actions: ["open"] });
+  });
+
+  it("a change to one of several times has Update on each, and none on an event a press may not change", () => {
+    const several = view({ kind: "moved", options: [option(THU + HOUR), option(FRI)], event: event() });
+    expect(line(several)).toMatchObject({ each: "update", note: null, actions: ["suggest"] });
+    expect(line({ ...several, event: event({ plain: false }) })).toMatchObject({ each: null, actions: ["open", "suggest"] });
+    expect(line(view({ options: [option(THU), option(FRI)] }))!.each).toBe("add");
+    expect(line(view())!.each).toBeNull();
+  });
+
+  it("times to offer are in the email's language, with their zone as people say it", async () => {
+    const slots = [{ startMs: Date.UTC(2026, 9, 29, 21), endMs: Date.UTC(2026, 9, 29, 22) }];
+    expect((await timesText(slots, "America/Mexico_City", "en")).split("\n").at(-1)).toBe("(Mexico City time)");
+    expect((await timesText(slots, "America/Mexico_City", "es")).replace(/[\u2009\u202f]/g, " ")).toMatch(/^jue, 29 oct, 15:00\s?[–-]\s?16:00\n\(hora de Ciudad de México\)$/);
+  });
+
   it("the yes is in the email's language and on its clock", async () => {
     expect(await yesText(view(), option(THU))).toBe("Thursday, October 29 at 3:00 PM works for me.");
-    expect(await yesText(view({ language: "es" }), option(THU))).toMatch(/^Me va bien el jueves, 29 de octubre a las 15:00\.$/);
+    expect(await yesText(view({ language: "es" }), option(THU))).toMatch(/^Me va bien el jueves 29 de octubre a las 15:00\.$/);
     expect(await yesText(view(), { startMs: Date.UTC(2026, 9, 29, 20), zone: "America/Los_Angeles" })).toBe("Thursday, October 29 at 1:00 PM PDT works for me.");
   });
 });
@@ -206,12 +229,12 @@ describe("the engine (plan 511)", () => {
   });
 
   it("asks where it goes when the account has no one calendar for it", async () => {
-    const t = setup({ calendars: [cal(1, 7), cal(2, 7), cal(3, 9, { primary: true })] });
+    const t = setup({ view: view({ place: "Cafe Nube" }), calendars: [cal(1, 7), cal(2, 7), cal(3, 9, { primary: true })] });
     t.engine.watch(1);
     await t.settled();
     await t.engine.add(1, option(THU, { endMs: THU + HOUR }));
     expect(t.count("calendar.save")).toBe(0);
-    expect(t.picked).toEqual([{ accountId: 7, title: "Design review", meetingUrl: null, sourceMessageId: 11, span: { startMs: THU, endMs: THU + HOUR } }]);
+    expect(t.picked).toEqual([{ accountId: 7, title: "Design review", meetingUrl: null, location: "Cafe Nube", sourceMessageId: 11, span: { startMs: THU, endMs: THU + HOUR } }]);
     expect(calendarFor([cal(1, 7, { writable: false }), cal(2, 7)], 7)?.id).toBe(2);
   });
 

@@ -7,6 +7,7 @@ import {
   baseSubject,
   conversationScheduling,
   meetingLink,
+  placeIn,
   withEvents,
   wroteSpanish,
   writtenText,
@@ -15,16 +16,19 @@ import {
   type ScheduledMessage,
   type SchedulingView,
 } from "@terno/core";
+import { htmlToText } from "@terno/mail/portable";
 import { summaryBlocked, type MailStore } from "@terno/store";
 import { instantOf } from "./calendar/times";
 
 /** the newest messages read, and how much of each: an ask sits near the top, and a long history arranges nothing any more */
 const MESSAGES = 12;
 const CHARS = 8_000;
+/** past this its HTML isn't parsed: it's a newsletter's, and those arrange nothing */
+const HTML_CHARS = 120_000;
 const URLS = /https:\/\/[^\s<>()"']+/g;
 
 export interface SchedulingHost {
-  store: Pick<MailStore, "aiSummaries" | "calendar">;
+  store: Pick<MailStore, "aiSummaries" | "calendar" | "folderExport">;
   now(): number;
   /** Calendar is on */
   enabled(): Promise<boolean>;
@@ -50,7 +54,13 @@ export class Scheduling {
     await this.host.yieldTurn();
     const own = new Set(sources.ownEmails.map((e) => e.toLowerCase()));
     const mine = (a: { email: string }) => own.has(a.email.toLowerCase());
-    const words = new Map(recent.map((m) => [m.id, writtenText(texts.get(m.id) ?? "")]));
+    const words = new Map<number, string>();
+    const links: string[] = [];
+    for (const m of recent) {
+      const own = await this.lines(m.id, texts.get(m.id) ?? "");
+      words.set(m.id, writtenText(own.text));
+      links.push(words.get(m.id)!, ...own.links);
+    }
     const said = conversationScheduling(
       recent.map((m): ScheduledMessage => ({
         id: m.id,
@@ -62,7 +72,7 @@ export class Scheduling {
         list: m.list,
         text: words.get(m.id)!,
       })),
-      p,
+      { ...p, events },
     );
     const order = new Map(messages.map((m, i) => [m.id, i]));
     const line = withEvents(said, events, (id) => order.get(id) ?? -1);
@@ -77,9 +87,34 @@ export class Scheduling {
       sourceMessageId: (messages.findLast((m) => !m.own && (order.get(m.id) ?? 0) <= order.get(at.id)!) ?? at).id,
       language: wroteSpanish(words.get(at.id) ?? "") ? "es" : "en",
       title: baseSubject(sources.subject),
-      meetingUrl: link(recent.map((m) => words.get(m.id)!)),
+      meetingUrl: link(links),
+      place: recent.reduceRight<string | null>((place, m) => place ?? placeIn(words.get(m.id)!), null),
       person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
     };
+  }
+
+  /**
+   * A message's text in lines. Mail sent as HTML alone is kept as one long line, where what it answers can't be told from
+   * what it says: its HTML says which is which, and where its links go.
+   */
+  private async lines(messageId: number, text: string): Promise<{ text: string; links: string[] }> {
+    if (text.includes("\n") || text.length < 2) return { text, links: [] };
+    const part = this.host.store.folderExport;
+    let html = "";
+    for (let at: number | null = 0; at !== null; ) {
+      const next: { text: string; next: number | null } | null = await part.body(messageId, "html", at, HTML_CHARS);
+      if (!next) break;
+      html += next.text;
+      at = next.next;
+      if (html.length > HTML_CHARS) return { text: "", links: [] };
+    }
+    if (!html) return { text, links: [] };
+    const shown = await htmlToText(html, { lines: true });
+    await this.host.yieldTurn();
+    // only what's left of it once its history is gone: an old link isn't this meeting's
+    const history = html.search(/<blockquote|class="?[^">]*gmail_quote|id="?(?:divRplyFwdMsg|appendonsend)/i);
+    const links = [...(history < 0 ? html : html.slice(0, history)).matchAll(/href\s*=\s*["'](https:[^"']+)["']/gi)].map((m) => m[1]!.replace(/&amp;/g, "&"));
+    return { text: shown.slice(0, CHARS), links };
   }
 
   /** The events made from this conversation that still lie ahead, in the calendars of these accounts. */
@@ -95,7 +130,7 @@ export class Scheduling {
       const account = accounts?.get(e.calendarId) ?? null;
       if (accountIds && account !== null && !accountIds.includes(account)) continue;
       out.push({
-        id: e.id, calendarId: e.calendarId, title: e.title, startMs: startMs!, endMs: endMs!, allDay: e.allDay, messageId: row.sourceMessageId!,
+        id: e.id, calendarId: e.calendarId, title: e.title, startMs: startMs!, endMs: endMs!, allDay: e.allDay, messageId: row.sourceMessageId!, updatedMs: row.updatedAt,
         plain: e.writable && !e.rrule && !e.seriesId && !e.attendees.length && !e.organizerRevision,
       });
     }
@@ -107,8 +142,19 @@ export class Scheduling {
 function link(texts: readonly string[]): string | null {
   for (const text of [...texts].reverse())
     for (const [url] of text.matchAll(URLS)) {
-      const found = meetingLink(url.replace(/[.,;:!?]+$/, ""));
+      const found = meetingLink(behind(url.replace(/[.,;:!?]+$/, "")));
       if (found?.provider) return found.href;
     }
   return null;
+}
+
+/** What a link Outlook or Google wrapped for checking really opens. */
+function behind(url: string): string {
+  if (!/^https:\/\/(?:[\w-]+\.safelinks\.protection\.outlook\.com|www\.google\.com\/url)/i.test(url)) return url;
+  try {
+    const at = new URL(url).searchParams;
+    return at.get("url") ?? at.get("q") ?? url;
+  } catch {
+    return url;
+  }
 }

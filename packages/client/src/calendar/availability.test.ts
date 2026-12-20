@@ -221,6 +221,13 @@ describe("how the times an email names fit (plan 511)", () => {
     expect(await fitsOf(r.rpc, { now: at(1, 9), zone: MADRID, spans: [span(2, 10)], without: (hit) => hit.title === "Standup" })).toEqual([{ kind: "free" }]);
   });
 
+  it("a day-long event is said apart: never in the way, nor counted with what is (the test team)", async () => {
+    const trip = inst(at(2, 0), at(3, 0), { title: "Off-site", allDay: true, start: { kind: "date", date: "2026-11-02" }, end: { kind: "date", date: "2026-11-03" } } as never);
+    const r = rpc({ enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 }, [trip, inst(at(2, 10), at(2, 11), { title: "Standup" })]);
+    const fits = await fitsOf(r.rpc, { now: at(1, 9), zone: MADRID, spans: [span(2, 10), span(2, 14)] });
+    expect(fits).toMatchObject([{ kind: "busy", conflict: { first: { title: "Standup" }, count: 1 } }, { kind: "allDay", event: { title: "Off-site" } }]);
+  });
+
   it("never free when a calendar there can't be read, still busy when something's there; null with Calendar off", async () => {
     const connected = (more: object) => ({ enabled: true, calendars: [{ ...cal(1, 7), source: "google" as const, ...more }], connections: [{ accountId: 7, provider: "google" as const, grant: "granted" as const, checkedAt: at(1, 9), trouble: null }], revision: 1 });
     const read = (state: CalendarState) => fitsOf(rpc(state, [inst(at(2, 10), at(2, 11))]).rpc, { now: at(1, 9), zone: MADRID, spans: [span(2, 10), span(5, 9)] });

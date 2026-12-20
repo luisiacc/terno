@@ -12,6 +12,8 @@ export interface ScheduledEvent {
   allDay: boolean;
   /** the message it was made from */
   messageId: number;
+  /** when it was last changed */
+  updatedMs: number;
   /** one plain event of the user's: a change or a removal reaches nobody and nothing else, so it needs no editor */
   plain: boolean;
 }
@@ -27,6 +29,10 @@ export interface SchedulingView {
   options: TimeOption[];
   /** nothing waits on the user's yes */
   answered: boolean;
+  /** of a saved one: this message may change it, and doesn't plainly say how */
+  unsure: boolean;
+  /** where they'd meet, as the mail says it */
+  place: string | null;
   title: string;
   meetingUrl: string | null;
   /** the message an event made from this belongs to: theirs, never the user's own answer */
@@ -40,27 +46,35 @@ export interface SchedulingView {
 
 const DAY_MS = 86_400_000;
 
-type Said = Pick<SchedulingView, "messageId" | "kind" | "options" | "answered" | "event">;
+type Said = Pick<SchedulingView, "messageId" | "kind" | "options" | "answered" | "unsure" | "event">;
 
 /**
  * What the conversation says beside the events made from it: a time already saved is `saved`, a change or a cancellation is
  * only one when there's an event it can mean (one, from an earlier message), and an event nothing later speaks of shows as saved.
  */
 export function withEvents(said: ConversationScheduling | null, events: readonly ScheduledEvent[], order: (messageId: number) => number): Said | null {
-  const saved = (event: ScheduledEvent, messageId = event.messageId, answered = true, options: TimeOption[] = []): Said => ({ messageId, kind: "saved", options, answered, event });
+  const saved = (event: ScheduledEvent, messageId = event.messageId, answered = true, options: TimeOption[] = []): Said => ({ messageId, kind: "saved", options, answered, unsure: false, event });
   if (!said) return events.length === 1 ? saved(events[0]!) : null;
+  const known = events.filter((e) => order(e.messageId) <= order(said.messageId));
+  const alone = known.length === 1 ? known[0]! : null;
+  // it's there, and this mail may say otherwise: never only "In your calendar"
+  const doubted = (): Said | null => alone && { ...saved(alone, said.messageId), unsure: true };
+  if (said.kind === "unsure") return doubted();
   // the same meeting may have been saved from any message of the conversation; a time it's called by has to be its own
   const named = said.kind === "cancelled" ? said.at : said.kind === "moved" ? said.from : null;
   const means = (e: ScheduledEvent) => !named || (named.allDay ? e.startMs < named.startMs + DAY_MS && e.endMs > named.startMs : e.startMs === named.startMs);
-  const meant = events.filter((e) => order(e.messageId) <= order(said.messageId) && means(e));
+  const meant = known.filter(means);
   const only = meant.length === 1 ? meant[0]! : null;
-  if (said.kind === "cancelled") return only ? { messageId: said.messageId, kind: "cancelled", options: [], answered: said.byUser, event: only } : null;
-  const options = said.kind === "proposed" ? said.options : [said.option];
+  if (said.kind === "cancelled") return only ? { messageId: said.messageId, kind: "cancelled", options: [], answered: said.byUser, unsure: false, event: only } : doubted();
+  const options = said.kind === "agreed" ? [said.option] : said.options;
   const answered = said.kind === "agreed" || (said.kind === "moved" && said.answered);
   const at = (e: ScheduledEvent) => (e.allDay ? undefined : options.find((o) => (o.window && o.endMs !== null ? e.startMs >= o.startMs && e.startMs < o.endMs : e.startMs === o.startMs)));
   const same = events.find(at);
   if (same) return saved(same, said.messageId, answered, [{ ...at(same)!, startMs: same.startMs }]);
-  if (said.kind === "moved" && only) return { messageId: said.messageId, kind: "moved", options, answered, event: only };
+  // put somewhere else by hand: what it was made from doesn't ask again
+  const own = said.kind === "moved" ? undefined : events.find((e) => e.messageId === said.messageId);
+  if (own) return saved(own);
+  if (said.kind === "moved" && only) return { messageId: said.messageId, kind: "moved", options, answered, unsure: false, event: only };
   // a move of something never saved here is a time like any other: offered, or said by the user themselves
-  return { messageId: said.messageId, kind: said.kind === "agreed" || answered ? "agreed" : "proposed", options, answered, event: null };
+  return { messageId: said.messageId, kind: said.kind === "agreed" || answered ? "agreed" : "proposed", options, answered, unsure: false, event: null };
 }

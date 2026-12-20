@@ -61,6 +61,26 @@ describe("what a conversation arranges (plan 511)", () => {
     expect(await t.read(threadId)).toMatchObject({ threadId, messageId, kind: "proposed", options: [{ startMs: at(29, 15), endMs: null }], answered: false, title: "Design review", meetingUrl: "https://meet.google.com/abc-defg-hij", person: ana, event: null });
   });
 
+  it("reads mail sent as HTML alone by its lines: what it answers isn't what it says, and its button's link is where they'd meet", async () => {
+    const t = await setup();
+    const html = (body: string) => ({ bodyText: body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), bodyHtml: body });
+    const first = await t.deliver("", html('<div>Hi Sam,</div><div>Can we meet Thursday, October 29 at 3 PM at Cafe Nube?</div><div><a href="https://nam02.safelinks.protection.outlook.com/?url=https%3A%2F%2Fteams.microsoft.com%2Fl%2Fmeetup-join%2Fabc&amp;data=1">Join</a></div>'));
+    expect(await t.read(first.threadId)).toMatchObject({ kind: "proposed", options: [{ startMs: at(29, 15) }], place: "Cafe Nube", meetingUrl: "https://teams.microsoft.com/l/meetup-join/abc" });
+    const reply = await t.deliver("", html('<div>Sorry, Thursday is gone. Could we do Friday, October 30 at 10 AM?</div><div class="gmail_quote"><div>On Thu, Ana Ruiz &lt;ana.ruiz@example.org&gt; wrote:</div><blockquote>Can we meet Thursday, October 29 at 3 PM?</blockquote></div>'));
+    expect(await t.read(first.threadId)).toMatchObject({ messageId: reply.messageId, kind: "proposed", options: [{ startMs: at(30, 10) }] });
+    // nothing but history says nothing of its own
+    const thanks = await t.deliver("", html('<div>Thanks!</div><blockquote>Could we do Friday, October 30 at 10 AM?</blockquote>'));
+    expect((await t.read(first.threadId))?.messageId).not.toBe(thanks.messageId);
+  });
+
+  it("says a mail may change what's in the calendar when it can't tell how", async () => {
+    const t = await setup();
+    const first = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    await t.save(first.messageId, 29, 15);
+    const later = await t.deliver("We shall have to postpone; I'll come back to you with new dates.");
+    expect(await t.read(first.threadId)).toMatchObject({ messageId: later.messageId, kind: "saved", unsure: true });
+  });
+
   it("their yes to the user's time is agreed on their message", async () => {
     const t = await setup();
     await t.mine("Could we do Wednesday, October 28 at 10:00?");

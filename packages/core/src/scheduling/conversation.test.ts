@@ -44,9 +44,9 @@ describe("what a conversation is arranging", () => {
 
   it("follows a counter-offer, and waits for the answer to the user's own", () => {
     expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?"])).toBeNull();
-    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?", "ana: That works!"])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM }, from: null, answered: true });
-    expect(talk(["me: Does Thursday at 3 PM work?", "ana: I can't do Thursday. How about Friday at 10 AM?"])).toMatchObject({ kind: "moved", messageId: 2, option: { startMs: FRI_10AM }, from: null, answered: false });
-    expect(talk([ask, "me: Works for me!", "ana: How about Friday at 10 AM instead?"])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM } });
+    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?", "ana: That works!"])).toMatchObject({ kind: "moved", messageId: 3, options: [{ startMs: FRI_10AM }], from: null, answered: true });
+    expect(talk(["me: Does Thursday at 3 PM work?", "ana: I can't do Thursday. How about Friday at 10 AM?"])).toMatchObject({ kind: "moved", messageId: 2, options: [{ startMs: FRI_10AM }], from: null, answered: false });
+    expect(talk([ask, "me: Works for me!", "ana: How about Friday at 10 AM instead?"])).toMatchObject({ kind: "moved", messageId: 3, options: [{ startMs: FRI_10AM }] });
     // one of the times offered, taken "instead", is a yes
     expect(talk(["ana: Could you do Thursday at 3 PM or Friday at 10 AM?", "me: Let's do Friday at 10 AM instead"])).toMatchObject({ kind: "agreed", option: { startMs: FRI_10AM } });
     // and the user's own ask to move it waits too
@@ -68,7 +68,7 @@ describe("what a conversation is arranging", () => {
   });
 
   it("called off with another time in its place is a move", () => {
-    expect(talk([ask, "me: Works for me!", "ana: I have to cancel our call on Thursday. Could we do Friday at 10 AM?"])).toMatchObject({ kind: "moved", option: { startMs: FRI_10AM }, answered: false });
+    expect(talk([ask, "me: Works for me!", "ana: I have to cancel our call on Thursday. Could we do Friday at 10 AM?"])).toMatchObject({ kind: "moved", options: [{ startMs: FRI_10AM }], answered: false });
     expect(talk([ask, "me: Works for me!", "ana: I have to cancel our call, sorry."])).toMatchObject({ kind: "cancelled", at: null });
   });
 
@@ -93,8 +93,8 @@ describe("what a conversation is arranging", () => {
   it("knows a move, agreed to or not, and a cancellation", () => {
     const agreed = [ask, "me: Works for me!"];
     const move = "ana: Can we move our call from Thursday at 3 PM to Friday at 10 AM?";
-    expect(talk([...agreed, move])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM }, from: { startMs: THU_3PM }, answered: false });
-    expect(talk([...agreed, move, "me: Sure, no problem"])).toMatchObject({ kind: "moved", messageId: 4, option: { startMs: FRI_10AM }, answered: true });
+    expect(talk([...agreed, move])).toMatchObject({ kind: "moved", messageId: 3, options: [{ startMs: FRI_10AM }], from: { startMs: THU_3PM }, answered: false });
+    expect(talk([...agreed, move, "me: Sure, no problem"])).toMatchObject({ kind: "moved", messageId: 4, options: [{ startMs: FRI_10AM }], answered: true });
     expect(talk([...agreed, "ana: I have to cancel our call, sorry!"])).toMatchObject({ kind: "cancelled", messageId: 3, byUser: false });
   });
 

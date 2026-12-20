@@ -292,15 +292,18 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
           openLink: () => openLinkRef.current(),
           dropFiles: (files, coords) => void placeFiles(draftKey, view, files, coords, canMutate),
           dropCaret: (coords) => showDropCaret(view, caretRef.current, wrapRef.current, coords),
-          insertSnippet: (html, text, values) => {
+          insertSnippet: (html, body, values, o) => {
             if (!canMutate()) return null;
+            const { $from, $to } = view.state.selection;
+            const before = $from.parent.textBetween(0, $from.parentOffset, "", "\n").split("\n").at(-1), after = $to.parent.textBetween($to.parentOffset, $to.parent.content.size, "", "\n").split("\n")[0];
+            const text = o?.ownLines ? `${before?.trim() ? "\n" : ""}${body}${after?.trim() ? "\n" : ""}` : body;
             view.dispatch(insertSnippetTr(view.state, snippetDoc(html, text), values));
             // and what's typed next is a step of its own
             view.dispatch(closeHistory(view.state.tr));
             focusedOnce = true;
             view.focus();
-            const after = view.state.doc;
-            return { undo: () => viewRef.current === view && view.state.doc === after && canMutate() && undo(view.state, view.dispatch) };
+            const made = view.state.doc;
+            return { undo: () => viewRef.current === view && view.state.doc === made && canMutate() && undo(view.state, view.dispatch) };
           },
           snapshot: () => serialize(withoutImages(view.state.doc)),
           insertGenerated: (text, how, placeholder, gaps) => {

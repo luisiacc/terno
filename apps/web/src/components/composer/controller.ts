@@ -86,7 +86,7 @@ export interface ComposerController {
    * (null when the draft can't change now); `undo` takes it back while it is
    * still the text's last change.
    */
-  insertSnippet(html: string, text: string, values: SnippetValues): { undo(): boolean } | null;
+  insertSnippet(html: string, text: string, values: SnippetValues, o?: { /** on lines of its own, wherever the caret is in one */ ownLines?: boolean }): { undo(): boolean } | null;
   /** plan 93: the text as the editor has it now, without images (Save as snippet…) */
   snapshot(): { html: string; text: string };
   /**

@@ -62,6 +62,11 @@ describe("the times an email names", () => {
     expect(times("Tuesday at 2pm at the cafe, this time inside")).toEqual(["10-27 14:00"]);
   });
 
+  it("reads the zone under the times Find a time writes, in either language", () => {
+    for (const under of ["(Madrid time)", "(hora de Madrid)"]) expect(times(`Fri, Oct 30, 4:00 PM\n${under}`), under).toEqual(["10-30 09:00 Europe/Madrid"]);
+    expect(times("Fri, Oct 30, 4:00 PM\n(Guatemala time)")).toEqual(["10-30 16:00 America/Guatemala"]);
+  });
+
   it("isn't sure of a day or an hour that reads two ways", () => {
     expect(times("next Friday at 11am")).toEqual(["10-30 11:00 ?"]);
     expect(times("Thursday at 3pm")).toEqual(["10-29 15:00 ?"]);

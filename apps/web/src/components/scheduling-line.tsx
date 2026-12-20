@@ -3,6 +3,7 @@ import { t, type TextKey } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CalendarDays } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
+import { useLayoutEffect, useRef } from "react";
 import { openEventFromMail } from "~/calendar/from-mail";
 import { addTime, removeTime, replyYes, suggestTimes, updateTime, useScheduling } from "~/calendar/mail-scheduling";
 
@@ -17,6 +18,14 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   const shown = useScheduling((s) => s.byThread.get(threadId));
   const busy = useScheduling((s) => s.busy.has(threadId));
   const line = shown && schedulingLine(shown);
+  // the pressed button goes as what it did shows: focus moves to what can be done next, never out of the page's order
+  const section = useRef<HTMLElement>(null);
+  const pressed = useRef(false);
+  const says = line ? line.kind + line.actions.join() + line.rows.length : "";
+  useLayoutEffect(() => {
+    if (pressed.current && document.activeElement === document.body) section.current?.querySelector("button")?.focus();
+    pressed.current = false;
+  }, [says]);
   if (!shown || !line) return null;
   const { view } = shown;
   const several = line.rows.length > 1;
@@ -35,7 +44,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
     </Button>
   ));
   return (
-    <section aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className="mb-3 flex flex-col gap-1 border-b border-border pb-2.5 text-sm">
+    <section ref={section} onClickCapture={() => (pressed.current = true)} aria-label={t("scheduling.label")} data-testid="scheduling-line" data-kind={line.kind} className="mb-3 flex flex-col gap-1 border-b border-border pb-2.5 text-sm">
       {line.rows.map((row, i) => (
         <div key={row.option.startMs} className="flex flex-wrap items-center gap-x-3 gap-y-1.5" data-testid="scheduling-row">
           <p className="flex min-w-0 items-center gap-2 tabular">
@@ -48,9 +57,9 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
               {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
             </span>
           </p>
-          {several && !row.option.window ? (
-            <Button size="sm" variant={row.inTheWay ? "ghost" : "secondary"} className="ml-auto" disabled={busy} focusableWhenDisabled aria-label={t("scheduling.addTime", { when: row.when })} data-testid="scheduling-add" onClick={() => void addTime(threadId, row.option)}>
-              {t("scheduling.add")}
+          {several && line.each && !row.option.window ? (
+            <Button size="sm" variant={row.inTheWay ? "ghost" : "secondary"} className="ml-auto" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={() => void (line.each === "add" ? addTime : updateTime)(threadId, row.option)}>
+              {t(LABEL[line.each])}
             </Button>
           ) : (
             !several && <div className={cn("ml-auto flex flex-wrap items-center gap-1", buttons.length > 1 && "-mr-2.5")}>{buttons}</div>
