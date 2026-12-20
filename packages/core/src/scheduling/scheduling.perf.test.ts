@@ -29,5 +29,8 @@ it.each([
   ["days with no clock", "Monday Tuesday Wednesday Thursday Friday ".repeat(190)],
   ["clocks with no day", "3 or 4 or 5 or 6 or 7 to 8 to 9 ".repeat(250)],
   ["one long word", "monday".repeat(1_300)],
+  ["commas", `Friday at 3pm, ${"a, ".repeat(2_600)}`],
+  ["refusals and commas", "can't do 3pm, how about 4, ".repeat(290)],
+  ["shifts", "push the call back a bit more and move it later by an ".repeat(140)],
   ["questions", "can we do any of the ".repeat(380)],
 ])("%s stay quick", (_, text) => expect(least(text, 3)).toBeLessThan(40));
