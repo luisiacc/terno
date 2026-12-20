@@ -1,7 +1,7 @@
 import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
 import { fold } from "./fold";
-import { MAX_TEXT, sentencesOf } from "./sentences";
+import { MAX_SENTENCE, MAX_TEXT, sentencesOf } from "./sentences";
 import { writerZone, zoneBeside, zoneLine, type ZoneSaid } from "./zone-words";
 
 /**
@@ -256,11 +256,14 @@ const SECOND_CLOCK = /(?<first>\b(?:at|a las?)\s+\d{1,2}(?::\d{2})?(?:\s?[ap]\.?
 
 const BARE_CLOCK = /(?<![\d/:.-]|\b(?:at|las?|jan\w*|feb\w*|mar\w*|apr\w*|may|june?|july?|aug\w*|sep\w*|oct\w*|nov\w*|dec\w*)\s)\b\d{1,2}(?:[:.]\d{2})?(?=\s+(?:works?|suits|better|is (?:fine|good|great|perfect|better)|me (?:va|sirve|queda|viene))\b)/giu;
 
+/** "push it back by 15 minutes", "lo atrasamos media hora": how far it moves, not how long it takes */
+const MOVED_BY = /\bby\s+$|\b(?:push|mov|shift|bump|delay|bring|put|start|pull|retras|atras|aplaz|adelant|recorr|corr|pas)\p{L}*(?:\s+(?!(?:to|for|a|an|para|at|de|of)\b)[\p{L}']+){0,5}\s+$/iu;
+
 /** How long the mail says it takes, when it says so once; "in 30 minutes" is a moment. */
 export function lengthIn(text: string): number | null {
   const said = new Set<number>();
   for (const m of text.slice(0, MAX_TEXT).matchAll(LENGTH)) {
-    if (/\b(?:in|within|en|dentro de|every|cada|hace|last|last(?:ed|ing)?)\s+$/i.test(text.slice(0, m.index)) || /^\s*(?:ago|early|late|before|after|antes|después|away|drive|ride|from)\b/iu.test(text.slice(m.index + m[0].length))) continue;
+    if (/\b(?:in|within|en|dentro de|every|cada|hace|last|last(?:ed|ing)?)\s+$/i.test(text.slice(0, m.index)) || MOVED_BY.test(text.slice(Math.max(0, m.index - 80), m.index)) || /^\s*(?:ago|early|earlier|late|later|before|after|antes|después|más tarde|away|drive|ride|from)\b/iu.test(text.slice(m.index + m[0].length))) continue;
     const g = m.groups!;
     const n = COUNTS[g.n?.toLowerCase() ?? ""] ?? Number(g.n);
     const minutes = g.half ? 30 : g.quarter ? 15 : g.one ? 60 : g.more ? 90 : n * (/^h/i.test(g.unit!) ? 60 : 1);
@@ -270,18 +273,17 @@ export function lengthIn(text: string): number | null {
   return said.size === 1 ? [...said][0]! * MINUTE_MS : null;
 }
 
-export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
+export function findTimes(text: string, o: FindTimesOptions, sentences: readonly string[] = sentencesOf(text, sameTimeAs(text, o))): MailTime[] {
   const out: MailTime[] = [];
   const seen = new Set<number>();
   let carried: string | null = null;
   let carriedAt = -2;
-  const sentences = sentencesOf(text, sameTimeAs(o));
   // a mail that names any day means that one by its clocks, or none
   const borrowed = o.near !== undefined ? isoDay(o.near, o.zone) : o.today && !sentences.some((s) => DAYISH.test(s)) ? "today" : null;
   // said once for the whole mail, above its times or below them
   let all: ZoneSaid | undefined;
   for (const [n, sentence] of sentences.entries()) {
-    if (sentence.length > 600) continue;
+    if (sentence.length > MAX_SENTENCE) continue;
     // a clock alone belongs to the day the sentence before it named, never to one further up
     const before = (carriedAt === n - 1 ? carried : null) ?? borrowed;
     if (!DAYISH.test(sentence) && !(before && /\d|noon|mediod/i.test(sentence))) continue;
@@ -324,11 +326,15 @@ function wallOf(ms: number, zone: string): { day: string; minutes: number } {
   return { day: `${p.year}-${p.month}-${p.day}`, minutes: Number(p.hour) * 60 + Number(p.minute) };
 }
 const isoDay = (ms: number, zone: string) => wallOf(ms, zone).day;
-/** the clock "same time" means, when a time is being talked about */
-export function sameTimeAs(o: FindTimesOptions): string | undefined {
-  if (o.near === undefined) return undefined;
-  const { minutes } = wallOf(o.near, o.zone);
-  return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+/** the clock "same time" means, when a time is being talked about: the one it shows in the zone the mail names for it */
+export function sameTimeAs(text: string, o: FindTimesOptions): ((after: string) => string) | undefined {
+  const { near } = o;
+  if (near === undefined) return undefined;
+  return (after) => {
+    const said = zoneBeside(after) ?? zoneOfAll(text.slice(0, MAX_TEXT).split("\n"), o);
+    const { minutes } = wallOf(near, said === null || said === "unknown" || said === "reader" ? o.zone : said);
+    return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
+  };
 }
 
 /** "next week, Thursday October 29": the week only leads to the day that follows it */

@@ -48,12 +48,20 @@ const JOINT = /\s*[—;]\s*|\s+(?:–|--?)\s+|,\s+/gu;
 const ASKS_ALONE = /^(?:how about|what about|can (?:we|you)|could (?:we|you)|would|shall we|que tal|podemos|podriamos)\b/;
 const COUNTERS = /^(?:(?:so|but|and|sorry|maybe|perhaps|pero|y)[, ]+)*(?:how about|what about|can|could|would|shall|does|do|is|are|let'?s|i can|i could|i'?m free|we can|we could|que tal|podemos|podriamos|puedes?|te|le|mejor|nos)\b|^[^,]*\d[^,]*(?:\?|\b(?:ok|okay|instead|better|works?|fine|good|sirve|mejor|va bien)\W*$)/;
 
+/** a sentence no one reads for a time, and the joints one worth reading has at most */
+export const MAX_SENTENCE = 600;
+const MAX_JOINTS = 24;
+
 function clauses(sentence: string): string[] {
+  if (sentence.length > MAX_SENTENCE) return [sentence];
+  const joints = [...sentence.matchAll(JOINT)];
+  if (!joints.length || joints.length > MAX_JOINTS) return [sentence];
+  const folded = fold(sentence);
   const out: string[] = [];
   let from = 0;
-  for (const m of sentence.matchAll(JOINT)) {
-    const left = fold(sentence.slice(from, m.index));
-    const right = fold(sentence.slice(m.index + m[0].length));
+  for (const m of joints) {
+    const left = folded.slice(from, m.index);
+    const right = folded.slice(m.index + m[0].length);
     if (!left.trim() || !(m[0].includes(",") ? NO.test(left) && COUNTERS.test(right) : ASKS_ALONE.test(right) || (NO.test(left) && COUNTERS.test(right)))) continue;
     out.push(sentence.slice(from, m.index));
     from = m.index + m[0].length;
@@ -61,11 +69,11 @@ function clauses(sentence: string): string[] {
   return [...out, sentence.slice(from)];
 }
 
-/** `sameTime`: the clock "same time" means here ("15:00"), when something is arranged */
-export function sentencesOf(text: string, sameTime?: string): string[] {
+/** `sameTime`: the clock "same time" means here ("15:00"), by the words after it, when something is arranged */
+export function sentencesOf(text: string, sameTime?: (after: string) => string): string[] {
   let plain = text.slice(0, MAX_TEXT).normalize("NFC").replace(/\r/g, "").replace(/[^\S\n]{2,}/g, " ");
   for (const [re, said] of IN_WORDS) plain = plain.replace(re, said);
-  if (sameTime) plain = plain.replace(/\b(?:(?:at|the) )*same time\b|\ba la misma hora\b/giu, `at ${sameTime}`);
+  if (sameTime) plain = plain.replace(/\b(?:(?:at|the) )*same time\b|\ba la misma hora\b/giu, (said, i: number, all: string) => `at ${sameTime(all.slice(i + said.length, i + said.length + 60))}`);
   return plain
     .split(ENDS)
     .flatMap(clauses)

@@ -101,13 +101,13 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       open = { ...open!, messageId: m.id, mine: false, from: m.from, others: m.others };
       continue;
     }
-    // "Thursday doesn't work any more. How about Friday at 10?" changes it as "can we move it" does, and so does another
-    // time on the day something is arranged for
+    // "Thursday doesn't work any more. How about Friday at 10?" changes it as "can we move it" does
     const other = one(r.proposes);
     const shifted: TimeOption | null = r.shiftMs === null || about === null ? null : shiftedTo(about, r.shiftMs, known);
-    const sameDay = other && about !== null && other.startMs !== about && dayOf(other.startMs, o.zone) === dayOf(about, o.zone);
-    const instead: TimeOption | null = r.moves?.to ?? shifted ?? (other && (r.declines || r.cancels || sameDay) ? other : null);
-    const choices: TimeOption[] | null = instead ? [instead] : arranged && r.declines && r.proposes.length > 1 ? r.proposes : null;
+    const instead: TimeOption | null = r.moves?.to ?? shifted ?? (other && (r.declines || r.cancels) ? other : null);
+    const changed: TimeOption[] | null = instead ? [instead] : arranged && r.declines && r.proposes.length > 1 ? r.proposes : null;
+    // one that's saved keeps its own length; one only agreed on takes what they said it would
+    const choices: TimeOption[] | null = before.length ? changed : (changed?.map(lasting) ?? null);
     if (choices) {
       const from = r.moves ? r.moves.from : (r.cancels?.at ?? null);
       open = { messageId: m.id, mine: m.mine, from: m.from, options: choices, others: m.others, move: { from } };

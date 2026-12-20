@@ -188,3 +188,57 @@ describe("where they'd meet", () => {
     ["Location: https://example.org/map", null],
   ])("%s", (text, expected) => expect(placeIn(text)).toBe(expected));
 });
+
+describe("what isn't about the meeting (Astra's review of the test team's fixes)", () => {
+  const ASK = "me: Can we meet Friday at 3pm?";
+  it.each([
+    // a clock that isn't its own
+    ["Cancel our meeting at 4pm.", "unsure #2"],
+    ["Cancelamos la reunión de las 4pm.", "unsure #2"],
+    ["Cancel our meeting at 3pm.", "cancelled #2"],
+    ["Can we cancel our 3 o'clock?", "cancelled #2"],
+    ["Can we move our 4pm meeting to 5pm?", "proposed 10-23 17:00 #2"],
+    ["Can we move our 3pm meeting to 5pm?", "moved 10-23 17:00 #2"],
+    // other things called off
+    ["Please cancel my flight.", "saved #1"],
+    ["My flight was cancelled.", "saved #1"],
+    ["Cancela mi vuelo, por favor.", "saved #1"],
+    ["I had to cancel the delivery.", "saved #1"],
+    ["I need to cancel, sorry.", "cancelled #2"],
+    ["The client meeting is cancelled.", "cancelled #2"],
+    ["Friday is cancelled.", "cancelled #2"],
+    ["La reunión queda cancelada.", "cancelled #2"],
+    ["Tengo que cancelar, perdón.", "cancelled #2"],
+    ["Se cancela la junta.", "cancelled #2"],
+    ["My flight got cancelled, can we do Monday at 10 instead?", "moved 10-26 10:00 #2"],
+    ["Dave cancelled, so it's just us Friday.", "unsure #2"],
+    ["Please cancel the catering for Friday.", "unsure #2"],
+    // a second meeting the same day
+    ["How about 5pm?", "unsure #2"],
+    ["Can you call me at 5?", "saved #1"],
+    ["Can we also meet Friday at 5pm?", "proposed 10-23 17:00 #2"],
+    ["Can we meet for dinner Friday at 7pm?", "proposed 10-23 19:00 #2"],
+    ["Can we meet Friday at 5pm instead?", "moved 10-23 17:00 #2"],
+    // something else that's later
+    ["I'll send the notes an hour later.", "saved #1"],
+    ["The train leaves an hour earlier.", "saved #1"],
+    ["My train is delayed 30 minutes.", "saved #1"],
+    ["Could we do it an hour later?", "moved 10-23 16:00 #2"],
+    ["An hour later?", "moved 10-23 16:00 #2"],
+    ["My train is late, can we push it back 30 minutes?", "moved 10-23 15:30 #2"],
+    ["¿Podemos atrasar la reunión media hora?", "moved 10-23 15:30 #2"],
+    // how far, not how long
+    ["Can we push it back by 15 minutes to 3:15pm?", "moved 10-23 15:15 #2"],
+  ])("%s", (text, expected) => expect(line([ASK, `them: ${text}`], "10-23 15:00")).toBe(expected));
+
+  it("'same time' is the clock of the zone it names, after its clocks changed", () => {
+    expect(line(["them: Can we meet Friday at 4pm London time?", "them: Can we move it to Monday at the same time (London time)?"], "10-23 09:00")).toBe("moved 10-26 10:00 #2");
+    expect(line(["them: Can we meet Friday at 4pm London time?", "them: Can we move it to Monday at the same time?"], "10-23 09:00")).toBe("moved 10-26 09:00 #2");
+  });
+
+  it("what they agreed it would take goes with it when it moves", () => {
+    expect(line(["me: Can we meet Friday at 3pm for an hour?", "them: Yes, that works.", "them: Can we push it back 30 minutes?"])).toBe("proposed 10-23 15:30–16:30 #3");
+  });
+
+  it.each(["La reunión no es el viernes a las 3pm.", "The meeting might be Friday at 3pm.", "La reunión no está confirmada para el viernes a las 3pm.", "Client call possibly Friday at 3pm", "Reunión con Ana quizás el viernes a las 3pm"])("%s says nothing", (text) => expect(line(text)).toBe(""));
+});
