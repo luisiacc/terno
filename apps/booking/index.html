@@ -1,10 +1,29 @@
 <!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Terno Calendar</title>
-<style>
-:root{font:16px/1.5 system-ui;color-scheme:light dark}body{max-width:30rem;margin:8vh auto;padding:0 1.25rem}
-h1{font-size:1.6rem;letter-spacing:-.03em}p{font-size:.93rem}button,input{display:block;width:100%;box-sizing:border-box;border-radius:.5rem;padding:.65rem .9rem;margin:.4rem 0;font:inherit;border:1px solid color-mix(in srgb,CanvasText 25%,transparent);background:Canvas;color:CanvasText}
-button{text-align:left;cursor:pointer}button:hover{background:color-mix(in srgb,CanvasText 8%,Canvas)}button:focus-visible,input:focus-visible{outline:2px solid Highlight}
-</style>
-<main><strong>Terno Calendar</strong><h1></h1><p id="status" role="status"></p><section></section></main>
-<script type="module" src="/guest.js"></script></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <title>Terno Calendar</title>
+  <link rel="icon" href="/terno.svg">
+  <link rel="stylesheet" href="/guest.css">
+</head>
+<body>
+  <main>
+    <header>
+      <div class="brand"><img src="/terno.svg" alt="" width="26" height="26">Terno Calendar</div>
+      <div id="status" role="status"></div>
+    </header>
+    <p id="notice" role="alert"></p>
+    <div id="booking"></div>
+  </main>
+  <dialog aria-labelledby="question" aria-describedby="details">
+    <h2 id="question"></h2>
+    <div id="details"></div>
+    <div class="actions">
+      <button id="back" autofocus></button>
+      <button id="confirm"></button>
+    </div>
+  </dialog>
+  <script type="module" src="/guest.js"></script>
+</body>
+</html>

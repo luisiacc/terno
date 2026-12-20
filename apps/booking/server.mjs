@@ -2,18 +2,25 @@
 import { createServer } from "node:http";
 import { readFileSync } from "node:fs";
 
-const assets = new Map(["index.html", "guest.js"].map((name) => ["/" + name, readFileSync(new URL(name, import.meta.url))]));
+const asset = (file, type) => ({ body: readFileSync(new URL(file, import.meta.url)), type });
+const assets = new Map([
+  ["/index.html", asset("index.html", "text/html; charset=utf-8")],
+  ["/guest.js", asset("guest.js", "text/javascript")],
+  ["/guest.css", asset("guest.css", "text/css")],
+  ["/terno.svg", asset("../../brand/terno-mark-blue.svg", "image/svg+xml")],
+]);
 export function guestServer(store) {
   return createServer(async (req, res) => {
     res.setHeader("cache-control", "no-store");
-    res.setHeader("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+    res.setHeader("content-security-policy", "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
     res.setHeader("referrer-policy", "no-referrer");
     res.setHeader("x-content-type-options", "nosniff");
     const path = req.url === "/" ? "/index.html" : req.url;
     try {
       if (req.method === "GET" && assets.has(path)) {
-        res.setHeader("content-type", path.endsWith(".js") ? "text/javascript" : "text/html; charset=utf-8");
-        return res.end(assets.get(path));
+        const { type, body } = assets.get(path);
+        res.setHeader("content-type", type);
+        return res.end(body);
       }
       const feed = /^\/feed\/([a-f0-9-]{36})\.ics$/.exec(path);
       if (req.method === "GET" && feed) {
