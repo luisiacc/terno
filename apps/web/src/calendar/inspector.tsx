@@ -19,6 +19,7 @@ import { CloseButton } from "@terno/ui/components/close-button";
 import { Input } from "@terno/ui/components/input";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { useEventDestinations } from "./use-event-destinations";
+import { EventConflict } from "./event-conflict";
 import { CalendarOptions } from "~/calendar/calendar-options";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Switch } from "@terno/ui/components/switch";
@@ -142,7 +143,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const glyph = "size-4 shrink-0 text-muted-foreground";
   const guestNames = participants.slice(0, 2).map((g) => g.name || g.email).join(", ");
   const protection = draft.protection ?? { kind: "busy" as const, before: 0, after: 0, departure: false };
-  const local = home?.source === "local";
+  const local = home?.source === "local" || home?.simulated === true;
   const schedule = [
     local && protection.kind !== "busy" && t(`calendar.field.${protection.kind}`),
     local && !draft.allDay && protection.before > 0 && t("calendar.travelSummary", { minutes: protection.before }),
@@ -228,6 +229,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         )}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
+            {scopeAsk.action === "save" && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
+            {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
             <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
             <div className="flex flex-wrap gap-2">
               {!seriesOnly && <Button size="sm" variant="outline" data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
@@ -244,7 +247,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
             data-testid="calendar-title" value={draft.title}
             onChange={(e) => set({ title: e.target.value }, false)}
-            readOnly={!writable} onBlur={(e) => { if (!(e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-quick-entry]"))) finish(); }}
+            readOnly={!writable} onBlur={(e) => { if (event || !(e.relatedTarget instanceof Element && e.relatedTarget.closest("[data-testid=calendar-inspector]"))) finish(); }}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -264,6 +267,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             className="-mx-2 mb-1 h-9 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none font-semibold md:text-xl"
           /> : <h2 id={headingId} className="-mx-2 mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
             <Button ref={editRef} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-2 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
+              onKeyDown={(e) => {
+                if (!writable || scopeAsk || e.repeat || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || (e.key !== "Backspace" && e.key !== "Delete")) return;
+                e.preventDefault();
+                void deleteEditing();
+              }}
               onClick={() => useEventForm.setState({ title: true })}>
               <span className="min-w-0">{draft.title || t("calendar.untitled")}</span>
               <Pencil aria-hidden className="size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
@@ -275,6 +283,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               <span className="block text-xs font-normal text-muted-foreground">{t("calendar.quickKeys")}</span>
             </span>
           </Button>}
+          {writable && !scopeAsk && !invalid && !incomplete && <EventConflict key={editing.session} draft={suggestion ? { ...draft, ...suggestion } : draft}
+            calendars={calendars} id={event?.id} occurrence={editing.occurrenceKey} />}
           {group("when", <Clock aria-hidden className={glyph} />, <>
             {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>
             {when.scheduled && <span className="block text-xs text-muted-foreground">{when.scheduled}</span>}
@@ -308,6 +318,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </div>
                 {badLink && <p role="alert" className="text-xs text-destructive">{t("calendar.link.invalid")}</p>}
               </>, (manual || legacy) && !badLink && <MeetingActions link={(manual ?? legacy)!} />)}
+            {active === "meeting" && (google || graph) && <p className="px-2 pb-2 text-xs text-muted-foreground">
+              {t(home?.simulated ? "calendar.demoConferencing" : "calendar.providerConferencing")}
+            </p>}
             {group("place", <Pin aria-hidden className={glyph} />,
               active === "place" ? t("calendar.field.location") : draft.location && !legacy ? draft.location : <span className="text-muted-foreground">{t("calendar.field.addLocation")}</span>,
               <>
@@ -396,6 +409,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             id="team-start" testId="calendar-team-start" label={t("calendar.field.starts")}
             {...{ time, onChange, complete, onCompleteChange, disabled }} />} />}
         {event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
+          key={editing.session} details={[when.date, draft.allDay ? when.time : when.time + " · " + deviceZone(), when.scheduled, draft.location].filter(Boolean).join("\n")}
           accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />}
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
@@ -468,6 +482,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           id={id}
           autoFocus
           testId="calendar-guests-input"
+          inputLabel={t("calendar.field.guestsPlaceholder")}
           onInvalid={onInvalid}
           label={t(event?.attendees.length ? "calendar.field.guests" : "calendar.field.addGuests")}
           value={text}

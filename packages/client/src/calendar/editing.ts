@@ -78,7 +78,7 @@ export interface CalendarEditing {
   defaultCalendarId(): number | null;
   /** (`startMs`: where it was shown, so one a stale list had as no occurrence opens as the occurrence there) */
   openInstance(i: Pick<CalendarInstance, "eventId" | "occurrenceKey" | "recurring"> & { startMs?: number }, how?: { keyboard?: boolean }): Promise<void>;
-  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId">, accountId?: number, calendarId?: number): Promise<boolean>;
+  newEvent(span?: { startMs: number; endMs: number; allDay?: boolean }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId" | "protection">, accountId?: number, calendarId?: number): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
   saveEditing(scope?: CalendarScope): Promise<boolean>;
@@ -606,8 +606,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       }, (calendarId, opening) => {
         const at = now();
         const anchor = host.shown.get().anchor;
-        const base = dayStart(at) === dayStart(anchor) || !span ? at : anchor;
-        const startMs = span?.startMs ?? snapped(dayStart(base), (new Date(base).getHours() + 1) * 60);
+        const base = fields.sourceMessageId ? at : anchor || at;
+        const startMs = span?.startMs ?? snapped(dayStart(base), (dayStart(base) === dayStart(at) ? new Date(at).getHours() + 1 : 9) * 60);
         const endMs = span?.endMs ?? startMs + 3_600_000;
         const allDay = span?.allDay === true;
         const zone = host.zone();

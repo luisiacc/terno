@@ -264,6 +264,7 @@ export const DEFAULT_BINDINGS: readonly Binding[] = [
   { keys: "g m", command: "surface.mail", surface: "both" },
   { keys: "g c", command: "surface.calendar", surface: "both" },
   // plan 475: Calendar's own (Apple Calendar's letters for the views, j/k and the arrows for the next and previous range)
+  { keys: "/", command: "calendar.ask", surface: "calendar" },
   { keys: "mod+shift+k", command: "calendar.ask", surface: "calendar", inEditable: true, inDialog: true },
   { keys: "t", command: "calendar.today", surface: "calendar" },
   { keys: "j", command: "calendar.next", surface: "calendar" },

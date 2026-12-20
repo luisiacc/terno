@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { commonTimes, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -129,4 +129,17 @@ it("intersects guest and room availability across week boundaries without treati
   expect(queries).toEqual([at(1, 9), at(8, 9)]);
   const unknown = "unknown@example.test";
   expect(await commonTimes(provider, 1, [...addresses, unknown], slots)).toEqual({ slots: [], unknown: [unknown] });
+});
+
+it("explains all-day blockers and counts an existing feedback buffer only once", async () => {
+  const state = { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
+  const query = { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 1, buffer: 15 } };
+  const blocker = inst(Date.UTC(2027, 2, 1), Date.UTC(2027, 2, 2), { allDay: true, title: "Trip" });
+  expect(await freeTimes(rpc(state, [blocker]).rpc, query)).toEqual({ kind: "free", slots: [], blockers: [blocker] });
+  const meeting = inst(at(1, 9), at(1, 10), { protection: { before: 0, after: 15, kind: "busy", departure: false } });
+  const result = await freeTimes(rpc(state, [meeting]).rpc, query);
+  expect(result.kind === "free" && result.slots[0]?.startMs).toBe(at(1, 10, 15));
+  const trip = inst(at(1, 10), at(1, 11), { protection: { before: 15, after: 0, kind: "busy", departure: false } });
+  const before = await freeTimes(rpc(state, [trip]).rpc, { ...query, now: at(1, 9, 15) });
+  expect(before.kind === "free" && before.slots[0]?.startMs).toBe(at(1, 11, 15));
 });

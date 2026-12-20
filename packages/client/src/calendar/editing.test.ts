@@ -644,3 +644,13 @@ it("prefers the originating account even when another calendar is visible and re
   expect(await f.edit.newEvent(undefined, {}, 9)).toBe(false);
   expect(f.editing.get().editing).toBeNull();
 });
+
+it("starts a toolbar event on the selected date and keeps explicit slots", async () => {
+  const f = fixture({});
+  const anchor = new Date(2029, 3, 16).getTime();
+  f.shown.set({ ...f.shown.get(), anchor });
+  await f.edit.newEvent();
+  expect(f.editing.get().editing?.draft.start).toMatchObject({ local: expect.stringMatching(/^2029-04-16T/) });
+  await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+  expect(f.editing.get().editing?.draft.start).toMatchObject({ local: "2027-03-01T09:00" });
+});

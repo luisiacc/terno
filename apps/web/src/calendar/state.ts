@@ -238,10 +238,16 @@ export const calendarCommands = {
   new: () => void newEvent(),
   delete: () => {
     const editor = useEditing.getState();
-    if (outsideSpace(editor) || editor.scopeAsk || editor.editing?.background || !editor.editing?.event?.writable) return;
+    if (outsideSpace(editor) || editor.scopeAsk || editor.editing?.background) return;
     // Dismissing a context menu can leave focus on a different occurrence than the inspector's.
     const focused = document.activeElement?.closest<HTMLElement>("[data-calendar-instance]")?.dataset.calendarInstance;
     const selected = useCalendar.getState().selected;
+    if (focused && !editor.editing) {
+      const instance = useCalendar.getState().instances.find((i) => eventKey(i) === focused);
+      if (instance) void actOnInstance(instance, "delete");
+      return;
+    }
+    if (!editor.editing?.event?.writable) return;
     if (focused && (!selected || eventKey(selected) !== focused)) return;
     void deleteEditing();
   },

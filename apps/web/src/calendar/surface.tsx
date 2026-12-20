@@ -16,6 +16,9 @@ import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { calendarPaint } from "./calendar-colors";
 import { CalendarManagement, canAdd, type CalendarAction } from "./calendar-management";
 import { MailDestination } from "./mail-destination";
+import { useDateReturn } from "./date-return";
+import { ExportReview } from "./export-review";
+import { spaceKey } from "~/lib/spaces";
 import { FindTime } from "./find-time";
 import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
@@ -26,7 +29,7 @@ import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group"
 import { SidebarTitleBar } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -53,6 +56,7 @@ export function CalendarSurface() {
       <CalendarSidebar />
       <CalendarMain />
       <MailDestination />
+      <ExportReview />
       {open && <Inspector restored={restored} origin={origin} />}
     </div>
   );
@@ -202,6 +206,9 @@ function ViewPicker({ view }: { view: CalendarView }) {
 }
 
 function CalendarMain() {
+  const goBack = useDateReturn((s) => s.go);
+  const space = useApp(spaceKey);
+  useEffect(() => () => useDateReturn.setState({ go: null }), [space]);
   const view = useCalendar((s) => s.view);
   const anchor = useCalendar((s) => s.anchor);
   const instances = useCalendar((s) => s.instances);
@@ -223,6 +230,7 @@ function CalendarMain() {
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
           <div className="no-drag flex items-center gap-1">
+            {goBack && <IconButton label={t("calendar.historyBack")} onClick={goBack} data-testid="calendar-history-back"><ChevronLeft /></IconButton>}
             <Button size="sm" variant="outline" onClick={calendarCommands.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
             <IconButton label={t(view === "list" ? "calendar.list.previous" : "calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
             <IconButton label={t(view === "list" ? "calendar.list.next" : "calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>

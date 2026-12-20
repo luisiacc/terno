@@ -8,7 +8,9 @@ import { useMemo, useState } from "react";
 import { handBackKeysNow } from "~/lib/palette-open";
 import { findEvents } from "./event-search";
 import { client } from "~/rpc/connection";
-import { snack } from "~/lib/snack";
+import { useDateReturn } from "./date-return";
+import { spaceKey } from "~/lib/spaces";
+import { getApp } from "~/state/app";
 import type { CalendarHistory } from "@terno/core";
 import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, weekStart } from "./state";
 
@@ -48,13 +50,23 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
           close();
           handBackKeysNow();
           const day = m.allDay ? dateDay(m.startMs) : m.startMs;
+          const space = spaceKey(getApp());
+          const scroll = document.querySelector("[data-testid=calendar-hours]")?.scrollTop;
           void leaveEditing().then(async () => {
-            if (useEditing.getState().editing) return;
+            if (useEditing.getState().editing || space !== spaceKey(getApp())) return;
+            useDateReturn.setState({ go: () => {
+              void leaveEditing().then(() => {
+                if (useEditing.getState().editing || space !== spaceKey(getApp())) return;
+                useDateReturn.setState({ go: null });
+                calendar.goTo(anchor, view);
+                requestAnimationFrame(() => {
+                  if (scroll !== undefined) document.querySelector("[data-testid=calendar-hours]")?.scrollTo(0, scroll);
+                  document.querySelector<HTMLElement>("[data-testid=calendar-today]")?.focus({ preventScroll: true });
+                });
+              });
+            } });
             calendar.goTo(day, "day");
             await openInstance({ ...m, recurring: false, occurrenceKey: "" }, { keyboard: true });
-            snack(rangeTitle("list", range.days, anchor), { action: { label: t("calendar.historyBack"), onClick: () => {
-              void leaveEditing().then(() => { if (!useEditing.getState().editing) calendar.goTo(anchor, view); });
-            } } });
           });
         }}>
           <CalendarDays /><span className="truncate">{m.title || t("calendar.untitled")}</span>

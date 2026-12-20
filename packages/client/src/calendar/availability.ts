@@ -2,7 +2,7 @@
 // calendars in their Space (never another person's), for the composer to insert as text. Nothing is read until it's asked
 // for, and nothing is sent by itself: what's inserted is the user's to edit or delete.
 
-import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarEventDraft } from "@terno/core";
+import { CALENDAR_RANGE_MAX_MS, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { hasCoverage, busyStretches, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
@@ -16,7 +16,7 @@ import { inScope } from "./engine";
 export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEnd: 18 * HOUR_MS, max: 12 } as const;
 
 /** Why nothing is offered: Calendar is off, or no calendar is available (so nothing says when the user is busy). */
-export type FreeTimes = { kind: "free"; slots: Stretch[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete" };
+export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete" };
 
 export interface SlotRequest {
   startHour: number;
@@ -54,7 +54,11 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
   const pad = r.buffer * MINUTE_MS;
-  const busy = busyStretches(hits, o.zone).map((b) => ({ startMs: b.startMs - pad, endMs: b.endMs + pad }));
+  // Previous feedback time counts toward spacing. New feedback must finish before the next trip starts.
+  const busy = hits.flatMap((hit) => busyStretches([hit], o.zone).map((b) => ({
+    startMs: b.startMs - pad,
+    endMs: Math.max(b.endMs, (hit.allDay ? b : hit).endMs + pad),
+  })));
   const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? 128 : AVAILABILITY.max });
   if (!o.request) return { kind: "free", slots: stretches };
   const slots: Stretch[] = [];
@@ -64,23 +68,32 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
       slots.push({ startMs, endMs: startMs + duration });
     }
   }
+  if (!slots.length) {
+    const blockers = hits.filter((hit) => hit.allDay && busyStretches([hit], o.zone).some((b) => b.startMs < toMs && b.endMs > fromMs)).slice(0, 3);
+    if (blockers.length) return { kind: "free", slots, blockers };
+  }
   return { kind: "free", slots };
 }
 
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
-export async function overlapsBusy(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
-  draft: CalendarEventDraft, eventId?: number, key?: string | null): Promise<boolean | "allDay"> {
-  if (draft.busy === false || !calendars.length) return false;
+export async function conflictingEvent(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
+  draft: Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection"> | CalendarEventDraft, eventId?: number, key?: string | null): Promise<CalendarInstance | undefined> {
+  if (draft.busy === false || !calendars.length) return undefined;
   const start = instantOfTime(draft.start, zone) - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
   const end = instantOfTime(draft.end, zone) + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
-  if (!(start < end)) return false;
+  if (!(start < end)) return undefined;
   const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
-  if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return false;
+  if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return undefined;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
   const others = hits.filter((i) => i.eventId !== eventId || (key != null && i.occurrenceKey !== key));
   const overlaps = (b: Stretch) => b.startMs < end && b.endMs > start;
-  if (busyStretches(others.filter((i) => !i.allDay), zone).some(overlaps)) return true;
-  return busyStretches(others.filter((i) => i.allDay), zone).some(overlaps) ? "allDay" : false;
+  const conflicts = (i: CalendarInstance) => busyStretches([i], zone).some(overlaps);
+  return others.find((i) => !i.allDay && conflicts(i)) ?? others.find((i) => i.allDay && conflicts(i));
+}
+
+export async function overlapsBusy(...args: Parameters<typeof conflictingEvent>): Promise<boolean | "allDay"> {
+  const hit = await conflictingEvent(...args);
+  return hit?.allDay ? "allDay" : !!hit;
 }
 
 /** Intersect the offered times with explicit address lookups. No provider contact on opening a picker. */

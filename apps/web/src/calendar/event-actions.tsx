@@ -1,5 +1,7 @@
 import { formatAddressList, isValidEmail, type CalendarGuest } from "@terno/core";
 import { t } from "@terno/i18n";
+import { useState } from "react";
+import { Checkbox } from "@terno/ui/components/checkbox";
 import { Button } from "@terno/ui/components/button";
 import { ExternalLink, Mail } from "@terno/ui/icons";
 import { composeLanding } from "~/lib/compose";
@@ -28,8 +30,9 @@ export function SenderGuest({ messageId, threadId, add }: {
   </Button>;
 }
 
-export function AttendeeMail({ accountId, subject, guests }: { accountId: number; subject: string; guests: readonly CalendarGuest[] }) {
+export function AttendeeMail({ accountId, subject, guests, details }: { details: string; accountId: number; subject: string; guests: readonly CalendarGuest[] }) {
   const accounts = useApp((s) => s.accounts);
+  const [include, toggle] = useState(false);
   const seen = new Set(accounts.map((a) => a.email.toLowerCase()));
   const addresses = guests.flatMap((guest) => {
     const email = guest.email.trim().toLowerCase();
@@ -40,11 +43,16 @@ export function AttendeeMail({ accountId, subject, guests }: { accountId: number
   if (!addresses.length) return null;
   const compose = () => {
     setSurface("mail");
-    void composeLanding("new", null, 0, () => ({ subject, toText: formatAddressList(addresses) }), accountId, { strictFrom: true });
+    void composeLanding("new", null, 0, () => ({ subject, ...(include && { bodyText: details }), toText: formatAddressList(addresses) }), accountId, { strictFrom: true });
   };
-  return <Button variant="ghost" size="sm" className="-mx-2 self-start" data-testid="calendar-email-guests" onClick={compose}>
-    <Mail />{t("calendar.emailGuests")}
-  </Button>;
+  return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+    <Button variant="ghost" size="sm" className="-mx-2 self-start" data-testid="calendar-email-guests" onClick={compose}>
+      <Mail />{t("calendar.emailGuests")}
+    </Button>
+    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
+      <Checkbox checked={include} onCheckedChange={toggle} />{t("calendar.includeWhen")}
+    </label>
+  </div>;
 }
 
 export function DocumentLinks({ notes }: { notes: string }) {
