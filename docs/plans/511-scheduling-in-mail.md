@@ -94,3 +94,20 @@ Both read the draft against the code. Where they agreed it changed; where they d
 - **"Instead" and "mejor"** are a change when something is already arranged, and a first offer otherwise.
 - **The reply's words** are the email's language and clock, not the app's.
 - **The line above Send** reads the same words as the reader's line. "Works for me" alone isn't checked there: the line above the email already says what's in the way.
+
+## Revisions after Astra's code review
+
+Twelve findings, all fixed with a test that fails without the fix:
+
+1. A press could mean an event the line wasn't showing yet. What's shown and what a press means are now one value, replaced whole, and the conversation is read again right before any change; anything different changes nothing and says so. This also stops an old **Add** from saving a time twice.
+2. "Please don't cancel" and "don't move it" read as a cancellation and a move.
+3. A change or cancellation that names its time ("from Friday at 3") is only about the event at that time; of several events, it picks that one.
+4. A move keeps the event's length, and "You're free" is now checked for that length.
+5. Events in another Space's calendars are neither spoken of nor changed.
+6. "You're free" goes when a calendar can't be read any more.
+7. "3 PM or 4 PM ET" is Eastern twice; "2pm eastern time" and "2pm pst" are read in small letters too.
+8. "4 PM works for me", answering 3 PM, is another offer and never a yes. A clock alone is read on the day being talked about.
+9. "After 3 PM", "from 3 PM onwards" and "3 PM or later" are edges, not meeting times.
+10. "Can you send me the report on Friday at 2pm?" asks for something else.
+11. The answer is never written into a forward or a pinned draft that goes to someone else.
+12. Beyond the review: a mail that cancels and offers one other time is a move.

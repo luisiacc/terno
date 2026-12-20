@@ -8,7 +8,7 @@ const event = (over: Partial<ScheduledEvent> = {}): ScheduledEvent => ({ id: 1, 
 const order = (id: number) => id;
 const proposed: ConversationScheduling = { kind: "proposed", messageId: 2, options: [option(THU), option(FRI)] };
 const moved: ConversationScheduling = { kind: "moved", messageId: 2, option: option(FRI), from: null, answered: false };
-const cancelled: ConversationScheduling = { kind: "cancelled", messageId: 2, byUser: false };
+const cancelled: ConversationScheduling = { kind: "cancelled", messageId: 2, byUser: false, at: null };
 
 describe("a conversation's words beside the events made from it (plan 511)", () => {
   it("says what's offered when nothing is saved, and that it's saved when it is", () => {
@@ -27,6 +27,12 @@ describe("a conversation's words beside the events made from it (plan 511)", () 
       expect(withEvents(moved, events, order)).toMatchObject({ kind: "proposed", options: [{ startMs: FRI }], event: null });
       expect(withEvents(cancelled, events, order)).toBeNull();
     }
+    // Astra's review: called by a time that isn't the event's, it's about something else; by its own, it's that one of several
+    const monday = { startMs: THU - 3 * DAY, allDay: false };
+    expect(withEvents({ ...moved, from: monday }, [event()], order)).toMatchObject({ kind: "proposed", event: null });
+    expect(withEvents({ ...cancelled, at: monday }, [event()], order)).toBeNull();
+    expect(withEvents({ ...moved, from: { startMs: THU, allDay: false } }, [event(), event({ id: 2, startMs: THU + DAY, endMs: THU + DAY + HOUR })], order)).toMatchObject({ kind: "moved", event: { id: 1 } });
+    expect(withEvents({ ...cancelled, at: { startMs: THU - 15 * HOUR, allDay: true } }, [event(), event({ id: 2, startMs: THU + DAY, endMs: THU + DAY + HOUR })], order)).toMatchObject({ kind: "cancelled", event: { id: 1 } });
     expect(withEvents({ ...moved, answered: true }, [], order)).toMatchObject({ kind: "agreed", answered: true });
     expect(withEvents(moved, [event({ startMs: FRI })], order)).toMatchObject({ kind: "saved" });
   });

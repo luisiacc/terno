@@ -53,6 +53,25 @@ describe("what a conversation is arranging", () => {
     expect(talk([ask, "me: Works for me!", "me: Can we move our call to Friday at 10 AM?"])).toBeNull();
   });
 
+  it("a yes that names another hour isn't a yes to the one offered (Astra's review)", () => {
+    const THU_4PM = THU_3PM + 3_600_000;
+    expect(talk(["me: Does Thursday at 3 PM work?", "ana: 4 PM works for me."])).toMatchObject({ kind: "proposed", messageId: 2, options: [{ startMs: THU_4PM }] });
+    expect(talk(["me: ¿Te va bien el jueves a las 15:00?", "ana: Sí, pero a las 4."])).toMatchObject({ kind: "proposed", options: [{ startMs: THU_4PM }] });
+    expect(talk([ask, "me: 4 PM works for me."])).toBeNull();
+    expect(talk([ask, "me: 3 works!"])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM } });
+    // an hour named for something else is no answer, and its edge neither
+    expect(talk([ask, "me: Works for me, I'm free until 5."])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM } });
+    // of several days, the clock that only one of them has
+    const two = "ana: Could you do Thursday at 3 PM or Friday at 10 AM?";
+    expect(talk([two, "me: 10 AM works for me"])).toMatchObject({ kind: "agreed", option: { startMs: FRI_10AM } });
+    expect(talk([two, "me: 11 AM works for me"])).toBeNull();
+  });
+
+  it("called off with another time in its place is a move", () => {
+    expect(talk([ask, "me: Works for me!", "ana: I have to cancel our call on Thursday. Could we do Friday at 10 AM?"])).toMatchObject({ kind: "moved", option: { startMs: FRI_10AM }, answered: false });
+    expect(talk([ask, "me: Works for me!", "ana: I have to cancel our call, sorry."])).toMatchObject({ kind: "cancelled", at: null });
+  });
+
   it("asks nothing of someone copied, and a list only says what's booked", () => {
     const one = (text: string, over: { copied?: boolean; list?: boolean }) => conversationScheduling([{ id: 1, from: "ana@example.org", mine: false, others: 0, sentAt: start, text, ...over }], { zone });
     expect(one("Can we meet Thursday at 3 PM?", { copied: true })).toBeNull();

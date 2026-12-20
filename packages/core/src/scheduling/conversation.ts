@@ -29,7 +29,7 @@ export type ConversationScheduling =
   | { kind: "agreed"; messageId: number; option: TimeOption; answered: boolean }
   /** asked to another time, whatever was arranged before (`withEvents` knows whether it was saved); `from`: the old one, when named */
   | { kind: "moved"; messageId: number; option: TimeOption; from: { startMs: number; allDay: boolean } | null; answered: boolean }
-  | { kind: "cancelled"; messageId: number; byUser: boolean };
+  | { kind: "cancelled"; messageId: number; byUser: boolean; at: { startMs: number; allDay: boolean } | null };
 
 interface Open {
   messageId: number;
@@ -49,14 +49,23 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
   let open: Open | null = null;
   let last: ConversationScheduling | null = null;
   for (const m of messages.slice(-MESSAGES)) {
-    const read = readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn });
-    const r = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, cancels: false } : read;
-    if (r.cancels) {
+    const days: string[] = open ? [...new Set(open.options.map((p) => dayOf(p.startMs, o.zone)))] : [];
+    // "4 PM works" is 4 PM of the day they're talking about, when there's one
+    const on = (day?: string) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, day });
+    const read = on(days.length === 1 ? days[0] : undefined);
+    const r = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, cancels: null } : read;
+    if (r.cancels && !one(r.proposes)) {
       open = null;
-      last = { kind: "cancelled", messageId: m.id, byUser: m.mine };
+      last = { kind: "cancelled", messageId: m.id, byUser: m.mine, at: r.cancels.at };
       continue;
     }
-    const taken: TimeOption | null = open && open.from !== m.from && (m.mine || open.others === 0) ? pick(open.options, r) : null;
+    const answers = open !== null && open.from !== m.from && (m.mine || open.others === 0);
+    let taken: TimeOption | null = answers && !r.cancels ? pick(open!.options, r) : null;
+    if (answers && !taken && days.length > 1 && r.accepts) {
+      // several days: the clock it names is one of theirs, or none's
+      const each = days.map((day) => pick(open!.options, on(day))).filter((p) => p !== null);
+      if (new Set(each.map((p) => p.startMs)).size === 1) taken = each[0]!;
+    }
     if (open && taken) {
       const answered = open.mine || m.mine;
       // a move agreed to is still the same event's new time
@@ -65,7 +74,8 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       continue;
     }
     // "Thursday doesn't work any more. How about Friday at 10?" changes it as "can we move it" does
-    const move = r.moves ?? (r.declines && r.proposes.length === 1 && !r.proposes[0]!.window ? { to: r.proposes[0]!, from: null } : null);
+    const other = one(r.proposes);
+    const move = r.moves ?? (other && (r.declines || r.cancels) ? { to: other, from: r.cancels?.at ?? null } : null);
     if (move) {
       open = { messageId: m.id, mine: m.mine, from: m.from, options: [move.to], others: m.others, move: { from: move.from } };
       // the user's own ask waits on the other side, as an offer of theirs does
@@ -92,11 +102,19 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
   return last;
 }
 
+const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);
+
+/** an instant's day in a zone, as `parseWhen` reads one back */
+const dayOf = (ms: number, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);
+
+/** "works at 7" to an offer at 7 PM, "Thursday works" to next week's: a time that reads two ways is the one that was offered */
+const meant = (option: number, t: { startMs: number; sure: boolean }) => t.startMs === option || (!t.sure && (Math.abs(t.startMs - option) === DAY_MS / 2 || (t.startMs - option) % (7 * DAY_MS) === 0));
+
 /** Which of the offered times a yes means; null: it isn't one, or it fits more than one. */
 function pick(options: readonly TimeOption[], r: MailScheduling): TimeOption | null {
-  const named = [...(r.accepts?.times ?? []), ...r.proposes.map((p) => ({ startMs: p.startMs, allDay: false })), ...(r.settled ? [{ startMs: r.settled.startMs, allDay: false }] : []), ...(r.moves ? [{ startMs: r.moves.to.startMs, allDay: false }] : [])];
+  const named = [...(r.accepts?.times ?? []), ...r.proposes.map((p) => p.startMs), ...(r.settled ? [r.settled.startMs] : []), ...(r.moves ? [r.moves.to.startMs] : [])].map((t) => (typeof t === "number" ? { startMs: t, allDay: false, sure: true } : t));
   if (named.length) {
-    const fits = options.filter((p) => named.some((t) => (t.allDay ? p.startMs >= t.startMs && p.startMs < t.startMs + DAY_MS : p.startMs === t.startMs || (p.window && p.endMs !== null && t.startMs > p.startMs && t.startMs < p.endMs))));
+    const fits = options.filter((p) => named.some((t) => (t.allDay ? p.startMs >= t.startMs && p.startMs < t.startMs + DAY_MS : meant(p.startMs, t) || (p.window && p.endMs !== null && t.startMs > p.startMs && t.startMs < p.endMs))));
     if (fits.length !== 1) return null;
     const [fit] = fits as [TimeOption];
     // "between 2 and 5", answered "3 works": the time they named

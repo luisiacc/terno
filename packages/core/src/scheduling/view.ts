@@ -38,6 +38,8 @@ export interface SchedulingView {
   event: ScheduledEvent | null;
 }
 
+const DAY_MS = 86_400_000;
+
 type Said = Pick<SchedulingView, "messageId" | "kind" | "options" | "answered" | "event">;
 
 /**
@@ -47,8 +49,11 @@ type Said = Pick<SchedulingView, "messageId" | "kind" | "options" | "answered" |
 export function withEvents(said: ConversationScheduling | null, events: readonly ScheduledEvent[], order: (messageId: number) => number): Said | null {
   const saved = (event: ScheduledEvent, messageId = event.messageId, answered = true, options: TimeOption[] = []): Said => ({ messageId, kind: "saved", options, answered, event });
   if (!said) return events.length === 1 ? saved(events[0]!) : null;
-  // the same meeting may have been saved from any message of the conversation
-  const only = events.length === 1 && order(events[0]!.messageId) <= order(said.messageId) ? events[0]! : null;
+  // the same meeting may have been saved from any message of the conversation; a time it's called by has to be its own
+  const named = said.kind === "cancelled" ? said.at : said.kind === "moved" ? said.from : null;
+  const means = (e: ScheduledEvent) => !named || (named.allDay ? e.startMs < named.startMs + DAY_MS && e.endMs > named.startMs : e.startMs === named.startMs);
+  const meant = events.filter((e) => order(e.messageId) <= order(said.messageId) && means(e));
+  const only = meant.length === 1 ? meant[0]! : null;
   if (said.kind === "cancelled") return only ? { messageId: said.messageId, kind: "cancelled", options: [], answered: said.byUser, event: only } : null;
   const options = said.kind === "proposed" ? said.options : [said.option];
   const answered = said.kind === "agreed" || (said.kind === "moved" && said.answered);

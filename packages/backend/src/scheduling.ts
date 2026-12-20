@@ -29,13 +29,15 @@ export interface SchedulingHost {
   /** Calendar is on */
   enabled(): Promise<boolean>;
   event(id: number): Promise<CalendarEventView | null>;
+  /** the accounts its calendars belong to (null: none), by calendar */
+  calendarAccounts(): Promise<ReadonlyMap<number, number | null>>;
   yieldTurn(): Promise<void>;
 }
 
 export class Scheduling {
   constructor(private readonly host: SchedulingHost) {}
 
-  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1 }): Promise<SchedulingView | null> {
+  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1; accountIds?: readonly number[] }): Promise<SchedulingView | null> {
     const { store } = this.host;
     if (!(await this.host.enabled())) return null;
     const sources = await store.aiSummaries.sources(p.threadId);
@@ -44,7 +46,7 @@ export class Scheduling {
     const messages = sources.messages.filter((m) => !m.trash && !m.spam && m.code === null);
     if (!messages.length) return null;
     const recent = messages.slice(-MESSAGES);
-    const [texts, events] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id))]);
+    const [texts, events] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id), p.accountIds)]);
     await this.host.yieldTurn();
     const own = new Set(sources.ownEmails.map((e) => e.toLowerCase()));
     const mine = (a: { email: string }) => own.has(a.email.toLowerCase());
@@ -80,14 +82,18 @@ export class Scheduling {
     };
   }
 
-  /** The events made from this conversation that still lie ahead. */
-  private async events(messageIds: number[]): Promise<ScheduledEvent[]> {
+  /** The events made from this conversation that still lie ahead, in the calendars of these accounts. */
+  private async events(messageIds: number[], accountIds?: readonly number[]): Promise<ScheduledEvent[]> {
     const out: ScheduledEvent[] = [];
-    for (const row of await this.host.store.calendar.eventsOfMessages(messageIds)) {
+    const rows = await this.host.store.calendar.eventsOfMessages(messageIds);
+    const accounts = rows.length && accountIds ? await this.host.calendarAccounts() : null;
+    for (const row of rows) {
       const e = await this.host.event(row.id);
       const startMs = e && instantOf(e.start);
       const endMs = e && instantOf(e.end);
       if (!e || startMs === null || endMs === null || e.status === "cancelled" || endMs <= this.host.now()) continue;
+      const account = accounts?.get(e.calendarId) ?? null;
+      if (accountIds && account !== null && !accountIds.includes(account)) continue;
       out.push({
         id: e.id, calendarId: e.calendarId, title: e.title, startMs: startMs!, endMs: endMs!, allDay: e.allDay, messageId: row.sourceMessageId!,
         plain: e.writable && !e.rrule && !e.seriesId && !e.attendees.length && !e.organizerRevision,

@@ -45,7 +45,7 @@ async function setup(o: { calendar?: boolean } = {}) {
     return { threadId: m.threadId as number, messageId: m.id as number };
   };
   const mine = (text: string, over: Partial<Parameters<typeof msg>[0]> = {}) => deliver(text, { from: sam, to: [ana], isSent: true, ...over });
-  const read = (threadId: number) => client.call("scheduling.read", { threadId, zone: ZONE });
+  const read = (threadId: number, accountIds?: number[]) => client.call("scheduling.read", { threadId, zone: ZONE, ...(accountIds && { accountIds }) });
   const save = async (messageId: number, day: number, hour: number, over: Partial<CalendarEventDraft> = {}) => {
     const calendarId = (await client.call("calendar.state", {})).calendars[0]!.id;
     const local = (h: number) => `2026-10-${day}T${String(h).padStart(2, "0")}:00`;
@@ -66,6 +66,15 @@ describe("what a conversation arranges (plan 511)", () => {
     await t.mine("Could we do Wednesday, October 28 at 10:00?");
     const { threadId, messageId } = await t.deliver("Works for me, thanks!\n\nOn Wed, Sam <sam@example.com> wrote:\n> Could we do Wednesday, October 28 at 10:00?");
     expect(await t.read(threadId)).toMatchObject({ messageId, kind: "agreed", options: [{ startMs: at(28, 10) }], answered: true });
+  });
+
+  it("an event in another Space's calendar isn't this one's to speak of or change (Astra's review)", async () => {
+    const t = await setup();
+    const { threadId, messageId } = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const { calendarId } = await t.save(messageId, 29, 15);
+    const account = (await t.client.call("calendar.state", {})).calendars.find((c) => c.id === calendarId)!.accountId!;
+    expect(await t.read(threadId, [account])).toMatchObject({ kind: "saved" });
+    expect(await t.read(threadId, [account + 1])).toMatchObject({ kind: "proposed", event: null });
   });
 
   it("nothing with Calendar off, in Spam or Trash, from Promotions, or to a copy", async () => {
