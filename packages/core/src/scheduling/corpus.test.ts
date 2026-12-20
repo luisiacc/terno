@@ -272,3 +272,54 @@ describe("shifts, as their coordinator writes them (the test team's second round
     expect(line([night[0]!, "them: Please cancel my flight."])).toBe("proposed 10-22 22:00–06:00 #1");
   });
 });
+
+describe("the day and the clock the conversation is on (the test team's second round)", () => {
+  // a Friday two weeks ahead, 1 to 2 in the afternoon
+  const WALK = "them: Can we do the walk Friday Nov 6 at 1pm for an hour?";
+  it.each([
+    ["New time for Friday's walk: 2pm to 4pm.", "moved 11-06 14:00–16:00 #2"],
+    ["Friday's walk is cancelled.", "cancelled #2"],
+    ["We need to cancel the walk on Friday.", "cancelled #2"],
+    ["Stand down Friday, the walk is off.", "cancelled #2"],
+    ["Releasing the hold for Friday.", "cancelled #2"],
+    ["Scrap Friday.", "cancelled #2"],
+    ["Walk now 2-4, same place.", "moved 11-06 14:00–16:00 #2"],
+    ["Running behind for Friday, start 1:30pm.", "moved 11-06 13:30 #2"],
+    ["Push the walk an hour, so 2 instead of 1.", "moved 11-06 14:00 #2"],
+    ["They can only seat us at 2:30 pm rather than 1:00 on the Friday.", "moved 11-06 14:30 #2"],
+    // this week's Saturday or that one's
+    ["Let's do Saturday instead, same call time.", "moved 10-24 13:00, 11-07 13:00 #2"],
+  ])("%s", (text, expected) => expect(line([WALK, `them: ${text}`], "11-06 13:00")).toBe(expected));
+
+  it("'Friday at 1 works', of Friday the 30th", () => {
+    expect(line(["them: Could you do Friday Oct 30 at 1pm or Monday Nov 2 at 1pm?", "me: Friday at 1 works"])).toBe("agreed 10-30 13:00 #2");
+    expect(line(["them: Can we do Friday Oct 30 at 11am?", "me: Could you do Friday at 1pm?", "them: Friday at 1 works"])).toBe("agreed 10-30 13:00 #3");
+  });
+
+  it.each([
+    ["Mr Hale could do Monday 26 October at 4 pm, Tuesday 27 October at 3 pm or Thursday 29 October at 4:30 pm, all London time.", "proposed 10-26 10:00, 10-27 09:00, 10-29 10:30 #1"],
+    ["Mr Hale could do any of the following:\n - Tuesday 27 October at 3:00 pm London time\n - Wednesday 28 October at 10:00 am New York time\n - Thursday 29 October at 4:30 pm London time\nKind regards,", "proposed 10-27 09:00, 10-28 08:00, 10-29 10:30 #1"],
+    ["¿Podría la directora atenderlo el martes 27 de octubre a las 16:00, hora de Madrid?", "proposed 10-27 09:00 #1"],
+    ["¿Le vendría bien a la directora el miércoles 28 de octubre a las 17:00 (hora de Madrid)?", "proposed 10-28 10:00 #1"],
+    ["Please note the following dates:\n\nAudit Committee: Wednesday 11 November 2026, 14:00-16:00 CET (Zurich)\nBoard of Directors: Thursday 12 November 2026, 09:00-13:00 CET (Zurich), followed by lunch", "proposed 11-11 07:00–09:00, 11-12 02:00–06:00 #1"],
+    ["Proposing the investor update for Monday 2 November at 9am PT / 12pm ET / 5pm UK. Does that work for your director?", "proposed 11-02 11:00 #1"],
+    ["Proposing the investor update for Monday 2 November at 12pm ET (5pm UK). Does that work?", "proposed 11-02 11:00 #1"],
+    ["Might Friday 30 October at 4:30 pm London time suit Ms Whitcombe instead?", "proposed 10-30 10:30 #1"],
+    ["Could Ms Whitcombe manage Tuesday 27 October at 9.30am UK time?", "proposed 10-27 03:30 #1"],
+    ["Might we pencil in Monday 2 November, 10 to 11 am Central, for Mr Hale and Ms Whitcombe?", "proposed 11-02 10:00–11:00 #1"],
+    ["Can you be at Estudios Churubusco Stage 4 tomorrow at 6:30am?", "proposed 10-23 06:30 #1"],
+    ["Tech scout Friday Oct 30, 9 to 11am at the warehouse. OK?", "proposed 10-30 09:00–11:00 #1"],
+    ["Call time Monday 26th is 6:30am at Estudios Churubusco.", "agreed 10-26 06:30 #1"],
+    ["Call time tomorrow 6:30am, Estudios Churubusco Stage 4. Don't be late.", "agreed 10-23 06:30 #1"],
+    ["can you meet at noon friday at the pier? need 3 hrs for the boat recce", "proposed 10-23 12:00–15:00 #1"],
+    ["Hi Maya, can we meet Friday at 4pm?\n\nCheers,\nOliver\nLondon, UK", ""],
+    // another clock is named, and not beside the time: whose it is isn't known
+    ["Can we talk Friday at 3pm? I'll be working on London time that week.", ""],
+    ["Would you join us for lunch on Thursday 12 November at 1 pm, while you are in London?", ""],
+  ])("%s", (text, expected) => expect(line(text)).toBe(expected));
+
+  it.each([
+    ["Can you do a tech scout Friday Oct 30, 9 to 11am at the warehouse on Av. Ceylan 959?", "the warehouse on Av. Ceylan 959"],
+    ["¿Vemos la locación en Xochimilco el martes a las 10? Nos vemos en el Embarcadero Nativitas.", "el Embarcadero Nativitas"],
+  ])("%s is at %s", (text, place) => expect(placeIn(text)).toBe(place));
+});

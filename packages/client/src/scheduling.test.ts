@@ -33,7 +33,7 @@ describe("what the line says (plan 511)", () => {
   });
 
   it("says the mail's own length, another zone, and a whole afternoon as one", () => {
-    expect(line(view({ options: [option(THU, { endMs: THU + HOUR, zone: "Europe/London" })] }))!.rows[0]).toMatchObject({ when: "Thu, Oct 29, 3:00 – 4:00 PM", elsewhere: true });
+    expect(line(view({ options: [option(THU, { endMs: THU + HOUR, zone: "Europe/London" })] }))!.rows[0]).toMatchObject({ when: "Thu, Oct 29, 3:00 – 4:00 PM", elsewhere: expect.stringMatching(/ (?:GMT|BST)$/) });
     const afternoon = option(THU, { endMs: THU + 2 * HOUR, window: true });
     expect(line(view({ options: [afternoon] }), [[THU, busy(hit(THU, THU + HOUR))]])).toMatchObject({ rows: [{ when: "Thu, Oct 29, between 3:00 PM and 5:00 PM", status: null }], actions: ["suggest"] });
   });
@@ -86,6 +86,8 @@ describe("what the line says (plan 511)", () => {
     expect(await yesText(view(), option(THU))).toBe("Thursday, October 29 at 3:00 PM works for me.");
     expect(await yesText(view({ language: "es" }), option(THU))).toMatch(/^Me va bien el jueves 29 de octubre a las 15:00\.$/);
     expect(await yesText(view(), { startMs: Date.UTC(2026, 9, 29, 20), zone: "America/Los_Angeles" })).toBe("Thursday, October 29 at 1:00 PM PDT works for me.");
+    expect(await yesText(view(), { startMs: Date.UTC(2026, 9, 29, 15), zone: "Europe/London" })).toBe("Thursday, October 29 at 3:00 PM GMT works for me.");
+    expect(await yesText(view(), { startMs: Date.UTC(2026, 9, 29, 15), zone: "America/Bogota" })).toBe("Thursday, October 29 at 10:00 AM Bogota time works for me.");
   });
 });
 

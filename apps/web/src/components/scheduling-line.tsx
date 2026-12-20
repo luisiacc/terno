@@ -52,7 +52,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
             <span className="min-w-0 wrap-anywhere">
               {line.lead && <span className="font-medium">{line.lead} · </span>}
               {row.when}
-              {row.elsewhere && <span className="text-muted-foreground"> · {t("invitation.yourTime")}</span>}
+              {row.elsewhere && <span className="text-muted-foreground"> · {row.elsewhere}</span>}
               {line.note && <span className="text-muted-foreground"> · {line.note}</span>}
               {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
             </span>
