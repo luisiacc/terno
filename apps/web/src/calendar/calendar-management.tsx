@@ -86,7 +86,17 @@ export function CalendarManagement({ request, parents, close }: {
     }
   }
 
-  const items = parents.map((c) => ({ value: c.id, label: accountName(c) }));
+  const emails = new Map(accounts.map((account) => [account.id, account.email.trim()]));
+  const items = parents.map((c) => {
+    const name = accountName(c);
+    const email = c.accountId === null ? undefined : emails.get(c.accountId);
+    const showEmail = email && email.toLowerCase() !== name.trim().toLowerCase();
+    const label = <span className="flex min-w-0 flex-1 items-baseline justify-between gap-2">
+      <span className="truncate" title={name}>{name}</span>
+      {showEmail && <span className="max-w-2/3 shrink-0 truncate text-xs font-normal text-muted-foreground" title={email}>{email}</span>}
+    </span>;
+    return { value: c.id, name, label };
+  });
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
     <DialogContent className="sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={google ? undefined : input} finalFocus={finalFocus}>
       <DialogHeader><DialogTitle>{t("calendar.manage.add")}</DialogTitle></DialogHeader>
@@ -95,7 +105,9 @@ export function CalendarManagement({ request, parents, close }: {
           <span id="calendar-parent-label" className="text-sm font-medium">{t("calendar.manage.account")}</span>
           <Select items={items} value={id} disabled={busy || items.length < 2} onValueChange={(v) => { if (v !== null) setId(v); setError(""); }}>
             <SelectTrigger className="w-full" aria-labelledby="calendar-parent-label"><SelectValue className="truncate" /></SelectTrigger>
-            <SelectContent>{items.map((item) => <SelectItem key={item.value} value={item.value}>{item.label}</SelectItem>)}</SelectContent>
+            <SelectContent className="w-(--anchor-width)">
+              {items.map((item) => <SelectItem key={item.value} value={item.value} label={item.name} className="*:min-w-0">{item.label}</SelectItem>)}
+            </SelectContent>
           </Select>
         </div>
         {!google && <label className="flex flex-col gap-1.5 text-sm font-medium">{t("calendar.manage.name")}
