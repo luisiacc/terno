@@ -120,6 +120,8 @@ export interface Conflict {
   first: CalendarInstance;
   count: number;
   protectedOnly: boolean;
+  /** every event in the way, `first` among them (plan 516: one of them may be this very meeting, put in another way) */
+  hits: readonly CalendarInstance[];
 }
 
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
@@ -147,9 +149,10 @@ function conflictIn(hits: readonly CalendarInstance[], zone: string, at: Stretch
     const protectedOnly = own.startMs >= actual.endMs || own.endMs <= actual.startMs;
     if (!result || (result.first.allDay && !hit.allDay) ||
       (result.first.allDay === hit.allDay && result.protectedOnly && !protectedOnly)) {
-      result = { first: hit, count: result?.count ?? 0, protectedOnly };
+      result = { first: hit, count: result?.count ?? 0, protectedOnly, hits: result?.hits ?? [] };
     }
     result.count++;
+    (result.hits as CalendarInstance[]).push(hit);
   }
   return result;
 }

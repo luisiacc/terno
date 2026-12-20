@@ -266,6 +266,20 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await page.keyboard.press("Escape");
   });
 
+  await scenario("plan 516: a dinner already in the calendar is said so, not offered as its own clash", async () => {
+    const save = (title: string, from: number, to: number, location: string | null = null) => rpc.invoke("calendar.save", { draft: { calendarId: mine.id, title, location, start: { kind: "zoned", local: local(from), zone: ZONE }, end: { kind: "zoned", local: local(to), zone: ZONE }, allDay: false } }, dev);
+    await save("Climbing gym", at(14, 18), at(14, 20));
+    await save("Dinner with Ana", at(14, 19), at(14, 21), "Oliva");
+    const tonight = await deliver("Tonight at Oliva!", `Hey! Just confirming we're still on for dinner on ${day(at(14, 19))} at 7:00 PM at Oliva?`);
+    await page.reload();
+    await selectThread(page, tonight, "subject:Oliva");
+    await expect(line.getByTestId("scheduling-status")).toHaveText(/Already in your calendar as Dinner with Ana/);
+    // opened first; Add stays, second, as the match is the words' guess
+    await expect(line.getByTestId("scheduling-open")).toBeVisible();
+    await expect(line.getByTestId("scheduling-suggest")).toHaveCount(0);
+    await shot("already");
+  });
+
   await scenario("plan 515: a reply that comes while the conversation is open replaces its line, and an old Add saves nothing", async () => {
     // the account's AI off first: nothing reads what the rules can't
     await rpc.invoke("accounts.update", { id: account.id, ai: false }, dev);
