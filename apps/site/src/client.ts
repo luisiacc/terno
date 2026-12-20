@@ -1,8 +1,12 @@
 import { films } from "./media";
+import { addWebAnalytics } from "./web-analytics";
 /**
- * The only script terno.app runs (plan 97): the page is complete HTML without it. It sends the waitlist in place
+ * terno.app's own script (plan 97): the page is complete HTML without it. It sends the waitlist in place
  * instead of navigating, and says how it went in the form's live region.
  */
+
+// plan 503: the page views, on the live site only
+addWebAnalytics(document, location.hostname);
 
 for (const form of document.querySelectorAll<HTMLFormElement>("form[data-waitlist]")) {
   const status = form.querySelector<HTMLElement>("[data-status]")!;

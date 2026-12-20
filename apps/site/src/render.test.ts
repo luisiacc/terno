@@ -570,6 +570,18 @@ describe("the privacy policy", () => {
     }
   });
 
+  it("plan 503: the website section says page views are counted, by whom and with what; the app's promise stands", () => {
+    for (const [path, views, gone, app] of [
+      ["/privacy/", /no cookies.*only one script that isn’t ours: Cloudflare Web Analytics, which counts page views\..*the page’s address.*your country, browser, operating system.*keeps these reports for seven days.*We see totals.*is stored with those counts: not your IP address/s, /no tracking|no third-party/i, "There are no analytics and no tracking."],
+      ["/es/privacy/", /No tiene cookies.*solo un script que no es nuestro: Cloudflare Web Analytics, que cuenta las páginas vistas\..*la dirección de la página.*tu país, navegador, sistema operativo.*guarda estos informes siete días.*vemos totales.*Con esas cuentas no se guarda nada/s, /ni seguimiento|de terceros/i, "No hay analítica ni rastreo."],
+    ] as const) {
+      const site = page(path).querySelector("section#site")!.textContent!;
+      expect(site).toMatch(views);
+      expect(site).not.toMatch(gone);
+      expect(page(path).querySelector("section#on-your-computer")!.textContent).toContain(app);
+    }
+  });
+
   it("plan 328: Photos from Contacts is named where your mail stays: read on the Mac, kept in memory, sent nowhere", () => {
     for (const [path, words] of [["/privacy/", /Photos from Contacts.*only in memory.*never sends them anywhere/s], ["/es/privacy/", /Fotos de Contactos.*Solo las guarda en memoria.*nunca las envía/s]] as const) {
       expect(page(path).querySelector("section#on-your-computer")!.textContent).toMatch(words);

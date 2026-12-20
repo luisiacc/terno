@@ -2,6 +2,9 @@
  * terno.app's fixed pages and where they live, apart from site.ts so the Worker can name them (plan 363's download
  * counts) without bundling the pages' content (the blog's posts).
  */
+/** the live site's host: the only one indexed, and the only one whose views are counted (plan 503) */
+export const PRODUCTION_HOST = "terno.app";
+
 export type Lang = "en" | "es";
 export const LANGS = ["en", "es"] as const satisfies readonly Lang[];
 /** the pages every language has */

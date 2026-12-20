@@ -4,9 +4,10 @@
  */
 import { countDownload, type CountEnv } from "./download-counts";
 import { handleDownload, isTarget } from "./download";
-import { PRODUCTION_HOST, secure } from "./headers";
+import { secure } from "./headers";
 import { serveFilm } from "./media";
 import { closedWaitlist, handleWaitlist, type WaitlistEnv } from "./waitlist";
+import { PRODUCTION_HOST } from "../paths";
 import { WINDOWS_STORE } from "../windows";
 
 export interface Env extends WaitlistEnv, CountEnv {

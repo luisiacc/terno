@@ -4,8 +4,10 @@ import AxeBuilder from "@axe-core/playwright";
 import { contrast } from "@terno/ui/themes/color";
 import { expect, test } from "@playwright/test";
 import { COPY } from "../src/copy";
+import { BEACON_REPORTS, BEACON_SCRIPT, csp } from "../src/csp";
 import { CLOSING_DOWNLOAD } from "../src/parts/calm";
 import { DESIGNS, GITHUB, SITE_DESIGN } from "../src/site";
+import { WEB_ANALYTICS_TOKEN } from "../src/web-analytics";
 import { WINDOWS_STORE } from "../src/windows";
 
 /** plan 367: the waitlist's tests run until Windows ships (the Store's ID set in src/windows.ts) */
@@ -1898,4 +1900,39 @@ test("the social preview loads at its advertised dimensions", async ({ page }) =
   expect(jpeg.length).toBeLessThan(200_000);
   expect(jpeg.equals(readFileSync(new URL("../public/shots/terno-inbox.jpg", import.meta.url)))).toBe(true);
   expect(await page.locator("img").evaluate((img: HTMLImageElement) => [img.naturalWidth, img.naturalHeight])).toEqual([1200, 630]);
+});
+
+test("plan 503: the live site runs Cloudflare Web Analytics within its own policy; nowhere else asks for it", async ({ page, baseURL }) => {
+  const errors: string[] = [];
+  const reports: string[] = [];
+  let beacons = 0;
+  page.on("console", (m) => m.type() === "error" && errors.push(m.text()));
+  // this build, as terno.app serves it: its address and its policy
+  await page.route("https://terno.app/**", async (route) => {
+    const url = new URL(route.request().url());
+    const response = await route.fetch({ url: `${baseURL}${url.pathname}${url.search}` });
+    await route.fulfill({ response, headers: { ...response.headers(), "content-security-policy": csp(url.hostname) } });
+  });
+  // a stand-in for Cloudflare's script: it finds its token and reports as the real one does
+  await page.route(BEACON_SCRIPT, (route) => {
+    beacons++;
+    return route.fulfill({
+      contentType: "text/javascript",
+      headers: { "access-control-allow-origin": "*" },
+      body: `const { token } = JSON.parse(document.querySelector("script[data-cf-beacon]").dataset.cfBeacon); fetch("${BEACON_REPORTS}/cdn-cgi/rum", { method: "POST", body: token });`,
+    });
+  });
+  await page.route(`${BEACON_REPORTS}/**`, (route) => {
+    reports.push(route.request().postData() ?? "");
+    return route.fulfill({ status: 204, headers: { "access-control-allow-origin": "*" } });
+  });
+  await page.goto("https://terno.app/privacy/");
+  await expect.poll(() => reports).toEqual([WEB_ANALYTICS_TOKEN]);
+  await expect(page.locator("script[data-cf-beacon]")).toHaveCount(1);
+
+  // the tag itself: this host's policy would refuse the script before any request showed
+  await page.goto("/privacy/", { waitUntil: "networkidle" });
+  await expect(page.locator("script[data-cf-beacon]")).toHaveCount(0);
+  expect(beacons).toBe(1);
+  expect(errors).toEqual([]);
 });

@@ -700,6 +700,12 @@ describe("worker", () => {
     expect(prod.headers.get("x-robots-tag")).toBeNull();
     const preview = await worker.fetch(new Request("https://terno-site-preview.example.workers.dev/"), env(), ctx);
     expect(preview.headers.get("x-robots-tag")).toBe("noindex");
+    // plan 503: the live site may run Cloudflare Web Analytics' script and report to it; no other host may
+    const policy = (res: Response, name: string) => res.headers.get("content-security-policy")!.split("; ").find((d) => d.startsWith(`${name} `));
+    expect(policy(prod, "script-src")).toBe("script-src 'self' https://static.cloudflareinsights.com/beacon.min.js");
+    expect(policy(prod, "connect-src")).toBe("connect-src 'self' https://cloudflareinsights.com");
+    expect(policy(preview, "script-src")).toBe("script-src 'self'");
+    expect(policy(preview, "connect-src")).toBe("connect-src 'self'");
     const api = await worker.fetch(post(JSON.stringify({ email: "a@b.co", platform: "linux" })), env(), ctx);
     expect(api.headers.get("cache-control")).toBe("no-store");
     expect(api.headers.get("content-security-policy")).toBeTruthy();

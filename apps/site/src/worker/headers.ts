@@ -1,32 +1,18 @@
 /**
  * Every response's headers (plan 97, Codex 2): assets and the Worker's own alike, so nothing goes out without
- * them. The site runs one same-origin script and no inline script; JSON-LD is data, which CSP doesn't execute.
+ * them. What a page may run and reach is src/csp.ts.
  */
-const CSP = [
-  "default-src 'self'",
-  "script-src 'self'",
-  "style-src 'self'",
-  "img-src 'self' data:",
-  "font-src 'self'",
-  "connect-src 'self'",
-  "form-action 'self'",
-  "frame-ancestors 'none'",
-  "base-uri 'none'",
-  "object-src 'none'",
-].join("; ");
-
-const PERMISSIONS = ["camera", "microphone", "geolocation", "payment", "usb", "interest-cohort", "browsing-topics", "clipboard-read", "display-capture"].map((p) => `${p}=()`).join(", ");
-
-/** Only the production host is indexed: a preview or workers.dev URL never competes with terno.app. */
-export const PRODUCTION_HOST = "terno.app";
-
+import { csp } from "../csp";
+import { PRODUCTION_HOST } from "../paths";
 import { isTarget } from "./download";
 import { versionedMedia } from "./media";
+
+const PERMISSIONS = ["camera", "microphone", "geolocation", "payment", "usb", "interest-cohort", "browsing-topics", "clipboard-read", "display-capture"].map((p) => `${p}=()`).join(", ");
 
 export function secure(res: Response, url: URL): Response {
   const out = new Response(res.body, res);
   const h = out.headers;
-  h.set("Content-Security-Policy", CSP);
+  h.set("Content-Security-Policy", csp(url.hostname));
   h.set("Strict-Transport-Security", "max-age=63072000; includeSubDomains");
   h.set("X-Content-Type-Options", "nosniff");
   // frame-ancestors 'none' already forbids framing; this says the same to browsers that predate CSP level 2
@@ -34,6 +20,7 @@ export function secure(res: Response, url: URL): Response {
   h.set("Referrer-Policy", "strict-origin-when-cross-origin");
   h.set("Permissions-Policy", PERMISSIONS);
   h.set("Cross-Origin-Opener-Policy", "same-origin");
+  // only the production host is indexed: a preview or workers.dev URL never competes with terno.app
   if (url.hostname !== PRODUCTION_HOST) h.set("X-Robots-Tag", "noindex");
   const path = url.pathname;
   const cacheable = res.ok || res.status === 304;
