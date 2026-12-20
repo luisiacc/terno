@@ -35,7 +35,11 @@ export const DEFAULT_SLOTS: SlotRequest = { startHour: 9, endHour: 18, offset: 0
  * The user's free stretches from `now` to the end of the seventh day (today the first), in their zone, between the events of
  * the calendars in `scope` (a space's accounts; undefined: every one).
  */
-export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; request?: SlotRequest }): Promise<FreeTimes> {
+export function freeTimes(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; request?: SlotRequest }): Promise<FreeTimes> {
+  return readTimes(rpc, o);
+}
+
+async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later?: number): Promise<FreeTimes> {
   const state = await rpc.call("calendar.state", {});
   if (!state.enabled) return { kind: "off" };
   const r = o.request ?? DEFAULT_SLOTS;
@@ -47,9 +51,9 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
   const tl = zoneTimeline(o.zone) ?? zoneTimeline("UTC")!;
   // the first stretch starts on the next half hour of the user's clock: "free from 10:07" reads as a mistake
   const step = (o.request ? 15 : 30) * MINUTE_MS;
-  const today = splitWall(tl.wallAt(o.now)).days;
+  const today = splitWall(tl.wallAt(later ?? o.now)).days;
   const first = today + r.offset;
-  const fromMs = Math.max(o.now, tl.instantOf(Math.max(first * DAY_MS, Math.ceil(tl.wallAt(o.now) / step) * step)));
+  const fromMs = later ?? Math.max(o.now, tl.instantOf(Math.max(first * DAY_MS, Math.ceil(tl.wallAt(o.now) / step) * step)));
   const toMs = tl.instantOf((first + r.days) * DAY_MS);
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
@@ -60,7 +64,7 @@ export async function freeTimes(rpc: RpcLike, o: { now: number; zone: string; sc
     endMs: Math.max(b.endMs, (hit.allDay ? b : hit).endMs + pad),
   })));
   const stretches = freeSlots({ fromMs, toMs, busy, minutes: r.minutes, dayStart: r.startHour * HOUR_MS, dayEnd: r.endHour * HOUR_MS, weekends: r.weekends, zone: o.zone, max: o.request ? 128 : AVAILABILITY.max });
-  if (!o.request) return { kind: "free", slots: stretches };
+  if (!o.request || later !== undefined) return { kind: "free", slots: stretches };
   const slots: Stretch[] = [];
   const duration = r.minutes * MINUTE_MS;
   for (const stretch of stretches) {
@@ -133,4 +137,33 @@ export async function commonTimes(rpc: RpcLike, calendarId: number, addresses: s
     startMs = endMs;
   }
   return { slots: slots.filter((s) => !busy.some((b) => s.startMs < b.endMs && b.startMs < s.endMs)), unknown: [] };
+}
+
+// Keep whole openings until the other calendars have been subtracted. A meeting can fit
+// between two busy blocks even if neither endpoint falls on a half hour.
+export async function laterOpening(rpc: RpcLike, o: {
+  now: number; zone: string; scope?: readonly number[]; calendarId: number; addresses: string[]; startMs: number; endMs: number;
+}) {
+  const duration = o.endMs - o.startMs;
+  const from = Math.max(o.now, o.endMs);
+  const request = { ...DEFAULT_SLOTS, weekends: true, days: 1, minutes: duration / MINUTE_MS };
+  const free = await readTimes(rpc, { now: o.now, zone: o.zone, scope: o.scope, request }, from);
+  if (free.kind !== "free") return undefined;
+  if (!free.slots.length) return null;
+  const rows = await rpc.call("calendar.schedules", {
+    calendarId: o.calendarId, addresses: o.addresses, startMs: free.slots[0]!.startMs, endMs: free.slots.at(-1)!.endMs,
+  });
+  const known = new Set(rows.filter((row) => row.busy).map((row) => row.email.toLowerCase()));
+  if (o.addresses.some((email) => !known.has(email))) return undefined;
+  const busy = rows.flatMap((row) => row.busy ?? []).sort((a, b) => a.startMs - b.startMs);
+  const minute = (at: number) => Math.ceil(at / MINUTE_MS) * MINUTE_MS;
+  for (const slot of free.slots) {
+    let start = minute(slot.startMs);
+    for (const block of busy) {
+      if (start + duration <= block.startMs) break;
+      if (block.endMs > start) start = minute(block.endMs);
+    }
+    if (start + duration <= slot.endMs) return start;
+  }
+  return null;
 }

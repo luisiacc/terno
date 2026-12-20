@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, conflictingEvent, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, laterOpening, conflictingEvent, freeTimes, overlapsBusy } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -159,4 +159,24 @@ it("explains all-day blockers and counts an existing feedback buffer only once",
   const trip = inst(at(1, 10), at(1, 11), { protection: { before: 15, after: 0, kind: "busy", departure: false } });
   const before = await freeTimes(rpc(state, [trip]).rpc, { ...query, now: at(1, 9, 15) });
   expect(before.kind === "free" && before.slots[0]?.startMs).toBe(at(1, 11, 15));
+});
+
+it("finds a future shared half hour between meetings and rounds busy seconds up, never down", async () => {
+  const now = at(1, 8);
+  const state = { enabled: true, calendars: [{ ...cal(1, 7), source: "feed", feedCheckedAt: now }], connections: [], revision: 1 };
+  const address = "room@example.org";
+  let until = at(2, 10, 15);
+  const provider = { call: async (method: string) => {
+    if (method === "calendar.state") return state;
+    if (method === "calendar.range") return [inst(at(2, 10, 46), at(2, 18))];
+    return [{ email: address, busy: [{ startMs: at(2, 10), endMs: until }] }];
+  } } as unknown as Parameters<typeof laterOpening>[0];
+  const args = { now, zone: MADRID, calendarId: 1, startMs: at(2, 9, 30), endMs: at(2, 10), addresses: [address] };
+  expect(await laterOpening(provider, args)).toBe(at(2, 10, 15));
+  until += 45000;
+  expect(await laterOpening(provider, args)).toBe(at(2, 10, 16));
+  until += 60000;
+  expect(await laterOpening(provider, args)).toBeNull();
+  expect(await laterOpening(provider, { ...args, addresses: [address, "missing@example.org"] })).toBeUndefined();
+  expect(await laterOpening(provider, { ...args, now: at(1, 11) })).toBeUndefined();
 });
