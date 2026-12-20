@@ -58,7 +58,7 @@ const ASKS = new RegExp(
     String.raw`\b(?:can|could|shall|should|may|might) (?:we|you|u|i) (?:please |maybe |possibly |all |instead |also |just )?(?:do|meet|talk|chat|speak|call|hop|jump|connect|catch|sync|get|have|grab|schedule|book|make|come|join|stop|swing|drop|set|plan|start|aim|try|host|see|visit|discuss|review|go|say|pair|cover|fill in|pencil in|sit in|be (?:at|in|on|there|here|ready)|swap|attend|run through|walk through)\b`,
     String.raw`\bplease (?:join|meet|call) (?:us|me|him|her)\b|\bproposing\b|\bproponiendo\b|(?:^|[,.!] ?)(?:come (?:by|over)|swing by|stop by|drop by|meet me)\b|\b(?:like|want|wanted) to invite you\b|\b(?:te|lo|la|los|les) (?:invito|invitamos|esperamos)\b`,
     // "can you take Friday 2-10?": a shift, not "take a look"
-    String.raw`\b(?:can|could|would) (?:you|u) (?:please |maybe |also )?(?:take|pick up|work|do)\b(?= (?:(?:the|my|his|her|their|an?|\w+'?s) )?(?:extra )?(?:shift|today|tonight|tomorrow|tmrw|mon|tue|wed|thu|fri|sat|sun|\d))`,
+    String.raw`\b(?:can|could|would) (?:you|u) (?:please |maybe |also )?(?:take|pick up|work|do)\b(?= (?:(?:the|my|his|her|their|an?|\w+'?s) )?(?:extra )?(?:shift|today|tonight|tomorrow|tmrw|mon|tue|wed|thu|fri|sat|sun|\d{1,2}(?::\d{2})?(?: ?[ap]m)? ?(?:-|–|to) ?\d))`,
     String.raw`\b(?:are|r|is|will|would) (?:you|u|y'all|everyone|anyone|both of you|the team) (?:\w+ )?(?:free|available|around|up for|able|open|ok|okay)\b`,
     // for someone else: "Would Mr. Hale be available …?"
     String.raw`\b(?:would|will|might|could) (?:[\w.'-]+ ){1,4}(?:(?:be )?(?:free|available|able to (?:join|meet|attend|make|come|do))|manage|suit)\b`,
@@ -133,6 +133,25 @@ function thing(phrase: string): string | null {
   // "our dinner with Ana", "la reunion de las 4": what follows says which, not what
   return rest.split(ENDS_IT)[0]!.split(/[,;.!?]/)[0]!.trim() || null;
 }
+/** Whether the conversation had named it: "the walk", after "can we do the walk Friday?" */
+function namedIn(about: string, what: string): boolean {
+  const noun = what.match(/[a-z]{3,}/g)?.at(-1);
+  return !!noun && new Set<string>(about.match(/[a-z]{3,}/g) ?? []).has(noun);
+}
+/** one of somebody's others, never the one arranged here */
+const ANOTHER_ONE = /\b(?:(?:my|the|your|our|his|her|their|an|mi|tu|su|la|el) ?(?:other|another|otr[oa])|another|my next|mi proxim[oa]|otr[oa]) (?:[\w-]+ ){0,2}?(?:calls?|meetings?|lunch|dinner|review|session|interview|appointment|one|event|reunion|llamada|cita|comida|cena|junta|entrevista)\b/;
+/** "if we have to cancel", "we may need to": it hasn't been */
+const ONLY_MAY = /\b(?:might|may (?:need|have|be|well)|(?:we|i|they|he|she|it) may|maybe|perhaps|possibly|in case|whether|if (?:we|i|you|they|he|she|it|the|anyone)|quiza\w*|tal vez|puede que|a lo mejor|en caso|por si|si (?:tenemos|tengo|hay|toca|hubiera|llegamos|no))\b/;
+/** a question that asks for it, beside those that only wonder ("do we have to cancel?") */
+const ASKS_IT = /\b(?:can|could|shall|would|will) (?:we|you|u|i)\b|\b(?:podemos|podriamos|puedes|podrias|puede|podria)\b/;
+/** Whether "starts at 10", "now 10:15" is said of what's arranged: of it by name, or of nothing named. */
+function ofArranged(before: string, about: string): boolean {
+  const told = before.split(/[,;.!?—]/).at(-1)!;
+  const what = thing(told);
+  if (what) return !ELSE.test(what) && (OF_MEETING.test(what) || namedIn(about, what));
+  const who = /([a-z][\w'-]*) (?:is |are |will )?(?:now |ahora )?(?:starts?|begins?|empieza)\b/.exec(told)?.[1];
+  return !who || /^(?:we|it|this|that|lets|let's|can|and|so|to|please|now|then|could|shall|start)$/.test(who) || OF_MEETING.test(who) || namedIn(about, who);
+}
 /** What a cancellation is of: the meeting (or it names nothing), something else, or a thing that may be either. */
 function cancelled(words: string, about: string): "meeting" | "unsure" | null {
   const verb = CANCELS.exec(words)!;
@@ -146,10 +165,11 @@ function cancelled(words: string, about: string): "meeting" | "unsure" | null {
   const who = !object && /^cancel(?:l?ed|o)$/.test(verb[0]) ? /([\w'-]+) +$/.exec(before)?.[1] : undefined;
   if (!what && who && !BY_US.test(who) && !OF_MEETING.test(who)) return "unsure";
   if (!what) return "meeting";
+  if (ANOTHER_ONE.test(`my ${what}`)) return null;
   // "the hotel booking" is a hotel's, "the account review" a review
   if (ELSE.test(what) && !GATHERING.test(what)) return null;
   // "the walk", in a conversation about a walk
-  if (OF_MEETING.test(what) || new RegExp(String.raw`\b${what.split(/\W+/).at(-1)}\b`).test(about)) return "meeting";
+  if (OF_MEETING.test(what) || namedIn(about, what)) return "meeting";
   return /\b(?:my|your|mi|tu|su) +$/.test(words.slice(0, words.indexOf(what))) ? null : "unsure";
 }
 const BY_US = /^(?:i|we|it|that|this|all|both|now|just|have|has|had|is|are|was|were|be|been|being|get|gets|got|i've|we've|it's|that's|\w+ly|se|yo|lo|la|ha|ya|no|not)$/;
@@ -253,7 +273,10 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
     const off = CANCELS.test(s.words) ? CANCELS : talked && CALLS_OFF.test(s.words) ? CALLS_OFF : null;
     if (off && !CANCEL_TALK.test(s.words) && (talked || MEETING.test(s.words))) {
       const what = off === CANCELS ? cancelled(s.words, o.before ?? "") : "meeting";
-      if (what === "meeting" && changes(off, s.words)) {
+      const before = s.words.slice(0, off.exec(s.words)!.index).split(/[,;]/).at(-1)!;
+      const maybe = ONLY_MAY.test(before) || (s.words.trimEnd().endsWith("?") && !ASKS_IT.test(s.words));
+      if (what !== null && maybe) out.touches = about;
+      else if (what === "meeting" && changes(off, s.words)) {
         // "cancel our 4pm", with the one at 3 arranged, isn't about that one: its clock counts, the day it borrows or not
         const at = s.times.find((t) => t.sure && !t.borrowed) ?? s.times.find((t) => !t.allDay);
         out.cancels ??= { at: at ? { startMs: !at.sure && near !== null && Math.abs(at.startMs - near) === DAY_MS / 2 ? near : at.startMs, allDay: at.allDay } : null };
@@ -263,11 +286,12 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
     }
     const timed = s.times.filter((t) => !t.allDay);
     // "move", "push" and "change" are said of anything; of what's arranged when it's named, or a time is
-    const moves = MOVES.test(s.words) && (about ? MEETING.test(s.words) || s.times.length > 0 : MEETING.test(s.words) || RESCHEDULES.test(s.words));
+    const ours = !ANOTHER_ONE.test(s.words);
+    const moves = ours && MOVES.test(s.words) && (about ? MEETING.test(s.words) || s.times.length > 0 : MEETING.test(s.words) || RESCHEDULES.test(s.words));
     if (moves && timed.length && !changes(MOVES, s.words)) continue;
-    const now = about && timed.some((t) => /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empez(?:amos|ando|ar)|empieza) (?:is |on |at |the |a las? )*$/.test(s.words.slice(0, t.start)) || /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empezamos) (?:is |at |from |a las? )*$/.test(s.words.slice(0, t.clock)));
+    const now = about && ours && !s.no && timed.some((t) => ofArranged(s.words.slice(0, t.clock), o.before ?? "") && ( /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empez(?:amos|ando|ar)|empieza) (?:is |on |at |the |a las? )*$/.test(s.words.slice(0, t.start)) || /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empezamos) (?:is |at |from |a las? )*$/.test(s.words.slice(0, t.clock))));
     // "10 instead of 9", "7:30 rather than 8:00": the one that's arranged, and its new time
-    const swapped = about ? swap(s, timed, near) : null;
+    const swapped = about && ours && !s.no ? swap(s, timed, near) : null;
     if (swapped && !s.blocked) {
       out.moves ??= { to: option(swapped), from: { startMs: near!, allDay: false } };
       continue;
@@ -279,7 +303,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
         continue;
       }
     }
-    if (about && !s.blocked && !s.no) {
+    if (about && ours && !s.blocked && !s.no) {
       const shift = timed.length ? null : shiftOf(s.words);
       if (shift !== null) {
         out.shiftMs ??= shift;

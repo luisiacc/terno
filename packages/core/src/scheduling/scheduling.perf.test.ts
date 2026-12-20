@@ -34,3 +34,15 @@ it.each([
   ["shifts", "push the call back a bit more and move it later by an ".repeat(140)],
   ["questions", "can we do any of the ".repeat(380)],
 ])("%s stay quick", (_, text) => expect(least(text, 3)).toBeLessThan(40));
+
+it("the same time, said again and again, is looked up once", () => {
+  const near = Date.UTC(2026, 9, 23, 15);
+  const text = "same time\n".repeat(790);
+  let best = Infinity;
+  for (let i = 0; i < 4; i++) {
+    const t0 = performance.now();
+    readScheduling(text, { ...o, near, arranged: true });
+    best = Math.min(best, performance.now() - t0);
+  }
+  expect(best).toBeLessThan(80);
+});
