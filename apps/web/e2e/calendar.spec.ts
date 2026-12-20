@@ -2684,7 +2684,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await axeBothModes(page, "[data-testid=time-options]");
   await page.getByRole("button", { name: /Insert selected times/ }).click();
   const body = page.getByTestId("compose-body");
-  await expect(body).toContainText("America/Mexico_City");
+  await expect(body).toContainText("(Mexico City time)");
   await expect(body).toContainText(times[0]!);
   await expect(body).not.toContainText(times[1]!);
   await expect(body).toContainText(times[2]!);
@@ -2801,7 +2801,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   }));
   const visible = await options.getByTestId("time-option").evaluateAll((buttons) => buttons.map((b) => b.getAttribute("title")));
   await options.getByRole("button", { name: "Copy times" }).click();
-  await expect(page.locator("body")).toHaveAttribute("data-copied", ["America/Mexico_City", ...visible].join("\n"));
+  await expect(page.locator("body")).toHaveAttribute("data-copied", [...visible, "(Mexico City time)"].join("\n"));
   await options.getByRole("button", { name: /9 AM.*6 PM/ }).click();
   await page.getByRole("checkbox", { name: "Include weekends" }).click();
   await page.keyboard.press("Escape");

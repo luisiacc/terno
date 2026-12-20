@@ -63,6 +63,11 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await line.getByTestId("scheduling-add").click();
     await expect(line).toHaveAttribute("data-kind", "saved");
     await expect(line).toContainText(/In your calendar · .*3:00\s–\s3:30\sPM/);
+    // the keyboard goes on to what's next, and Calendar is one shortcut away
+    await expect(line.getByTestId("scheduling-reply")).toBeFocused();
+    await page.keyboard.press("Meta+2");
+    await expect(surface).toBeVisible();
+    await page.keyboard.press("Meta+1");
     await expect(page.getByTestId("snack")).toContainText("Added “Design review”");
     await expect(surface).toHaveCount(0);
     expect(await events()).toMatchObject([{ startMs: at(7, 15), endMs: at(7, 15) + HOUR / 2 }]);
@@ -98,6 +103,14 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await line.getByTestId("scheduling-update").click();
     await expect(line).toHaveAttribute("data-kind", "saved");
     expect(await events()).toMatchObject([{ startMs: at(9, 10), endMs: at(9, 10) + HOUR / 2 }]);
+    // it changes it and doesn't say how: never only "In your calendar"
+    await deliver("Design review", "We shall have to postpone; I'll come back to you with new dates.");
+    await page.reload();
+    await selectThread(page, review, "subject:Design");
+    await expect(line).toContainText(/This may have changed · .* · still in your calendar/);
+    await expect(line.getByRole("button")).toHaveText(["Open"]);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("unsure");
     await deliver("Design review", "Something came up and I have to cancel our call. Sorry!");
     await page.reload();
     await selectThread(page, review, "subject:Design");
@@ -121,7 +134,9 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await shot("suggest");
     await finder.getByTestId("time-option").first().click();
     await finder.getByRole("button", { name: /Insert/ }).click();
-    await expect(page.getByTestId("compose-body")).toContainText("Could we do one of these instead?");
+    const body = page.getByTestId("compose-body");
+    await expect(body).toContainText("Could we do one of these instead?");
+    await expect(body).toContainText("(Mexico City time)");
     await shot("suggested");
   });
 
@@ -158,6 +173,22 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     expect(await body.innerText()).toBe(was);
     await page.getByTestId("composer").getByRole("button", { name: /Discard|Delete/ }).first().click();
     await expect(body).toHaveCount(0);
+  });
+
+  await scenario("mail sent as HTML alone: what it quotes isn't offered, a day-long event isn't in the way, and the place comes along", async () => {
+    await rpc.invoke("calendar.save", { draft: { calendarId: mine.id, title: "Off-site week", start: { kind: "date", date: local(at(10, 0)).slice(0, 10) }, end: { kind: "date", date: local(at(11, 0)).slice(0, 10) }, allDay: true, busy: true } }, dev);
+    const html = `<div>Hi Luis,</div><div>Could we do ${day(at(10, 13))} at 1 PM at Cafe Nube?</div><blockquote>Can we meet on ${day(at(9, 9))} at 9 AM?</blockquote>`;
+    const lunch = await deliver("Lunch", html.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), { bodyHtml: html });
+    await page.reload();
+    await selectThread(page, lunch, "subject:Lunch");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
+    await expect(line).toContainText(/1:00\sPM · Off-site week, all day/);
+    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time"]);
+    await shot("all-day");
+    await line.getByTestId("scheduling-add").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    const [saved] = (await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Lunch");
+    expect(saved).toMatchObject({ location: "Cafe Nube", startMs: at(10, 13) });
   });
 
   await scenario("several times say which fit, and one is picked; mail that arranges nothing has no line", async () => {
