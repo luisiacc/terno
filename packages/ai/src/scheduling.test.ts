@@ -66,6 +66,11 @@ describe("what the model says an email arranges", () => {
     expect(value("call time 6:30am sat\n\nI'm in London this week", wire({ time: { zone: "Europe/London" } }))!.sure).toBe(true);
     // on the user's clock where the words read name another
     expect(value("call time 6:30am sat London time", wire({ quote: "call time 6:30am sat London time" }))!.sure).toBe(false);
+    expect(value("Happy to show my work. Would next Thursday at 10am Pacific work?", wire({ quote: "Thursday at 10am Pacific", time: { date: "2026-10-29", start: "10:00", zone: "America/Los_Angeles" } }))!.sure).toBe(true);
+    expect(value("Happy to show my work. Would next Thursday at 10am Pacific work?", wire({ quote: "Thursday at 10am Pacific", time: { date: "2026-10-29", start: "10:00" } }))!.sure).toBe(false);
+    expect(value("The client in London wants the grade review at 3pm their time on Thursday.", wire({ quote: "at 3pm their time on Thursday", time: { date: "2026-10-29", start: "15:00", zone: "Europe/London" } }))!.sure).toBe(true);
+    // two clocks, each on its own: the user's is theirs
+    expect(value("Friday 1pm CST / 8pm BST is fine by me", wire({ quote: "Friday 1pm CST / 8pm BST", time: { date: "2026-10-23", start: "13:00" } }))!.sure).toBe(true);
   });
 
   it("an end is the mail's clock or a length it says, never one the model made up (Astra's review)", () => {
@@ -73,6 +78,8 @@ describe("what the model says an email arranges", () => {
     expect(value("call time 6:30am sat for 30 minutes", wire({ time: { end: "07:00" } }))!.times[0]!.endMs).toBe(at(24, 7));
     expect(value("quick call time 6:30am sat", wire({ time: { end: "07:00" } }))!.times[0]!.endMs).toBeNull();
     expect(value("call time 6:30am sat, an hour and a half", wire({ time: { end: "08:00" } }))!.times[0]!.endMs).toBe(at(24, 8));
+    expect(value("call time 6:30am sat for a 45-minute call", wire({ time: { end: "07:15" } }))!.times[0]!.endMs).toBe(at(24, 7, 15));
+    expect(value("call time 6:30am sat. Please allow ninety minutes.", wire({ time: { end: "08:00" } }))!.times[0]!.endMs).toBe(at(24, 8));
     // an end the clocks show twice (London's autumn change) can't be sure
     expect(value("night call 11pm sat until 1:30am", wire({ quote: "night call 11pm sat", time: { start: "23:00", end: "01:30", zone: "Europe/London" } }), { messages: [{ id: 40, from: "Marta", mine: false, sentAt: NINE, text: "night call 11pm sat until 1:30am London time" }] })!.sure).toBe(false);
   });

@@ -8,4 +8,4 @@ export * from "./draft";
 export * from "./language";
 export * from "./place";
 export { fold as foldText } from "./fold";
-export { writerZone, zoneCity, zoneShort, zonesIn } from "./zone-words";
+export { writerZone, zoneBeside, zoneCity, zoneShort, zonesIn } from "./zone-words";
