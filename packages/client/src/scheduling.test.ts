@@ -529,6 +529,18 @@ describe("a draft that names a time that's taken (plan 511)", () => {
     expect(once.asked).toEqual(["calendar.state", "calendar.range", "scheduling.read"]);
   });
 
+  it("a window with something in it is named as a window; a free one isn't (plan 517)", async () => {
+    const afternoon = { startMs: THU - 2 * HOUR, endMs: THU + 2 * HOUR, window: true as const };
+    expect(await draftClash(rpc([hit(THU, THU + HOUR)], null).rpc, { now: NOW, zone: ZONE, spans: [afternoon], threadId: null })).toEqual({ kind: "clash", times: [{ ...afternoon, title: "Standup" }] });
+    expect(await draftClash(rpc([hit(THU + 3 * HOUR, THU + 4 * HOUR)], null).rpc, { now: NOW, zone: ZONE, spans: [afternoon], threadId: null })).toBeNull();
+    // the event already there that is the mail's offered time stays in the way of a window that starts with it (Astra's critique)
+    const dinner = hit(THU - 2 * HOUR, THU, { eventId: 44, title: "Dinner with Ana" });
+    const r = rpc([dinner], null);
+    const call = (r.rpc as { call: (m: string) => Promise<unknown> }).call;
+    const offered = { call: async (m: string) => (m === "scheduling.read" ? { accountId: 7, unclear: false, view: view({ title: "Dinner", options: [option(THU - 2 * HOUR)] }) } : call(m)), on: () => () => {} } as never;
+    expect(await draftClash(offered, { now: NOW, zone: ZONE, spans: [afternoon], threadId: 1 })).toMatchObject({ times: [{ title: "Dinner with Ana", window: true }] });
+  });
+
   it("only at a time the mail offered: another time the draft proposes is warned of, whatever it's called (Astra's review)", async () => {
     const review = hit(FRI, FRI + HOUR, { eventId: 44, title: "Design review" });
     const r = rpc([review], null);

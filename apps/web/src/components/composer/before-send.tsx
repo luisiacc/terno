@@ -1,4 +1,4 @@
-import { beforeSendFinding, draftTimes, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type ClashFinding, type DraftChecks } from "@terno/core";
+import { beforeSendFinding, DEFAULT_MEETING_MS, draftTimes, mentionsAttachment, parseAddressList, quoteDismissal, quoteNewcomers, repliedSince, ATTACH_SCAN_LIMIT, type BeforeSendFinding, type ClashFinding, type DraftChecks } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { CalendarClock, MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
@@ -69,7 +69,7 @@ function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, sc
 
 /** Plan 511: the times your own text offers or agrees to, as "start-end" words: the same ones are the same value. */
 const timesIn = (text: string): string =>
-  draftTimes(text, { sentAt: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, weekStartsOn: weekStart() === 0 ? 0 : 1 }).map((s) => `${s.startMs}-${s.endMs}`).join();
+  draftTimes(text, { sentAt: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, weekStartsOn: weekStart() === 0 ? 0 : 1 }).map((s) => `${s.startMs}-${s.endMs}${s.window ? "w" : ""}`).join();
 
 /** Plan 511: the ones something in your calendar is in the way of, read again as the calendar changes. */
 function useClash(d: LocalDraft, threadId: number | null, asks: boolean): ClashFinding | null {
@@ -81,8 +81,8 @@ function useClash(d: LocalDraft, threadId: number | null, asks: boolean): ClashF
     if (!times) return;
     let newest = 0;
     const spans = times.split(",").map((s) => {
-      const [startMs, endMs] = s.split("-").map(Number);
-      return { startMs: startMs!, endMs: endMs! };
+      const [startMs, end] = s.split("-");
+      return { startMs: Number(startMs), endMs: parseInt(end!, 10), ...(end!.endsWith("w") && { window: true as const }) };
     });
     const look = () => {
       const asked = ++newest;
@@ -155,7 +155,8 @@ function words(f: BeforeSendFinding, now: number, history: boolean): string {
     case "quote": return t(history ? "beforeSend.quote" : "beforeSend.quoteOne", { who: whoLabel(f.people), count: f.people.length });
     case "attachment": return t("beforeSend.attachment");
     case "clash": {
-      const when = f.times.map((x) => optionWhen({ ...x, endMs: null, window: false, zone: null }));
+      // a window as the line says it: "between 2:00 PM and 4:00 PM" (plan 517)
+      const when = f.times.map((x) => optionWhen({ ...x, endMs: x.window ? x.endMs : null, window: x.window === true, zone: null }));
       if (when.length === 1) return t("beforeSend.clash", { when: when[0]!, title: f.times[0]!.title });
       return when.length > NAMED_MAX ? t("beforeSend.clashes", { count: when.length }) : t("beforeSend.clashEach", { times: new Intl.ListFormat(getLocale(), { type: "conjunction" }).format(when) });
     }
@@ -226,7 +227,8 @@ export function BeforeSend({ d, threadId, reader, load, fileOffered }: { d: Loca
       backToText();
     } else if (finding.kind === "clash") {
       const [first] = finding.times;
-      askTimes({ draftKey: d.key, startMs: first!.startMs, minutes: Math.round((first!.endMs - first!.startMs) / MINUTE) });
+      // from a window, any time in it at the usual length: never the window's own hours as a meeting (plan 517)
+      askTimes(first!.window ? { draftKey: d.key, startMs: first!.startMs, endMs: first!.endMs, minutes: DEFAULT_MEETING_MS / MINUTE } : { draftKey: d.key, startMs: first!.startMs, minutes: Math.round((first!.endMs - first!.startMs) / MINUTE) });
     } else {
       // the caret first: the picker gives focus back to the text, a file or not
       backToText();
