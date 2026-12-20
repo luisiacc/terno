@@ -29,6 +29,7 @@ export * from "./calendar";
 export * from "./meeting-link";
 export * from "./part-of-day";
 export * from "./time-phrase";
+export * from "./scheduling";
 export * from "./dated-days";
 export * from "./schedule";
 export * from "./dated-mutes";

@@ -25,6 +25,7 @@ export function sqlCalendarRows(db: Db): CalendarRows {
     eventByKey: (calendarId, uid, recurrenceId) => db.get<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND uid = ? AND recurrence_id = ?`, calendarId, uid, recurrenceId),
     eventsByUid: (calendarId, uid) => db.all<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND uid = ? ORDER BY recurrence_id`, calendarId, uid),
     eventByRemote: (calendarId, remoteId) => db.get<EventRow>(`SELECT ${EV} FROM cal_events WHERE calendar_id = ? AND remote_id = ?`, calendarId, remoteId),
+    eventsOfMessages: (ids, limit) => db.all<EventRow>(`SELECT ${EV} FROM cal_events WHERE source_message_id IN (${ids.map(() => "?").join(",")}) ORDER BY id DESC LIMIT ?`, ...ids, limit),
     scanEvents(calendarId, limit) {
       let after = 0;
       return () => {

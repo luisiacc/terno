@@ -68,3 +68,22 @@ Off where it can't be right: Spam and Trash (plan rule: spam triggers nothing), 
 ## Out of scope
 
 The phone's line (the engine is shared so it can follow), replying or accepting without the user, other people's availability beyond Find a time's explicit lookup, provider-side scheduling links, a setting of its own.
+
+## Revisions after Astra and Neon
+
+Both read the draft against the code. Where they agreed it changed; where they didn't, the choice and why are here.
+
+1. **Add saves at once and Mail stays** (Neon; Astra wanted a review first). The event is private to the user, invites nobody, and has Undo and Open, so a review page costs more than it protects. It also keeps the conversation and its scroll. The editor's own autosave on leaving would have made a "review" save anyway. With no single calendar to add to, it opens in Calendar with its picker, filled in.
+2. **Then the reply.** Once added, a proposal the user hasn't answered offers **Reply**, with "Thursday at 3:00 PM works for me." ready to edit. It never replaces what's typed and is never sent by itself.
+3. **Busy turns the actions around.** Suggest another time comes first and Add stays as the second.
+4. **No AI in this version** (both). An AI check fired by opening mail adds traffic on every conversation with a date in it. The local reading ships first and the test team measures what it misses.
+5. **What matters' rows are left out** (Neon): they already show above the conversation with their own Add to calendar, so a second line would repeat them. Reservations and appointments are read from their words here, and by What matters there.
+6. **30 minutes**, not an hour, when the mail says no length, so a quick call at 3:00 isn't in conflict with 3:30.
+7. **Never "free" when a calendar can't be read.** One read of the calendars and one of a bounded range for all the times, with coverage checked (`conflictingEvent` doesn't check it).
+8. **Guests are never filled in**: not every calendar can send invitations, and the event's editor already offers the sender.
+9. **A change or a cancellation needs a linked event** in this conversation. Update and Remove act at once with Undo for a plain event of the user's. One that repeats, has guests or can't be changed opens instead.
+10. **Group mail**: only in Cc, a proposal isn't the user's to answer. One person's yes isn't a group's.
+11. **Automatic mail**: nothing from Promotions or Social. A list's mail shows a line only when it confirms something booked, and a sender no one reads gets no Suggest another time.
+12. **A repeated clock hour** (the autumn change) and an unknown or ambiguous zone show nothing.
+13. **While writing** it joins the line above Send (`BeforeSend`), last in priority, after the typing pauses. It never counts the events made from this same conversation.
+14. **Several times** are short rows, each with its own state, and one Suggest another time for all.

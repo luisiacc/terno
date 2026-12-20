@@ -55,6 +55,7 @@ import { ScheduledSends, type ComposeSendParams } from "./scheduled";
 import { ScheduledSync } from "./sync/scheduled-sync";
 import { Forwarding } from "./forwarding";
 import { Invitations } from "./invitations";
+import { Scheduling } from "./scheduling";
 import { CalendarService } from "./calendar/service";
 import { CalendarSync } from "./sync/kinds/calendar";
 import { googleAdapter } from "./calendar/google-sync";
@@ -557,6 +558,8 @@ export class BackendCore {
   readonly forwards: Forwarding;
   /** plan 464: invitations in a conversation, and answering them by email */
   readonly invitations: Invitations;
+  /** plan 511: what a conversation arranges, for the reader's line */
+  readonly scheduling: Scheduling;
   /** plan 475: the calendars and their events (nothing runs while Calendar is off) */
   readonly calendar: CalendarService;
   /** plan 475 stage 5: the Terno calendar between devices, on a records engine of its own (Pro, Calendar on) */
@@ -958,6 +961,7 @@ export class BackendCore {
       calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p), kick: (accountId) => this.calendar.remote.kick(accountId), answering: (accountId) => this.calendar.answersInvitations(accountId), answerOf: (accountId, uid, at) => this.calendar.invitationAnswer(accountId, uid, at), answer: (accountId, a) => this.calendar.answerInvitation(accountId, a) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
+    this.scheduling = new Scheduling({ store: this.store, now: () => this.now(), enabled: () => readCalendarEnabled(this.store), event: (id) => this.calendar.event(id), yieldTurn: () => this.yieldTurn() });
     this.calendar = new CalendarService({
       feedFetch: (url, init) => this.net.fetchFor("calendar-feed")(url, init),
       store: this.store,

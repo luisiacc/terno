@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { MailStore } from "../mail-store";
 import type { EventInput, InstanceInput } from "../calendar";
-import { withAccounts } from "./fixtures";
+import { ingest, msg, withAccounts } from "./fixtures";
 
 const NOW = 1_800_000_000_000;
 const H = 3_600_000;
@@ -90,6 +90,22 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       for await (const page of store.calendar.scanEvents(cal.id)) scanned.push(...page.map((e) => e.uid));
       expect(scanned.sort()).toEqual(["local", "s@google.com", "s@google.com"]);
       expect((await store.calendar.eventKeys(cal.id)).map((k) => [k.uid, k.recurrenceId, k.remoteId])).toEqual([["s@google.com", "", "abc"], ["s@google.com", "20270302T080000Z", "abc_20270302T080000Z"], ["local", "", null]]);
+    });
+
+    it("the events made from a conversation's messages are found by them, newest first (plan 511)", async () => {
+      const s = await fresh();
+      const [a] = await withAccounts(s, 1);
+      await ingest(s, [msg({ accountId: a!, providerMsgId: "m1" }), msg({ accountId: a!, providerMsgId: "m2" }), msg({ accountId: a!, providerMsgId: "m3" })]);
+      const found = (await s.debug.snapshot()).messages;
+      const ids = ["m1", "m2", "m3"].map((id) => found.find((m) => m.providerMsgId === id)!.id as number);
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: a!, source: "local", name: "Mine", now: NOW });
+      const first = await s.calendar.saveEvent(event(cal.id, { uid: "one", sourceMessageId: ids[0]! }), [one(T0, T0 + H)], null);
+      const second = await s.calendar.saveEvent(event(cal.id, { uid: "two", sourceMessageId: ids[1]! }), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(cal.id, { uid: "other", sourceMessageId: ids[2]! }), [one(T0, T0 + H)], null);
+      await s.calendar.saveEvent(event(cal.id, { uid: "none" }), [one(T0, T0 + H)], null);
+      const store = await reopen(s);
+      expect((await store.calendar.eventsOfMessages([ids[0]!, ids[1]!])).map((e) => e.id)).toEqual([second.id, first.id]);
+      expect(await store.calendar.eventsOfMessages([])).toEqual([]);
     });
 
     it("a series' horizon grows by slices, and it's offered for extension until it reaches the bound or its end", async () => {

@@ -263,13 +263,18 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
   return out;
 }
 
+/** "next week, Thursday October 29": the week only leads to the day that follows it */
+const WEEK_LEAD = /^(?:(?:the )?(?:next|this|following) week|(?:la )?(?:pr[oó]xima|siguiente) semana|(?:la )?semana que viene|esta semana)[\s,:]+(?:on\s+|el\s+)?(?=\S)/iu;
+
 function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions): Omit<MailTime, "sentence"> | null {
   const words = [p.day, p.clock].filter(Boolean).join(" ");
   const says = phraseSays(words);
   if (!says) return null;
   const named = says.clock ? zoneBeside(text.slice(p.end)) : null;
   const zone = named === "unknown" || !named ? o.zone : named;
-  const when = parseWhen(words, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn });
+  const read = (w: string) => parseWhen(w, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn });
+  let when = read(words);
+  if (when?.kind === "ambiguous" && /\d/.test(words.replace(WEEK_LEAD, ""))) when = read(words.replace(WEEK_LEAD, ""));
   const at = when?.at;
   if (!when || at === undefined) return null;
   if (when.kind === "ambiguous" && when.reason !== "day" && when.reason !== "hour") return null;

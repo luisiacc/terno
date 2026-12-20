@@ -1,0 +1,55 @@
+import type { ConversationScheduling } from "./conversation";
+import type { TimeOption } from "./intent";
+
+/** Plan 511: an event already made from this conversation, as its line needs it. */
+export interface ScheduledEvent {
+  id: number;
+  calendarId: number;
+  title: string;
+  startMs: number;
+  endMs: number;
+  allDay: boolean;
+  /** the message it was made from */
+  messageId: number;
+  /** one plain event of the user's: a change or a removal reaches nobody and nothing else, so it needs no editor */
+  plain: boolean;
+}
+
+/** What a conversation's one scheduling line is about. Its wording, and what the user's calendars say of it, are the client's. */
+export interface SchedulingView {
+  threadId: number;
+  accountId: number;
+  /** the message it sits on */
+  messageId: number;
+  kind: "proposed" | "agreed" | "moved" | "cancelled" | "saved";
+  /** the times offered, the one agreed, or the new one; empty when cancelled or saved */
+  options: TimeOption[];
+  /** the user said yes themselves: no reply to offer */
+  answered: boolean;
+  title: string;
+  meetingUrl: string | null;
+  /** who'd get an answer; null: mail no one reads replies to */
+  person: { name: string; email: string } | null;
+  event: ScheduledEvent | null;
+}
+
+type Said = Pick<SchedulingView, "messageId" | "kind" | "options" | "answered" | "event">;
+
+/**
+ * What the conversation says beside the events made from it: a time already saved is `saved`, a change or a cancellation is
+ * only one when there's an event it can mean (one, from an earlier message), and an event nothing later speaks of shows as saved.
+ */
+export function withEvents(said: ConversationScheduling | null, events: readonly ScheduledEvent[], order: (messageId: number) => number): Said | null {
+  const saved = (event: ScheduledEvent, messageId = event.messageId, answered = true): Said => ({ messageId, kind: "saved", options: [], answered, event });
+  if (!said) return events.length === 1 ? saved(events[0]!) : null;
+  // the same meeting may have been saved from any message of the conversation
+  const only = events.length === 1 && order(events[0]!.messageId) <= order(said.messageId) ? events[0]! : null;
+  if (said.kind === "cancelled") return only ? { messageId: said.messageId, kind: "cancelled", options: [], answered: said.byUser, event: only } : null;
+  const options = said.kind === "proposed" ? said.options : [said.option];
+  const answered = said.kind !== "proposed" && said.answered;
+  const same = events.find((e) => !e.allDay && options.some((o) => (o.window && o.endMs !== null ? e.startMs >= o.startMs && e.startMs < o.endMs : e.startMs === o.startMs)));
+  if (same) return saved(same, said.messageId, answered);
+  if (said.kind === "moved" && only) return { messageId: said.messageId, kind: "moved", options, answered, event: only };
+  // a move of something never saved here is a time like any other: offered, or said by the user themselves
+  return { messageId: said.messageId, kind: said.kind === "agreed" || answered ? "agreed" : "proposed", options, answered, event: null };
+}

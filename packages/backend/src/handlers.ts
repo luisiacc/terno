@@ -1184,6 +1184,7 @@ export function createHandlers(b: Backend): Handlers {
       );
       return { senderName, offers, automated };
     },
+    "scheduling.read": (p) => b.scheduling.read(p),
     "invitations.read": async ({ threadId }, ctx) => {
       await requireInvitationAccess(ctx);
       return ctx.origin === "mcp" ? b.invitations.preview(threadId) : b.invitations.read(threadId);
