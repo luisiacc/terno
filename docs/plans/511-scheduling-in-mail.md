@@ -148,3 +148,11 @@ Still out: all-day and several-day holds, forwarded invitations (the sender may 
 ### Astra's last review
 
 Eight findings, each with a test: "my other meeting" and "if we have to cancel" never offer Remove; a refused change ("I can't do 10 instead of 9") and someone else's start ("my next meeting starts at 11") never offer Update; a headcount isn't a clock; "18:00-08:00" and "10-6am" are whole nights; "pick up 2 boxes" is an errand; and "same time" looks for its zone once, however often it's said.
+
+## The owner's review: on a card (2026-12-20)
+
+The owner, on the screenshot: "i think this needs to be in a card otherwise people will think that's the body of the message". The line sat in the body's column, in its type, with only a hairline under it.
+
+- It's on the reader's card (`ai-card`, the summary's, follow-ups' and dates' surface): what isn't the sender's is on that card, whether a model wrote it or not. An invitation's line had the same look and the same trouble, so both use `CALENDAR_CARD` (`ai-card.ts`).
+- Its buttons are the card's outlined ones, as follow-ups' are: the grey fill would sink into the card. Where they don't fit beside the words they go under them, on the words' edge, rather than to the right.
+- The reader's column is its own width again: no button's hover reaches past it now.

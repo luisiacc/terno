@@ -61,7 +61,9 @@ test("an invitation's line: answered by email where that counts", async ({ app: 
     await expect(card).not.toContainText("meet.example.org");
     const answers = card.getByRole("group", { name: "Your answer" });
     await expect(answers.getByRole("button")).toHaveText(["Accept", "Maybe", "Decline"]);
+    await expect(card).toHaveClass(/\bai-card\b/);
     await axeBothModes(page, "[data-testid=invitation-card]");
+    if (process.env.CALENDAR_SHOTS) await card.locator("xpath=ancestor::article").screenshot({ path: `${process.env.CALENDAR_SHOTS}/invitation.png` });
 
     await card.getByTestId("invitation-accepted").click();
     await expect(page.getByTestId("snack")).toContainText("Accepted. Sending your answer to Ana Ruiz.");

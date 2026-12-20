@@ -58,6 +58,8 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await selectThread(page, review, "subject:Design");
     await expect(line).toHaveText(new RegExp(`${say(at(7, 15), { weekday: "short", month: "short", day: "numeric" })}, 3:00\\sPM · You’re free`));
     await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time"]);
+    // on a card: bare, it read as the message's own first words (the owner)
+    await expect(line).toHaveClass(/\bai-card\b/);
     await axeBothModes(page, "[data-testid=scheduling-line]");
     await shot("free");
     await line.getByTestId("scheduling-add").click();
