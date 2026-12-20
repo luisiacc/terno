@@ -145,6 +145,21 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await expect(note).toHaveCount(0);
   });
 
+  await scenario("a pinned forward to someone else never gets the answer", async () => {
+    await selectThread(page, options, "subject:Coffee");
+    await page.keyboard.press("f");
+    const body = page.getByTestId("compose-body");
+    await expect(body).toBeVisible();
+    await page.getByTestId("composer").getByRole("button", { name: /Pin/ }).first().click();
+    const was = await body.innerText();
+    await line.getByTestId("scheduling-suggest").click();
+    await expect(page.getByTestId("snack")).toContainText("goes to someone else");
+    await expect(page.getByTestId("time-options")).toHaveCount(0);
+    expect(await body.innerText()).toBe(was);
+    await page.getByTestId("composer").getByRole("button", { name: /Discard|Delete/ }).first().click();
+    await expect(body).toHaveCount(0);
+  });
+
   await scenario("several times say which fit, and one is picked; mail that arranges nothing has no line", async () => {
     await selectThread(page, options, "subject:Coffee");
     await expect(line.getByTestId("scheduling-row")).toHaveCount(3);

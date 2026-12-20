@@ -14,7 +14,7 @@ const one = (t: TimeOption) => day(t.startMs) + (t.endMs ? `–${day(t.endMs).sl
 function read(text: string): string {
   const r = readScheduling(text, { sentAt, zone });
   return [
-    r.cancels && "cancels",
+    r.cancels && `cancels${r.cancels.at ? ` ${day(r.cancels.at.startMs).slice(0, 5)}` : ""}`,
     r.moves && `moves ${r.moves.from ? `${day(r.moves.from.startMs)} ` : ""}to ${one(r.moves.to)}`,
     r.settled && `settled ${one(r.settled)}`,
     r.accepts && `yes${r.accepts.nth !== null ? ` #${r.accepts.nth + 1}` : ""}`,
@@ -29,6 +29,12 @@ describe("what an email does with a time", () => {
     ["Got 20 minutes tomorrow at 10am?", "asks 10-27 10:00–10:20"],
     ["Are you free Wed 14:30?", "asks 10-28 14:30"],
     ["Could we do one of these instead?\nAmerica/New_York\nFri, Oct 30, 9:00 – 9:45 AM\nFri, Oct 30, 1:00 – 1:45 PM", "asks 10-30 09:00–09:45, 10-30 13:00–13:45"],
+    ["Friday at 3pm?", "asks 10-30 15:00"],
+    ["¿Puedes el viernes a las 10 am?", "asks 10-30 10:00"],
+    ["¿Podríamos tener una llamada el viernes a las 10 am?", "asks 10-30 10:00"],
+    ["¿Puedes reunirte con nosotros el viernes a las 10 am?", "asks 10-30 10:00"],
+    ["Is the call still on for Friday at 10am?", "asks 10-30 10:00"],
+    ["Some times that work (PT):\n- Wed 10:00 AM\n- Fri 1:00 PM", "asks 10-28 13:00, 10-30 16:00"],
     ["Coffee Friday at noon?", "asks 10-30 12:00"],
     ["Let's talk Thursday from 3 to 4 pm.", "asks 10-29 15:00–16:00"],
     ["Can you do Tue 2 PM or Wed 11 AM?", "asks 10-27 14:00, 10-28 11:00"],
@@ -69,8 +75,8 @@ describe("what an email does with a time", () => {
     ["Can we move our call from Thursday at 3 PM to Friday at 10 AM?", "moves 10-29 15:00 to 10-30 10:00"],
     ["¿Podemos pasar la reunión al viernes a las 10 de la mañana?", "moves to 10-30 10:00"],
     ["Something came up, can we push our meeting to Wednesday at 4pm?", "moves to 10-28 16:00"],
-    ["Se canceló la cita del jueves a las 3 pm.", "cancels"],
-    ["I have to cancel our call tomorrow, sorry!", "cancels"],
+    ["Se canceló la cita del jueves a las 3 pm.", "cancels 10-29"],
+    ["I have to cancel our call tomorrow, sorry!", "cancels 10-27"],
   ])("a change: %s", (text, expected) => expect(read(text)).toBe(expected));
 
   it.each([
@@ -94,6 +100,18 @@ describe("what an email does with a time", () => {
     "The report covers Monday at 9 AM through Friday at 5 PM.",
     "Your package arrives Thursday between 2 PM and 4 PM.",
     "I moved the files to the shared folder.",
+    // Astra's review: a no on the change itself, an edge of a stretch, and something else asked for at a time
+    "Please don't cancel our meeting.",
+    "¿Podemos no cancelar la reunión?",
+    "Don't move our meeting to Tuesday at 3 PM.",
+    "No muevas la reunión al martes a las 15:00.",
+    "Can we meet Tuesday after 3 PM?",
+    "Can we meet Tuesday from 3 PM onwards?",
+    "Could we talk Wednesday at 3 PM or later?",
+    "¿Nos vemos el martes después de las 3 de la tarde?",
+    "Can you send me the report on Friday at 2pm?",
+    "¿Puedes enviar el informe el martes a las 15:00?",
+    "Did the invoice go out Friday at 2pm?",
   ])("nothing: %s", (text) => expect(read(text)).toBe(""));
 
   it.each(["I can't meet Thursday at 3 pm.", "No puedo el jueves a las 15:00.", "Thursday at 3 PM is no longer available."])("only a no: %s", (text) => expect(read(text)).toBe("no"));

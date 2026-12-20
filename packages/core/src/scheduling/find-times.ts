@@ -1,6 +1,6 @@
 import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
-import { zoneBeside, zoneLine } from "./zone-words";
+import { zoneBeside, zoneLine, type ZoneSaid } from "./zone-words";
 
 /**
  * Plan 511: the times an email's own words name, English and Spanish, with no model. This finds the spans ("Thursday at 3",
@@ -20,6 +20,8 @@ export interface MailTime {
   sure: boolean;
   /** the zone the mail named beside it, when it isn't the reader's */
   zone: string | null;
+  /** its edge of a stretch, not the time itself: "after 3 PM", "until 5", "from 2 onwards" */
+  limit: boolean;
   quote: string;
   /** which of the text's sentences says it */
   sentence: number;
@@ -31,6 +33,8 @@ export interface FindTimesOptions {
   /** the reader's zone: what a time with no zone beside it is read in */
   zone: string;
   weekStartsOn?: 0 | 1;
+  /** the day already being talked about (as it's written: "2026-10-29"), which a clock on its own then means */
+  day?: string;
 }
 
 /** an ask sits near the top, and a pasted document isn't one */
@@ -53,6 +57,12 @@ const CLOCK = String.raw`\d{1,2}(?::\d{2}|\.\d{2}(?!\d))?(?:\s?[ap]\.?\s?m\b\.?|
 const DAYISH = /\b(?:mon|tue|wed|thu|fri|sat|sun|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|today|tonight|tomorrow|tmrw|hoy|ma[ñn]ana|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)|\d{1,2}\/\d{1,2}|\d{4}-\d{2}|\b(?:the|el|d[ií]a)\s+\d{1,2}\b|\d(?:st|nd|rd|th)\b/iu;
 const RANGE = new RegExp(String.raw`(?<lead>\b(?:from|between|de|desde|entre)\s+(?:las?\s+)?)?(?<![\d/:.-])(?<from>${CLOCK})\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b|\band\b|\ba\b|\by\b|\bhasta\b)\s*(?:las?\s+)?(?<to>${CLOCK})(?![\d/:-]|\s*(?:days?|weeks?|people|personas|d[ií]as|semanas|min|%))`, "giu");
 const LENGTH = /\b(?:(?<n>\d{1,3})[\s-]?(?<unit>min(?:ute|uto)?s?|h(?:ou)?rs?|horas?)|(?<half>half[\s-](?:an[\s-])?hour|media hora)|(?<one>an hour|one hour|one-hour|una hora))\b/giu;
+
+const EDGE = String.raw`\b(?:by|before|until|till|til|since|after|as of|starting|any ?time (?:from|after)|earliest|latest|from|antes (?:de|del)|hasta|para(?= el (?:fin|final))|desde|despues (?:de|del)|a partir (?:de|del)) (?:el |the |las? |a las? |at |noon |\w+day )?`;
+const LIMIT_BEFORE = new RegExp(`${EDGE}$`);
+const LIMIT_WITHIN = new RegExp(`${EDGE}\\d`);
+const LIMIT_AFTER = /^\s*(?:or (?:later|after|earlier|before)|onwards?\b|and (?:later|after)|o (?:mas tarde|despues|antes)|en adelante)/;
+const fold = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase();
 
 const clean = (clock: string) => clock.replace(/(\d)\.(\d{2})/, "$1:$2").replace(/\s|\./g, "").toLowerCase();
 
@@ -93,7 +103,8 @@ function oneClockEach(sentence: string): { text: string; ranges: Range[] } {
     done = m.index + m[0].length;
   }
   text += sentence.slice(done);
-  return { text: ranges.length ? text : text.replace(SECOND_CLOCK, "$<first> or at $<next>"), ranges };
+  // "3 works for me"
+  return { text: ranges.length ? text : text.replace(SECOND_CLOCK, "$<first> or at $<next>").replace(BARE_CLOCK, "at $&"), ranges };
 }
 
 function rangeStart(m: RegExpExecArray, sentence: string): { words: string; minutes: number; window: boolean } | null {
@@ -156,6 +167,7 @@ interface Piece {
   day: string | null;
   clock: string | null;
   quote: string;
+  start: number;
   /** where its clock is (its day's words, with none) */
   from: number;
   end: number;
@@ -174,33 +186,33 @@ function piecesOf(text: string, carried: string | null): { pieces: Piece[]; day:
   // "at 3 to review the designs on Thursday": one of each, in whatever order
   if (spans.length === 2 && clocksOnly.length === 1 && daysOnly.length === 1) {
     const [a, b] = [spans[0]!, spans[1]!];
-    return { pieces: [{ day: words(daysOnly[0]!), clock: words(clocksOnly[0]!), quote: text.slice(a.from, b.to), from: clocksOnly[0]!.from, end: clocksOnly[0]!.to }], day: words(daysOnly[0]!) };
+    return { pieces: [{ day: words(daysOnly[0]!), clock: words(clocksOnly[0]!), quote: text.slice(a.from, b.to), start: a.from, from: clocksOnly[0]!.from, end: clocksOnly[0]!.to }], day: words(daysOnly[0]!) };
   }
   for (const s of spans) {
     const between = last ? text.slice(last.to, s.from) : "";
     if (s.day && s.clock) {
       // days waiting for a clock take this one's when a list joins them
       const clock = waiting.length && OR.test(between) ? clockWords(words(s)) : null;
-      for (const w of waiting) pieces.push({ day: words(w), clock, quote: text.slice(w.from, clock ? s.to : w.to), from: clock ? s.from : w.from, end: clock ? s.to : w.to });
+      for (const w of waiting) pieces.push({ day: words(w), clock, quote: text.slice(w.from, clock ? s.to : w.to), start: w.from, from: clock ? s.from : w.from, end: clock ? s.to : w.to });
       waiting = [];
-      pieces.push({ day: words(s), clock: null, quote: words(s), from: s.from, end: s.to });
+      pieces.push({ day: words(s), clock: null, quote: words(s), start: s.from, from: s.from, end: s.to });
       day = dayWords(words(s)) ?? words(s);
     } else if (s.day) {
       if (waiting.length && !OR.test(between)) {
-        for (const w of waiting) pieces.push({ day: words(w), clock: null, quote: words(w), from: w.from, end: w.to });
+        for (const w of waiting) pieces.push({ day: words(w), clock: null, quote: words(w), start: w.from, from: w.from, end: w.to });
         waiting = [];
       }
       waiting.push(s);
       day = words(s);
     } else {
       if (waiting.length) {
-        for (const w of waiting) pieces.push({ day: words(w), clock: words(s), quote: text.slice(w.from, s.to), from: s.from, end: s.to });
+        for (const w of waiting) pieces.push({ day: words(w), clock: words(s), quote: text.slice(w.from, s.to), start: w.from, from: s.from, end: s.to });
         waiting = [];
-      } else if (day ?? carried) pieces.push({ day: day ?? carried, clock: words(s), quote: words(s), from: s.from, end: s.to });
+      } else if (day ?? carried) pieces.push({ day: day ?? carried, clock: words(s), quote: words(s), start: s.from, from: s.from, end: s.to });
     }
     last = s;
   }
-  for (const w of waiting) pieces.push({ day: words(w), clock: null, quote: words(w), from: w.from, end: w.to });
+  for (const w of waiting) pieces.push({ day: words(w), clock: null, quote: words(w), start: w.from, from: w.from, end: w.to });
   return { pieces, day: day ?? carried };
 }
 
@@ -226,6 +238,8 @@ function clockWords(span: string): string | null {
 /** "at 3 or 4", "a las 3 o 4:30": the second one is a clock too, when it ends the list */
 const SECOND_CLOCK = /(?<first>\b(?:at|a las?)\s+\d{1,2}(?::\d{2})?(?:\s?[ap]\.?m\b\.?)?)(?<join>\s*(?:,|\bor\b|\bo\b)\s*)(?<next>\d{1,2}(?::\d{2})?)(?=\s*(?:[ap]\.?m\b|[?.!,;)]|$|\b(?:works?|would|on|if|el|te|si|your|my|tu|mi|[A-Z]{2,4}\b)))/gu;
 
+const BARE_CLOCK = /(?<![\d/:.-]|\b(?:at|las?)\s)\b\d{1,2}(?::\d{2})?(?=\s+(?:works?|suits|is (?:fine|good|great|perfect|better)|me (?:va|sirve|queda|viene))\b)/giu;
+
 /** How long the mail says it takes, when it says so once; "in 30 minutes" is a moment. */
 export function lengthIn(text: string): number | null {
   const said = new Set<number>();
@@ -245,19 +259,22 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
   let carriedAt = -2;
   const sentences = sentencesOf(text);
   // said once for the whole mail, above its times or below them
-  let all: string | null | undefined;
+  let all: ZoneSaid | undefined;
   for (const [n, sentence] of sentences.entries()) {
     if (sentence.length > 600) continue;
     // a clock alone belongs to the day the sentence before it named, never to one further up
-    const before = carriedAt === n - 1 ? carried : null;
+    const before = (carriedAt === n - 1 ? carried : null) ?? o.day ?? null;
     if (!DAYISH.test(sentence) && !(before && /\d|noon|mediod/i.test(sentence))) continue;
     const { text: spoken, ranges } = oneClockEach(sentence);
     const { pieces, day } = piecesOf(spoken, before);
     carried = pieces.length === 1 || day ? day : null;
     carriedAt = carried ? n : -2;
-    for (const p of pieces) {
-      if (all === undefined) all = sentences.reduce<string | null>((zone, line) => zone ?? zoneLine(line), null);
-      const time = placed(p, spoken, ranges, o, all);
+    // "at 3 PM or 4 PM ET" says it once for both
+    let shared: ZoneSaid = null;
+    const zones = pieces.map((p) => zoneBeside(spoken.slice(p.end))).reduceRight<ZoneSaid[]>((after, z) => [(shared = z ?? shared), ...after], []);
+    for (const [i, p] of pieces.entries()) {
+      if (all === undefined) all = sentences.reduce<ZoneSaid>((zone, line) => zone ?? zoneLine(line), null);
+      const time = placed(p, spoken, ranges, o, zones[i] ?? all);
       if (!time || seen.has(time.startMs)) continue;
       seen.add(time.startMs);
       out.push({ ...time, sentence: n });
@@ -270,11 +287,11 @@ export function findTimes(text: string, o: FindTimesOptions): MailTime[] {
 /** "next week, Thursday October 29": the week only leads to the day that follows it */
 const WEEK_LEAD = /^(?:(?:the )?(?:next|this|following) week|(?:la )?(?:pr[oó]xima|siguiente) semana|(?:la )?semana que viene|esta semana)[\s,:]+(?:on\s+|el\s+)?(?=\S)/iu;
 
-function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, all: string | null): Omit<MailTime, "sentence"> | null {
+function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid): Omit<MailTime, "sentence"> | null {
   const words = [p.day, p.clock].filter(Boolean).join(" ");
   const says = phraseSays(words);
   if (!says) return null;
-  const named = says.clock ? (zoneBeside(text.slice(p.end)) ?? all) : null;
+  const named = says.clock && beside !== "reader" ? beside : null;
   const zone = named === "unknown" || !named ? o.zone : named;
   const read = (w: string) => parseWhen(w, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn });
   let when = read(words);
@@ -290,6 +307,7 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
     window: range?.window === true,
     sure: when.kind === "instant" && named !== "unknown" && !(says.clock && twice(at, zone)),
     zone: named && named !== "unknown" && named !== o.zone ? named : null,
+    limit: says.clock && !range && (LIMIT_BEFORE.test(fold(text.slice(0, p.from))) || LIMIT_BEFORE.test(fold(text.slice(0, p.start))) || LIMIT_WITHIN.test(fold(p.quote)) || LIMIT_AFTER.test(fold(text.slice(p.end)))),
     quote: p.quote,
   };
 }

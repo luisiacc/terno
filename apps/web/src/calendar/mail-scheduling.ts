@@ -2,14 +2,14 @@
 // and the replies its presses open: in the conversation, with words ready to edit, never over the user's own and never sent.
 
 import { conversationInvitationKey } from "@terno/client/invitations";
-import { anotherText, NO_SCHEDULING, scheduling, spanOf, yesText, type SchedulingState } from "@terno/client/scheduling";
-import type { MessageDetail, SchedulingView, TimeOption } from "@terno/core";
+import { anotherText, NO_SCHEDULING, scheduling, spanIn, yesText, type SchedulingState } from "@terno/client/scheduling";
+import { parseAddressList, type MessageDetail, type SchedulingView, type TimeOption } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect } from "react";
 import { create } from "zustand";
 import { controllerFor } from "~/components/composer/controller";
 import { composeLanding } from "~/lib/compose";
-import { editDraft, materialize } from "~/lib/drafts";
+import { editDraft, materialize, type LocalDraft } from "~/lib/drafts";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
@@ -55,6 +55,10 @@ export const removeTime = (threadId: number) => engine.remove(threadId);
 /** what a press last wrote in a draft: still there untouched, the next press's words take its place */
 let wrote: { key: string; words: string } | null = null;
 
+/** it's a reply, and it goes to who asked: never a forward, or a pinned draft to someone else (Astra's review) */
+const answers = (d: LocalDraft, { person }: SchedulingView) =>
+  d.mode !== "forward" && (person === null || [d.toText, d.ccText, d.bccText].flatMap(parseAddressList).some((a) => a.email.toLowerCase() === person.email.toLowerCase()));
+
 /** The conversation's reply (the draft it has, when it has one), to the message that asked; `words` when nothing's written yet. */
 async function replyWith(view: SchedulingView, words: string | null): Promise<string | null> {
   const landing = await composeLanding("reply", view.threadId, 0, undefined, undefined, {
@@ -62,11 +66,16 @@ async function replyWith(view: SchedulingView, words: string | null): Promise<st
     onLanded: ({ key }) => {
       const d = materialize(key);
       const body = d?.bodyText.trim();
-      if (!words || !d || d.sending || d.recovery || (body && !(wrote?.key === key && wrote.words === body))) return;
+      if (!words || !d || !answers(d, view) || d.sending || d.recovery || (body && !(wrote?.key === key && wrote.words === body))) return;
       if (editDraft(key, { bodyText: words, bodyHtml: "" })) wrote = { key, words };
     },
   });
   if (landing.kind === "none") return null;
+  const landed = materialize(landing.key);
+  if (!landed || !answers(landed, view)) {
+    snack.error(t("scheduling.otherDraft"));
+    return null;
+  }
   if (words) controllerFor(landing.key)?.focus("last");
   return landing.key;
 }
@@ -78,7 +87,7 @@ export async function replyYes(view: SchedulingView, option: { startMs: number; 
 /** The reply, with Find a time open in it on the day they asked for. */
 export async function suggestTimes(view: SchedulingView, option: TimeOption): Promise<void> {
   const [key, intro] = await Promise.all([replyWith(view, null), anotherText(view)]);
-  const span = spanOf(option);
+  const span = spanIn(view, option);
   // any time of an afternoon: the length is the user's to say
   if (key) askTimes({ draftKey: key, startMs: option.startMs, minutes: option.window ? 30 : Math.round((span.endMs - span.startMs) / 60_000), intro });
 }

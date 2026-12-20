@@ -1004,7 +1004,7 @@ export class BackendCore {
       calendar: { enabled: () => readCalendarEnabled(this.store), follow: (p) => this.calendar.fromInvitation(p), reply: (p) => this.calendar.fromReply(p), kick: (accountId) => this.calendar.remote.kick(accountId), answering: (accountId) => this.calendar.answersInvitations(accountId), answerOf: (accountId, uid, at) => this.calendar.invitationAnswer(accountId, uid, at), answer: (accountId, a) => this.calendar.answerInvitation(accountId, a) },
       log: (level, message, detail) => this.log(level, message, detail),
     });
-    this.scheduling = new Scheduling({ store: this.store, now: () => this.now(), enabled: () => readCalendarEnabled(this.store), event: (id) => this.calendar.event(id), yieldTurn: () => this.yieldTurn() });
+    this.scheduling = new Scheduling({ store: this.store, now: () => this.now(), enabled: () => readCalendarEnabled(this.store), event: (id) => this.calendar.event(id), calendarAccounts: async () => new Map((await this.calendar.state()).calendars.map((c) => [c.id, c.accountId])), yieldTurn: () => this.yieldTurn() });
     this.calendar = new CalendarService({
       feedFetch: (url, init) => this.net.fetchFor("calendar-feed")(url, init),
       store: this.store,

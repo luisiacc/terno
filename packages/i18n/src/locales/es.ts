@@ -6105,6 +6105,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "scheduling.added": "«{title}» añadido a {calendar}",
   "scheduling.updated": "«{title}» movido a {when}",
   "scheduling.another": "¿Podría ser en alguno de estos horarios?",
+  "scheduling.otherDraft": "El borrador de esta conversación es para otra persona. Envíalo o descártalo y luego responde.",
   "scheduling.yes": "Me va bien el {day} a las {time}.",
   "mobile.tab.calendar": "Calendario",
   "mobile.calendar.hint": "Tus eventos en una pestaña propia. Cada dispositivo activa Calendario por su cuenta: al desactivarlo aquí se oculta y tus eventos se conservan.",

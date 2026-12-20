@@ -6177,6 +6177,7 @@ It contains none of your mail, contacts, settings or keys.
   "scheduling.added": "Added “{title}” to {calendar}",
   "scheduling.updated": "Moved “{title}” to {when}",
   "scheduling.another": "Could we do one of these instead?",
+  "scheduling.otherDraft": "This conversation’s draft goes to someone else. Send or discard it first, then reply.",
   "scheduling.yes": "{day} at {time} works for me.",
   // plan 475 stage 5: the phone's Calendar tab
   "mobile.tab.calendar": "Calendar",

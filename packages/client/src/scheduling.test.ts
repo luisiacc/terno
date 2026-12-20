@@ -122,6 +122,56 @@ describe("the engine (plan 511)", () => {
     expect(t.count("scheduling.read")).toBe(2);
   });
 
+  it("a press means what's shown, never what's still being read (Astra's review)", async () => {
+    const t = setup({ view: view({ kind: "cancelled", options: [], event: event({ id: 51 }) }) });
+    t.engine.watch(1);
+    await t.settled();
+    // it became another event's change, and its calendars are still being read: the line still says 51 is called off
+    let answer!: () => void;
+    const range = new Promise((r) => (answer = () => r([])));
+    t.answers["calendar.range"] = () => range;
+    t.w.view = view({ kind: "moved", options: [option(FRI)], event: event({ id: 77 }) });
+    t.engine.refresh();
+    await t.settled();
+    expect(t.shown().byThread.get(1)!.view.event!.id).toBe(51);
+    const pressed = t.engine.remove(1);
+    await t.settled();
+    answer();
+    await pressed;
+    expect(t.count("calendar.delete")).toBe(0);
+    expect(t.errors).toEqual(["This event has changed. Check the calendar and try again."]);
+    expect(t.shown().byThread.get(1)!.view.event!.id).toBe(77);
+  });
+
+  it("opened again after it was saved elsewhere, an old Add adds nothing (Astra's review)", async () => {
+    const t = setup();
+    t.engine.watch(1)();
+    await t.settled();
+    t.w.view = view({ kind: "saved", options: [], event: event() });
+    t.engine.watch(1);
+    await t.engine.add(1, option(THU));
+    expect(t.count("calendar.save")).toBe(0);
+    expect(t.shown().byThread.get(1)!.view.kind).toBe("saved");
+  });
+
+  it("a calendar that can't be read any more takes back \"You're free\" (Astra's review)", async () => {
+    const t = setup();
+    t.engine.watch(1);
+    await t.settled();
+    expect(t.shown().byThread.get(1)!.fits!.get(THU)).toEqual({ kind: "free" });
+    t.answers["calendar.range"] = () => { throw new Error("gone"); };
+    t.engine.refresh();
+    await t.settled();
+    expect(t.shown().byThread.get(1)).toMatchObject({ view: { kind: "proposed" }, fits: null });
+  });
+
+  it("a change is free only if the whole event is: its own length, not the app's (Astra's review)", async () => {
+    const t = setup({ view: view({ kind: "moved", options: [option(FRI)], event: event() }), hits: [hit(FRI + 0.75 * HOUR, FRI + 2 * HOUR)] });
+    t.engine.watch(1);
+    await t.settled();
+    expect(t.shown().byThread.get(1)!.fits!.get(FRI)).toMatchObject({ kind: "busy" });
+  });
+
   it("nothing arranged reads no calendar, and the line goes when a later read finds none", async () => {
     const t = setup();
     t.engine.watch(1);

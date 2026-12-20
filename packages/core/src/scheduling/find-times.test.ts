@@ -52,6 +52,16 @@ describe("the times an email names", () => {
     expect(times(`${two}\nMany times before\nBest, Pat`)).toEqual(["10-27 14:00", "10-28 16:00"]);
   });
 
+  it("reads a zone said after the last of several, or typed with no capitals, and leaves a clock that's the reader's", () => {
+    expect(times("Can we meet Tuesday at 3 PM or 4 PM ET?")).toEqual(["10-27 13:00 America/New_York", "10-27 14:00 America/New_York"]);
+    expect(times("Tuesday at 2pm eastern time")).toEqual(["10-27 12:00 America/New_York"]);
+    expect(times("Tuesday at 2pm pst works")).toEqual(["10-27 15:00 America/Los_Angeles"]);
+    expect(times("Tuesday at 2pm london time")).toEqual(["10-27 08:00 Europe/London"]);
+    expect(times("Tuesday at 2pm cst")).toEqual(["10-27 14:00 ?"]);
+    expect(times("Tuesday at 10 AM your time or 11 AM ET")).toEqual(["10-27 10:00", "10-27 09:00 America/New_York"]);
+    expect(times("Tuesday at 2pm at the cafe, this time inside")).toEqual(["10-27 14:00"]);
+  });
+
   it("isn't sure of a day or an hour that reads two ways", () => {
     expect(times("next Friday at 11am")).toEqual(["10-30 11:00 ?"]);
     expect(times("Thursday at 3pm")).toEqual(["10-29 15:00 ?"]);

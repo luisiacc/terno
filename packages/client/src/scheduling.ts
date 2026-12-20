@@ -28,6 +28,12 @@ export const NO_SCHEDULING: SchedulingState = { byThread: new Map(), busy: new S
 /** what an option takes of the day: the mail's own length, or the app's word for one that says none */
 export const spanOf = (o: TimeOption): Stretch => ({ startMs: o.startMs, endMs: o.endMs ?? o.startMs + DEFAULT_MEETING_MS });
 
+/** what it would take as the event it becomes: a change that says no length keeps the event's */
+export function spanIn({ kind, event }: Pick<SchedulingView, "kind" | "event">, o: TimeOption): Stretch {
+  const kept = kind === "moved" && event && !event.allDay && o.endMs === null ? event.endMs - event.startMs : null;
+  return kept === null ? spanOf(o) : { startMs: o.startMs, endMs: o.startMs + kept };
+}
+
 // ───────────────────────────── what it says ─────────────────────────────
 
 export interface SchedulingRow {
@@ -127,7 +133,7 @@ export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; s
     });
   };
   let times = await clashing(null);
-  const own = times.length && threadId !== null ? ((await rpc.call("scheduling.read", { threadId, zone: o.zone }))?.event?.id ?? null) : null;
+  const own = times.length && threadId !== null ? ((await rpc.call("scheduling.read", { threadId, zone: o.zone, accountIds: o.scope && [...o.scope] }))?.event?.id ?? null) : null;
   if (own !== null) times = await clashing(own);
   return times.length ? { kind: "clash", times } : null;
 }
@@ -170,12 +176,16 @@ export interface Scheduling {
 }
 
 interface Entry {
+  /** what the line says now, and so what a press means */
   shown: SchedulingShown | null;
   watchers: number;
   /** the newest read asked for: an older one's answer is dropped */
   asked: number;
 }
 const KEEP = 12;
+
+/** what a press on a line rests on */
+const meaning = (v: SchedulingView | null) => v && JSON.stringify([v.kind, v.options, v.event]);
 
 /** Where an event of an account's mail goes: its main calendar, or its only one. Null: the user picks. */
 export function calendarFor(calendars: readonly CalendarInfo[], accountId: number): CalendarInfo | null {
@@ -200,28 +210,30 @@ export function scheduling(host: SchedulingHost): Scheduling {
     host.state.set({ byThread, busy: new Set(busy) });
   };
 
+  const said = (threadId: number) => {
+    const scope = host.scope();
+    return host.rpc.call("scheduling.read", { threadId, zone: host.zone(), weekStartsOn: host.weekStartsOn(), ...(scope && { accountIds: [...scope] }) });
+  };
   const read = async (threadId: number, e: Entry): Promise<void> => {
     const asked = ++e.asked;
     const current = () => !stopped && entries.get(threadId) === e && e.asked === asked;
-    try {
-      const view = await host.rpc.call("scheduling.read", { threadId, zone: host.zone(), weekStartsOn: host.weekStartsOn() });
-      if (!current()) return;
-      const open = view?.kind === "saved" ? [] : (view?.options.filter((o) => spanOf(o).endMs > now()) ?? []);
-      const before = e.shown;
-      const same = before && view && JSON.stringify(before.view) === JSON.stringify(view);
-      // what's shown stays while its calendars are read again: nothing blinks
-      if (!same) {
-        e.shown = view && { view, fits: null };
-        if (!view || !open.length) publish();
-      }
-      if (!view || !open.length) return;
-      const fits = await fitsOf(host.rpc, { now: now(), zone: host.zone(), scope: host.scope(), spans: open.map(spanOf), without: (hit) => hit.eventId === view.event?.id });
-      if (!current()) return;
-      e.shown = fits && { view, fits: new Map(open.map((o, i) => [o.startMs, fits[i]!])) };
+    // what's on screen stays until what replaces it is whole: nothing blinks, and a press never means what isn't shown yet
+    const show = (shown: SchedulingShown | null) => {
+      e.shown = shown;
       publish();
+    };
+    let view = e.shown?.view ?? null;
+    try {
+      view = await said(threadId);
+      if (!current()) return;
+      const v = view;
+      const open = v === null || v.kind === "saved" ? [] : v.options.filter((o) => spanIn(v, o).endMs > now());
+      if (!v || !open.length) return show(v && { view: v, fits: null });
+      const fits = await fitsOf(host.rpc, { now: now(), zone: host.zone(), scope: host.scope(), spans: open.map((o) => spanIn(v, o)), without: (hit) => hit.eventId === v.event?.id });
+      if (current()) show(fits && { view: v, fits: new Map(open.map((o, i) => [o.startMs, fits[i]!])) });
     } catch {
-      // the times still show, with nothing said about the calendar
-      if (current()) publish();
+      // the times still show, with nothing said about a calendar that couldn't be read
+      if (current()) show(view && { view, fits: null });
     }
   };
   const refresh = () => entries.forEach((e, threadId) => e.watchers > 0 && void read(threadId, e));
@@ -236,13 +248,17 @@ export function scheduling(host: SchedulingHost): Scheduling {
     if (!(await host.rpc.call("calendar.undo", { token }))) host.error(t("calendar.undoGone"));
   };
 
-  /** one press at a time a conversation: a second click never makes a second event */
+  /**
+   * One press at a time a conversation: a second click never makes a second event. What the line said is read again first,
+   * and a press on what isn't so any more (it was saved in another window, called off since) changes nothing.
+   */
   const act = async (threadId: number, run: (view: SchedulingView) => Promise<void>) => {
     const view = entries.get(threadId)?.shown?.view;
     if (stopped || !view || busy.has(threadId)) return;
     busy.add(threadId);
     publish();
     try {
+      if (meaning(await said(threadId)) !== meaning(view)) throw new Error(t("calendar.menu.changed"));
       await run(view);
     } catch (error) {
       host.error(error instanceof Error ? error.message : String(error));
@@ -297,9 +313,9 @@ export function scheduling(host: SchedulingHost): Scheduling {
     update: (threadId, option) =>
       act(threadId, async (view) => {
         const event = await plain(view);
-        const length = view.event!.endMs - view.event!.startMs;
+        const span = spanIn(view, option);
         const zone = host.zone();
-        const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(option.startMs, zone), end: zonedAt(option.endMs ?? option.startMs + (event.allDay ? DEFAULT_MEETING_MS : length), zone), allDay: false };
+        const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false };
         delete draft.guests;
         const { undo } = await host.rpc.call("calendar.save", { id: event.id, draft });
         host.said(t("scheduling.updated", { title: event.title || t("invitation.untitled"), when: optionWhen({ ...option, endMs: null }) }), undoOf(undo));
