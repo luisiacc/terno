@@ -132,7 +132,10 @@ function CalendarPicker() {
               <CollapsibleTrigger data-calendar-group={menuId} aria-haspopup={menuId !== null ? "menu" : undefined}
                 className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
                 <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="truncate">{name}</span>
+                  <span className="flex min-w-0 items-baseline gap-1">
+                    <span className="truncate">{name}</span>
+                    <span className="shrink-0 text-xs font-normal text-sidebar-muted tabular-nums group-data-panel-open/disclosure:hidden">({rows.length})</span>
+                  </span>
                   {rows.some((c) => c.simulated) && <DemoLabel />}
                 </span>
               </CollapsibleTrigger>

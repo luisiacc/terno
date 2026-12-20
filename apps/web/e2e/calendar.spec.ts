@@ -1809,6 +1809,8 @@ test.describe("Google Calendar demo", () => {
       await axeBothModes(page, "[data-testid=calendar-sidebar]");
       await heading.click();
       await expect(projects).toBeHidden();
+      await expect(heading).toHaveAccessibleName(/Acme Studio \(3\)/);
+      await shot(page, "collapsed-account");
       await seeAll.press("Enter");
       await expect(seeAll).toHaveCount(0);
       await expect(sidebar.getByRole("checkbox").first()).toBeFocused();
@@ -1816,6 +1818,7 @@ test.describe("Google Calendar demo", () => {
       await expect(projects).toBeHidden();
       await heading.click();
       await expect(projects).toBeChecked();
+      await expect(heading.getByText("(3)")).toBeHidden();
     });
     await scenario("the account menu shows only its calendars, including hidden shared rows", async () => {
       const menu = page.getByTestId("calendar-row-menu");
@@ -2103,6 +2106,7 @@ test.describe("Google Calendar demo", () => {
     await server.backend.store.accounts.update(icloud.id, { displayName: icloud.email.toUpperCase() });
     await server.backend.store.accounts.update(freelance.id, { displayName: name });
     await fresh(page);
+    await page.getByTestId("pane-handle-sidebar").press("Home");
     await page.keyboard.press("Meta+2");
     await page.getByTestId("calendar-add").click();
     const account = page.getByTestId("calendar-add-dialog").getByRole("combobox");
@@ -2116,6 +2120,10 @@ test.describe("Google Calendar demo", () => {
     await expect(singleton).not.toHaveAttribute("aria-haspopup", "menu");
     await singleton.click({ button: "right" });
     await expect(page.getByTestId("calendar-row-menu")).toHaveCount(0);
+    const longHeading = page.getByTestId("calendar-account").getByRole("button", { name: new RegExp(name) });
+    await longHeading.click();
+    await expect(longHeading.getByText("(1)")).toBeInViewport({ ratio: 1 });
+    await shot(page, "collapsed-long-account");
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Prototype testing/ }).click();
 
     const picker = page.getByTestId("calendar-calendar");
