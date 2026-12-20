@@ -1,11 +1,10 @@
 import { Dialog, DialogContent, DialogTitle } from "@terno/ui/components/dialog";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@terno/ui/components/tabs";
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { installScrollHairline } from "~/lib/scroll-hairline";
-import { snack, useSnack } from "~/lib/snack";
+import { useSnack } from "~/lib/snack";
 import { SnackRoom } from "./snack-dock";
 import { imeKey } from "~/lib/ime-escape";
-import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp, type SettingsTab } from "~/state/app";
 import { AiTab } from "./settings/ai-tab";
 import { escapeStyleEditor, leaveStyleEditors } from "./settings/writing-style";
@@ -32,9 +31,8 @@ import { DevTab } from "./settings/dev-tab";
 import { endFind } from "./settings/find-open";
 import { SettingsSearch } from "./settings/settings-search";
 import { t } from "@terno/i18n";
-import { reconcileSettings } from "~/lib/appearance";
+import { updateSettings as update } from "~/lib/update-settings";
 import { switchFocus } from "~/lib/i18n";
-import type { SettingsUpdate } from "./settings/parts";
 import { PaneBoundary } from "./diag/error-boundary";
 import { ReportPreview } from "./diag/report-preview";
 import { useNativeReload } from "~/lib/native-reload";
@@ -166,15 +164,6 @@ export function SettingsDialog() {
     // a changed editor asks before the page goes (Codex review)
     leaveStyleEditors(back);
   };
-  const update = useCallback<SettingsUpdate>(async (patch, options) => {
-    try {
-      setApp({ settings: reconcileSettings(await client.call("settings.update", patch)) });
-    } catch (error) {
-      // a field that shows its own error asks to hear about it; anything else says so in a snack
-      if (options?.quiet) throw error;
-      snack.error(error instanceof Error ? error.message : String(error));
-    }
-  }, []);
   if (!settings) return null;
 
   return (

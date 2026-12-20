@@ -19,6 +19,7 @@ import { MailDestination } from "./mail-destination";
 import { useDateReturn } from "./date-return";
 import { ExportReview } from "./export-review";
 import { spaceKey } from "~/lib/spaces";
+import { WorkHoursButton } from "./work-hours-editor";
 import { FindTime } from "./find-time";
 import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
@@ -270,7 +271,10 @@ function CalendarMain() {
                 <Columns2 aria-hidden />
               </IconButton>
             )}
-            <FindTime range={range} />
+            <div className="flex items-center gap-1">
+              <WorkHoursButton />
+              <FindTime range={range} />
+            </div>
             <ViewPicker view={view} />
             <Tooltip>
               <TooltipTrigger render={

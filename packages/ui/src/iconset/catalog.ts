@@ -28,6 +28,7 @@ export const ICONS = {
   Bot: "BotIcon",
   // the {variable} syntax itself: Hugeicons' Braces alias is parentheses
   Braces: "ThirdBracketIcon",
+  Briefcase: "Briefcase01Icon",
   CalendarClock: "TimeScheduleIcon",
   CalendarDays: "Calendar03Icon",
   CaseSensitive: "TextFontIcon",
