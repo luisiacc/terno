@@ -69,6 +69,7 @@ const CANCELS = /\b(?:cancel(?:l?ed|l?ing|s)?|call(?:ing|ed)? (?:\w+ )?off|scrap
 /** about a rule or an offer, never this meeting */
 const CANCEL_TALK = /\b(?:free cancell?ation|cancell?ation (?:policy|fee)|cancel (?:any ?time|your (?:subscription|plan|membership|order)|at any)|^to cancel|\bto cancel,|\bor cancel\b|if you (?:need|want|have) to|unless|can cancel|may cancel|politica de cancelacion|para cancelar|si (?:necesitas|necesita|deseas|desea|quieres) cancelar)\b/;
 const MOVES = /\b(?:move|moved|moving|push|pushed|pushing|reschedul(?:e|ed|ing)|shift|shifted|bump|bumped|postpone[d]?|change[d]?|swap|mover|movemos|movamos|muevo|moverla|moverlo|movido|movida|pasar|pasamos|pasemos|pasarla|pasarlo|pasa|cambiar|cambiamos|cambiemos|cambiarla|cambiarlo|cambio|cambia|reprogram\w+|reagend\w+|aplaz\w+|pospon\w+|posponer|adelant\w+)\b/;
+const INSTEAD = /\binstead\b|\bmejor\b|\ben (?:vez|lugar)\b/;
 /** "can we move it?" needs to be about a meeting, not a desk */
 const MEETING = /\b(?:call|meeting|chat|interview|appointment|sync|session|lunch|dinner|coffee|breakfast|visit|review|demo|consultation|catch-?up|standup|stand-up|1:1|one-on-one|it|this|that|ours?|us|things?|llamada|reunion|cita|entrevista|comida|cena|almuerzo|cafe|sesion|visita|consulta|junta|clase|charla|la|lo|nuestr[oa])\b/;
 const NTH: readonly (readonly [RegExp, number])[] = [
@@ -142,7 +143,11 @@ export function readScheduling(text: string, o: FindTimesOptions): MailSchedulin
     if (!clear.length) continue;
     const asks = ASKS.test(s.words) || s.words.trimEnd().endsWith("?");
     if (!asks && SETTLED.test(s.words)) out.settled ??= option(clear[0]!);
-    else if (asks || OFFERS.test(s.words) || yes || listed(sentences, n)) out.proposes.push(...clear.map(option));
+    // "how about Friday at 10 instead?": another time for what's already arranged (a first offer, when nothing is)
+    else if (asks || OFFERS.test(s.words)) {
+      if (clear.length === 1 && !clear[0]!.window && INSTEAD.test(s.words)) out.moves ??= { to: option(clear[0]!), from: null };
+      else out.proposes.push(...clear.map(option));
+    } else if (yes || listed(sentences, n)) out.proposes.push(...clear.map(option));
   }
   // one time read both ways in a mail ("confirmed for Thursday at 3 … does that still work?") is settled
   if (out.settled) out.proposes = out.proposes.filter((p) => p.startMs !== out.settled!.startMs);

@@ -1,0 +1,34 @@
+import { describe, expect, it } from "vitest";
+import type { ConversationScheduling } from "./conversation";
+import { withEvents, type ScheduledEvent } from "./view";
+
+const THU = Date.UTC(2026, 9, 29, 19), FRI = Date.UTC(2026, 9, 30, 14), HOUR = 3_600_000;
+const option = (startMs: number, endMs: number | null = null, window = false) => ({ startMs, endMs, window, zone: null });
+const event = (over: Partial<ScheduledEvent> = {}): ScheduledEvent => ({ id: 1, calendarId: 1, title: "Design review", startMs: THU, endMs: THU + HOUR, allDay: false, messageId: 1, plain: true, ...over });
+const order = (id: number) => id;
+const proposed: ConversationScheduling = { kind: "proposed", messageId: 2, options: [option(THU), option(FRI)] };
+const moved: ConversationScheduling = { kind: "moved", messageId: 2, option: option(FRI), from: null, answered: false };
+const cancelled: ConversationScheduling = { kind: "cancelled", messageId: 2, byUser: false };
+
+describe("a conversation's words beside the events made from it (plan 511)", () => {
+  it("says what's offered when nothing is saved, and that it's saved when it is", () => {
+    expect(withEvents(proposed, [], order)).toMatchObject({ kind: "proposed", options: [{ startMs: THU }, { startMs: FRI }], event: null });
+    expect(withEvents(proposed, [event()], order)).toMatchObject({ kind: "saved", messageId: 2, answered: false, event: { id: 1 } });
+    // a time picked inside a window they offered
+    expect(withEvents({ ...proposed, options: [option(THU - HOUR, THU + 2 * HOUR, true)] }, [event()], order)).toMatchObject({ kind: "saved" });
+    expect(withEvents(null, [event()], order)).toMatchObject({ kind: "saved", messageId: 1 });
+    expect(withEvents(null, [], order)).toBeNull();
+  });
+
+  it("a change or a cancellation needs the one event it can mean, saved before it", () => {
+    expect(withEvents(moved, [event()], order)).toMatchObject({ kind: "moved", messageId: 2, event: { id: 1 } });
+    expect(withEvents(cancelled, [event()], order)).toMatchObject({ kind: "cancelled", event: { id: 1 } });
+    for (const events of [[], [event(), event({ id: 2, startMs: THU + DAY })], [event({ messageId: 3 })]]) {
+      expect(withEvents(moved, events, order)).toMatchObject({ kind: "proposed", options: [{ startMs: FRI }], event: null });
+      expect(withEvents(cancelled, events, order)).toBeNull();
+    }
+    expect(withEvents({ ...moved, answered: true }, [], order)).toMatchObject({ kind: "agreed", answered: true });
+    expect(withEvents(moved, [event({ startMs: FRI })], order)).toMatchObject({ kind: "saved" });
+  });
+});
+const DAY = 24 * HOUR;

@@ -44,8 +44,20 @@ describe("what a conversation is arranging", () => {
 
   it("follows a counter-offer, and waits for the answer to the user's own", () => {
     expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?"])).toBeNull();
-    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?", "ana: That works!"])).toMatchObject({ kind: "agreed", messageId: 3, option: { startMs: FRI_10AM } });
-    expect(talk(["me: Does Thursday at 3 PM work?", "ana: I can't do Thursday. How about Friday at 10 AM?"])).toMatchObject({ kind: "proposed", messageId: 2, options: [{ startMs: FRI_10AM }] });
+    expect(talk([ask, "me: Thursday won't work. How about Friday at 10 AM?", "ana: That works!"])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM }, from: null, answered: true });
+    expect(talk(["me: Does Thursday at 3 PM work?", "ana: I can't do Thursday. How about Friday at 10 AM?"])).toMatchObject({ kind: "moved", messageId: 2, option: { startMs: FRI_10AM }, from: null, answered: false });
+    expect(talk([ask, "me: Works for me!", "ana: How about Friday at 10 AM instead?"])).toMatchObject({ kind: "moved", messageId: 3, option: { startMs: FRI_10AM } });
+    // one of the times offered, taken "instead", is a yes
+    expect(talk(["ana: Could you do Thursday at 3 PM or Friday at 10 AM?", "me: Let's do Friday at 10 AM instead"])).toMatchObject({ kind: "agreed", option: { startMs: FRI_10AM } });
+    // and the user's own ask to move it waits too
+    expect(talk([ask, "me: Works for me!", "me: Can we move our call to Friday at 10 AM?"])).toBeNull();
+  });
+
+  it("asks nothing of someone copied, and a list only says what's booked", () => {
+    const one = (text: string, over: { copied?: boolean; list?: boolean }) => conversationScheduling([{ id: 1, from: "ana@example.org", mine: false, others: 0, sentAt: start, text, ...over }], { zone });
+    expect(one("Can we meet Thursday at 3 PM?", { copied: true })).toBeNull();
+    expect(one("Can we meet Thursday at 3 PM?", { list: true })).toBeNull();
+    expect(one("Your appointment is confirmed for October 29 at 3 PM.", { list: true })).toMatchObject({ kind: "agreed" });
   });
 
   it("stops asking once the user wrote back, whatever they said", () => {

@@ -234,6 +234,9 @@ export interface EventKey {
 }
 
 /** What the backend asks of the store (`MailStore.calendar`). */
+/** A conversation's own events, at most: more than one is already rare. */
+export const EVENTS_OF_MESSAGES_MAX = 20;
+
 export interface CalendarStore {
   calendars(): Promise<CalendarRecord[]>;
   calendar(id: number): Promise<CalendarRecord | null>;
@@ -245,6 +248,8 @@ export interface CalendarStore {
   eventsByUid(calendarId: number, uid: string): Promise<EventRecord[]>;
   /** a provider's event by its id there (a deletion a sync reads may name nothing else) */
   eventByRemote(calendarId: number, remoteId: string): Promise<EventRecord | null>;
+  /** plan 511: the events made from any of these messages, newest first, at most `EVENTS_OF_MESSAGES_MAX` */
+  eventsOfMessages(messageIds: readonly number[]): Promise<EventRecord[]>;
   /** every event of a calendar, by its keys alone (a full sync's sweep of what the provider no longer has) */
   /** A live walk in small pages. Serialize against writes for a consistent export. */
   scanEvents(calendarId: number): AsyncIterable<EventRecord[]>;
@@ -279,6 +284,7 @@ export interface CalendarRows {
   eventByKey(calendarId: number, uid: string, recurrenceId: string): EventRow | undefined;
   eventsByUid(calendarId: number, uid: string): EventRow[];
   eventByRemote(calendarId: number, remoteId: string): EventRow | undefined;
+  eventsOfMessages(messageIds: readonly number[], limit: number): EventRow[];
   scanEvents(calendarId: number, limit: number): () => EventRow[];
   eventKeys(calendarId: number): Pick<EventRow, "id" | "uid" | "recurrence_id" | "remote_id">[];
   insertEvent(row: Omit<EventRow, "id">): number;
@@ -516,6 +522,7 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
     event: (id) => read((r) => { const row = r.event(id); return row ? toEventRecord(row) : null; }),
     eventsByUid: (calendarId, uid) => read((r) => r.eventsByUid(calendarId, uid).flatMap((row) => toEventRecord(row) ?? [])),
     eventByRemote: (calendarId, remoteId) => read((r) => { const row = r.eventByRemote(calendarId, remoteId); return row ? toEventRecord(row) : null; }),
+    eventsOfMessages: (messageIds) => (messageIds.length ? read((r) => r.eventsOfMessages(messageIds, EVENTS_OF_MESSAGES_MAX).flatMap((row) => toEventRecord(row) ?? [])) : Promise.resolve([])),
     async *scanEvents(calendarId) {
       const next = await read((r) => r.scanEvents(calendarId, 64));
       for (;;) {
