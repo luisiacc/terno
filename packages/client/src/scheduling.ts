@@ -1,4 +1,4 @@
-import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption, zoneCity, zoneShort } from "@terno/core";
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type ClashFinding, type SchedulingView, type TimeOption, zoneCity, zoneShort } from "@terno/core";
 import { zonedAt } from "@terno/calendar/zoned";
 import { getLocale, LOCALES, t, tIn, type LocaleId } from "@terno/i18n";
 import type { Cell } from "./autosaved-list";
@@ -90,16 +90,24 @@ function timeThere(at: number, zone: string): string {
 const whenBefore = (e: { startMs: number; endMs: number; allDay: boolean }, next: number) =>
   e.allDay || Math.abs(next - e.startMs) >= 6 * 86_400_000 ? eventWhen({ ...e, endMs: e.startMs }) : t("scheduling.when", { day: weekdayShort(e.startMs), time: timeText(e.startMs) });
 
-const MINOR = new Set(["meeting", "meet", "call", "with", "chat", "catch", "sync", "reunion", "llamada", "cita", "para", "sobre", "about", "your", "from", "the", "and", "for", "you", "con", "que", "del", "los", "las", "una", "por"]);
+/** words any meeting's title, place or mail has, and days and months: they tell no meeting from another (plan 516) */
+const MINOR = new Set([
+  ..."meeting meet call with chat catch sync about your from the and for you appointment reminder confirmed confirmation reservation booking booked today tonight tomorrow office room time week new quick fwd".split(" "),
+  ..."reunion llamada cita para sobre con que del los las una por recordatorio confirmada confirmado confirmacion reserva hoy manana noche oficina sala hora semana".split(" "),
+  ..."monday tuesday wednesday thursday friday saturday sunday january february march april june july august september october november december".split(" "),
+  ..."lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "),
+]);
 const wordsOf = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/\p{L}{3,}/gu)?.filter((w) => !MINOR.has(w)));
 /**
  * Plan 514: an event at the same time that seems to be this one, put in by hand or from the calendar itself ("Dinner with
- * Ana"): it shares a word with the email's title or the other person's name. Only ever opened, never changed.
+ * Ana"): its title or place shares a word with the email's title, its place or the other person's first name. Plan 516:
+ * whichever of the events in the way it is, and one only; never one the user declined. Only ever opened, never changed.
  */
-export function looksLike(v: Pick<SchedulingView, "title" | "person">, c: Conflict, startMs: number): boolean {
-  if (c.count !== 1 || c.protectedOnly || c.first.allDay || c.first.startMs !== startMs) return false;
-  const ours = wordsOf(`${v.title} ${v.person?.name.split(/\s+/)[0] ?? ""}`);
-  return [...wordsOf(c.first.title)].some((w) => ours.has(w));
+export function sameMeeting(v: Pick<SchedulingView, "title" | "person" | "place">, c: Conflict, startMs: number): CalendarInstance | null {
+  if (c.protectedOnly) return null;
+  const ours = wordsOf(`${v.title} ${v.place ?? ""} ${v.person?.name.split(/\s+/)[0] ?? ""}`);
+  const found = c.hits.filter((h) => !h.allDay && h.startMs === startMs && h.myAnswer !== "declined" && [...wordsOf(`${h.title} ${h.location ?? ""}`)].some((w) => ours.has(w)));
+  return found.length === 1 ? found[0]! : null;
 }
 
 export function conflictText(c: Conflict, startMs: number): string {
@@ -128,9 +136,10 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
       const fit = fits?.get(o.startMs);
       // of a whole afternoon, only that it's all free is worth saying
       const busy = fit?.kind === "busy" && !o.window;
-      if (busy && !v.event && looksLike(v, fit.conflict, o.startMs)) {
-        opens ??= { id: fit.conflict.first.eventId, startMs: fit.conflict.first.startMs };
-        return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: t("scheduling.already", { title: fit.conflict.first.title }), inTheWay: false };
+      const same = busy && !v.event ? sameMeeting(v, fit.conflict, o.startMs) : null;
+      if (same) {
+        opens ??= { id: same.eventId, startMs: same.startMs };
+        return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: t("scheduling.already", { title: same.title }), inTheWay: false };
       }
       return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
     });
@@ -189,16 +198,21 @@ export const anotherText = async ({ language }: Pick<SchedulingView, "language">
  */
 export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly Stretch[]; threadId: number | null }): Promise<ClashFinding | null> {
   const { threadId, ...at } = o;
-  const clashing = async (own: number | null) => {
-    const fits = await fitsOf(rpc, { ...at, without: (hit) => hit.eventId === own });
-    return o.spans.flatMap((span, i) => {
+  const fitsWithout = (without: (hit: CalendarInstance) => boolean) => fitsOf(rpc, { ...at, without });
+  const clashes = (fits: readonly Fit[] | null) =>
+    o.spans.flatMap((span, i) => {
       const fit = fits?.[i];
       return fit?.kind === "busy" ? [{ ...span, title: fit.conflict.first.title || t("invitation.untitled") }] : [];
     });
-  };
-  let times = await clashing(null);
-  const own = times.length && threadId !== null ? ((await rpc.call("scheduling.read", { threadId, zone: o.zone, accountIds: o.scope && [...o.scope] })).view?.event?.id ?? null) : null;
-  if (own !== null) times = await clashing(own);
+  const fits = await fitsWithout(() => false);
+  let times = clashes(fits);
+  const view = times.length && threadId !== null ? (await rpc.call("scheduling.read", { threadId, zone: o.zone, accountIds: o.scope && [...o.scope] })).view : null;
+  if (view) {
+    // its own event, and the one already there that is this meeting (plan 516), aren't in its way: what else is, is
+    const own = view.event?.id ?? null;
+    const same = view.event ? [] : o.spans.flatMap((span, i) => { const fit = fits?.[i]; const m = fit?.kind === "busy" ? sameMeeting(view, fit.conflict, span.startMs) : null; return m ? [m] : []; });
+    if (own !== null || same.length) times = clashes(await fitsWithout((hit) => hit.eventId === own || same.some((m) => m.eventId === hit.eventId && m.occurrenceKey === hit.occurrenceKey)));
+  }
   return times.length ? { kind: "clash", times } : null;
 }
 
