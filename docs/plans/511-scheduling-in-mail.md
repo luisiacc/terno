@@ -111,3 +111,23 @@ Twelve findings, all fixed with a test that fails without the fix:
 10. "Can you send me the report on Friday at 2pm?" asks for something else.
 11. The answer is never written into a forward or a pinned draft that goes to someone else.
 12. Beyond the review: a mail that cancels and offers one other time is a move.
+
+## Revisions after the test team
+
+Eight simulated testers wrote and received email as their person would (about 200 emails, English and Spanish). Scores: Sofía, Rhea and Jon 7, Elena, Omar, Maya and Dev 6, Lin 4. Nothing was written to a calendar without a press. What they found, and what changed:
+
+1. **Wrong times.** UTC, UK time and "16:00 London" weren't read; "dinner at 8" was a morning; "Thursday at 5", on a Thursday, was only next week's. All read now, with today's and next week's both offered when the mail doesn't say. A zone that reads two ways, or "I'm in New York this week", shows nothing.
+2. **How people write**: "half past two till four", "9ish", "quick sync at 12:30?", "can do dinner Weds 28th, 7.30", a hold, either/or, someone asking for someone else, "me viene fatal". Their sentences are the corpus (`corpus.test.ts`).
+3. **Changes in other words.** "An hour later", "same time Monday", "another time that day", "either is fine", "it's off". A change that can't be read for sure says **This may have changed** beside the saved event, with Open only: "In your calendar" alone was the most harmful answer.
+4. **Length** said once, anywhere in the conversation, is the event's. The **place** too.
+5. **Formatted mail** with no plain text is read by its lines, with its meeting link found behind Safe Links and Google's redirects. All of it on the Mac.
+6. **All-day events** no longer read as busy: they're named, muted, beside the answer.
+7. **Times written into a reply** say their zone by its city ("Mexico City time"), on lines of their own. Find a time opens on the evening or the weekend when the mail asks for one.
+8. **The note above Send** names up to three taken times, after a shorter pause.
+9. **The keyboard** stays on the line: after a press, focus is on its next button.
+
+Left out on purpose: hotel and flight confirmations (What matters has them), a forwarded arrangement between other people, asking before adding over a taken time (the line already says so and Undo is there), and "when could you…" with no time in it (Find a time is in the composer).
+
+### Astra's review of those fixes
+
+Nine findings, each with a test: a clock that isn't the saved event's, or something else called off ("cancel my flight"), no longer offers Remove; a second meeting the same day is a new one, never an update; "I'll send the notes an hour later" moves nothing; "same time (London time)" counts London's own clock change; "push it back by 15 minutes" is how far, not how long; an agreed length survives a move before it's saved; "might be" and "no es" assert nothing; and splitting sentences takes bounded time.
