@@ -1468,7 +1468,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
       await settle();
       expect((await card.boundingBox())!.y).toBe(beforeCollapse);
     } else {
-      const fields = ["repeat", "alert", "busy", "buffer-before", "buffer-after", "visibility"];
+      const fields = ["repeat", "alert", "alert-quick", "busy", "buffer-before", "buffer-after", "visibility"];
       for (const id of fields) {
         await page.keyboard.press("Tab");
         const control = page.getByTestId(`calendar-${id}`);
@@ -1545,13 +1545,14 @@ test("reminders autosave complete values and stay with their event", async ({ ap
   const dev = { clientId: "setup", origin: "dev" as const };
   await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
   const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
-  const add = (title: string, hour: number) => rpc.invoke("calendar.save", { draft: {
+  const add = (title: string, hour: number, recurring = false) => rpc.invoke("calendar.save", { draft: {
     calendarId, title, allDay: false, alerts: [],
+    ...(recurring && { repeat: { freq: "daily" as const, interval: 1, count: 2 } }),
     start: { kind: "zoned", local: `2026-10-22T${hour}:00`, zone: "UTC" },
     end: { kind: "zoned", local: `2026-10-22T${hour + 1}:00`, zone: "UTC" },
   } }, dev);
   const first = (await add("Planning", 16)).event.id;
-  const second = (await add("Wrap up", 19)).event.id;
+  const second = (await add("Wrap up", 19, true)).event.id;
   const alerts = async (id = first) => (await rpc.invoke("calendar.event", { id }, dev))?.alerts;
   await fresh(page);
   await page.keyboard.press("Meta+2");
@@ -1560,10 +1561,35 @@ test("reminders autosave complete values and stay with their event", async ({ ap
 
   await page.getByTestId("calendar-options").click();
   const alert = page.getByTestId("calendar-alert");
+  const quick = page.getByRole("button", { name: "10 min before", exact: true });
+  await expect(alert).toHaveText("Add reminder");
+  await shot(page, "reminder-empty");
+  await quick.press("Enter");
+  await expect(alert).toBeFocused();
+  await expect(alert).toHaveText("10 minutes before");
+  await expect(quick).toHaveCount(0);
+  await expect.poll(() => alerts()).toEqual([10]);
   await alert.click();
+  await page.getByRole("button", { name: "Remove reminder 1" }).click();
+  await expect.poll(() => alerts()).toEqual([]);
+  await shot(page, "reminder-presets");
+  await axeBothModes(page, '[data-slot=popover-content][aria-label="Before the event"]');
   const more = page.getByRole("button", { name: "Add reminder" });
   const amount = page.getByLabel("Before the event", { exact: true }).first();
-  await more.click();
+  const custom = page.getByRole("button", { name: "Custom reminder" });
+  await custom.click();
+  await expect(amount).toBeFocused();
+  await expect(amount).toHaveValue("");
+  const limit = page.getByRole("alert").filter({ hasText: "four weeks" });
+  await expect(limit).toHaveCount(0);
+  await amount.fill("-");
+  await amount.press("Enter");
+  await expect(limit).toBeVisible();
+  await amount.press("Escape");
+  await expect(alert).toHaveText("Add reminder");
+  expect(await alerts()).toEqual([]);
+  await alert.click();
+  await page.getByRole("button", { name: "10 min", exact: true }).click();
   await expect.poll(() => alerts()).toEqual([10]);
   await expect(page.getByTestId("calendar-apply")).toHaveCount(0);
   await shot(page, "reminder");
@@ -1594,7 +1620,7 @@ test("reminders autosave complete values and stay with their event", async ({ ap
   await expect(amount).toHaveValue("2");
   await page.getByRole("button", { name: "Remove reminder 1" }).click();
   await expect.poll(() => alerts()).toEqual([]);
-  await more.click();
+  await page.getByRole("button", { name: "10 min", exact: true }).click();
   await expect.poll(() => alerts()).toEqual([10]);
   await amount.fill("-5");
   await amount.press("Tab");
@@ -1620,12 +1646,21 @@ test("reminders autosave complete values and stay with their event", async ({ ap
 
   await alert.click();
   await page.getByRole("button", { name: "Remove reminder 1" }).click();
-  await more.click();
+  await custom.click();
   await amount.fill("25");
-  await grid.getByRole("button", { name: /Wrap up/ }).click();
+  await grid.getByRole("button", { name: /Wrap up/ }).first().click();
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Wrap up");
   expect(await alerts()).toEqual([25]);
   expect(await alerts(second)).toEqual([]);
+  await page.getByTestId("calendar-options").click();
+  await quick.click();
+  await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
+  expect(await alerts(second)).toEqual([]);
+  await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
+  await expect(alert).toHaveText("Add reminder");
+  await quick.click();
+  await page.getByTestId("calendar-scope-all").click();
+  await expect.poll(() => alerts(second)).toEqual([10]);
 });
 
 test("scheduling options save together and repeat changes apply to the whole series", async ({ app: page, server }) => {
@@ -1696,7 +1731,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByTestId("calendar-options").click();
   await page.getByTestId("calendar-alert").click();
   const add = page.getByRole("button", { name: "Add reminder" });
-  await add.click();
+  await page.getByRole("button", { name: "10 min", exact: true }).click();
   await add.click();
   await expect(apply).toHaveCount(0);
   await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
