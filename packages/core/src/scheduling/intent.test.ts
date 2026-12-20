@@ -40,6 +40,8 @@ describe("what an email does with a time", () => {
     ["¿Le queda bien el viernes a las 9 a. m.?", "asks 10-30 09:00"],
     ["¿Martes a las 10 am o jueves a las 4 pm para la entrevista?", "asks 10-27 10:00, 10-29 16:00"],
     ["Thursday won't work. How about Friday at 10 AM?", "no; asks 10-30 10:00"],
+    ["Any of these work for you?\n\n- October 29 at 9 AM\n- October 30 at 11 AM", "asks 10-29 09:00, 10-30 11:00"],
+    ["October 29 at 9 AM\nOctober 30 at 11 AM\n\nLet me know which one works best for you.", "asks 10-29 09:00, 10-30 11:00"],
     ["How about Friday at 10 AM instead?", "moves to 10-30 10:00"],
     ["Can we meet next week, Thursday October 29 at 3 PM, to go over the designs?", "asks 10-29 15:00"],
     ["Mejor el viernes a las 10 de la mañana.", "moves to 10-30 10:00"],

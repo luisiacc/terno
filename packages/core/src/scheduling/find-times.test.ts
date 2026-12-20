@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { findTimes, lengthIn, type MailTime } from "./find-times";
+import { wroteSpanish } from "./language";
 
 const zone = "America/Mexico_City"; // UTC-6, no daylight saving
 /** Thursday, October 22, 2026, 10:00 there */
@@ -65,5 +66,17 @@ describe("the times an email names", () => {
     expect(min("an hour should do")).toBe(60);
     expect(min("I'll call in 30 minutes")).toBe(0);
     expect(min("30 minutes, or an hour if you have it")).toBe(0);
+  });
+
+  it("says nothing sure in the hour the clocks go back", () => {
+    const o = { sentAt: Date.UTC(2026, 9, 29, 13), zone: "America/New_York" };
+    expect(findTimes("Are you up Sunday, November 1 at 1:30 AM?", o)).toMatchObject([{ sure: false }]);
+    expect(findTimes("Are you up Sunday, November 1 at 3:30 AM?", o)).toMatchObject([{ sure: true }]);
+  });
+
+  it("tells Spanish from English", () => {
+    expect(wroteSpanish("Hola Sam, ¿podemos vernos el jueves a las 4?")).toBe(true);
+    expect(wroteSpanish("Hi Sam, can we meet on Thursday at 4?")).toBe(false);
+    expect(wroteSpanish("")).toBe(false);
   });
 });

@@ -1,4 +1,5 @@
 import { phraseSays, parseWhen } from "../time-phrase";
+import { instantsAt, regionClock } from "../zone-clock";
 import { zoneBeside } from "./zone-words";
 
 /**
@@ -284,10 +285,16 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
     endMs: range ? at + range.minutes * MINUTE_MS : null,
     allDay: !says.clock,
     window: range?.window === true,
-    sure: when.kind === "instant" && named !== "unknown",
+    sure: when.kind === "instant" && named !== "unknown" && !(says.clock && twice(at, zone)),
     zone: named && named !== "unknown" && named !== o.zone ? named : null,
     quote: p.quote,
   };
+}
+
+/** in the hour the clocks go back, a time is two */
+function twice(at: number, zone: string): boolean {
+  const there = regionClock(zone);
+  return !!there && instantsAt(there(at), there).length > 1;
 }
 
 /** the midnight of an instant's day in a zone (a day alone reads as its 9:00) */

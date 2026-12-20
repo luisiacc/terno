@@ -37,6 +37,8 @@ const ASKS = new RegExp(
     String.raw`\b(?:can|could|shall|should|may|might) (?:we|you|i) (?:please |maybe |possibly |all )?(?:do|meet|talk|chat|speak|call|hop|jump|connect|catch|sync|get|have|grab|schedule|book|make|come|join|stop|swing|drop|set|plan|start|aim|try|host|see|visit|discuss|review|go|say)\b`,
     String.raw`\b(?:are|r|is|will|would) (?:you|u|y'all|everyone|anyone|both of you|the team) (?:\w+ )?(?:free|available|around|up for|able|open|ok|okay)\b`,
     String.raw`\b(?:do|would|does|did|will) (?:any|either|one|some|these|those|this|that|it|the following|\S+(?: \S+){0,8}?) (?:of (?:these|those) )?(?:(?:times?|slots?|options?) )?(?:work|suit|fit|be (?:good|ok|okay|possible|better|convenient))\b`,
+    String.raw`\b(?:any|either|one|which) of (?:these|those|them|the (?:following|times|slots))(?: \w+){0,3}? (?:works?|suits?|fits?|is (?:good|best|better|ok|okay|convenient))\b`,
+    String.raw`\b(?:which|what) (?:one |time |day |slot )?(?:works|suits|is (?:good|best|better)) (?:best |better )?(?:for )?(?:you|u)\b`,
     String.raw`\b(?:how|what) about\b`,
     String.raw`\b(?:let'?s|lets) (?:do|meet|talk|chat|speak|call|plan|aim|say|go|try|catch|sync|get|have|grab|schedule|book|make|connect|hop|jump|shoot|regroup)\b`,
     String.raw`\b(?:do you have|have you got|got|have) (?:(?:a |any |some )?(?:time|minute|moment|slot|availability)|\d{1,3} ?(?:min|minutes))\b`,

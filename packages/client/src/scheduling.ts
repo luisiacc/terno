@@ -1,0 +1,301 @@
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type SchedulingView, type TimeOption } from "@terno/core";
+import { zonedAt } from "@terno/calendar/zoned";
+import { LOCALES, t, tIn } from "@terno/i18n";
+import type { Cell } from "./autosaved-list";
+import { fitsOf, type Conflict, type Fit, type Stretch } from "./calendar/availability";
+import { draftOf } from "./calendar/editing";
+import { inScope } from "./calendar/engine";
+import { dayShort, spanText, timeText, weekdayShort } from "./calendar/format";
+import type { RpcLike } from "./rpc";
+
+/**
+ * Plan 511: the line above an email that arranges something, for every host: what the conversation says (the backend's
+ * `scheduling.read`), how its times sit among the user's events, and the one press that adds, changes or removes the event.
+ * Nothing here sends anything. What a line says is `schedulingLine`'s; when one is read is the engine's.
+ */
+export interface SchedulingShown {
+  view: SchedulingView;
+  /** by the option's start; null: not read yet */
+  fits: ReadonlyMap<number, Fit> | null;
+}
+export interface SchedulingState {
+  byThread: ReadonlyMap<number, SchedulingShown>;
+  /** conversations whose press is on its way: the line takes no other until it settles */
+  busy: ReadonlySet<number>;
+}
+export const NO_SCHEDULING: SchedulingState = { byThread: new Map(), busy: new Set() };
+
+/** what an option takes of the day: the mail's own length, or the app's word for one that says none */
+export const spanOf = (o: TimeOption): Stretch => ({ startMs: o.startMs, endMs: o.endMs ?? o.startMs + DEFAULT_MEETING_MS });
+
+// ───────────────────────────── what it says ─────────────────────────────
+
+export interface SchedulingRow {
+  option: TimeOption;
+  when: string;
+  /** the mail gave another zone's clock: this one is the reader's */
+  elsewhere: boolean;
+  status: string | null;
+  inTheWay: boolean;
+}
+export type SchedulingAction = "add" | "suggest" | "update" | "remove" | "reply" | "open";
+export interface SchedulingLine {
+  kind: SchedulingView["kind"];
+  /** before the time: "In your calendar", "Cancelled" */
+  lead: string | null;
+  rows: SchedulingRow[];
+  /** after it: "was Thu, 3:00 PM" */
+  note: string | null;
+  /** at most two, the likeliest first; of several times each row has its own Add */
+  actions: SchedulingAction[];
+}
+
+/** "Thu, Oct 29, 3:00 PM", with its end when the mail says one; "between 2:00 and 5:00 PM" for any time in it */
+export function optionWhen(o: TimeOption): string {
+  const day = dayShort(o.startMs);
+  if (o.window && o.endMs !== null) return t("scheduling.between", { day, from: timeText(o.startMs), to: timeText(o.endMs) });
+  return t("scheduling.when", { day, time: o.endMs === null ? timeText(o.startMs) : spanText({ startMs: o.startMs, endMs: o.endMs, allDay: false }) });
+}
+const eventWhen = (e: { startMs: number; endMs: number; allDay: boolean }) => (e.allDay ? dayShort(e.startMs + new Date(e.startMs).getTimezoneOffset() * 60_000) : t("scheduling.when", { day: dayShort(e.startMs), time: spanText(e) }));
+
+/** the old time beside the new one: the weekday is enough in the same week */
+const whenBefore = (e: { startMs: number; endMs: number; allDay: boolean }, next: number) =>
+  e.allDay || Math.abs(next - e.startMs) >= 6 * 86_400_000 ? eventWhen({ ...e, endMs: e.startMs }) : t("scheduling.when", { day: weekdayShort(e.startMs), time: timeText(e.startMs) });
+
+export function conflictText(c: Conflict, startMs: number): string {
+  const title = c.first.title || t("invitation.untitled");
+  if (c.protectedOnly) return t("scheduling.near", { title });
+  if (c.count > 1) return t("scheduling.overlapsMore", { title, count: c.count - 1 });
+  return t(!c.first.allDay && c.first.startMs === startMs ? "scheduling.sameTime" : "scheduling.overlaps", { title });
+}
+
+/** Null: nothing left to say (every time it names is past). */
+export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.now()): SchedulingLine | null {
+  const event = v.event;
+  if (v.kind === "saved" || v.kind === "cancelled") {
+    if (!event || event.endMs <= now) return null;
+    const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: false, status: null, inTheWay: false };
+    const reply = v.kind === "saved" && !v.answered && v.person !== null;
+    return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"] };
+  }
+  const rows = v.options
+    .filter((o) => (o.window ? (o.endMs ?? 0) : o.startMs) > now)
+    .map((o): SchedulingRow => {
+      const fit = fits?.get(o.startMs);
+      // of a whole afternoon, only that it's all free is worth saying
+      const busy = fit?.kind === "busy" && !o.window;
+      return { option: o, when: optionWhen(o), elsewhere: o.zone !== null, status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
+    });
+  if (!rows.length) return null;
+  // a time they settled isn't asked again, and mail no one reads isn't answered
+  const suggest = v.person !== null && !(v.kind === "agreed" && !rows[0]!.inTheWay) && !(v.kind === "moved" && v.answered);
+  const act: SchedulingAction | null = v.kind === "moved" && event ? (event.plain ? "update" : "open") : rows.length === 1 && !rows[0]!.option.window ? "add" : null;
+  const both = [act, suggest ? ("suggest" as const) : null].filter((a) => a !== null);
+  return {
+    kind: v.kind,
+    lead: null,
+    rows,
+    note: v.kind === "moved" && event ? t("scheduling.instead", { when: whenBefore(event, rows[0]!.option.startMs) }) : null,
+    actions: rows.length === 1 && rows[0]!.inTheWay ? both.reverse() : both,
+  };
+}
+
+/** The user's yes, in the email's language and on its clock, for them to edit. */
+export async function yesText({ language }: Pick<SchedulingView, "language">, o: { startMs: number; zone: string | null }): Promise<string> {
+  const { tag, time: clock } = dateStyle(language);
+  const at = new Intl.DateTimeFormat(tag, { weekday: "long", month: "long", day: "numeric", ...(o.zone && { timeZone: o.zone }) }).format(o.startMs);
+  const time = new Intl.DateTimeFormat(tag, { ...clock, ...(o.zone && { timeZone: o.zone, timeZoneName: "short" }) }).format(o.startMs);
+  return tIn(language, await LOCALES[language].load(), "scheduling.yes", { day: at, time });
+}
+
+/** What goes above the times they suggest instead. */
+export const anotherText = async ({ language }: Pick<SchedulingView, "language">): Promise<string> => tIn(language, await LOCALES[language].load(), "scheduling.another");
+
+// ───────────────────────────── the engine ─────────────────────────────
+
+export interface SchedulingHost {
+  rpc: RpcLike;
+  onAttach?: (listener: () => void) => () => void;
+  state: Cell<SchedulingState>;
+  zone(): string;
+  weekStartsOn(): 0 | 1;
+  /** the accounts the window shows (undefined: every one) */
+  scope(): readonly number[] | undefined;
+  now?(): number;
+  /** done, with its way back */
+  said(text: string, undo: () => Promise<void>): void;
+  error(text: string): void;
+  /** no one calendar to add to: the event opens in Calendar, filled in, for the user to pick */
+  pick(draft: NewScheduled): void;
+}
+export interface NewScheduled {
+  accountId: number;
+  title: string;
+  meetingUrl: string | null;
+  sourceMessageId: number;
+  span: Stretch;
+}
+
+export interface Scheduling {
+  /** A conversation shows, or what it holds changed: it's read, and kept right until every watcher lets go. */
+  watch(threadId: number): () => void;
+  /** The calendars to look in changed (another space): those on screen are read again. */
+  refresh(): void;
+  add(threadId: number, option: TimeOption): Promise<void>;
+  /** the linked event to the line's one new time, its length kept when the mail says none */
+  update(threadId: number, option: TimeOption): Promise<void>;
+  remove(threadId: number): Promise<void>;
+  stop(): void;
+}
+
+interface Entry {
+  shown: SchedulingShown | null;
+  watchers: number;
+  /** the newest read asked for: an older one's answer is dropped */
+  asked: number;
+}
+const KEEP = 12;
+
+/** Where an event of an account's mail goes: its main calendar, or its only one. Null: the user picks. */
+export function calendarFor(calendars: readonly CalendarInfo[], accountId: number): CalendarInfo | null {
+  const own = calendars.filter((c) => c.writable && c.accountId === accountId);
+  return own.find((c) => c.primary) ?? (own.length === 1 ? own[0]! : null);
+}
+
+/**
+ * One read a conversation shown, its calendars' read after it; again when the calendars change or the window comes back.
+ * No timer, nothing for the list, nothing kept beyond the last few conversations.
+ */
+export function scheduling(host: SchedulingHost): Scheduling {
+  const entries = new Map<number, Entry>();
+  const busy = new Set<number>();
+  const offs: (() => void)[] = [];
+  const now = () => host.now?.() ?? Date.now();
+  let stopped = false;
+
+  const publish = () => {
+    const byThread = new Map<number, SchedulingShown>();
+    for (const [id, e] of entries) if (e.shown) byThread.set(id, e.shown);
+    host.state.set({ byThread, busy: new Set(busy) });
+  };
+
+  const read = async (threadId: number, e: Entry): Promise<void> => {
+    const asked = ++e.asked;
+    const current = () => !stopped && entries.get(threadId) === e && e.asked === asked;
+    try {
+      const view = await host.rpc.call("scheduling.read", { threadId, zone: host.zone(), weekStartsOn: host.weekStartsOn() });
+      if (!current()) return;
+      const open = view?.kind === "saved" ? [] : (view?.options.filter((o) => spanOf(o).endMs > now()) ?? []);
+      const before = e.shown;
+      const same = before && view && JSON.stringify(before.view) === JSON.stringify(view);
+      // what's shown stays while its calendars are read again: nothing blinks
+      if (!same) {
+        e.shown = view && { view, fits: null };
+        if (!view || !open.length) publish();
+      }
+      if (!view || !open.length) return;
+      const fits = await fitsOf(host.rpc, { now: now(), zone: host.zone(), scope: host.scope(), spans: open.map(spanOf), without: (hit) => hit.eventId === view.event?.id });
+      if (!current()) return;
+      e.shown = fits && { view, fits: new Map(open.map((o, i) => [o.startMs, fits[i]!])) };
+      publish();
+    } catch {
+      // the times still show, with nothing said about the calendar
+      if (current()) publish();
+    }
+  };
+  const refresh = () => entries.forEach((e, threadId) => e.watchers > 0 && void read(threadId, e));
+
+  const listen = () => {
+    if (offs.length || stopped) return;
+    offs.push(host.rpc.on("calendar", refresh));
+    if (host.onAttach) offs.push(host.onAttach(refresh));
+  };
+
+  const undoOf = (token: string) => async () => {
+    if (!(await host.rpc.call("calendar.undo", { token }))) host.error(t("calendar.undoGone"));
+  };
+
+  /** one press at a time a conversation: a second click never makes a second event */
+  const act = async (threadId: number, run: (view: SchedulingView) => Promise<void>) => {
+    const view = entries.get(threadId)?.shown?.view;
+    if (stopped || !view || busy.has(threadId)) return;
+    busy.add(threadId);
+    publish();
+    try {
+      await run(view);
+    } catch (error) {
+      host.error(error instanceof Error ? error.message : String(error));
+    } finally {
+      const e = entries.get(threadId);
+      // the line as it is after the change, before it takes another press
+      if (e && !stopped) await read(threadId, e);
+      busy.delete(threadId);
+      if (!stopped) publish();
+    }
+  };
+  /** the linked event as it is now, when it's still one a press may change */
+  const plain = async (view: SchedulingView) => {
+    const event = view.event && (await host.rpc.call("calendar.event", { id: view.event.id }));
+    if (!event || !event.writable || event.rrule || event.seriesId || event.attendees.length) throw new Error(t("calendar.menu.changed"));
+    return event;
+  };
+
+  return {
+    watch(threadId) {
+      if (stopped) return () => {};
+      listen();
+      const e = entries.get(threadId) ?? { shown: null, watchers: 0, asked: 0 };
+      entries.delete(threadId);
+      e.watchers++;
+      entries.set(threadId, e);
+      for (const [id, other] of entries) {
+        if (entries.size <= KEEP) break;
+        if (other.watchers === 0) entries.delete(id);
+      }
+      void read(threadId, e);
+      let released = false;
+      return () => {
+        if (released) return;
+        released = true;
+        e.watchers--;
+      };
+    },
+    refresh,
+    add: (threadId, option) =>
+      act(threadId, async (view) => {
+        const span = spanOf(option);
+        const title = view.title || (view.person?.name ? t("scheduling.meetingWith", { name: view.person.name }) : t("scheduling.meeting"));
+        const state = await host.rpc.call("calendar.state", {});
+        const calendar = calendarFor(state.calendars.filter((c) => inScope(c, host.scope())), view.accountId);
+        if (!calendar) return host.pick({ accountId: view.accountId, title, meetingUrl: view.meetingUrl, sourceMessageId: view.sourceMessageId, span });
+        const zone = host.zone();
+        const draft: CalendarEventDraft = { calendarId: calendar.id, title, start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.sourceMessageId, ...(view.meetingUrl && { meetingUrl: view.meetingUrl }) };
+        const { undo } = await host.rpc.call("calendar.save", { draft });
+        host.said(t("scheduling.added", { title, calendar: calendar.name }), undoOf(undo));
+      }),
+    update: (threadId, option) =>
+      act(threadId, async (view) => {
+        const event = await plain(view);
+        const length = view.event!.endMs - view.event!.startMs;
+        const zone = host.zone();
+        const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(option.startMs, zone), end: zonedAt(option.endMs ?? option.startMs + (event.allDay ? DEFAULT_MEETING_MS : length), zone), allDay: false };
+        delete draft.guests;
+        const { undo } = await host.rpc.call("calendar.save", { id: event.id, draft });
+        host.said(t("scheduling.updated", { title: event.title || t("invitation.untitled"), when: optionWhen({ ...option, endMs: null }) }), undoOf(undo));
+      }),
+    remove: (threadId) =>
+      act(threadId, async (view) => {
+        const event = await plain(view);
+        const { undo } = await host.rpc.call("calendar.delete", { id: event.id });
+        const title = event.title || t("invitation.untitled");
+        host.said(t("calendar.deleted", { title }), undo ? undoOf(undo) : async () => {});
+      }),
+    stop() {
+      stopped = true;
+      for (const off of offs.splice(0)) off();
+      entries.clear();
+      busy.clear();
+      host.state.set(NO_SCHEDULING);
+    },
+  };
+}

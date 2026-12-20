@@ -58,7 +58,7 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   const fromMs = later ?? Math.max(o.now, tl.instantOf(Math.max(first * DAY_MS, Math.ceil(tl.wallAt(o.now) / step) * step)));
   const toMs = tl.instantOf((first + r.days) * DAY_MS);
   if (fromMs >= toMs) return { kind: "free", slots: [] };
-  if (calendars.some((c) => c.source === "graph" && !c.simulated && !(c.mirrorEndMs && toMs <= c.mirrorEndMs)))
+  if (calendars.some((c) => !reaches(c, toMs)))
     return { kind: "incomplete", outsideWindow: true };
   const read = paddedRange(fromMs, toMs);
   const hits = await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds });
@@ -85,6 +85,9 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   return { kind: "free", slots };
 }
 
+/** Outlook's copy is kept up to a day. Past it, an empty stretch says nothing. */
+const reaches = (c: CalendarInfo, toMs: number) => c.source !== "graph" || !!c.simulated || (!!c.mirrorEndMs && toMs <= c.mirrorEndMs);
+
 export interface Conflict {
   first: CalendarInstance;
   count: number;
@@ -103,13 +106,17 @@ export async function conflictingEvent(rpc: RpcLike, calendars: readonly Calenda
   const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return undefined;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
+  return conflictIn(hits.filter((hit) => !(hit.eventId === eventId && (key == null || hit.occurrenceKey === key))), zone, { startMs: start, endMs: end }, { startMs: actualStart, endMs: actualEnd });
+}
+
+/** The event most in the way of a stretch, and how many are. `actual`: the meeting alone, without the time kept around it. */
+function conflictIn(hits: readonly CalendarInstance[], zone: string, at: Stretch, actual: Stretch = at): Conflict | undefined {
   let result: Conflict | undefined;
   for (const hit of hits) {
-    if (hit.eventId === eventId && (key == null || hit.occurrenceKey === key)) continue;
     const [busy] = busyStretches([hit], zone);
-    if (!busy || busy.startMs >= end || busy.endMs <= start) continue;
-    const actual = hit.allDay ? localDays(hit, zone) : hit;
-    const protectedOnly = actual.startMs >= actualEnd || actual.endMs <= actualStart;
+    if (!busy || busy.startMs >= at.endMs || busy.endMs <= at.startMs) continue;
+    const own = hit.allDay ? localDays(hit, zone) : hit;
+    const protectedOnly = own.startMs >= actual.endMs || own.endMs <= actual.startMs;
     if (!result || (result.first.allDay && !hit.allDay) ||
       (result.first.allDay === hit.allDay && result.protectedOnly && !protectedOnly)) {
       result = { first: hit, count: result?.count ?? 0, protectedOnly };
@@ -117,6 +124,35 @@ export async function conflictingEvent(rpc: RpcLike, calendars: readonly Calenda
     result.count++;
   }
   return result;
+}
+
+/** How a time sits among the user's events. `unknown`: a calendar there can't be read now, so nothing says it's free. */
+export type Fit = { kind: "free" } | { kind: "busy"; conflict: Conflict } | { kind: "unknown" };
+
+/**
+ * Plan 511: how each of a few times fits, from one read of the calendars in `scope` and one of the stretch they span (times
+ * months apart: one a month). An event already there is busy even when some calendar can't be read. Null: Calendar is off.
+ */
+export async function fitsOf(rpc: RpcLike, o: { now: number; zone: string; scope?: readonly number[]; spans: readonly Stretch[]; without?: (hit: CalendarInstance) => boolean }): Promise<Fit[] | null> {
+  const state = await rpc.call("calendar.state", {});
+  if (!state.enabled) return null;
+  const calendars = state.calendars.filter((c) => inScope(c, o.scope));
+  if (!calendars.length) return o.spans.map(() => ({ kind: "unknown" }));
+  const covered = calendars.every((c) => hasCoverage(state, c, o.now));
+  const groups: (Stretch & { hits?: CalendarInstance[] })[] = [];
+  for (const s of [...o.spans].sort((a, b) => a.startMs - b.startMs)) {
+    const last = groups.at(-1);
+    if (last && s.endMs - last.startMs <= 31 * DAY_MS) last.endMs = Math.max(last.endMs, s.endMs);
+    else groups.push({ ...s });
+  }
+  for (const g of groups) {
+    const read = paddedRange(g.startMs, g.endMs);
+    g.hits = (await rpc.call("calendar.range", { fromMs: read.startMs, toMs: read.endMs, calendarIds: calendars.map((c) => c.id) })).filter((hit) => !o.without?.(hit));
+  }
+  return o.spans.map((s): Fit => {
+    const conflict = conflictIn(groups.find((g) => s.startMs >= g.startMs && s.endMs <= g.endMs)!.hits!, o.zone, s);
+    return conflict ? { kind: "busy", conflict } : covered && calendars.every((c) => reaches(c, s.endMs)) ? { kind: "free" } : { kind: "unknown" };
+  });
 }
 
 export async function overlapsBusy(...args: Parameters<typeof conflictingEvent>): Promise<boolean | "allDay"> {
