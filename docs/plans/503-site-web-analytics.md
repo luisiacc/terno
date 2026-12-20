@@ -1,6 +1,6 @@
 # Plan 503: Cloudflare Web Analytics on terno.app
 
-- **Status:** built, with the site's token; waits for a deploy
+- **Status:** live since 2026-12-19 (checked: the live pages load the script and Cloudflare accepts the report)
 - **Changes:** plan 97 (the site ran only its own script), plan 363 (it counted downloads and no page views)
 
 ## The request
