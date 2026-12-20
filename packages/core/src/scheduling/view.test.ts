@@ -11,6 +11,15 @@ const moved: ConversationScheduling = { kind: "moved", messageId: 2, options: [o
 const cancelled: ConversationScheduling = { kind: "cancelled", messageId: 2, byUser: false, at: null };
 
 describe("a conversation's words beside the events made from it (plan 511)", () => {
+  it("an older word than the event's last change is old news: a later message moved it there (plan 514, the test team's A2)", () => {
+    // "Thu 11 is confirmed" (message 2), then "Thursday now needs to be 4", pressed: the event is at 4, changed after message 2
+    const confirmed: ConversationScheduling = { kind: "moved", messageId: 2, options: [option(THU - 4 * HOUR, THU - 3 * HOUR)], from: { startMs: THU - 2 * DAY, allDay: true }, answered: true };
+    const sentAt = (id: number) => id * HOUR;
+    expect(withEvents(confirmed, [event({ updatedMs: 3 * HOUR })], order, sentAt)).toMatchObject({ kind: "saved", event: { id: 1 } });
+    // changed before it, it says a time of its own
+    expect(withEvents(confirmed, [event({ updatedMs: HOUR })], order, sentAt)).toMatchObject({ kind: "agreed", event: null });
+  });
+
   it("says what's offered when nothing is saved, and that it's saved when it is", () => {
     expect(withEvents(proposed, [], order)).toMatchObject({ kind: "proposed", options: [{ startMs: THU }, { startMs: FRI }], event: null });
     expect(withEvents(proposed, [event()], order)).toMatchObject({ kind: "saved", messageId: 2, answered: false, event: { id: 1 } });

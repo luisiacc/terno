@@ -52,6 +52,9 @@ export const ASK_PLAN_OPENAI_MODEL = "gpt-6-luna";
 /** Plan 434 (revision): which file someone asks to have sent again, a small question: JEV where it has a key, else these. */
 export const FILE_ASK_CLAUDE_MODEL = "claude-haiku-5-5";
 export const FILE_ASK_OPENAI_MODEL = "gpt-6-luna";
+/** Plan 511: what an email the rules can't settle arranges, read when its conversation shows. */
+export const SCHEDULING_CLAUDE_MODEL = "claude-haiku-5-5";
+export const SCHEDULING_OPENAI_MODEL = "gpt-6-luna";
 /** Plan 446: Ask's tasks (draft, reply, forward, remind) are orchestrated by Sonnet on Claude and Sol on OpenAI, both at low effort. */
 export const ASK_TASK_CLAUDE_MODEL = "claude-sonnet-5-5";
 export const ASK_TASK_OPENAI_MODEL = "gpt-6-sol";

@@ -1,6 +1,8 @@
 /** Plan 511: what a conversation arranges is read whenever one shows, and a draft's times at every pause in typing. */
 import { expect, it } from "vitest";
+import { readConversation } from "./conversation";
 import { readScheduling } from "./intent";
+import { unclear } from "./unclear";
 
 const o = { sentAt: Date.UTC(2026, 9, 22, 16), zone: "America/Mexico_City" };
 const least = (text: string, runs = 7) => {
@@ -45,4 +47,20 @@ it("the same time, said again and again, is looked up once", () => {
     best = Math.min(best, performance.now() - t0);
   }
   expect(best).toBeLessThan(80);
+});
+
+// plan 514: whether the AI reads it is asked at every read, over the conversation's own words
+it.each([
+  ["clocks", "6:30am, 7-9, at 5, 17h, 1230 today, noon, 14-22 ".repeat(150)],
+  ["a conversation", "Hey! call time 6:30am sat at the quarry gate, wrap by 5. bring layers\n".repeat(110)],
+])("unclear: %s stay quick", (_, text) => {
+  const messages = Array.from({ length: 12 }, (_, i) => ({ id: i, from: i % 2 ? "me" : "ana", mine: i % 2 === 1, others: 0, sentAt: o.sentAt + i * 3_600_000, text }));
+  const read = readConversation(messages, { zone: o.zone });
+  let best = Infinity;
+  for (let i = 0; i < 3; i++) {
+    const t0 = performance.now();
+    unclear(messages, read, { zone: o.zone, events: [] });
+    best = Math.min(best, performance.now() - t0);
+  }
+  expect(best).toBeLessThan(40);
 });

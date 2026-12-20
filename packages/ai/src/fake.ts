@@ -10,6 +10,7 @@ import { fakeCompile, fakeMatch, fakeWanted } from "./preferences";
 import { fakeDigest } from "./digest";
 import { fakeNeedsReply } from "./replies";
 import { fakeFileAsk } from "./file-ask";
+import { fakeScheduling } from "./scheduling";
 import { fakeSummary } from "./summarize";
 import { AiError, promptText, type CompletionRequest, type ModelTransport, type StreamEvent } from "./types";
 import type { WireFilter } from "./wire";
@@ -114,6 +115,7 @@ export function fakeTransport(options: { failFirstAttempt?: boolean } = {}): Mod
         return { text: JSON.stringify({ results }), stop: "end" };
       }
       if (schema?.name === "file_ask") return { text: JSON.stringify(fakeFileAsk(prompt)), stop: "end" };
+      if (schema?.name === "scheduling") return { text: JSON.stringify(fakeScheduling(prompt)), stop: "end" };
       if (schema?.name === "probe") return { text: '{"ok":true}', stop: "end" };
       if (schema?.name === "thread_summary") return { text: JSON.stringify(fakeSummary(promptText(system), prompt)), stop: "end" };
       if (schema?.name === "newsletter_digest") return { text: JSON.stringify(fakeDigest(prompt)), stop: "end" };

@@ -23,6 +23,7 @@ import { convertWireFilter, EXAMPLE_WIRE_FILTER, systemPrompt, wireFilterSchema 
 import { judgeVoiceTask, parseIntentTask, runCompose, runFill } from "./writing";
 import { readDraftTask } from "./draft-read";
 import { fileAskTask, fileAskTransport } from "./file-ask";
+import { schedulingTask, schedulingTransport } from "./scheduling";
 
 /** Rough size of the filter system prompt + schema, for the context-window warning. */
 export const FILTER_PROMPT_TOKENS = 1500;
@@ -196,6 +197,12 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
       // a suggestion: never shared, and two requests at most in any output mode (Codex critique 12)
       if (ready) await ready(signal);
       return withDeadline(signal, deadlineMs, (s) => runStructured(fileAskTransport(transport), fileAskTask(input), { output: capabilities.output, signal: s, onDowngrade }));
+    },
+
+    async readScheduling(input, signal) {
+      // one line above an email, like the file asked for: never shared, two requests at most
+      if (ready) await ready(signal);
+      return withDeadline(signal, deadlineMs, (s) => runStructured(schedulingTransport(transport), schedulingTask(input), { output: capabilities.output, signal: s, onDowngrade }));
     },
 
     readSentMail(input, signal) {

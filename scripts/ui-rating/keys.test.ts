@@ -4,7 +4,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, describe, expect, it } from "vitest";
 import { DEFAULT_ANTHROPIC_MODEL, PROVIDERS as AI_PROVIDERS } from "../../packages/ai/src/providers";
-import { ASK_CLAUDE_MODEL, ASK_PLAN_CLAUDE_MODEL, ASK_TASK_CLAUDE_MODEL, DATED_OPENAI_MODEL, DEV_AI_ENV, DIGEST_OPENAI_MODEL, FOLLOWUP_OPENAI_MODEL, JEV_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, SUMMARY_DEFAULT_MODEL, WRITING_CLAUDE_MODEL } from "../../packages/core/src/ai";
+import { ASK_CLAUDE_MODEL, ASK_PLAN_CLAUDE_MODEL, ASK_TASK_CLAUDE_MODEL, DATED_OPENAI_MODEL, DEV_AI_ENV, DIGEST_OPENAI_MODEL, FOLLOWUP_OPENAI_MODEL, JEV_DEFAULT_MODEL, OPENAI_DEFAULT_MODEL, SCHEDULING_OPENAI_MODEL,
+  SUMMARY_DEFAULT_MODEL, WRITING_CLAUDE_MODEL } from "../../packages/core/src/ai";
 import { AI_JOBS, routeFor } from "../../packages/core/src/ai-routing";
 import { electronEnv } from "./harness.mjs";
 import { copyRedacted, envFile, filesHoldingKeys, PRO_ROUTING, PROVIDERS, readKeys, redact, REDACTED } from "./keys.mjs";
@@ -74,6 +75,7 @@ describe("plan 161: the AI rating's keys", () => {
       voice: `anthropic/${WRITING_CLAUDE_MODEL}`,
       categorize: `jev/${JEV_DEFAULT_MODEL}`,
       fileAsk: `jev/${JEV_DEFAULT_MODEL}`,
+      scheduling: `openai/${SCHEDULING_OPENAI_MODEL}`,
     });
     // plan 168: it's `routeFor`'s with all three keys, the one rule the backend runs
     const all = { anthropic: { hasKey: true, keyHint: null }, openai: { hasKey: true, keyHint: null }, jev: { hasKey: true, keyHint: null } };

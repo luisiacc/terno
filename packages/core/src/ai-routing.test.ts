@@ -35,11 +35,12 @@ describe("on keys (Claude, OpenAI, Pro, Dev mode's Pro AI)", () => {
       filter: OPUS,
       categorize: "jev/jev-latest",
       fileAsk: "jev/jev-latest",
+      scheduling: LUNA,
     });
   });
 
   it("only Claude: everything there, summaries on Haiku (they run on every new mail), filters and categories on Opus", () => {
-    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, askTask: SONNET, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS, fileAsk: HAIKU });
+    expect(table(ai({ provider: "anthropic", keys: { anthropic: key() } }))).toEqual({ summary: HAIKU, writing: SONNET, voice: SONNET, reply: SONNET, intent: HAIKU, replyCheck: HAIKU, ask: SONNET, askPlan: HAIKU, askTask: SONNET, followup: HAIKU, dated: HAIKU, digest: HAIKU, filter: OPUS, categorize: OPUS, fileAsk: HAIKU, scheduling: HAIKU });
   });
 
   it("only OpenAI: drafting on Sol, every other job on Luna (the owner)", () => {

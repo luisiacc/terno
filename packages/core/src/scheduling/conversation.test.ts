@@ -53,6 +53,11 @@ describe("what a conversation is arranging", () => {
     expect(talk([ask, "me: Works for me!", "me: Can we move our call to Friday at 10 AM?"])).toBeNull();
   });
 
+  it("a clock alone after a day named in words it didn't read isn't today's (plan 514, the test team's third round)", () => {
+    expect(talk(["me: What times do you have open tomorrow?", "ana: Would any of these 30-minute slots work for you tomorrow, October 27? 1pm, 2pm or 4pm.", "me: 2pm works"])).toBeNull();
+    expect(talk(["ana: Can you call me at 5?"])).toMatchObject({ kind: "proposed", options: [{ startMs: start + 8 * 3_600_000 }] });
+  });
+
   it("a yes that names another hour isn't a yes to the one offered (Astra's review)", () => {
     const THU_4PM = THU_3PM + 3_600_000;
     expect(talk(["me: Does Thursday at 3 PM work?", "ana: 4 PM works for me."])).toMatchObject({ kind: "proposed", messageId: 2, options: [{ startMs: THU_4PM }] });

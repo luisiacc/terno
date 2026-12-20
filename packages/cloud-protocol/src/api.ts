@@ -293,7 +293,7 @@ export const RELAY_DEADLINE_MS = 10 * 60_000;
  * or nothing, as "other", and never refuses a request for it.
  */
 export const RELAY_FEATURE_HEADER = "x-terno-feature";
-export const RELAY_FEATURES = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "askTask", "followup", "dated", "digest", "filter", "categorize", "fileAsk"] as const;
+export const RELAY_FEATURES = ["summary", "writing", "voice", "intent", "reply", "replyCheck", "ask", "askPlan", "askTask", "followup", "dated", "digest", "filter", "categorize", "fileAsk", "scheduling"] as const;
 export type RelayFeature = (typeof RELAY_FEATURES)[number] | "other";
 
 /** Revision 4: how long a sign-in code and the AI credential are good for, and a session's sliding life. */

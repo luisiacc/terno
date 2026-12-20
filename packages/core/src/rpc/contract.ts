@@ -1382,7 +1382,8 @@ export const contract = {
   "calendar.retrySync": m<{ ok: true }>()(z.object({})),
 
   /** plan 511: what a conversation arranges (a time offered, agreed, changed or called off); null: nothing, or Calendar is off. `accountIds`: the Space's, whose calendars are the only ones it speaks of */
-  "scheduling.read": m<import("../scheduling").SchedulingView | null>()(z.object({ threadId: id, zone: z.string().min(1).max(64), weekStartsOn: z.union([z.literal(0), z.literal(1)]).optional(), accountIds: z.array(id).max(200).optional() })),
+  // `ai` (plan 514): one the rules can't settle is read by the user's AI first
+  "scheduling.read": m<import("../scheduling").SchedulingRead>()(z.object({ threadId: id, zone: z.string().min(1).max(64), weekStartsOn: z.union([z.literal(0), z.literal(1)]).optional(), accountIds: z.array(id).max(200).optional(), ai: z.boolean().optional() })),
 
   /** plan 464: a conversation's invitation cards (agents only with Calendar on) */
   "invitations.read": m<import("../invitations").InvitationView[]>()(z.object({ threadId: id })),

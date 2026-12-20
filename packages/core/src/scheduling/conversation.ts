@@ -1,3 +1,4 @@
+import { DAYISH } from "./find-times";
 import { fold } from "./fold";
 import { readScheduling, type MailScheduling, type TimeOption } from "./intent";
 
@@ -19,6 +20,8 @@ export interface ScheduledMessage {
   copied?: boolean;
   /** a list sent it: it can say what's booked, it asks and agrees to nothing */
   list?: boolean;
+  /** a machine sent it: no one reads what's answered */
+  automated?: boolean;
   /** its own words: no history, no signature */
   text: string;
 }
@@ -58,7 +61,20 @@ const MESSAGES = 20;
 const MAX_WORDS = 2_000;
 const DAY_MS = 86_400_000;
 
-export function conversationScheduling(messages: readonly ScheduledMessage[], o: { zone: string; weekStartsOn?: 0 | 1; events?: readonly ArrangedEvent[] }): ConversationScheduling | null {
+export interface ReadConversation {
+  said: ConversationScheduling | null;
+  /** every time its messages were read to offer, settle or move to: what `unclear` checks their clocks against */
+  named: TimeOption[];
+}
+export interface ConversationOptions {
+  zone: string;
+  weekStartsOn?: 0 | 1;
+  events?: readonly ArrangedEvent[];
+}
+export const conversationScheduling = (messages: readonly ScheduledMessage[], o: ConversationOptions): ConversationScheduling | null => readConversation(messages, o).said;
+
+export function readConversation(messages: readonly ScheduledMessage[], o: ConversationOptions): ReadConversation {
+  const named: TimeOption[] = [];
   let open: Open | null = null;
   let last: ConversationScheduling | null = null;
   // how long it takes is said once, often before its time is
@@ -72,14 +88,16 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     const before = (o.events ?? []).filter((e) => earlier(messages, e.messageId, m.id));
     const saved = before.length === 1 ? before[0]! : null;
     const agreed: number | null = last?.kind === "agreed" ? last.option.startMs : last?.kind === "moved" && last.answered ? last.options[0]!.startMs : null;
-    // "4 PM works" is 4 PM of the day they're talking about, when there's one
-    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, offered: open !== null || last !== null, before: words, today: !open && !arranged });
+    // "4 PM works" is 4 PM of the day they're talking about, when there's one; today's only when no day was named before
+    // it, for one named in words the rules didn't read isn't today (plan 514)
+    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, offered: open !== null || last !== null, before: words, today: !open && !arranged && !DAYISH.test(words) });
     const about: number | null = saved?.startMs ?? agreed;
     const arranged: boolean = before.length > 0 || agreed !== null;
     const read: MailScheduling = open && days.length === 1 && !saved ? on(open.options[0]!.startMs) : arranged ? on(open && days.length > 1 ? undefined : (about ?? undefined), true) : on();
     const r: MailScheduling = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, shiftMs: null, cancels: null } : read;
     if (words.length < MAX_WORDS) words += ` ${fold(m.text.slice(0, MAX_WORDS))}`;
     length = r.lengthMs ?? length;
+    for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : []), ...(r.states ? [r.states] : [])]) named.push(p);
     for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : [])]) known.add(p.startMs);
     if (r.cancels && !one(r.proposes) && !r.moves) {
       open = null;
@@ -143,7 +161,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       if (last?.kind === "proposed" || (last?.kind === "moved" && r.declines)) last = null;
     }
   }
-  return last;
+  return { said: last, named };
 }
 
 /** whether a message came before another; one no longer read did */
