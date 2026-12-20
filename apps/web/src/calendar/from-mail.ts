@@ -12,16 +12,26 @@ import { getApp } from "~/state/app";
 import { client } from "~/rpc/connection";
 import { loadThread, useThreads } from "~/state/threads";
 import { datedSpan } from "./items";
-import { calendar, newEvent, setSurface } from "./state";
+import { calendar, newEvent, openInstance, setSurface } from "./state";
 
 export { calendarItemOf } from "./items";
 
 /** The open conversation in Mail can become an event (Calendar on, a conversation open). */
 export const canMakeEventFromMail = (): boolean => getApp().settings?.calendarEnabled === true && getApp().selectedId !== null;
 
+interface MailEvent {
+  title: string;
+  sourceMessageId: number | null;
+  accountId: number;
+  space: string;
+  /** plan 511: the time the email gives, and where they'd meet */
+  span?: { startMs: number; endMs: number };
+  meetingUrl?: string | null;
+}
+
 /** A new event from the open conversation: Calendar shows, the inspector holds it with the subject as its title. */
 export const useMailEvent = create<{
-  pending: { title: string; sourceMessageId: number | null; accountId: number; space: string } | null;
+  pending: MailEvent | null;
   source?: { messageId: number; threadId: number };
 }>(() => ({ pending: null }));
 
@@ -58,6 +68,20 @@ export async function addItemToCalendar(threadId: number, itemId: number): Promi
   setSurface("calendar");
   // its day, once the inspector holds it (an edit still open, waiting on a question, stays where it is)
   if (await newEvent(span, { title: row.text, sourceMessageId: row.messageId })) calendar.goTo(new Date(span.startMs).setHours(0, 0, 0, 0));
+}
+
+/** Plan 511: a time an email arranges, for the user to pick its calendar: the event opens filled in, on its day. */
+export function newEventAt(event: Omit<MailEvent, "space">): void {
+  if (getApp().settings?.calendarEnabled !== true) return;
+  useMailEvent.setState({ pending: { ...event, space: spaceKey(getApp()) }, source: undefined });
+  setSurface("calendar");
+}
+
+/** Plan 511: the event an email arranged, opened in Calendar on its day. */
+export async function openEventFromMail(event: { id: number; startMs: number }): Promise<void> {
+  setSurface("calendar");
+  calendar.goTo(new Date(event.startMs).setHours(0, 0, 0, 0));
+  await openInstance({ eventId: event.id, occurrenceKey: "", recurring: false, startMs: event.startMs });
 }
 
 /** An event's email, opened in Mail. */

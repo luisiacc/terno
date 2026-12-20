@@ -1,0 +1,141 @@
+/**
+ * Plan 511: an email that names a time, above its own words: free or what's in the way, added without leaving Mail, the
+ * reply that says yes, another time suggested, then its change and its cancellation. What each kind of email means is the
+ * corpus's (`packages/core/src/scheduling`), and what a line says in each state is `packages/client/src/scheduling.test.ts`'s.
+ */
+import { msg } from "@terno/store/conformance";
+import { E2E_NOW } from "./constants";
+import { axeBothModes, expect, scenario, selectThread, test } from "./fixtures";
+
+const ZONE = "America/Mexico_City";
+const HOUR = 3_600_000;
+const DAY = 24 * HOUR;
+const dev = { clientId: "setup", origin: "dev" } as const;
+const ana = { name: "Ana Ruiz", email: "ana.ruiz@example.org" };
+/** a day from now, at an hour in the page's zone (six hours behind UTC all year) */
+const at = (days: number, hour: number) => Math.floor((E2E_NOW - 6 * HOUR) / DAY) * DAY + days * DAY + (hour + 6) * HOUR;
+const say = (ms: number, options: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-US", { timeZone: ZONE, ...options }).format(ms);
+const day = (ms: number) => say(ms, { month: "long", day: "numeric" });
+
+test("a time in an email: added, answered, moved and cancelled without leaving Mail", async ({ app: page, server }) => {
+  const store = server.backend.store, rpc = server.backend.server;
+  const account = (await store.accounts.list()).find((a) => a.email.endsWith("@icloud.com"))!;
+  const me = { name: "Luis", email: account.email };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const roots = new Map<string, string>();
+  let n = 0;
+  const deliver = async (subject: string, bodyText: string, over: Partial<Parameters<typeof msg>[0]> = {}) => {
+    const id = `sched-${++n}`, root = roots.get(subject);
+    const { touched } = await store.sync.ingest([msg({ accountId: account.id, providerMsgId: id, rfcMessageId: `<${id}@example.org>`, subject: root ? `Re: ${subject}` : subject, from: ana, to: [me], date: E2E_NOW - HOUR + n * 60_000, bodyText, ...(root && { inReplyTo: root, references: [root] }), ...over })], { applyFilters: false, now: E2E_NOW, classifier: null });
+    if (!root) roots.set(subject, `<${id}@example.org>`);
+    rpc.emit("threads.changed" as never, { ids: touched } as never);
+    return touched[0]!;
+  };
+  const calendars = async () => (await rpc.invoke("calendar.state", {}, dev)).calendars;
+  const mine = (await calendars()).find((c) => c.accountId === account.id && c.writable)!;
+  const local = (ms: number) => new Date(ms - 6 * HOUR).toISOString().slice(0, 16);
+  const events = async () => (await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Design review");
+
+  const review = await deliver("Design review", `Hi Luis,\n\nCan we meet on ${day(at(7, 15))} at 3 PM to go over the new designs? https://meet.google.com/abc-defg-hij\n\nAna`);
+  const busyAt = at(8, 11);
+  await rpc.invoke("calendar.save", { draft: { calendarId: mine.id, title: "Dentist", start: { kind: "zoned", local: local(busyAt - HOUR / 2), zone: ZONE }, end: { kind: "zoned", local: local(busyAt + HOUR / 2), zone: ZONE }, allDay: false } }, dev);
+  const busy = await deliver("Quarterly numbers", `Could you do ${day(busyAt)} at 11 AM for 45 minutes?`);
+  const options = await deliver("Coffee next week", `Any of these work for you?\n\n- ${day(at(7, 9))} at 9 AM\n- ${day(busyAt)} at 11 AM\n- ${day(at(9, 16))} at 4 PM`);
+  const quiet = await deliver("Release notes", `We shipped it on Tuesday at 3 PM. The report is due ${day(at(7, 15))} at 5 PM.`);
+  await page.reload();
+  const line = page.getByTestId("scheduling-line");
+  const surface = page.getByTestId("calendar-surface");
+  const shot = async (name: string) => {
+    if (!process.env.CALENDAR_SHOTS) return;
+    for (const scheme of ["light", "dark"] as const) {
+      await page.emulateMedia({ colorScheme: scheme });
+      await page.screenshot({ path: `${process.env.CALENDAR_SHOTS}/${name}-${scheme}.png` });
+    }
+    await page.emulateMedia({ colorScheme: "light" });
+  };
+
+  await scenario("free: added in one press, with Undo, and the conversation stays", async () => {
+    await selectThread(page, review, "subject:Design");
+    await expect(line).toHaveText(new RegExp(`${say(at(7, 15), { weekday: "short", month: "short", day: "numeric" })}, 3:00\\sPM · You’re free`));
+    await expect(line.getByRole("button")).toHaveText(["Add to calendar", "Suggest another time"]);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("free");
+    await line.getByTestId("scheduling-add").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await expect(line).toContainText(/In your calendar · .*3:00\s–\s3:30\sPM/);
+    await expect(page.getByTestId("snack")).toContainText("Added “Design review”");
+    await expect(surface).toHaveCount(0);
+    expect(await events()).toMatchObject([{ startMs: at(7, 15), endMs: at(7, 15) + HOUR / 2 }]);
+    await page.getByTestId("snack").getByRole("button", { name: /Undo/ }).click();
+    await expect(line).toHaveAttribute("data-kind", "proposed");
+    expect(await events()).toEqual([]);
+    await line.getByTestId("scheduling-add").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await shot("saved");
+  });
+
+  await scenario("Reply says yes in words to edit; Open shows the event on its day", async () => {
+    await line.getByTestId("scheduling-reply").click();
+    const body = page.getByTestId("compose-body");
+    await expect(body).toContainText(`${say(at(7, 15), { weekday: "long", month: "long", day: "numeric" })} at 3:00 PM works for me.`);
+    await expect(body).toBeFocused();
+    await shot("reply");
+    await line.getByTestId("scheduling-open").click();
+    await expect(surface).toBeVisible();
+    await expect(page.getByTestId("calendar-inspector")).toContainText("Design review");
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Meta+1");
+    await expect(surface).toHaveCount(0);
+  });
+
+  await scenario("a change updates the event, and a cancellation takes it away, each with Undo", async () => {
+    await deliver("Design review", `Sorry, can we move our call to ${day(at(9, 10))} at 10 AM?`);
+    await page.reload();
+    await selectThread(page, review, "subject:Design");
+    await expect(line).toHaveAttribute("data-kind", "moved");
+    await expect(line).toContainText("was Thu, 3:00");
+    await shot("moved");
+    await line.getByTestId("scheduling-update").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    expect(await events()).toMatchObject([{ startMs: at(9, 10), endMs: at(9, 10) + HOUR / 2 }]);
+    await deliver("Design review", "Something came up and I have to cancel our call. Sorry!");
+    await page.reload();
+    await selectThread(page, review, "subject:Design");
+    await expect(line).toHaveAttribute("data-kind", "cancelled");
+    await shot("cancelled");
+    await line.getByTestId("scheduling-remove").click();
+    await expect(line).toHaveCount(0);
+    expect(await events()).toEqual([]);
+  });
+
+  await scenario("busy: another time is suggested from the reply, on the day they asked", async () => {
+    await selectThread(page, busy, "subject:Quarterly");
+    await expect(line).toContainText("Overlaps Dentist");
+    await expect(line.getByRole("button")).toHaveText(["Suggest another time", "Add to calendar"]);
+    await shot("busy");
+    await line.getByTestId("scheduling-suggest").click();
+    const finder = page.getByTestId("time-options");
+    await expect(finder).toBeVisible();
+    await expect(finder).toContainText("45 min");
+    await expect(finder.getByTestId("time-option").first()).toBeVisible();
+    await shot("suggest");
+    await finder.getByTestId("time-option").first().click();
+    await finder.getByRole("button", { name: /Insert/ }).click();
+    await expect(page.getByTestId("compose-body")).toContainText("Could we do one of these instead?");
+    await shot("suggested");
+  });
+
+  await scenario("several times say which fit, and one is picked; mail that arranges nothing has no line", async () => {
+    await selectThread(page, options, "subject:Coffee");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(3);
+    await expect(line.getByTestId("scheduling-status")).toHaveText([/You’re free/, /Overlaps Dentist/, /You’re free/]);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("several");
+    await line.getByTestId("scheduling-add").nth(2).click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await expect(line).toContainText(/4:00\s–\s4:30\sPM/);
+    await selectThread(page, quiet, "subject:Release");
+    await expect(page.getByTestId("message")).toContainText("We shipped it");
+    await expect(line).toHaveCount(0);
+  });
+});
