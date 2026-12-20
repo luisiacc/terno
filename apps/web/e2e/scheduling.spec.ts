@@ -355,4 +355,15 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     ai.forTask = forTask;
     ai.modelFor = modelFor;
   });
+
+  await scenario("plan 520: “Can you join this one?” above a forward offers its time, and Add adds it", async () => {
+    const sent = say(E2E_NOW - DAY, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+    const panel = await deliver("Fwd: Panel", `Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: ${sent} at 9:00 AM\nSubject: Panel\n\nLet's meet ${day(at(6, 14))} at 2 PM for an hour.\n\nRob`);
+    await selectThread(page, panel, "subject:Panel");
+    await expect(line).toContainText(new RegExp(`${say(at(6, 14), { weekday: "short", month: "short", day: "numeric" })}, 2:00\\s–\\s3:00\\sPM`));
+    await shot("forward");
+    await line.getByTestId("scheduling-add").first().click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.startMs === at(6, 14))).toMatchObject([{ endMs: at(6, 15) }]);
+  });
 });

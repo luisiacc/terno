@@ -1,5 +1,6 @@
 import { DAYISH } from "./find-times";
 import { fold } from "./fold";
+import { asksToJoin, forwardedTime } from "./forward";
 import { readScheduling, type MailScheduling, type TimeOption } from "./intent";
 
 /**
@@ -24,6 +25,8 @@ export interface ScheduledMessage {
   automated?: boolean;
   /** its own words: no history, no signature */
   text: string;
+  /** plan 520: what it forwards, cleaned the same way, and when that was sent (null: its header doesn't say) */
+  forwarded?: { text: string; sentAt: number | null };
 }
 
 export type ConversationScheduling =
@@ -99,6 +102,18 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
     length = r.lengthMs ?? length;
     for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : []), ...(r.states ? [r.states] : [])]) named.push(p);
     for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : [])]) known.add(p.startMs);
+    // plan 520: "can you join this one?" above a forward offers its one time, as a meeting of its own: never a yes to
+    // what was offered before, and never as long as one before it (Astra's critique)
+    const joining = m.forwarded && !m.mine && !m.list && !m.copied && !m.automated && quiet(r) && asksToJoin(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn });
+    const forwarded = joining ? forwardedTime(m.forwarded!.text, { sentAt: m.forwarded!.sentAt, forwardedAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn }) : null;
+    if (forwarded) {
+      named.push(forwarded);
+      known.add(forwarded.startMs);
+      length = null;
+      open = { messageId: m.id, mine: false, from: m.from, options: [forwarded], others: m.others, move: null };
+      last = { kind: "proposed", messageId: m.id, options: [forwarded] };
+      continue;
+    }
     if (r.cancels && !one(r.proposes) && !r.moves) {
       open = null;
       last = { kind: "cancelled", messageId: m.id, byUser: m.mine, at: r.cancels.at };
@@ -172,6 +187,9 @@ function shiftedTo(about: number, shiftMs: number, known: ReadonlySet<number>): 
   const at = known.has(about) ? about + shiftMs : known.has(about - shiftMs) ? about : null;
   return at === null ? null : { startMs: at, endMs: null, window: false, zone: null };
 }
+
+/** it says nothing of a time of its own */
+const quiet = (r: MailScheduling) => !r.proposes.length && !r.settled && !r.states && !r.accepts && !r.declines && !r.moves && r.shiftMs === null && !r.touches && !r.cancels;
 
 const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);
 

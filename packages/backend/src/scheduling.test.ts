@@ -343,3 +343,34 @@ describe("an early read of mail just arrived (plan 519)", () => {
     expect(seen.map((s) => s.events.length)).toEqual([1, 0]);
   });
 });
+
+describe("a request above a forward (plan 520)", () => {
+  const FORWARDED = "Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: Wed, Oct 21, 2026 at 6:12 PM\nSubject: Panel\nTo: Ana <ana.ruiz@example.org>\n\nLet's meet Friday at 1pm for an hour.\n\nRob";
+
+  it("offers the forward's time on the message that asks, with nothing left for the AI (Astra's critique)", async () => {
+    const t = await setup({ ai: true });
+    const seen = spyOnReading(t.backend);
+    const { threadId, messageId } = await t.deliver(FORWARDED);
+    const read = await t.client.call("scheduling.read", { threadId, zone: ZONE, ai: true });
+    expect(read).toMatchObject({ unclear: false, view: { kind: "proposed", messageId, options: [{ startMs: at(23, 13), endMs: at(23, 14) }], person: { email: ana.email } } });
+    expect(seen).toHaveLength(0);
+    // the user's yes agrees to it, at its own length
+    await t.mine("Sure, I'll join.");
+    expect(await t.read(threadId)).toMatchObject({ kind: "agreed", options: [{ startMs: at(23, 13), endMs: at(23, 14) }] });
+  });
+
+  it("an event already made at its time is saved, and one at another time is never changed by it", async () => {
+    const t = await setup();
+    const first = await t.deliver("Can we meet Friday, October 23 at 1 PM?");
+    await t.save(first.messageId, 23, 13);
+    // forwarded after the event was made
+    await t.deliver(FORWARDED, { date: NOW + HOUR });
+    expect(await t.read(first.threadId)).toMatchObject({ kind: "saved" });
+    const other = await setup();
+    const ask = await other.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const event = await other.save(ask.messageId, 29, 15);
+    const forward = await other.deliver(FORWARDED, { date: NOW + HOUR });
+    expect(await other.read(ask.threadId)).toMatchObject({ kind: "proposed", messageId: forward.messageId, event: null, options: [{ startMs: at(23, 13) }] });
+    expect(event.id).toBeGreaterThan(0);
+  });
+});
