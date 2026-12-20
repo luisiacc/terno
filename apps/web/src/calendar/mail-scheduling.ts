@@ -72,6 +72,12 @@ export function useSchedulingRead(threadId: number, messages: readonly MessageDe
   return key === null ? null : at;
 }
 
+/** Plan 519: this window reads live mail early while Calendar and its AI are on, so a line is there when it's opened. */
+export function useSchedulingArrivals(): void {
+  const on = useApp((s) => s.settings?.calendarEnabled === true && schedulingAiOffered(s));
+  useEffect(() => (on ? engine.follow() : undefined), [on]);
+}
+
 export const addTime = (threadId: number, seen: SchedulingView, option: TimeOption, checked?: CheckedTime) => engine.add(threadId, seen, option, checked);
 export const updateTime = (threadId: number, seen: SchedulingView, option: TimeOption, checked?: CheckedTime) => engine.update(threadId, seen, option, checked);
 export const removeTime = async (threadId: number, seen: SchedulingView) => {

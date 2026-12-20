@@ -126,6 +126,17 @@ describe("AiLimiter", () => {
     await expect(limiter.wrap(free, { task: "summary", model: "gpt-6-luna", local: false, foreground: false }).complete(req())).resolves.toBeTruthy();
   });
 
+  it("plan 519: scheduling read early counts toward the monthly ceiling; read on opening, by hand (Astra's critique)", async () => {
+    const h = host(0.0001);
+    const limiter = new AiLimiter(h);
+    const big: ModelTransport = { complete: async () => ({ text: "", stop: "end", usage: { inputTokens: 1_000_000, outputTokens: 0 } }) };
+    await limiter.wrap(big, { task: "scheduling", model: "gpt-6-luna", local: false, foreground: true }).complete(req());
+    expect((await limiter.report()).monthBackgroundUsd).toBe(0);
+    await limiter.wrap(big, { task: "scheduling", model: "gpt-6-luna", local: false, foreground: false }).complete(req());
+    expect((await limiter.report()).monthBackgroundUsd).toBeGreaterThan(0);
+    await expect(limiter.wrap(free, { task: "scheduling", model: "gpt-6-luna", local: false, foreground: false }).complete(req())).rejects.toBeInstanceOf(MonthlyLimitError);
+  });
+
   it("counts a failed request, so a failing provider can't be retried past the ceiling", async () => {
     const h = host();
     const limiter = new AiLimiter(h);

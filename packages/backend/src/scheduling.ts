@@ -6,6 +6,7 @@ import {
   addressOnly,
   automatedLevel,
   baseSubject,
+  isCalendarPart,
   meetingLink,
   placeIn,
   readConversation,
@@ -24,7 +25,7 @@ import {
   type Settled,
 } from "@terno/core";
 import { htmlToText } from "@terno/mail/portable";
-import { summaryBlocked, type MailStore } from "@terno/store";
+import { summaryBlocked, type MailStore, type SummarySourceMessage } from "@terno/store";
 import { instantOf } from "./calendar/times";
 import type { SchedulingAi } from "./scheduling-ai";
 
@@ -40,7 +41,7 @@ const EVENTS_TOLD = 5;
 const URLS = /https:\/\/[^\s<>()"']+/g;
 
 export interface SchedulingHost {
-  store: Pick<MailStore, "aiSummaries" | "calendar" | "folderExport">;
+  store: Pick<MailStore, "aiSummaries" | "calendar" | "folderExport" | "attachments">;
   now(): number;
   /** Calendar is on */
   enabled(): Promise<boolean>;
@@ -57,9 +58,11 @@ export class Scheduling {
 
   /**
    * `ai`: an unclear one is read by the user's AI too (`clientId`: the window that asks); without it, only a reading already
-   * made is taken. `unclear`: one would say more than the rules do, where AI may run.
+   * made is taken. `unclear`: one would say more than the rules do, where AI may run. `early` (plan 519): mail just arrived,
+   * read by the AI in the background, and only someone's new message in the Inbox the window shows; what it says is for
+   * opening it, not for a line.
    */
-  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1; accountIds?: readonly number[]; ai?: boolean }, clientId: string | null): Promise<SchedulingRead> {
+  async read(p: { threadId: number; zone: string; weekStartsOn?: 0 | 1; accountIds?: readonly number[]; ai?: boolean; early?: true }, clientId: string | null): Promise<SchedulingRead> {
     const { store } = this.host;
     if (!(await this.host.enabled())) return NOTHING;
     const sources = await store.aiSummaries.sources(p.threadId);
@@ -68,6 +71,7 @@ export class Scheduling {
     const messages = sources.messages.filter((m) => !m.trash && !m.spam && m.code === null);
     if (!messages.length) return NOTHING;
     const recent = messages.slice(-MESSAGES);
+    if (p.early && !(clientId !== null && (await this.news(sources, recent, p.accountIds)))) return NOTHING;
     const [texts, { events, accounts }] = await Promise.all([store.aiSummaries.text(recent.map((m) => ({ messageId: m.id, limit: CHARS }))), this.events(messages.map((m) => m.id), p.accountIds)]);
     await this.host.yieldTurn();
     const own = new Set(sources.ownEmails.map((e) => e.toLowerCase()));
@@ -105,8 +109,9 @@ export class Scheduling {
     // a list's mail is no one's to tell the AI of, and the subject of a reply to one is still the list's (Astra's review)
     let left = clientId !== null && !messages.some((m) => m.list) && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
     if (left) {
-      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, fingerprint(m.text)])]);
-      if (p.ai)
+      // the events it's told of too: a window of another space has others (Astra's review)
+      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, fingerprint(m.text)]), events.map((e) => [e.id, e.startMs, e.endMs, e.updatedMs])]);
+      if (p.ai || p.early)
         await this.host.ai.read(
           {
             accountId: sources.accountId,
@@ -115,6 +120,7 @@ export class Scheduling {
             input: { subject: baseSubject(sources.subject), zone: p.zone, events, messages: recent.map((m, i) => ({ ...tell[i]!, from: m.fromName || m.fromEmail })) },
           },
           clientId!,
+          p.early === true,
         );
       const found = this.host.ai.reading(key);
       if (found) {
@@ -124,6 +130,8 @@ export class Scheduling {
       }
       left = !found && !this.host.ai.gaveUp(key);
     }
+    // what it read is kept for opening it; the line is that read's to say
+    if (p.early) return NOTHING;
     // plan 515: an answer to what's offered that nothing read (no AI, or it couldn't): their words, for the user to check the time by
     const answer = taken ? null : unreadAnswer(asked, rules, { events });
     if (answer) {
@@ -154,6 +162,18 @@ export class Scheduling {
         person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
       },
     };
+  }
+
+  /**
+   * Plan 519: what an early read may read: the newest message someone sent, unread, to the Inbox of an account the window
+   * shows; never a conversation with an invitation, whose card says it better (the reader reads those for no line either).
+   * `arrived` names every conversation a live slice touched, its flags' changes too (Astra's review).
+   */
+  private async news(sources: { accountId: number; inInbox: boolean }, recent: readonly SummarySourceMessage[], accountIds?: readonly number[]): Promise<boolean> {
+    const newest = recent.at(-1)!;
+    if (!sources.inInbox || newest.own || newest.read || (accountIds && !accountIds.includes(sources.accountId))) return false;
+    for (const m of recent) if ((await this.host.store.attachments.current(sources.accountId, { id: m.id })).some(isCalendarPart)) return false;
+    return true;
   }
 
   /** The account whose mail it is, and those of the events its AI would be told of: each one's own switch. */

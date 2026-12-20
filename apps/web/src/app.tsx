@@ -7,6 +7,7 @@ import { installListSpeech } from "~/lib/list-speech";
 import { reviewDrafts, useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { useAppearance } from "~/lib/appearance";
 import { useUiSounds } from "~/lib/ui-sounds";
+import { useSchedulingArrivals } from "~/calendar/mail-scheduling";
 import { usePage } from "~/lib/page";
 import { useSnack } from "~/lib/snack";
 import { regressions } from "~/lib/render-probe";
@@ -159,6 +160,8 @@ export function App() {
   const windows = windowsChrome();
   // plan 444: interface sounds, while their setting is on
   useUiSounds();
+  // plan 519: unclear scheduling mail read as it arrives, while Calendar and its AI are on
+  useSchedulingArrivals();
   // keyed by draft: another pinned draft never inherits the last one's form state (revealed rows, recipient undo)
   const pinned = usePinned((s) => s.key);
   // Split: a new message keeps its foot (the format bar) clear of the pinned draft, and of the dock (plan 158: it's over this pane)

@@ -14,11 +14,11 @@ const BACKGROUND_PER_MINUTE = 20;
  */
 export const DAILY_GUARD = { requests: 10_000, inputTokens: 100_000_000 } as const;
 /** What runs by itself: what the guard and the monthly ceiling apply to. */
-export const BACKGROUND_TASKS: readonly BackgroundTask[] = ["summary", "categorize", "voice", "followup", "reply", "digest", "dated"];
+export const BACKGROUND_TASKS: readonly BackgroundTask[] = ["summary", "categorize", "voice", "followup", "reply", "digest", "dated", "scheduling"];
 /** How much background work may wait for a permit, so a burst can't pile up in memory. */
 const MAX_WAITING = 64;
 
-export type BackgroundTask = "summary" | "categorize" | "voice" | "followup" | "reply" | "digest" | "dated";
+export type BackgroundTask = "summary" | "categorize" | "voice" | "followup" | "reply" | "digest" | "dated" | "scheduling";
 export type LimiterTask = AiTaskName | "filter" | "voice" | "intent" | "reply" | "fileAsk" | "scheduling";
 
 interface Tally {
