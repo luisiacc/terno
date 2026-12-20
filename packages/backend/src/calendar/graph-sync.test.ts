@@ -7,7 +7,7 @@ import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
 import { GraphCalendarError, type GraphCalendarApi, type GraphPage, type GraphWindow } from "./graph-api";
-import { graphAdapter, syncGraphCalendars, syncGraphEvents, VIEW_EVERY_MS, windowAt } from "./graph-sync";
+import { graphAdapter, graphMirrorEnd, syncGraphCalendars, syncGraphEvents, VIEW_EVERY_MS, windowAt } from "./graph-sync";
 import type { GoogleSyncHost } from "./google-sync";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
@@ -80,6 +80,9 @@ const lunch: GraphEvent = { id: "l1", iCalUId: "lunch-uid", changeKey: "ck1", ty
 
 describe("Outlook calendars, mirrored (plan 475 stage 3)", () => {
   it("the window: a year back from the first of the month to two years on, the month its anchor", () => {
+    expect(graphMirrorEnd("2027-01")).toBe(Date.UTC(2029, 0, 1));
+    expect(graphMirrorEnd(undefined)).toBeUndefined();
+    expect(graphMirrorEnd("2027-13")).toBeUndefined();
     expect(windowAt(Date.UTC(2027, 0, 17, 9))).toEqual({ anchor: "2027-01", window: { start: "2026-01-01T00:00:00.000Z", end: "2029-01-01T00:00:00.000Z" } });
   });
 

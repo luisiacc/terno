@@ -4,7 +4,7 @@ import { isValidEmail } from "@terno/core";
 import { Input } from "@terno/ui/components/input";
 import { client } from "~/rpc/connection";
 import { commonTimes, DEFAULT_SLOTS, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
-import { addDays, dayStart, weekOf } from "@terno/client/calendar/view";
+import { addDays, dayStart, weekOf, type ViewRange } from "@terno/client/calendar/view";
 import { freeTimeText, hourText, timeText } from "@terno/client/calendar/format";
 import { comparisonZone } from "./comparison-zone";
 import { getLocale, t } from "@terno/i18n";
@@ -22,7 +22,7 @@ import { freeTimesText, insertFreeTimes, useFreeTimes } from "./free-times";
 import { Choice } from "./scheduling";
 import { newEvent, showOpening, weekStart, useCalendarState, useScopedCalendars } from "./state";
 
-export function FindTime({ draftKey, disabled }: { draftKey?: string; disabled?: boolean }) {
+export function FindTime({ draftKey, disabled, range }: { draftKey?: string; disabled?: boolean; range?: ViewRange }) {
   const [open, setOpen] = useState(false);
   const enabled = useApp((s) => s.settings?.calendarEnabled);
   const space = useApp(spaceKey);
@@ -32,7 +32,7 @@ export function FindTime({ draftKey, disabled }: { draftKey?: string; disabled?:
     <PopoverTrigger render={<IconButton label={label} disabled={disabled} data-testid="find-time"><CalendarClock /></IconButton>} />
     <PopoverContent align={draftKey ? "start" : "end"} aria-label={label} className="max-h-(--available-height) w-96 max-w-(--available-width) overflow-y-auto p-4 text-sm"
       onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
-      {open && <Finder key={space} draftKey={draftKey} close={() => setOpen(false)} />}
+      {open && <Finder key={JSON.stringify([space, range?.fromMs, range?.toMs])} range={range} draftKey={draftKey} close={() => setOpen(false)} />}
     </PopoverContent>
   </Popover>;
 }
@@ -44,29 +44,38 @@ const period = (days: number) => days === 1 ? t("calendar.oneDay") : t("calendar
 
 // Keep repeated searches local to this window and Space. Never remember addresses.
 const searches = new Map<string, SlotRequest>();
-function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
+function Finder({ draftKey, range, close }: { draftKey?: string; range?: ViewRange; close(): void }) {
   useCalendarState(!!draftKey);
   const calendars = useScopedCalendars();
   const scope = useApp(spaceKey);
-  const [request, set] = useState(() => searches.get(scope) ?? DEFAULT_SLOTS);
+  const today = dayStart(Date.now());
+  const base = range?.fromMs ?? today;
+  const offsetOf = (day: number) => Math.round((day - base) / 86_400_000);
+  const todayOffset = offsetOf(today);
+  const viewDates = range && { baseMs: base, offset: 0, days: range.days.length };
+  const defaults = { ...DEFAULT_SLOTS, ...viewDates };
+  const [request, set] = useState(() => ({ ...(searches.get(scope) ?? DEFAULT_SLOTS), ...viewDates }));
   const [chosen, chooseCalendar] = useState<number>();
   const [picking, pick] = useState(false);
   const [reserve, setReserve] = useState(true);
   const [creating, setCreating] = useState(false);
   const [comparison] = useState(comparisonZone);
-  const today = dayStart(Date.now());
-  const nextWeek = Math.round((addDays(weekOf(today, weekStart()), 7) - today) / 86_400_000);
-  const first = addDays(today, request.offset);
-  const dates = new Intl.DateTimeFormat(getLocale(), { month: "short", day: "numeric" });
+  const nextWeek = offsetOf(addDays(weekOf(today, weekStart()), 7));
+  const first = addDays(base, request.offset);
+  const last = addDays(first, request.days - 1);
+  const showYear = [first, last].some((day) => new Date(day).getFullYear() !== new Date(today).getFullYear());
+  const dates = new Intl.DateTimeFormat(getLocale(), { month: "short", day: "numeric", year: showYear ? "numeric" : undefined });
   const compared = comparison ? new Intl.DateTimeFormat(getLocale(), { weekday: "short", hour: "numeric", minute: "2-digit", timeZone: comparison }) : null;
   const [page, setPage] = useState(0);
   const [picked, select] = useState<number[]>([]);
   const result = useFreeTimes(true, request);
   const update = (patch: Partial<SlotRequest>) => {
     const next = { ...request, ...patch };
+    const mail = searches.get(scope) ?? DEFAULT_SLOTS;
     searches.delete(scope);
     if (searches.size >= 12) searches.delete(searches.keys().next().value!);
-    searches.set(scope, next);
+    // Share the filters, but never carry the Calendar view’s dates into a reply.
+    searches.set(scope, range ? { ...next, baseMs: undefined, offset: mail.offset, days: mail.days } : next);
     set(next);
     setPage(0);
     select([]);
@@ -132,7 +141,12 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
     show(undefined);
     setPage(0);
   };
-  const datesLabel = dates.formatRange(first, addDays(first, request.days - 1));
+  const remaining = Math.max(today, first);
+  const weekday = new Date(remaining).getDay();
+  const nextWeekday = addDays(remaining, weekday === 6 ? 2 : weekday === 0 ? 1 : 0);
+  const weekendOnly = !request.weekends && last >= today && last < nextWeekday;
+  const empty = last < today ? "calendar.findPast" : weekendOnly ? "calendar.findWeekend" : "calendar.findEmpty";
+  const datesLabel = dates.formatRange(first, last);
   const city = (name: string) => name.split("/").at(-1)?.replaceAll("_", " ");
   const timeOptions = hours();
   const conflicts = calendars.filter((c) => !request.exclude.includes(c.id));
@@ -140,8 +154,8 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
   return <div className="flex flex-col gap-3" data-testid="time-options">
     <header className="flex items-center justify-between gap-2">
       <h2 className="font-semibold">{t("calendar.find")}</h2>
-      {JSON.stringify(request) !== JSON.stringify(DEFAULT_SLOTS) &&
-        <Button variant="link-secondary" size="xs" onClick={() => update(DEFAULT_SLOTS)}>{t("common.reset")}</Button>}
+      {JSON.stringify(request) !== JSON.stringify(defaults) &&
+        <Button variant="link-secondary" size="xs" onClick={() => update(defaults)}>{t("common.reset")}</Button>}
       <span className="ml-auto text-right text-xs text-muted-foreground">{city(zone)}{comparison && " · " + city(comparison)}</span>
     </header>
     <div className="flex flex-wrap items-center gap-1.5">
@@ -171,15 +185,15 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
         </PopoverTrigger>
         <PopoverContent className="max-h-(--available-height) w-auto overflow-y-auto p-3" align="start" aria-label={t("calendar.findRangeLabel")}>
           <div className="grid grid-cols-2 gap-1.5">
-            <Choice label={t("calendar.findPeriod")} value={String(request.offset)} options={Array.from(new Set([0, 1, nextWeek, nextWeek + 7, request.offset]), (n) => ({
-              value: String(n), label: n === 0 ? t("calendar.today") : n === 1 ? t("calendar.tomorrow") : n === nextWeek ? t("calendar.nextWeek") : n === nextWeek + 7 ? t("calendar.inTwoWeeks") : dates.format(first),
+            <Choice label={t("calendar.findPeriod")} value={String(request.offset)} options={Array.from(new Set([todayOffset, todayOffset + 1, nextWeek, nextWeek + 7, request.offset]), (n) => ({
+              value: String(n), label: n === todayOffset ? t("calendar.today") : n === todayOffset + 1 ? t("calendar.tomorrow") : n === nextWeek ? t("calendar.nextWeek") : n === nextWeek + 7 ? t("calendar.inTwoWeeks") : dates.format(first),
             }))} onChange={(v) => update({ offset: Number(v) })} />
-            <Choice label={period(request.days)} value={String(request.days)} options={[1, 3, 7, 14].map((n) => ({ value: String(n), label: period(n) }))} onChange={(v) => update({ days: Number(v) })} />
+            <Choice label={period(request.days)} value={String(request.days)} options={Array.from(new Set([1, 3, 7, 14, defaults.days]), (n) => ({ value: String(n), label: period(n) }))} onChange={(v) => update({ days: Number(v) })} />
           </div>
           <Calendar key={first} mode="single" required selected={new Date(first)} defaultMonth={new Date(first)}
-            disabled={[{ before: new Date(today) }, { after: new Date(addDays(today, 90)) }]}
+            disabled={range ? undefined : [{ before: new Date(today) }, { after: new Date(addDays(today, 90)) }]}
             locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-            onSelect={(day) => { update({ offset: Math.round((day.getTime() - today) / 86_400_000) }); pick(false); }} />
+            onSelect={(day) => { update({ offset: offsetOf(day.getTime()) }); pick(false); }} />
         </PopoverContent>
       </Popover>
       <span>· {t(request.weekends ? "calendar.findDaily" : "calendar.findWeekdays")} ·</span>
@@ -235,7 +249,8 @@ function Finder({ draftKey, close }: { draftKey?: string; close(): void }) {
       </div>}
       {!!team?.unknown.length && <p className="text-muted-foreground wrap-anywhere">{t("calendar.teamUnknown")} · {team.unknown.join(", ")}</p>}
       {!slots.length && (!addresses.length || !personal.length || (team && !team.unknown.length)) && <p className="text-muted-foreground">{t(!result || (result.kind === "free" && result.refreshing) ? "palette.freeTimes.reading" :
-        result.kind === "free" ? "calendar.findEmpty" : result.kind === "incomplete" ? "palette.freeTimes.incomplete" : result.kind === "noCalendars" ? "palette.freeTimes.noCalendars" : "palette.freeTimes.failed")}</p>}
+        result.kind === "free" ? empty : result.kind === "incomplete" ? result.outsideWindow ? "calendar.findBeyondSync" : "palette.freeTimes.incomplete" : result.kind === "noCalendars" ? "palette.freeTimes.noCalendars" : "palette.freeTimes.failed")}</p>}
+      {weekendOnly && result?.kind === "free" && <Button size="sm" variant="secondary" onClick={() => update({ weekends: true })}>{t("calendar.findWeekends")}</Button>}
       {result?.kind === "free" && !result.refreshing && !!result.blockers?.length && <p className="text-xs wrap-anywhere">
         {t("calendar.allDayBlocks")} {result.blockers.map((i) => [i.title, calendars.find((c) => c.id === i.calendarId)?.label].filter(Boolean).join(" · ")).join(", ")}
       </p>}
@@ -263,7 +278,8 @@ function Openings({ slots, picked, disabled, compared, choose }: {
     if (group) group.push(slot);
     else days.set(day, [slot]);
   }
-  const date = new Intl.DateTimeFormat(getLocale(), { weekday: "short", month: "short", day: "numeric" });
+  const date = new Intl.DateTimeFormat(getLocale(), { weekday: "short", month: "short", day: "numeric",
+    year: slots.some((s) => new Date(s.startMs).getFullYear() !== new Date().getFullYear()) ? "numeric" : undefined });
   return <div className="flex flex-col gap-2">
     {Array.from(days, ([day, group]) => <div key={day} className="flex items-start gap-2">
       <span className="w-22 shrink-0 pt-1.5 text-xs font-medium">{date.format(day)}</span>

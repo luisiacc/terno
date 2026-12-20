@@ -13,3 +13,9 @@ Reuse the current range, using local calendar days across DST. Keep reads bounde
 ## Revisions after the Codex review
 
 Anchor the displayed dates across midnight and count the actual days supplied by the view. Allow the inherited six weeks in the period picker, including after a manual change. Calendar’s date picker follows the displayed range beyond the ordinary Mail limits. Keep Mail’s relative dates when writing shared preferences. Explain elapsed dates and offer the weekend filter for a weekend day. Skip empty interval reads and size the free-stretch bound for the selected days. Guest checks remain explicit and use the existing seven-day batches (up to seven across a six-week DST transition). Update the existing navigation and organizer tests and check the final day of a fragmented six-week search.
+
+## Code review and verification
+
+The review found that an extended Outlook search could read beyond the synced window. The backend now exposes its exclusive end from the last sync anchor. The finder withholds results if that end is unknown or too early. The review also caught midnight drift in Mail and in Calendar’s relative shortcuts, missing years and a weekend-only remainder of a week. Tests cover those cases, the final day across DST, an elapsed interval, all four views and Reset.
+
+Lint, 117 targeted unit tests and eight end-to-end cases passed, covering six designs. Inspected the finder in light and dark, including weekend and future-year states. This popover is outside the standard rating screens. A concurrent change in the store conformance test reads a missing IngestOutcome.messageIds property. All touched package TypeScript configurations passed in an isolated snapshot with just this change over 8ef1dfd2b. No live providers used.
