@@ -1,4 +1,5 @@
 import { newEventFromMail } from "~/calendar/from-mail";
+import { useSchedulingRead } from "~/calendar/mail-scheduling";
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
 import { backToDigest, useToday } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
@@ -42,6 +43,7 @@ import { ActionRule } from "./action-preview-header";
 import { ScheduledReplyLine } from "./scheduled-popover";
 import { ForwardLine } from "./forward-line";
 import { InvitationCards } from "./invitation-card";
+import { SchedulingLine } from "./scheduling-line";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { closePersonConversation } from "~/lib/people";
 import { PersonPage } from "./people/person-page";
@@ -386,7 +388,7 @@ const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(
  * A header is one family, open or folded: the same avatar column, the same name column, dates on the column's edge. The
  * open one's weight, recipients and body are what say it's open; its actions sit under the date, in a place kept for them.
  */
-const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, dayLabel, quotes }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; dayLabel?: string; /** plan 394: the earlier message this one quotes */ quotes?: MessageDetail }) {
+const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, scheduling, dayLabel, quotes }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; /** plan 511: the conversation's scheduling line is on this one */ scheduling: boolean; dayLabel?: string; /** plan 394: the earlier message this one quotes */ quotes?: MessageDetail }) {
   renderProbe("Message");
   const remoteImages = useApp((s) => s.settings?.remoteImages ?? "ask");
   const mailAppearance = useApp((s) => s.settings?.htmlMailAppearance ?? "auto");
@@ -398,6 +400,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
   const shortDay = expanded ? "" : (dayLabel ?? listDate(m.date));
   // plan 220: the pictures its text shows aren't its files (its menu offers them); parts not known yet go by the provider's flag
   const { files } = messageParts(m.bodyHtml, m.attachments);
+  const above = <><InvitationCards message={m} />{scheduling && <SchedulingLine threadId={threadId} />}</>;
   const marked = m.attachments.length ? files.length > 0 : m.hasAttachments;
   // the only message opens nothing: a header, not a button (its ⋯ is still a Tab stop beside it)
   const Head = solo ? "div" : "button";
@@ -466,9 +469,9 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
       <div id={bodyId}>
         <Expand open={open} onOpening={(el) => keepInView(el.closest("article") ?? el)}>
           <div className={cn("pb-4", headless ? "pt-3" : "pt-2")}>
-            <InvitationCards message={m} />
+            {above}
             {m.bodyHtml ? (
-              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} fullHeader={<InvitationCards message={m} />} />
+              <HtmlBody marks={marks} html={m.bodyHtml} messageId={m.id} accountId={m.accountId} attachments={m.attachments} remoteImages={remoteImages} spam={!icons} appearance={mailAppearance} inlineImages={m.isSent} label={t("reader.mailFrame", { name, date: full })} quotes={quotes} fullHeader={above} />
             ) : m.bodyText !== null ? (
               <TextBody text={m.bodyText} marks={marks} quotes={quotes} accountId={m.accountId} />
             ) : (
@@ -588,6 +591,9 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
   // plan 467: its invitations read on showing, and again when any message's calendar parts or place change
   useInvitationsRead(threadId, conversationInvitationKey(messages));
   const { isOpen, toggle, reveal, revealed, current, leaveCurrent } = fold;
+  // plan 511: its scheduling line, on the message that says it, or on the newest when that one is folded away
+  const says = useSchedulingRead(threadId, messages);
+  const scheduling = says === null || messages.some((m) => m.id === says && isOpen(m)) ? says : messages.at(-1)?.id;
   const days = new Map<string, number>();
   const messageDays: string[] = [];
   for (let i = 0; i < messages.length; i++) {
@@ -619,7 +625,7 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
       {items.map((it) =>
         it.kind === "message" ? (
           // the only one is open whatever it was before the others went (folded, nothing would open it again)
-          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} quotes={repliedTo(messages, it.m)} />
+          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} scheduling={scheduling === it.m.id} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} quotes={repliedTo(messages, it.m)} />
         ) : (
           <div key={`more-${it.ids[0]}`} className="hairline-b">
             <button

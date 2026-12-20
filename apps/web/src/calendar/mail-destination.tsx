@@ -5,8 +5,11 @@ import { useEffect } from "react";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
 import { useMailEvent } from "./from-mail";
-import { newEvent, useCalendar, useScopedCalendars } from "./state";
+import { newEvent, showOpening, useCalendar, useScopedCalendars } from "./state";
 
+type Pending = NonNullable<ReturnType<typeof useMailEvent.getState>["pending"]>;
+const open = ({ title, sourceMessageId, meetingUrl, span }: Pending, accountId?: number, calendarId?: number) =>
+  void newEvent(span && { ...span, onOpen: () => showOpening(span.startMs) }, { title, sourceMessageId, ...(meetingUrl && { meetingUrl }) }, accountId, calendarId);
 const clear = () => useMailEvent.setState({ pending: null });
 
 export function MailDestination() {
@@ -22,20 +25,20 @@ export function MailDestination() {
     if (pending.space !== space) return clear();
     if (!ready || !direct) return;
     clear();
-    void newEvent(undefined, { title: pending.title, sourceMessageId: pending.sourceMessageId }, pending.accountId);
+    open(pending, pending.accountId);
   }, [pending, space, ready, direct]);
   useEffect(() => useApp.subscribe((s) => {
     if (s.surface !== "calendar" || !s.settings?.calendarEnabled) clear();
   }), []);
   if (!pending || !ready || direct || pending.space !== space) return null;
-  return <Dialog open onOpenChange={(open) => { if (!open) clear(); }}>
+  return <Dialog open onOpenChange={(shown) => { if (!shown) clear(); }}>
     <DialogContent className="sm:max-w-sm" data-testid="mail-event-picker">
       <DialogTitle>{t("calendar.pickForMail")}</DialogTitle>
       <div className="flex max-h-72 flex-col gap-px overflow-y-auto">
         {!targets.length && <p className="text-sm">{t("calendar.noCalendar")}</p>}
         {targets.map((c) => <Button key={c.id} variant="ghost" className="shrink-0 justify-start" onClick={() => {
           clear();
-          void newEvent(undefined, { title: pending.title, sourceMessageId: pending.sourceMessageId }, undefined, c.id);
+          open(pending, undefined, c.id);
         }}><span className="truncate">{c.label}</span></Button>)}
       </div>
     </DialogContent>

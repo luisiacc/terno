@@ -53,11 +53,11 @@ export function useFreeTimes(active: boolean, request?: SlotRequest): FreeTimesS
 export const freeTimesText = (slots: readonly Stretch[]): string => slots.map(freeTimeText).join("\n");
 
 /** Puts the stretches into a draft on screen at its caret. False when it can't take them now (gone, sending, no editor). */
-export function insertFreeTimes(key: string, slots: readonly Stretch[], zoneLabel?: string): boolean {
+export function insertFreeTimes(key: string, slots: readonly Stretch[], zoneLabel?: string, intro?: string): boolean {
   // Calendar turned off while the page was open: its rows no longer say anything (Astra's review #4)
   if (getApp().settings?.calendarEnabled !== true) return false;
   const d = useDrafts.getState().drafts[key];
   const c = controllerFor(key);
   if (!d || d.sending || !c || !slots.length) return false;
-  return c.insertSnippet("", (zoneLabel ? zoneLabel + "\n" : "") + freeTimesText(slots), {}) !== null;
+  return c.insertSnippet("", (intro ? intro + "\n" : "") + (zoneLabel ? zoneLabel + "\n" : "") + freeTimesText(slots), {}) !== null;
 }

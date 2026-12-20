@@ -15,6 +15,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { CalendarClock, Check, ChevronDown, ChevronLeft, ChevronRight, Users } from "@terno/ui/icons";
 import { useState } from "react";
+import { create } from "zustand";
 import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
@@ -22,8 +23,25 @@ import { freeTimesText, insertFreeTimes, useFreeTimes } from "./free-times";
 import { Choice } from "./scheduling";
 import { newEvent, showOpening, weekStart, useCalendarState, useScopedCalendars } from "./state";
 
+/** Plan 511: "Suggest another time" on an email: its reply's finder opens on the day it asked for, with its length. */
+export interface TimesAsked {
+  draftKey: string;
+  startMs: number;
+  minutes: number;
+  /** above the times picked: "Could we do one of these instead?" */
+  intro: string;
+}
+const useTimesAsked = create<{ asked: TimesAsked | null }>(() => ({ asked: null }));
+export const askTimes = (asked: TimesAsked): void => useTimesAsked.setState({ asked });
+
 export function FindTime({ draftKey, disabled, range }: { draftKey?: string; disabled?: boolean; range?: ViewRange }) {
-  const [open, setOpen] = useState(false);
+  const [pressed, setPressed] = useState(false);
+  const asked = useTimesAsked((s) => (draftKey !== undefined && s.asked?.draftKey === draftKey ? s.asked : null));
+  const open = pressed || asked !== null;
+  const setOpen = (next: boolean) => {
+    setPressed(next);
+    if (!next && asked) useTimesAsked.setState({ asked: null });
+  };
   const enabled = useApp((s) => s.settings?.calendarEnabled);
   const space = useApp(spaceKey);
   if (!enabled) return null;
@@ -32,7 +50,7 @@ export function FindTime({ draftKey, disabled, range }: { draftKey?: string; dis
     <PopoverTrigger render={<IconButton label={label} disabled={disabled} data-testid="find-time"><CalendarClock /></IconButton>} />
     <PopoverContent align={draftKey ? "start" : "end"} aria-label={label} className="max-h-(--available-height) w-96 max-w-(--available-width) overflow-y-auto p-4 text-sm"
       onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
-      {open && <Finder key={JSON.stringify([space, range?.fromMs, range?.toMs])} range={range} draftKey={draftKey} close={() => setOpen(false)} />}
+      {open && <Finder key={JSON.stringify([space, range?.fromMs, range?.toMs])} range={range} draftKey={draftKey} asked={asked} close={() => setOpen(false)} />}
     </PopoverContent>
   </Popover>;
 }
@@ -44,7 +62,7 @@ const period = (days: number) => days === 1 ? t("calendar.oneDay") : t("calendar
 
 // Keep repeated searches local to this window and Space. Never remember addresses.
 const searches = new Map<string, SlotRequest>();
-function Finder({ draftKey, range, close }: { draftKey?: string; range?: ViewRange; close(): void }) {
+function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: ViewRange; asked: TimesAsked | null; close(): void }) {
   useCalendarState(!!draftKey);
   const calendars = useScopedCalendars();
   const scope = useApp(spaceKey);
@@ -54,7 +72,7 @@ function Finder({ draftKey, range, close }: { draftKey?: string; range?: ViewRan
   const todayOffset = offsetOf(today);
   const viewDates = range && { baseMs: base, offset: 0, days: range.days.length };
   const defaults = { ...DEFAULT_SLOTS, ...viewDates };
-  const [request, set] = useState(() => ({ ...(searches.get(scope) ?? DEFAULT_SLOTS), ...viewDates }));
+  const [request, set] = useState(() => ({ ...(searches.get(scope) ?? DEFAULT_SLOTS), ...viewDates, ...(asked && { offset: Math.max(0, offsetOf(dayStart(asked.startMs))), minutes: asked.minutes }) }));
   const [chosen, chooseCalendar] = useState<number>();
   const [picking, pick] = useState(false);
   const [reserve, setReserve] = useState(true);
@@ -129,7 +147,7 @@ function Finder({ draftKey, range, close }: { draftKey?: string; range?: ViewRan
   const current = slots.slice(at * pageSize, (at + 1) * pageSize);
   const submit = () => {
     if (draftKey) {
-      if (insertFreeTimes(draftKey, selection, zone)) close();
+      if (insertFreeTimes(draftKey, selection, zone, asked?.intro)) close();
     } else {
       void navigator.clipboard.writeText(zone + "\n" + freeTimesText(current))
         .then(() => snack.success(t("calendar.findCopied")), () => snack.error(t("calendar.copyTimesFailed")));
