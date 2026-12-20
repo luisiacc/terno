@@ -1,4 +1,4 @@
-import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption, zoneCity } from "@terno/core";
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type ClashFinding, type SchedulingView, type TimeOption, zoneCity, zoneShort } from "@terno/core";
 import { zonedAt } from "@terno/calendar/zoned";
 import { getLocale, LOCALES, t, tIn, type LocaleId } from "@terno/i18n";
 import type { Cell } from "./autosaved-list";
@@ -40,7 +40,7 @@ export interface SchedulingRow {
   option: TimeOption;
   when: string;
   /** the mail gave another zone's clock: this one is the reader's */
-  elsewhere: boolean;
+  elsewhere: string | null;
   status: string | null;
   inTheWay: boolean;
 }
@@ -66,6 +66,13 @@ export function optionWhen(o: TimeOption): string {
 }
 const eventWhen = (e: { startMs: number; endMs: number; allDay: boolean }) => (e.allDay ? dayShort(e.startMs + new Date(e.startMs).getTimezoneOffset() * 60_000) : t("scheduling.when", { day: dayShort(e.startMs), time: spanText(e) }));
 
+/** The time as the mail says it, on its own clock: "3:00 PM GMT". */
+function timeThere(at: number, zone: string): string {
+  const { tag, time } = dateStyle(getLocale());
+  const there = zoneShort(zone, at, getLocale());
+  return `${new Intl.DateTimeFormat(tag, { ...time, timeZone: zone }).format(at)} ${"name" in there ? there.name : t("scheduling.zone", { city: there.city })}`;
+}
+
 /** the old time beside the new one: the weekday is enough in the same week */
 const whenBefore = (e: { startMs: number; endMs: number; allDay: boolean }, next: number) =>
   e.allDay || Math.abs(next - e.startMs) >= 6 * 86_400_000 ? eventWhen({ ...e, endMs: e.startMs }) : t("scheduling.when", { day: weekdayShort(e.startMs), time: timeText(e.startMs) });
@@ -82,7 +89,7 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
   const event = v.event;
   if (v.kind === "saved" || v.kind === "cancelled") {
     if (!event || event.endMs <= now) return null;
-    const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: false, status: null, inTheWay: false };
+    const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: null, status: null, inTheWay: false };
     // what the mail does to it isn't plain: it's read, and the event opened, with no press that guesses
     if (v.unsure) return { kind: v.kind, lead: t("scheduling.unsure"), rows: [row], note: t("scheduling.stillSaved"), actions: ["open"], each: null };
     const reply = v.kind === "saved" && !v.answered && v.person !== null;
@@ -94,7 +101,7 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
       const fit = fits?.get(o.startMs);
       // of a whole afternoon, only that it's all free is worth saying
       const busy = fit?.kind === "busy" && !o.window;
-      return { option: o, when: optionWhen(o), elsewhere: o.zone !== null, status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
+      return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
     });
   if (!rows.length) return null;
   // a time they settled isn't asked again, and mail no one reads isn't answered
@@ -118,8 +125,11 @@ export async function yesText({ language }: Pick<SchedulingView, "language">, o:
   const at = new Intl.DateTimeFormat(tag, { weekday: "long", month: "long", day: "numeric", ...(o.zone && { timeZone: o.zone }) }).format(o.startMs);
   // "el miércoles 28 de octubre": no comma where Spanish has none
   const day = language === "es" ? at.replace(",", "") : at;
-  const time = new Intl.DateTimeFormat(tag, { ...clock, ...(o.zone && { timeZone: o.zone, timeZoneName: "short" }) }).format(o.startMs);
-  return tIn(language, await LOCALES[language].load(), "scheduling.yes", { day, time });
+  const words = await LOCALES[language].load();
+  const there = o.zone ? zoneShort(o.zone, o.startMs, language) : null;
+  const zone = there && ("name" in there ? there.name : tIn(language, words, "scheduling.zone", { city: there.city }));
+  const time = new Intl.DateTimeFormat(tag, { ...clock, ...(o.zone && { timeZone: o.zone }) }).format(o.startMs);
+  return tIn(language, words, "scheduling.yes", { day, time: zone ? `${time} ${zone}` : time });
 }
 
 /**

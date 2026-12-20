@@ -1,3 +1,4 @@
+import { fold } from "./fold";
 import { readScheduling, type MailScheduling, type TimeOption } from "./intent";
 
 /**
@@ -53,6 +54,8 @@ interface Open {
 
 /** the newest messages read: a long conversation's beginning arranges nothing any more */
 const MESSAGES = 20;
+/** of what was said before, what a later message's "the walk" is looked for in */
+const MAX_WORDS = 2_000;
 const DAY_MS = 86_400_000;
 
 export function conversationScheduling(messages: readonly ScheduledMessage[], o: { zone: string; weekStartsOn?: 0 | 1; events?: readonly ArrangedEvent[] }): ConversationScheduling | null {
@@ -62,6 +65,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
   let length: number | null = null;
   /** every time named so far, for what's moved "by half an hour" */
   const known = new Set<number>();
+  let words = "";
   const lasting = (p: TimeOption): TimeOption => (p.endMs === null && length && !p.window ? { ...p, endMs: p.startMs + length } : p);
   for (const m of messages.slice(-MESSAGES)) {
     const days: string[] = open ? [...new Set(open.options.map((p) => dayOf(p.startMs, o.zone)))] : [];
@@ -69,11 +73,12 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     const saved = before.length === 1 ? before[0]! : null;
     const agreed: number | null = last?.kind === "agreed" ? last.option.startMs : last?.kind === "moved" && last.answered ? last.options[0]!.startMs : null;
     // "4 PM works" is 4 PM of the day they're talking about, when there's one
-    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, offered: open !== null || last !== null, today: !open && !arranged });
+    const on = (near?: number, arranged = false) => readScheduling(m.text, { sentAt: m.sentAt, zone: o.zone, weekStartsOn: o.weekStartsOn, near, arranged, offered: open !== null || last !== null, before: words, today: !open && !arranged });
     const about: number | null = saved?.startMs ?? agreed;
     const arranged: boolean = before.length > 0 || agreed !== null;
     const read: MailScheduling = open && days.length === 1 && !saved ? on(open.options[0]!.startMs) : arranged ? on(open && days.length > 1 ? undefined : (about ?? undefined), true) : on();
     const r: MailScheduling = m.list ? { ...read, proposes: [], accepts: null, declines: false, moves: null, shiftMs: null, cancels: null } : read;
+    if (words.length < MAX_WORDS) words += ` ${fold(m.text.slice(0, MAX_WORDS))}`;
     length = r.lengthMs ?? length;
     for (const p of [...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : [])]) known.add(p.startMs);
     if (r.cancels && !one(r.proposes) && !r.moves) {
@@ -81,7 +86,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       last = { kind: "cancelled", messageId: m.id, byUser: m.mine, at: r.cancels.at };
       continue;
     }
-    const answers = open !== null && open.from !== m.from && (m.mine || open.others === 0);
+    const answers: boolean = open !== null && open.from !== m.from && (m.mine || open.others === 0);
     let taken: TimeOption | null = answers && !r.cancels ? pick(open!.options, r) : null;
     if (answers && !taken && days.length > 1 && r.accepts) {
       // several days: the clock it names is one of theirs, or none's
@@ -89,7 +94,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       if (new Set(each.map((p) => p.startMs)).size === 1) taken = each[0]!;
     }
     if (open && taken) {
-      const answered = open.mine || m.mine;
+      const answered: boolean = open.mine || m.mine;
       // a move agreed to is still the same event's new time
       last = open.move ? { kind: "moved", messageId: m.id, options: [taken], from: open.move.from, answered } : { kind: "agreed", messageId: m.id, option: lasting(taken), answered };
       open = null;
@@ -105,7 +110,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
     const other = one(r.proposes);
     const shifted: TimeOption | null = r.shiftMs === null || about === null ? null : shiftedTo(about, r.shiftMs, known);
     const instead: TimeOption | null = r.moves?.to ?? shifted ?? (other && (r.declines || r.cancels) ? other : null);
-    const changed: TimeOption[] | null = instead ? [instead] : arranged && r.declines && r.proposes.length > 1 ? r.proposes : null;
+    const changed: TimeOption[] | null = instead ? [instead] : arranged && (r.declines || r.touches) && r.proposes.length > 1 ? r.proposes : null;
     // one that's saved keeps its own length; one only agreed on takes what they said it would
     const choices: TimeOption[] | null = before.length ? changed : (changed?.map(lasting) ?? null);
     if (choices) {
@@ -115,7 +120,7 @@ export function conversationScheduling(messages: readonly ScheduledMessage[], o:
       last = m.mine || m.copied ? null : { kind: "moved", messageId: m.id, options: choices, from, answered: false };
       continue;
     }
-    const settled: TimeOption | null = r.settled ?? (m.list || m.copied || open || arranged ? null : r.states);
+    const settled: TimeOption | null = r.settled ?? (m.list || m.copied || open || arranged || r.proposes.length ? null : r.states);
     if (settled) {
       open = null;
       last = { kind: "agreed", messageId: m.id, option: lasting(settled), answered: m.mine };

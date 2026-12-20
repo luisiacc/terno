@@ -2,7 +2,7 @@ import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
 import { fold } from "./fold";
 import { MAX_SENTENCE, MAX_TEXT, sentencesOf } from "./sentences";
-import { writerZone, zoneBeside, zoneLine, type ZoneSaid } from "./zone-words";
+import { writerZone, zoneBeside, zoneLine, zonesIn, type ZoneSaid } from "./zone-words";
 
 /**
  * Plan 511: the times an email's own words name, English and Spanish, with no model. This finds the spans ("Thursday at 3",
@@ -130,7 +130,7 @@ function rangeStart(m: RegExpExecArray, sentence: string): { words: string; minu
   const lead = asked.trim().toLowerCase();
   const said = halfOf(a) ?? halfOf(b);
   // "2 to 4" with nothing that says it's a clock is a count
-  if (!/[:.ap]|h/i.test(a + b) && !lead && !/\b(?:at|a las|las)\s*$/i.test(sentence.slice(0, m.index))) return null;
+  if (!/[:.ap]|h/i.test(a + b) && !lead && !/\b(?:at|a las|las|now|ahora)\s*$/i.test(sentence.slice(0, m.index))) return null;
   // "and" only joins a window ("between 2 and 5"): "at 2 and 4" is two times
   const window = /^(?:between|entre)\b/.test(lead);
   const joined = m[0].slice(asked.length + a.length, m[0].length - b.length).trim();
@@ -155,6 +155,13 @@ interface Span {
 /** short days that are words of their own: "the sun was out", "they sat down" */
 const PLAIN_WORD = /^(?:the\s+)?(?:sun|sat|wed)$/;
 
+const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?|sun)(?:day)?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo)`;
+/** "Monday 26 at 4 pm, Tuesday 27": a second day after the first one's clock, or a second weekday, is another time */
+const NEXT_ONE = new RegExp(String.raw`\d[^\n]*[,;/]\s*(?:${WEEKDAY}|tomorrow|today|hoy|ma[ñn]ana)\b|\b${WEEKDAY}\b.*\b${WEEKDAY}\b`, "iu");
+
+/** "need 3 hrs": how long, no clock */
+const A_LENGTH = /^(?:\d|1[0-2]) ?hrs?$/i;
+
 /** The longest runs of words that read as a day, a clock or both. */
 function spansOf(text: string): Span[] {
   const words = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}:./’'-]*/gu)].map((m) => ({ from: m.index, to: m.index + m[0].replace(/[./’':-]+$/u, "").length }));
@@ -168,7 +175,7 @@ function spansOf(text: string): Span[] {
       // a list's comma splits two times; one inside a date doesn't ("Thursday, October 29")
       const run = text.slice(words[i]!.from, words[j]!.to);
       const says = phraseSays(run);
-      if (!says || (!says.day && !says.clock) || PLAIN_WORD.test(run)) continue;
+      if (!says || (!says.day && !says.clock) || PLAIN_WORD.test(run) || (A_LENGTH.test(run) && !/\b(?:at|a las?)\s+$/i.test(text.slice(0, words[i]!.from))) || NEXT_ONE.test(run)) continue;
       found = { from: words[i]!.from, to: words[j]!.to, ...says };
       end = j;
       break;
@@ -249,7 +256,7 @@ function clockWords(span: string): string | null {
   const w = parts(span);
   for (let n = w.length - 1; n > 0; n--) for (const s of [w.slice(w.length - n), w.slice(0, n)]) {
     const says = phraseSays(s.join(" "));
-    if (says?.clock && !says.day) return s.join(" ");
+    if (says?.clock && !says.day) return s.join(" ").replace(/(?:\s+(?:on|the|for|is|el|del|de))+$|^(?:(?!at\b|a\s+las?\b|las?\b|\d|noon|midday|mediod)\S+\s+)+/giu, "");
   }
   return null;
 }
@@ -296,7 +303,10 @@ export function findTimes(text: string, o: FindTimesOptions, sentences: readonly
     carriedAt = carried ? n : -2;
     // "at 3 PM or 4 PM ET" says it once for both
     let shared: ZoneSaid = null;
-    const zones = pieces.map((p) => zoneBeside(spoken.slice(p.end))).reduceRight<ZoneSaid[]>((after, z) => [(shared = z ?? shared), ...after], []);
+    const beside = pieces.map((p) => zoneBeside(spoken.slice(p.end)));
+    const zones = beside.reduceRight<ZoneSaid[]>((after, z) => [(shared = z ?? shared), ...after], []);
+    // "at 3 PM ET or Friday at 2": the rest of a list keeps it
+    for (let i = 1; i < pieces.length; i++) if (!zones[i] && zones[i - 1] && /^[^.;:]{0,30}[\s,](?:or|and|o|y)\b/.test(spoken.slice(pieces[i - 1]!.end, pieces[i]!.start + 1))) zones[i] = zones[i - 1]!;
     let previous: { end: number; time: MailTime } | null = null;
     for (const [i, p] of pieces.entries()) {
       if (all === undefined) all = zoneOfAll(sentences, o);
@@ -323,7 +333,10 @@ function zoneOfAll(sentences: readonly string[], o: FindTimesOptions): ZoneSaid 
   if (said) return said;
   // "I'm in New York this week": theirs or the reader's, it doesn't say
   const there = sentences.reduce<string | null>((zone, line) => zone ?? writerZone(line), null);
-  return there && regionClock(there)?.(o.sentAt) !== regionClock(o.zone)?.(o.sentAt) ? "unknown" : null;
+  const here = regionClock(o.zone)?.(o.sentAt);
+  if (there && regionClock(there)?.(o.sentAt) !== here) return "unknown";
+  // another clock is named somewhere: a time with none beside it may be that one's, and is never shown as the reader's
+  return zonesIn(sentences.join("\n")).some((z) => z === "unknown" || regionClock(z!)?.(o.sentAt) !== here) ? "unknown" : null;
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -351,6 +364,16 @@ export function sameTimeAs(text: string, o: FindTimesOptions): ((after: string) 
 
 /** "next week, Thursday October 29": the week only leads to the day that follows it */
 const WEEK_LEAD = /^(?:(?:the )?(?:next|this|following) week|(?:la )?(?:pr[oó]xima|siguiente) semana|(?:la )?semana que viene|esta semana)[\s,:]+(?:on\s+|el\s+)?(?=\S)/iu;
+/** a weekday and nothing more that places it: not "next Friday", not "Friday 30" */
+const bareWeekday = (day: string): boolean => WEEKDAY_IN.test(day) && !PLACED_BY.test(day);
+const WEEKDAY_IN = new RegExp(String.raw`(?<!\p{L})${WEEKDAY}(?!\p{L})`, "iu");
+const PLACED_BY = /\d|(?<!\p{L})(?:next|this|last|week|today|tomorrow|tonight|of|pr[oó]xim[oa]|este|esta|viene|semana|hoy|ma[ñn]ana)(?!\p{L})/iu;
+/** That weekday in the week of the day being talked about, as a date; `same`: it's that very day. */
+function weekOf(at: number, near: number, zone: string): { day: string; same: boolean } {
+  const noon = Date.parse(`${isoDay(near, zone)}T12:00:00Z`);
+  const off = ((new Date(`${isoDay(at, zone)}T12:00:00Z`).getUTCDay() - new Date(noon).getUTCDay() + 10) % 7) - 3;
+  return { day: new Date(noon + off * DAY_MS).toISOString().slice(0, 10), same: off === 0 };
+}
 /** "fri 10": the 10th, or ten o'clock when the 10th is no Friday */
 const NEXT = /\bnext (?:mon|tue|wed|thu|fri|sat|sun)|pr[oó]ximo|que viene/iu;
 const DAY_NUMBER = /^(\p{L}+) (\d{1,2})$/u;
@@ -397,24 +420,34 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
   // and the one they're talking about is neither
   const said = o.near !== undefined && when.kind === "ambiguous" && when.reason === "day" ? [0, 7].map((n) => at - n * DAY_MS).find((ms) => isoDay(ms, o.zone) === isoDay(o.near!, o.zone)) : undefined;
   if (said !== undefined) when = { kind: "instant", at: said, allDay: !says.clock };
+  const limit = says.clock && !range && (LIMIT_BEFORE.test(fold(text.slice(0, p.from))) || LIMIT_BEFORE.test(fold(text.slice(0, p.start))) || LIMIT_WITHIN.test(fold(text.slice(p.start, p.end))) || LIMIT_AFTER.test(fold(text.slice(p.end))));
+  const timed = (ms: number) => ({
+    startMs: says!.clock ? ms : midnight(ms, zone),
+    endMs: range ? ms + range.minutes * MINUTE_MS : null,
+    allDay: !says!.clock,
+    window: range?.window === true,
+    zone: says!.clock && named && named !== "unknown" && named !== o.zone ? named : null,
+    limit,
+  });
+  // "Friday's walk", of one on a Friday two weeks ahead, is that Friday; another weekday may be that week's or this one's
+  const week = o.near !== undefined && bareWeekday(dayWords(words) ?? words) ? weekOf(at, o.near, zone) : null;
+  // and within a week of the mail, a weekday is the next one
+  const far = o.near !== undefined && isoDay(o.near, zone) > isoDay(o.sentAt + 7 * DAY_MS, zone);
+  const theirs = week && far && week.day > isoDay(at, zone) ? (read([week.day, says.clock ? (p.clock ?? clockWords(words)) : null, half].filter(Boolean).join(" ")) ?? null) : null;
+  if (theirs?.kind === "instant" && week!.same) return { ...timed(theirs.at), sure: !(says.clock && named === "unknown"), or: null };
   // "Thursday at 5", on a Thursday: today's when it's still ahead or next week's, and only that one when it's gone
   const weekday = when.kind === "ambiguous" && when.reason === "day" && isoDay(at - 7 * DAY_MS, zone) === isoDay(o.sentAt, zone);
   // "next Friday", with this one ahead: either one, the same way
   const nearer = when.kind === "ambiguous" && when.reason === "day" && at - 7 * DAY_MS > o.sentAt && NEXT.test(words);
   const today = (weekday || nearer) && says.clock ? (read(`${isoDay(weekday ? o.sentAt : at - 7 * DAY_MS, zone)} ${[p.clock ?? clockWords(words), half].filter(Boolean).join(" ")}`) ?? null) : null;
   const known = !(says.clock && named === "unknown") && !(says.clock && twice(at, zone));
+  if (theirs?.kind === "instant" && says.clock && known) return { ...timed(theirs.at), sure: false, or: o.own ? null : at };
   return {
-    startMs: says.clock ? (said ?? at) : midnight(said ?? at, zone),
-    endMs: range ? (said ?? at) + range.minutes * MINUTE_MS : null,
-    allDay: !says.clock,
-    window: range?.window === true,
+    ...timed(said ?? at),
     sure: known && (when.kind === "instant" || (today?.kind === "ambiguous" && today.reason === "past")),
     or: known && !o.own && today?.kind === "instant" ? today.at : null,
-    zone: says.clock && named && named !== "unknown" && named !== o.zone ? named : null,
-    limit: says.clock && !range && (LIMIT_BEFORE.test(fold(text.slice(0, p.from))) || LIMIT_BEFORE.test(fold(text.slice(0, p.start))) || LIMIT_WITHIN.test(fold(text.slice(p.start, p.end))) || LIMIT_AFTER.test(fold(text.slice(p.end)))),
   };
 }
-
 /** in the hour the clocks go back, a time is two */
 function twice(at: number, zone: string): boolean {
   const there = regionClock(zone);

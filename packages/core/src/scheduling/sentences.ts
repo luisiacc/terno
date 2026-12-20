@@ -29,6 +29,10 @@ const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
   [new RegExp(String.raw`(\d(?:\s?[ap]m)?\s*(?:to|till?|until|-|–)\s*)(${HOUR})\b(?!\s+(?:minutes|hours|days|people))`, "giu"), (_, from, b) => from! + digits(b!)],
   [/(\d(?:\s?[ap]m)?\s*(?:to|till?|until|and|-|–)\s*)(midnight|noon|midday)\b/giu, (_, from, at) => `${from}${at!.toLowerCase() === "midnight" ? "12am" : "12pm"}`],
   [/\b(?:noon|midday)(?=\s*(?:to|till?|until|and|-|–)\s*\d)/giu, () => "12pm"],
+  // "Monday 26th is 6:30am"
+  [/\b((?:mon|tues|wednes|thurs|fri|satur|sun)day(?: \d{1,2}(?:st|nd|rd|th)?)?|tomorrow|today) is (?=\d{1,2}(?:[:.]\d{2}|\s?[ap]\.?m))/giu, (_, day) => `${day} at `],
+  // "so 10 instead of 9"
+  [/(?<![:.\d])\b(\d{1,2}) (instead of|rather than|en vez de|en lugar de) (\d{1,2})\b(?!\s*(?:min|hour|hr|people|%|min|horas?|personas))/giu, (_, to, over, old) => `at ${to} ${over} at ${old}`],
   // "make it 7, not 8"
   [/\b(make (?:it|that)) (?=\d{1,2}(?::\d{2}|\.\d{2})?(?:\s?[ap]\.?m\b|\s*(?:[,.!?;]|$|not\b|instead\b|if\b|rather\b)))/gimu, (_, make) => `${make} at `],
   // "… at 8:00 p.m. Please let me know": that full stop ends a sentence too
@@ -43,7 +47,7 @@ const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
 ];
 
 /** A line or a sentence each; "a.m.", "Oct.", "Ms." and "10.30" end none. */
-const ENDS = /\n+|(?<=[!?])\s+|(?<=[^\s.]{2}(?<!\b(?:[ap]\.m|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|ene|abr|ago|dic|mon|tue|wed|thu|fri|sat|sun|lun|mi[eé]|jue|vie|s[aá]b|dom|approx|aprox|mr|mrs|ms|dr|prof|st|sr|sra|dra))\.)\s+(?=\S)/iu;
+const ENDS = /\n+|(?<=[!?])\s+|(?<=[^\s.]{2}(?<!\b(?:[ap]\.m|jan|feb|mar|apr|jun|jul|aug|sept?|oct|nov|dec|ene|abr|ago|dic|mon|tue|wed|thu|fri|sat|sun|lun|mi[eé]|jue|vie|s[aá]b|dom|approx|aprox|mr|mrs|ms|dr|prof|st|av|ave|blvd|sr|sra|dra))\.)\s+(?=\S)|(?<=\p{L}\s\d)\.\s+(?=\p{Lu}[\p{L}'’]+\s)/iu;
 
 /** where one sentence may really be two */
 const JOINT = /\s*[—;]\s*|\s+(?:–|--?)\s+|,\s+/gu;
@@ -76,7 +80,7 @@ function clauses(sentence: string): string[] {
 export function sentencesOf(text: string, sameTime?: (after: string) => string): string[] {
   let plain = text.slice(0, MAX_TEXT).normalize("NFC").replace(/\r/g, "").replace(/[^\S\n]{2,}/g, " ");
   for (const [re, said] of IN_WORDS) plain = plain.replace(re, said);
-  if (sameTime) plain = plain.replace(/\b(?:(?:at|the) )*same time\b|\ba la misma hora\b/giu, (said, i: number, all: string) => `at ${sameTime(all.slice(i + said.length, i + said.length + 60))}`);
+  if (sameTime) plain = plain.replace(/\b(?:(?:at|the) )*same (?:\w+ )?time\b|\ba la misma hora\b/giu, (said, i: number, all: string) => `at ${sameTime(all.slice(i + said.length, i + said.length + 60))}`);
   return plain
     .split(ENDS)
     .flatMap(clauses)
