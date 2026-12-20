@@ -77,8 +77,8 @@ function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: Set
           <span className="min-w-0 truncate">{summary}</span>
           <span className="text-xs text-muted-foreground group-data-panel-open/disclosure:hidden">{t("common.edit")}</span>
         </CollapsibleTrigger>
-        <CollapsiblePanel className="pb-2.5">
-          <WorkWeek week={week} update={update} />
+        <CollapsiblePanel>
+          <div className="pb-2.5"><WorkWeek week={week} update={update} /></div>
         </CollapsiblePanel>
       </Collapsible>}
     </SettingsGroup>

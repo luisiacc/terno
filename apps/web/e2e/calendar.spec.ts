@@ -2981,6 +2981,8 @@ test("working hours in Settings, Find a time and Mail", { tag: "@design" }, asyn
   await expect(hours.getByRole("switch")).toHaveCount(1);
   await shot(page, "work-collapsed");
   await editWeek.press("Enter");
+  // The animated panel must reach zero height before unmounting.
+  await expect(hours.locator("[data-slot=collapsible-panel]")).toHaveCSS("padding-bottom", "0px");
   await expect(hours.getByRole("switch", { name: "Friday" })).not.toBeChecked();
   const thursdayStart = hours.getByRole("combobox", { name: /Thursday.*Starts/ });
   await expect(thursdayStart).toContainText("1:30 PM");
