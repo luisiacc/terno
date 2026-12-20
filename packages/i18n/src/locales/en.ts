@@ -5975,6 +5975,7 @@ It contains none of your mail, contacts, settings or keys.
   "scheduling.replyYes": "Reply yes",
   "scheduling.change": "Change the time",
   "scheduling.checkTitle": "When is it?",
+  "scheduling.readingReply": "Reading the newest reply…",
   "scheduling.starts": "Starts",
   "scheduling.ends": "Ends",
   "scheduling.timeZone": "Time zone",

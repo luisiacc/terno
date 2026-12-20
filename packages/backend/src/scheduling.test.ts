@@ -238,6 +238,28 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     expect(seen).toHaveLength(0);
   });
 
+  it("an answer to the times that nothing read quotes the newest words for the user to check (plan 515)", async () => {
+    const half = "go with the second one but make it half eight, traffic";
+    const none = await setup();
+    const { threadId } = await none.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
+    await none.deliver(`${half}\n\nthanks`);
+    expect(await none.read(threadId)).toMatchObject({ kind: "proposed", doubt: `${half} thanks` });
+    // a model that couldn't read it says no more than the rules
+    const down = await setup({ ai: true });
+    spyOnReading(down.backend, async () => {
+      throw new Error("down");
+    });
+    const two = await down.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
+    await down.deliver(half);
+    expect((await down.client.call("scheduling.read", { threadId: two.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "proposed", doubt: half });
+    // what it read takes the place of the quote
+    const read = await setup({ ai: true });
+    spyOnReading(read.backend, async (input) => ({ about: "agreed", messageId: input.messages.at(-1)!.id, times: [{ startMs: at(28, 20, 30), endMs: null, window: false, zone: null }], eventId: null, answered: false, sure: true, words: "make it half eight", place: null, title: null }));
+    const three = await read.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
+    await read.deliver(half);
+    expect((await read.client.call("scheduling.read", { threadId: three.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "agreed", options: [{ startMs: at(28, 20, 30) }], doubt: null });
+  });
+
   it("tells it of the events made from the conversation", async () => {
     const t = await setup({ ai: true });
     const seen = spyOnReading(t.backend);

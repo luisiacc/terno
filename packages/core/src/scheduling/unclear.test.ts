@@ -28,6 +28,19 @@ describe("an email the rules can't settle", () => {
     expect(isUnclear(auto)).toBe(true);
   });
 
+  it("is an answer the rules took nothing from to times still open (plan 515)", () => {
+    const offer = "ana: Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?";
+    expect(isUnclear(messages(offer, "ana: go with the second one but make it half eight, traffic"))).toBe(true);
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", "ana: actually Friday's better for us"))).toBe(true);
+    expect(isUnclear(messages(offer, "ana: the second one please"))).toBe(true);
+    expect(isUnclear(messages(offer, "ana: I am out of the office with limited access to email").map((m, i) => (i === 1 ? { ...m, automated: true } : m)))).toBe(false);
+    // read by the rules, the user's own, a copy, a machine's, or one already saved: theirs as now
+    expect(isUnclear(messages(offer, "ana: Wednesday at 8 PM works, see you then"))).toBe(false);
+    expect(isUnclear(messages(offer, "me: let me check and come back to you"))).toBe(false);
+    expect(isUnclear(messages(offer, "ana: looping in Sam").map((m, i) => (i === 1 ? { ...m, copied: true } : m)))).toBe(false);
+    expect(isUnclear(messages(offer, "ana: thanks, see you then"), [{ messageId: 1, startMs: at(27, 20), endMs: at(27, 21) }])).toBe(false);
+  });
+
   it("is never a list's", () => {
     expect(isUnclear(messages("news: call time 6:30am sat, wrap by 5").map((m) => ({ ...m, list: true })))).toBe(false);
   });

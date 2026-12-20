@@ -22,8 +22,13 @@ export interface SchedulingState {
   byThread: ReadonlyMap<number, SchedulingShown>;
   /** conversations whose press is on its way: the line takes no other until it settles */
   busy: ReadonlySet<number>;
+  /**
+   * Conversations being read again after their messages changed: what shows may be an older message's, and takes no press
+   * (plan 515). "ai": the account's AI is reading it, which takes a moment worth saying.
+   */
+  reading: ReadonlyMap<number, "messages" | "ai">;
 }
-export const NO_SCHEDULING: SchedulingState = { byThread: new Map(), busy: new Set() };
+export const NO_SCHEDULING: SchedulingState = { byThread: new Map(), busy: new Set(), reading: new Map() };
 
 /** what an option takes of the day: the mail's own length, or the app's word for one that says none */
 export const spanOf = (o: TimeOption): Stretch => ({ startMs: o.startMs, endMs: o.endMs ?? o.startMs + DEFAULT_MEETING_MS });
@@ -237,8 +242,11 @@ export interface NewScheduled {
 }
 
 export interface Scheduling {
-  /** A conversation shows, or what it holds changed: it's read, and kept right until every watcher lets go. */
-  watch(threadId: number): () => void;
+  /**
+   * A conversation shows, or what it holds changed: it's read, and kept right until every watcher lets go. `key`: what its
+   * messages are as the reader sees them; another than the last one's means a message may have changed what it says.
+   */
+  watch(threadId: number, key?: string): () => void;
   /** The calendars to look in changed (another space): those on screen are read again. */
   refresh(): void;
   /**
@@ -260,6 +268,12 @@ interface Entry {
   asked: number;
   /** stops the wait before its AI is asked: no one looks at it any more */
   left?: () => void;
+  /** the read under way that may change what shows (its messages changed, or its AI is on its way), by `asked` */
+  reading?: { asked: number; ai: boolean };
+  /** what its messages were when last watched, as the reader keys them */
+  key?: string;
+  /** how many times its messages changed: a press that started before a change writes nothing */
+  changes: number;
 }
 const KEEP = 12;
 
@@ -286,8 +300,12 @@ export function scheduling(host: SchedulingHost): Scheduling {
 
   const publish = () => {
     const byThread = new Map<number, SchedulingShown>();
-    for (const [id, e] of entries) if (e.shown) byThread.set(id, e.shown);
-    host.state.set({ byThread, busy: new Set(busy) });
+    const reading = new Map<number, "messages" | "ai">();
+    for (const [id, e] of entries) {
+      if (e.shown) byThread.set(id, e.shown);
+      if (e.reading) reading.set(id, e.reading.ai ? "ai" : "messages");
+    }
+    host.state.set({ byThread, busy: new Set(busy), reading });
   };
 
   /** `ai`: one the rules can't settle is read by the account's AI too; without, a reading it made already is taken */
@@ -295,16 +313,26 @@ export function scheduling(host: SchedulingHost): Scheduling {
     const scope = host.scope();
     return host.rpc.call("scheduling.read", { threadId, zone: host.zone(), weekStartsOn: host.weekStartsOn(), ...(scope && { accountIds: [...scope] }), ...(ai && { ai }) });
   };
-  const dwell = (e: Entry) =>
-    new Promise<boolean>((resolve) => {
+  const dwell = (e: Entry) => {
+    let leave: (() => void) | undefined;
+    return new Promise<boolean>((resolve) => {
       const timer = setTimeout(() => resolve(e.watchers > 0), host.dwellMs ?? SCHEDULING_DWELL_MS);
-      e.left = () => {
+      leave = e.left = () => {
         clearTimeout(timer);
         resolve(false);
       };
-    }).finally(() => (e.left = undefined));
-  const read = async (threadId: number, e: Entry): Promise<void> => {
+    }).finally(() => {
+      // another read's wait is its own to clear
+      if (e.left === leave) e.left = undefined;
+    });
+  };
+  /** `changed`: its messages changed, and what shows may be an older message's until this read says otherwise (plan 515) */
+  const read = async (threadId: number, e: Entry, changed = false): Promise<void> => {
     const asked = ++e.asked;
+    if (changed && e.shown) {
+      e.reading = { asked, ai: false };
+      publish();
+    }
     const current = () => !stopped && entries.get(threadId) === e && e.asked === asked;
     // what's on screen stays until what replaces it is whole: nothing blinks, and a press never means what isn't shown yet
     const show = (shown: SchedulingShown | null) => {
@@ -315,8 +343,11 @@ export function scheduling(host: SchedulingHost): Scheduling {
     try {
       let r = await said(threadId);
       if (!current()) return;
-      // unclear to the rules: nothing until the AI has read it, and only once it's been looked at a moment
+      // unclear to the rules: nothing until the AI has read it, and only once it's been looked at a moment; what shows
+      // meanwhile, an older message's line, stays without a press (plan 515)
       if (r.unclear && r.accountId !== null && host.ai?.(r.accountId)) {
+        e.reading = { asked, ai: true };
+        publish();
         if (!(await dwell(e)) || !current()) return;
         r = await said(threadId, true);
         if (!current()) return;
@@ -330,6 +361,12 @@ export function scheduling(host: SchedulingHost): Scheduling {
     } catch {
       // the times still show, with nothing said about a calendar that couldn't be read
       if (current()) show(view && { view, fits: null });
+    } finally {
+      // however it ended: read, given up, left or stopped; a newer read's own stays its own
+      if (e.reading?.asked === asked) {
+        e.reading = undefined;
+        if (!stopped) publish();
+      }
     }
   };
   const refresh = () => entries.forEach((e, threadId) => e.watchers > 0 && void read(threadId, e));
@@ -348,16 +385,23 @@ export function scheduling(host: SchedulingHost): Scheduling {
    * One press at a time a conversation: a second click never makes a second event. What the line said is read again first,
    * and a press on what isn't so any more (it was saved in another window, called off since) changes nothing.
    */
-  const act = async (threadId: number, seen: SchedulingView, run: (view: SchedulingView) => Promise<void>, option?: TimeOption) => {
-    const view = entries.get(threadId)?.shown?.view;
-    if (stopped || !view || busy.has(threadId)) return;
+  const act = async (threadId: number, seen: SchedulingView, run: (view: SchedulingView, still: () => void) => Promise<void>, option?: TimeOption) => {
+    const e = entries.get(threadId);
+    const view = e?.shown?.view;
+    if (stopped || !view || busy.has(threadId) || e?.reading) return;
     busy.add(threadId);
     publish();
     try {
       // what was pressed is what's shown, still so, and its own time: never a model's new reading of it (a kept one is taken)
       if (schedulingMeaning(view) !== schedulingMeaning(seen) || (option && !seen.options.some((o) => o.startMs === option.startMs))) throw new Error(t("calendar.menu.changed"));
-      if (schedulingMeaning((await said(threadId)).view) !== schedulingMeaning(view)) throw new Error(t("calendar.menu.changed"));
-      await run(view);
+      const changes = e!.changes;
+      // read as the line would be, its AI's reading included: a newer message may say otherwise, and then it shows (plan 515)
+      const fresh = await said(threadId, host.ai?.(view.accountId) === true);
+      if (schedulingMeaning(fresh.view) !== schedulingMeaning(view)) throw new Error(t("calendar.menu.changed"));
+      await run(view, () => {
+        // a message came while it was on its way: nothing is written from what it may have changed
+        if (stopped || e!.changes !== changes) throw new Error(t("calendar.menu.changed"));
+      });
     } catch (error) {
       host.error(error instanceof Error ? error.message : String(error));
     } finally {
@@ -376,10 +420,14 @@ export function scheduling(host: SchedulingHost): Scheduling {
   };
 
   return {
-    watch(threadId) {
+    watch(threadId, key) {
       if (stopped) return () => {};
       listen();
-      const e = entries.get(threadId) ?? { shown: null, watchers: 0, asked: 0 };
+      const e: Entry = entries.get(threadId) ?? { shown: null, watchers: 0, asked: 0, changes: 0 };
+      // its messages changed since it was last watched (no key: it can't tell, and takes it they did)
+      const changed = key === undefined || (e.key !== undefined && e.key !== key);
+      if (changed) e.changes++;
+      e.key = key;
       entries.delete(threadId);
       e.watchers++;
       entries.set(threadId, e);
@@ -387,7 +435,7 @@ export function scheduling(host: SchedulingHost): Scheduling {
         if (entries.size <= KEEP) break;
         if (other.watchers === 0) entries.delete(id);
       }
-      void read(threadId, e);
+      void read(threadId, e, changed);
       let released = false;
       return () => {
         if (released) return;
@@ -397,31 +445,35 @@ export function scheduling(host: SchedulingHost): Scheduling {
     },
     refresh,
     add: (threadId, seen, option, checked) =>
-      act(threadId, seen, async (view) => {
+      act(threadId, seen, async (view, still) => {
         const span = checked?.span ?? spanOf(option);
         const title = view.title || (view.person?.name ? t("scheduling.meetingWith", { name: view.person.name }) : t("scheduling.meeting"));
         const state = await host.rpc.call("calendar.state", {});
         const calendar = calendarFor(state.calendars.filter((c) => inScope(c, host.scope())), view.accountId);
+        still();
         if (!calendar) return host.pick({ accountId: view.accountId, title, meetingUrl: view.meetingUrl, location: view.place, sourceMessageId: view.sourceMessageId, span });
         const zone = checked?.zone ?? host.zone();
         const draft: CalendarEventDraft = { calendarId: calendar.id, title, start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.sourceMessageId, ...(view.meetingUrl && { meetingUrl: view.meetingUrl }), ...(view.place && { location: view.place }) };
+        still();
         const { undo } = await host.rpc.call("calendar.save", { draft });
         host.said(t("scheduling.added", { title, calendar: calendar.name }), undoOf(undo));
       }, option),
     update: (threadId, seen, option, checked) =>
-      act(threadId, seen, async (view) => {
+      act(threadId, seen, async (view, still) => {
         const event = await plain(view);
         const span = checked?.span ?? spanIn(view, option);
         const zone = checked?.zone ?? host.zone();
         // set from this message now: read again, its move is done, at the time read or the one the user put right (Astra's review)
         const draft: CalendarEventDraft = { ...draftOf(event), start: zonedAt(span.startMs, zone), end: zonedAt(span.endMs, zone), allDay: false, sourceMessageId: view.messageId };
         delete draft.guests;
+        still();
         const { undo } = await host.rpc.call("calendar.save", { id: event.id, draft });
         host.said(t("scheduling.updated", { title: event.title || t("invitation.untitled"), when: optionWhen({ ...option, startMs: span.startMs, endMs: null }) }), undoOf(undo));
       }, option),
     remove: (threadId, seen) =>
-      act(threadId, seen, async (view) => {
+      act(threadId, seen, async (view, still) => {
         const event = await plain(view);
+        still();
         const { undo } = await host.rpc.call("calendar.delete", { id: event.id });
         const title = event.title || t("invitation.untitled");
         host.said(t("calendar.deleted", { title }), undo ? undoOf(undo) : async () => {});

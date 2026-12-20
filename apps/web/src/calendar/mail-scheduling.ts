@@ -67,7 +67,7 @@ export function useSchedulingRead(threadId: number, messages: readonly MessageDe
   const on = useApp((s) => s.settings?.calendarEnabled === true);
   const space = useApp((s) => (on ? spaceKey(s) : null));
   const key = on ? schedulingKey(messages) : null;
-  useEffect(() => (key === null ? undefined : engine.watch(threadId)), [threadId, key, space]);
+  useEffect(() => (key === null ? undefined : engine.watch(threadId, key)), [threadId, key, space]);
   const at = useScheduling((s) => s.byThread.get(threadId)?.view.messageId ?? null);
   return key === null ? null : at;
 }

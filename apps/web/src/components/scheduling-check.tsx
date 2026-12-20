@@ -20,7 +20,7 @@ const clockChanges = (time: CalendarTime, zone: string): boolean => {
  * Plan 514: the time an email gives, to put right before it goes in the calendar: its day, start, end and clock, with the
  * sender's words when they can be read another way. Nothing is saved until its button is pressed, and then only as put.
  */
-export function SchedulingCheck({ view, option, label, trigger, onDone }: { view: SchedulingView; option: TimeOption; label: string; trigger: ReactElement; onDone: (checked: CheckedTime, seen: SchedulingView) => void }) {
+export function SchedulingCheck({ view, option, label, waiting = false, trigger, onDone }: { view: SchedulingView; option: TimeOption; label: string; waiting?: boolean; trigger: ReactElement; onDone: (checked: CheckedTime, seen: SchedulingView) => void }) {
   // what it was opened on: a refresh under it never puts its fields to another time or event (Astra's review)
   const [held, setHeld] = useState<{ view: SchedulingView; option: TimeOption } | null>(null);
   const changed = held !== null && schedulingMeaning(held.view) !== schedulingMeaning(view);
@@ -31,13 +31,14 @@ export function SchedulingCheck({ view, option, label, trigger, onDone }: { view
     <Popover open={held !== null && !changed} onOpenChange={(open) => setHeld(open ? { view, option } : null)}>
       <PopoverTrigger render={trigger} />
       <PopoverContent side="bottom" align="end" aria-label={t("scheduling.checkTitle")} data-testid="scheduling-check" className="w-96 max-w-(--available-width) gap-3 p-3">
-        {held && <Fields view={held.view} option={held.option} label={label} onDone={(checked) => (setHeld(null), onDone(checked, held.view))} onCancel={() => setHeld(null)} />}
+        {held && <Fields view={held.view} option={held.option} label={label} waiting={waiting} onDone={(checked) => (setHeld(null), onDone(checked, held.view))} onCancel={() => setHeld(null)} />}
       </PopoverContent>
     </Popover>
   );
 }
 
-function Fields({ view, option, label, onDone, onCancel }: { view: SchedulingView; option: TimeOption; label: string; onDone: (checked: CheckedTime) => void; onCancel: () => void }) {
+/** `waiting`: the line is being read again, and Done waits for it (plan 515); what's entered stays */
+function Fields({ view, option, label, waiting, onDone, onCancel }: { view: SchedulingView; option: TimeOption; label: string; waiting: boolean; onDone: (checked: CheckedTime) => void; onCancel: () => void }) {
   const id = useId();
   const span = spanIn(view, option);
   const [zone, setZone] = useState(option.zone ?? device());
@@ -77,7 +78,7 @@ function Fields({ view, option, label, onDone, onCancel }: { view: SchedulingVie
       {shifts ? <p role="alert" className="text-xs text-destructive">{t("scheduling.clockChange")}</p> : invalid && <p role="alert" className="text-xs text-destructive">{t("scheduling.endBeforeStart")}</p>}
       <div className="flex justify-end gap-2">
         <Button size="sm" variant="ghost" onClick={onCancel}>{t("common.cancel")}</Button>
-        <Button size="sm" disabled={invalid || shifts || !whole.start || !whole.end} focusableWhenDisabled data-testid="scheduling-check-done" onClick={() => onDone({ span: { startMs, endMs }, zone })}>{label}</Button>
+        <Button size="sm" disabled={waiting || invalid || shifts || !whole.start || !whole.end} focusableWhenDisabled data-testid="scheduling-check-done" onClick={() => onDone({ span: { startMs, endMs }, zone })}>{label}</Button>
       </div>
     </>
   );

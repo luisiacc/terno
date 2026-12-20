@@ -113,6 +113,7 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
   const listeners = new Map<string, () => void>();
   const said: { text: string; undo: () => Promise<void> }[] = [], errors: string[] = [], picked: NewScheduled[] = [];
   let gate: Promise<void> | null = null;
+  const gates: Record<string, Promise<unknown> | undefined> = {};
   const answers: Record<string, () => unknown> = {
     "scheduling.read": () => (calls.at(-1)!.params.ai ? { accountId: 7, view: w.read, unclear: false } : { accountId: 7, view: w.unclear ? null : w.view, unclear: w.unclear }),
     "calendar.state": () => ({ enabled: true, calendars: w.calendars, connections: [], revision: 1 }),
@@ -127,6 +128,7 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
       call: async (method: string, params: Record<string, unknown>) => {
         calls.push({ method, params });
         if (method === "calendar.save") await gate;
+        await gates[method];
         return answers[method]!();
       },
       on: (name: string, f: () => void) => (listeners.set(name, f), () => listeners.delete(name)),
@@ -142,7 +144,7 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
     dwellMs: o.dwellMs ?? 0,
   });
   const settled = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-  return { engine, w, calls, said, errors, picked, listeners, settled, answers, shown: () => shown, hold: (p: Promise<void> | null) => (gate = p), count: (m: string) => calls.filter((c) => c.method === m).length, seen: () => shown.byThread.get(1)!.view };
+  return { engine, w, calls, said, errors, picked, listeners, settled, answers, shown: () => shown, hold: (p: Promise<void> | null) => (gate = p), holdOn: (method: string, p: Promise<unknown> | undefined) => (gates[method] = p), count: (m: string) => calls.filter((c) => c.method === m).length, seen: () => shown.byThread.get(1)!.view };
 }
 
 describe("the engine (plan 511)", () => {
@@ -189,9 +191,13 @@ describe("the engine (plan 511)", () => {
     await t.settled();
     t.w.view = view({ kind: "saved", options: [], event: event() });
     t.engine.watch(1);
-    await t.engine.add(1, t.seen(), option(THU));
-    expect(t.count("calendar.save")).toBe(0);
+    // while it's read again a press takes nothing (plan 515), and once it's read the old Add is not what shows
+    const old = t.seen();
+    await t.engine.add(1, old, option(THU));
+    await t.settled();
     expect(t.shown().byThread.get(1)!.view.kind).toBe("saved");
+    await t.engine.add(1, old, option(THU));
+    expect(t.count("calendar.save")).toBe(0);
   });
 
   it("a calendar that can't be read any more takes back \"You're free\" (Astra's review)", async () => {
@@ -289,11 +295,10 @@ describe("an email the rules can't settle (plan 514)", () => {
     await t.settled(10);
     expect(t.shown().byThread.get(1)?.view).toEqual(read);
     expect(ai(t)).toBe(1);
-    // its presses read again without the model: the reading kept is taken
-    t.w.view = read;
-    t.w.unclear = false;
+    // its presses read again as the line would be, the AI's reading included (plan 515): the backend's kept one answers
     await t.engine.add(1, t.seen(), read.options[0]!);
-    expect(ai(t)).toBe(1);
+    const saved = t.calls.findIndex((c) => c.method === "calendar.save");
+    expect(t.calls.slice(0, saved).filter((c) => c.method === "scheduling.read" && c.params.ai)).toHaveLength(2);
     expect(t.count("calendar.save")).toBe(1);
   });
 
@@ -324,6 +329,93 @@ describe("an email the rules can't settle (plan 514)", () => {
     const london = Date.UTC(2026, 9, 29, 16);
     await t.engine.add(1, t.seen(), read.options[0]!, { span: { startMs: london, endMs: london + 2 * HOUR }, zone: "Europe/London" });
     expect(t.calls.find((c) => c.method === "calendar.save")!.params.draft).toMatchObject({ start: { kind: "zoned", local: "2026-10-29T16:00", zone: "Europe/London" }, end: { local: "2026-10-29T18:00" } });
+  });
+});
+
+describe("a line whose conversation changed under it (plan 515)", () => {
+  const later = view({ messageId: 12, sourceMessageId: 12, kind: "agreed", options: [option(FRI)] });
+  const gated = () => {
+    let open!: () => void;
+    return { promise: new Promise<void>((r) => (open = r)), open: () => open() };
+  };
+
+  it("takes no press from the moment a message comes until it's read again, and then shows what the newest one says", async () => {
+    const t = setup();
+    t.engine.watch(1, "a")();
+    t.engine.watch(1, "a");
+    await t.settled();
+    expect(t.shown().reading.size).toBe(0);
+    const before = t.seen();
+    // a reply comes: the line is held before the rules have even answered
+    const read = gated();
+    t.holdOn("scheduling.read", read.promise);
+    t.engine.watch(1, "ab");
+    expect(t.shown().reading.get(1)).toBe("messages");
+    expect(t.shown().byThread.get(1)!.view).toEqual(before);
+    await t.engine.add(1, before, before.options[0]!);
+    expect(t.count("calendar.save")).toBe(0);
+    t.w.view = later;
+    t.holdOn("scheduling.read", undefined);
+    read.open();
+    await t.settled();
+    expect(t.shown().reading.size).toBe(0);
+    expect(t.seen()).toEqual(later);
+  });
+
+  it("says it's reading while the AI reads a newer message, and lets go however that ends", async () => {
+    const t = setup({ ai: true, dwellMs: 10 });
+    t.engine.watch(1, "a");
+    await t.settled();
+    t.w.unclear = true;
+    t.w.read = later;
+    t.engine.watch(1, "ab");
+    await t.settled(2);
+    expect(t.shown().reading.get(1)).toBe("ai");
+    await t.settled(20);
+    expect(t.shown().reading.size).toBe(0);
+    expect(t.seen()).toEqual(later);
+    // a model that fails, and a conversation left while it waits: nothing stays held
+    t.answers["scheduling.read"] = () => {
+      if (t.calls.at(-1)!.params.ai) throw new Error("down");
+      return { accountId: 7, view: later, unclear: true };
+    };
+    t.engine.watch(1, "abc");
+    await t.settled(20);
+    expect(t.shown().reading.size).toBe(0);
+    const release = t.engine.watch(1, "abcd");
+    await t.settled(1);
+    release();
+    await t.settled(20);
+    expect(t.shown().reading.size).toBe(0);
+  });
+
+  it("a message that comes while a press is on its way writes nothing (Astra's critique)", async () => {
+    const t = setup();
+    t.engine.watch(1, "a");
+    await t.settled();
+    const state = gated();
+    t.holdOn("calendar.state", state.promise);
+    const pressed = t.engine.add(1, t.seen(), t.seen().options[0]!);
+    await t.settled();
+    t.engine.watch(1, "ab");
+    t.holdOn("calendar.state", undefined);
+    state.open();
+    await pressed;
+    expect(t.count("calendar.save")).toBe(0);
+    expect(t.errors).toHaveLength(1);
+  });
+
+  it("a press is checked against the newest reading, the AI's included", async () => {
+    const t = setup({ ai: true });
+    t.engine.watch(1, "a");
+    await t.settled();
+    const before = t.seen();
+    // the AI reads the reply otherwise than the line still says
+    t.w.read = later;
+    t.answers["scheduling.read"] = () => (t.calls.at(-1)!.params.ai ? { accountId: 7, view: later, unclear: false } : { accountId: 7, view: before, unclear: true });
+    await t.engine.add(1, before, before.options[0]!);
+    expect(t.count("calendar.save")).toBe(0);
+    expect(t.errors).toEqual(["This event has changed. Check the calendar and try again."]);
   });
 });
 
