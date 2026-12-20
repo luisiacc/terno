@@ -23,10 +23,11 @@ const TYPED_CITY = /^\s*\(?\s*([\p{Ll} ]{3,20}?)\s+time\b/u;
 
 /**
  * Plan 511: the zone an email names right after a clock. Null: none. "reader": the reader's own ("your time"). "unknown": one
- * that doesn't read one way ("CST", "my time"), whose time can't be placed for sure.
+ * that doesn't read one way ("CST", "my time"), whose time can't be placed for sure. `own`: the reader wrote it, and "my
+ * time" is theirs (plan 514).
  */
 export type ZoneSaid = string | null | "unknown" | "reader";
-export function zoneBeside(after: string): ZoneSaid {
+export function zoneBeside(after: string, own = false): ZoneSaid {
   const m = BESIDE.exec(after);
   if (!m) {
     const abbr = TYPED_ABBR.exec(after)?.[1];
@@ -38,7 +39,11 @@ export function zoneBeside(after: string): ZoneSaid {
     return (city && CITY.get(plain(city))) || cityOf(PLACE.exec(after)?.groups!.place);
   }
   const g = m.groups!;
-  if (g.whose || g.tu) return g.whose === "your" || g.tu === "tu" || g.tu === "su" ? "reader" : "unknown";
+  if (g.whose || g.tu) {
+    const mine = g.whose === "my" || g.whose === "our" || g.tu === "mi" || g.tu === "nuestra";
+    if (own) return mine ? "reader" : "unknown";
+    return g.whose === "your" || g.tu === "tu" || g.tu === "su" ? "reader" : "unknown";
+  }
   if (g.abbr) {
     const zone = g.offset ? offsetZone(g.abbr, g.offset) : (ONE_WAY_ZONES[g.abbr.toLowerCase()] ?? MORE[g.abbr.toLowerCase()]);
     return zone ?? "unknown";

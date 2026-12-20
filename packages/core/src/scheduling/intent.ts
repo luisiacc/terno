@@ -111,6 +111,8 @@ const NOT_ONE = new RegExp(
   ].join("|"),
 );
 const PAST = /\b(?:if (?:we|i|you|they) (?:had|met|were|did)|would have|had (?:we|i|to)|were|was|went|met|sent|happened|said|told|spoke|talked|discussed|hablamos ayer|fue|envie|envio|enviamos|salio|llego|estuvo|hubo|dijo)\b/;
+/** Folded words that tell of a time that isn't a meeting's: due, open, over, past. */
+export const notAMeeting = (words: string): boolean => PAST.test(words) || NOT_ONE.test(words);
 /** plainly a meeting asked for, whatever it's about ("… to go over the launch") */
 const DIRECT = /\b(?:can|could|shall) (?:we|you|u|i) (?:\w+ )?(?:meet(?! (?:the|our|this) (?:deadline|target|goal|date))|talk|chat|speak|hop|jump|catch up|sync|connect|pair|grab|join|have (?:a|our) (?:\w+ )?(?:call|chat|meeting))\b|\bare (?:you|u) (?:free|available|around)\b|\b(?:podemos|podriamos|puedes) (?:vernos|reunirnos|hablar|reunirte|tener una (?:llamada|reunion))\b/;
 const CANCELS = /\b(?:cancel(?:l?ed|l?ing|s)?|call(?:ing|ed)? (?:\w+ )?off|scrap|(?:is|has been|was) cancell?ed|not happening|cancel(?:o|a|an|amos|emos|ar|ada|ado|aron|ando|e|en)|suspend(?:ida|ido|emos|er))\b/;
@@ -316,7 +318,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       // "Thursday won't work, but Friday at 10 does" reads both ways: what's after the "but" is its own
       if (!s.blocked && (s.times.length || /\b(?:that|it|those|these|any|none|time|day|then|either|make|ninguno|ese|esa|esos|eso)\b/.test(s.words))) out.declines = true;
       if (about && (ofTheirs(s) || COMING.test(s.words))) out.touches = true;
-      const but = /\b(?:but|however|though|pero|aunque|instead|mejor)\b/.exec(s.words);
+      const but = /\b(?:but|however|though|pero|aunque|instead|mejor|how about|what about|que tal|y si)\b/.exec(s.words);
       if (!but) continue;
       const after = s.times.filter((t) => t.start > but.index && exact(t));
       if (after.length && !s.blocked) out.proposes.push(...after.map(option));

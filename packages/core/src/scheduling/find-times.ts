@@ -55,7 +55,8 @@ const MINUTE_MS = 60_000;
 const DAY_MS = 86_400_000;
 
 const CLOCK = String.raw`\d{1,2}(?::\d{2}|\.\d{2}(?!\d))?(?:\s?[ap]\.?\s?m\b\.?|\s?hr?s?\b)?`;
-const DAYISH = /\b(?:mon|tue|wed|thu|fri|sat|sun|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|today|tonight|tomorrow|tmrw|hoy|ma[ñn]ana|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)|\d{1,2}\/\d{1,2}|\d{4}-\d{2}|\b(?:the|el|d[ií]a)\s+\d{1,2}\b|\d(?:st|nd|rd|th)\b/iu;
+/** words that name a day */
+export const DAYISH = /\b(?:mon|tue|wed|thu|fri|sat|sun|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo|today|tonight|tomorrow|tmrw|hoy|ma[ñn]ana|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)|\d{1,2}\/\d{1,2}|\d{4}-\d{2}|\b(?:the|el|d[ií]a)\s+\d{1,2}\b|\d(?:st|nd|rd|th)\b/iu;
 const RANGE = new RegExp(String.raw`(?<lead>\b(?:from|between|de|desde|entre)\s+(?:las?\s+)?)?(?<![\d/:.-])(?<from>${CLOCK})\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b|\band\b|\ba\b|\by\b|\bhasta\b)\s*(?:las?\s+)?(?<to>${CLOCK})(?![\d/:-]|\s*(?:days?|weeks?|people|personas|d[ií]as|semanas|min|%))`, "giu");
 const COUNTS: Readonly<Record<string, number>> = { two: 2, three: 3, four: 4, five: 5, dos: 2, tres: 3, cuatro: 4, fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, ninety: 90, quince: 15, veinte: 20, treinta: 30, cuarenta: 40, "cuarenta y cinco": 45 };
 const LENGTH = new RegExp(String.raw`\b(?:(?<n>\d{1,3}(?:\.5)?|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join("|")})[\s-]?(?<unit>min(?:ute|uto)?s?|m|h(?:ou)?rs?|h|horas?)|(?<more>an hour and a half|hora y media)|(?<quarter>quarter of an hour|cuarto de hora)|(?<half>half[\s-](?:an[\s-])?hour|media hora)|(?<one>an hour|one hour|one-hour|1-hour|una hora))\b`, "giu");
@@ -308,7 +309,7 @@ export function findTimes(text: string, o: FindTimesOptions, sentences: readonly
     carriedAt = carried ? n : -2;
     // "at 3 PM or 4 PM ET" says it once for both
     let shared: ZoneSaid = null;
-    const beside = pieces.map((p) => zoneBeside(spoken.slice(p.end)));
+    const beside = pieces.map((p) => zoneBeside(spoken.slice(p.end), o.own));
     const zones = beside.reduceRight<ZoneSaid[]>((after, z) => [(shared = z ?? shared), ...after], []);
     // "at 3 PM ET or Friday at 2": the rest of a list keeps it
     for (let i = 1; i < pieces.length; i++) if (!zones[i] && zones[i - 1] && /^[^.;:]{0,30}[\s,](?:or|and|o|y)\b/.test(spoken.slice(pieces[i - 1]!.end, pieces[i]!.start + 1))) zones[i] = zones[i - 1]!;
@@ -362,7 +363,7 @@ export function sameTimeAs(text: string, o: FindTimesOptions): ((after: string) 
   if (near === undefined) return undefined;
   let all: ZoneSaid | undefined;
   return (after) => {
-    const said = zoneBeside(after) ?? (all === undefined ? (all = zoneOfAll(text.slice(0, MAX_TEXT).split("\n"), o)) : all);
+    const said = zoneBeside(after, o.own) ?? (all === undefined ? (all = zoneOfAll(text.slice(0, MAX_TEXT).split("\n"), o)) : all);
     const { minutes } = wallOf(near, said === null || said === "unknown" || said === "reader" ? o.zone : said);
     return `${String(Math.floor(minutes / 60)).padStart(2, "0")}:${String(minutes % 60).padStart(2, "0")}`;
   };
