@@ -1,3 +1,4 @@
+import { regionClock } from "../zone-clock";
 import { DAYISH, wallOf } from "./find-times";
 import { fold } from "./fold";
 import { asksToJoin, forwardedTime } from "./forward";
@@ -129,10 +130,10 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       const was: ConversationScheduling | null = open?.move?.was ?? null;
       const stands: number | null = saved?.startMs ?? (was?.kind === "agreed" ? was.option.startMs : was?.kind === "moved" ? was.options[0]!.startMs : null);
       const asked: TimeOption[] = open && (!saved || earlier(messages, saved.messageId, open.messageId)) ? open.options.filter((p) => p.startMs !== stands) : [];
-      const theirs: TimeOption[] = !m.mine && off ? matching(asked, off, r2, o.zone) : [];
+      const theirs: TimeOption[] = off && (!m.mine || open?.mine) ? matching(asked, off, r2, o.zone) : [];
       const said = fold(m.text);
-      const both: boolean = theirs.length > 0 && stands !== null && !KEEPS.test(said) && ((open!.move !== null && !TAKES_BACK.test(said)) || matching([{ ...theirs[0]!, startMs: stands, window: false }], off!, r2, o.zone).length > 0);
-      if (open && theirs.length && !(both && !saved)) {
+      const both: boolean = theirs.length > 0 && stands !== null && (r.cancels.more || (!KEEPS.test(said) && ((open!.move !== null && !TAKES_BACK.test(said)) || matching([{ ...theirs[0]!, startMs: stands, window: false }], off!, r2, o.zone).length > 0)));
+      if (open && theirs.length && !(both && (!saved || m.mine))) {
         if (both) {
           // "cancel our 3pm", with one saved at 3 and another asked for; "she must cancel Friday's meeting", of the one that
           // was to move there: it may be all of it
@@ -148,7 +149,8 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
           last = was;
           open = null;
         }
-        withdrawn = m.id;
+        // "…and we can't make Thursday either" is more than that
+        if (!r.declines && !r.touches) withdrawn = m.id;
         continue;
       }
       open = null;
@@ -243,7 +245,8 @@ const quiet = (r: MailScheduling) => !r.proposes.length && !r.settled && !r.stat
 const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);
 
 /** what's arranged stays: "scratch 3pm, keep Thursday" */
-const KEEPS = /\b(?:keep(?:ing)?|leave|leaving|stick(?:ing)?|still on|as (?:planned|it (?:was|is))|original|mant\w+|dej(?:a|amos|emos)\w*|seguimos|como estaba)\b/;
+const KEEPS =
+  /\b(?:keep(?:ing)?|leav(?:e|ing)|stick(?:ing)?|still on|mant(?:en|eng)\w*|dej(?:a|e|amos|emos)\w*|seguimos|quedamos) (?:(?:it|us|to|with|on|for|at|the|our|con|en|el|la|las|lo|del?|nuestr[ao]) ){0,3}(?:(?:mon|tues|wednes|thurs|fri|satur|sun)day|mon|tues?|wed|thurs?|fri|sat|sun|lunes|martes|miercoles|jueves|viernes|sabado|domingo|original|first|meeting|call|time|reunion|cita|llamada|hora|\d{1,2})\b|\bas (?:planned|(?:it )?(?:was|is))\b|\boriginal (?:time|day|plan|date)\b|\bcomo estaba\b/;
 
 /** words that take back what was asked, rather than call a meeting off */
 const TAKES_BACK = /\b(?:scratch|scrap|forget|ignore|disregard|never ?mind|olvid\w+|ignor\w+|descart\w+)\b/;
@@ -252,12 +255,14 @@ const TAKES_BACK = /\b(?:scratch|scrap|forget|ignore|disregard|never ?mind|olvid
  * Which of the times still open a message names (plan 522): by a weekday alone, each one on that weekday; by a clock alone,
  * each one at that clock; else the one on its date. Clocks and weekdays are the zone's own, whatever its offset did between.
  */
-function matching(options: readonly TimeOption[], at: { startMs: number; allDay: boolean }, how: Pick<MailScheduling, "loose"> | "week", zone: string): TimeOption[] {
+function matching(options: readonly TimeOption[], at: { startMs: number; allDay: boolean; zone?: string | null }, how: Pick<MailScheduling, "loose"> | "week", zone: string): TimeOption[] {
   const loose = how === "week" ? how : how.loose.get(at.startMs);
-  const wall = wallOf(at.startMs, zone);
+  // "Friday at 10am ET" is a weekday and a clock in New York
+  const where = at.zone && regionClock(at.zone) ? at.zone : zone;
+  const wall = wallOf(at.startMs, where);
   return options.filter((p) => {
     if (!loose) return at.allDay ? p.startMs >= at.startMs && p.startMs < at.startMs + DAY_MS : p.startMs === at.startMs;
-    const its = wallOf(p.startMs, zone);
+    const its = wallOf(p.startMs, where);
     return (at.allDay || (!p.window && its.minutes === wall.minutes)) && (loose === "day" || weekdayOf(its.day) === weekdayOf(wall.day));
   });
 }

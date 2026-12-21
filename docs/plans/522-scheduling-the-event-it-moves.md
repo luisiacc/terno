@@ -103,3 +103,13 @@ Two cases of the eval (218) showed what the first fix got wrong, and it was narr
 
 - An offer the event was made from isn't open any more, wherever the user then put it: calling it off is a cancellation.
 - "She must cancel Friday's meeting altogether", after asking to move it there, may be all of it. Only "scratch", "forget", "never mind" and the like take the ask back; "cancel" is a change to check.
+
+### Second look
+
+Astra checked the fixes and found five more, three of them older than this plan. All taken, with tests that fail without them.
+
+1. **"Scratch Friday. Cancel Thursday too."** showed nothing. A message that calls off more than one thing (`cancels.more`) is a change to check.
+2. **"I'll keep you posted", "te mantengo al tanto"** counted as keeping the event. What's kept must be named: a day, the original, the meeting.
+3. **The user taking back their own ask** was offered to remove the event. It stays.
+4. **"Confirmed for Friday at 10am ET"** is compared in Eastern time, not the reader's: the week the clocks change apart, it was Add on another Friday.
+5. **"Friday instead of Thursday at 4pm"** offered Thursday. A time said after "instead of", "rather than", "en vez de" is never offered; with no clock left for the new day, it's a change to check.

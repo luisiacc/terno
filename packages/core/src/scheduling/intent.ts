@@ -33,7 +33,8 @@ export interface MailScheduling {
   /** of something arranged: it seems to change it, and that's all that reads */
   touches: boolean;
   /** it calls it off; `at`: the day or time it names for it */
-  cancels: { at: { startMs: number; allDay: boolean } | null } | null;
+  /** `more`: it calls off something else besides ("Scratch Friday. Cancel Thursday too.") */
+  cancels: { at: { startMs: number; allDay: boolean } | null; more: boolean } | null;
   /** how long it says they'd take */
   lengthMs: number | null;
   /** of the times it names, by their start, those it doesn't date: by a weekday alone ("week"), or a clock alone ("day") */
@@ -227,6 +228,11 @@ const NTH: readonly (readonly [RegExp, number])[] = [
 ];
 const LAST = /\b(?:the )?(?:latter|last|later) (?:one |option |slot |time )?(?:works?|is|suits|would)\b|\b(?:el|la) ultim[oa]\b/;
 
+const EVERY_CANCEL = new RegExp(CANCELS.source, "g");
+/** what a time is offered in place of */
+const INSTEAD_OF = /\b(?:instead of|rather than|en (?:vez|lugar) del?) (?:(?:on|at|a|the|our|this|el|la|las|los|este) )*$/;
+/** its words may begin at the "of" or the "del" */
+const turnedDown = (words: string, t: MailTime): boolean => INSTEAD_OF.test(words.slice(0, t.start) + (/^(?:of|del?) /.exec(words.slice(t.start))?.[0] ?? ""));
 const NONE: MailScheduling = { proposes: [], settled: null, states: null, accepts: null, declines: false, moves: null, shiftMs: null, touches: false, cancels: null, lengthMs: null, loose: new Map() };
 
 interface Sentence {
@@ -278,7 +284,9 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
   const near = about && o.near !== undefined ? o.near : null;
   const ofTheirs = (s: Sentence) => near !== null && s.times.some((t) => (t.allDay ? near >= t.startMs && near < t.startMs + DAY_MS : t.startMs === near));
 
-  for (const [n, s] of sentences.entries()) {
+  for (const [n, whole] of sentences.entries()) {
+    // "Friday instead of Thursday at 4": Thursday is what it's not
+    const s: Sentence = { ...whole, times: whole.times.filter((t) => !turnedDown(whole.words, t)) };
     const off = CANCELS.test(s.words) ? CANCELS : talked && CALLS_OFF.test(s.words) ? CALLS_OFF : null;
     if (off && !CANCEL_TALK.test(s.words) && (talked || MEETING.test(s.words))) {
       const what = off === CANCELS ? cancelled(s.words, o.before ?? "") : "meeting";
@@ -288,7 +296,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       else if (what === "meeting" && changes(off, s.words)) {
         // "cancel our 4pm", with the one at 3 arranged, isn't about that one: its clock counts, the day it borrows or not
         const at = s.times.find((t) => t.sure && !t.borrowed) ?? s.times.find((t) => !t.allDay);
-        out.cancels ??= { at: at ? { startMs: !at.sure && near !== null && Math.abs(at.startMs - near) === DAY_MS / 2 ? near : at.startMs, allDay: at.allDay } : null };
+        out.cancels ??= { at: at ? { startMs: !at.sure && near !== null && Math.abs(at.startMs - near) === DAY_MS / 2 ? near : at.startMs, allDay: at.allDay } : null, more: false };
       } else if (what === "unsure" && changes(off, s.words)) out.touches = about;
       // "my flight got cancelled, can we do Monday instead?" is read on
       if (what !== null) continue;
@@ -300,7 +308,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
     if (moves && timed.length && !changes(MOVES, s.words)) continue;
     const now = about && ours && !s.no && timed.some((t) => ofArranged(s.words.slice(0, t.clock), o.before ?? "") && ( /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empez(?:amos|ando|ar)|empieza) (?:is |on |at |the |a las? )*$/.test(s.words.slice(0, t.start)) || /\b(?:now|new time(?: \w+){0,4}:?|start(?:s|ing)?|ahora|empezamos) (?:is |at |from |a las? )*$/.test(s.words.slice(0, t.clock))));
     // "10 instead of 9", "7:30 rather than 8:00": the one that's arranged, and its new time
-    const swapped = about && ours && !s.no ? swap(s, timed, near) : null;
+    const swapped = about && ours && !s.no ? swap(whole, whole.times.filter((t) => !t.allDay), near) : null;
     if (swapped && !s.blocked) {
       out.moves ??= { to: option(swapped), from: { startMs: near!, allDay: false } };
       continue;
@@ -309,7 +317,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       // the new time first, then which day it is: "moved to Sunday 7–10am" is this week's or that one's, for the user to pick
       // (plan 522). Of nothing arranged, only one it says for sure
       const said = timed.filter(about ? open : exact);
-      const moved = movedIn(s, said.map((t) => ({ ...t, sure: true })), option) ?? (now && timed.length === 1 && said.length === 1 ? { to: option(said[0]!), from: null } : null);
+      const moved = movedIn(whole, said.map((t) => ({ ...t, sure: true })), option) ?? (now && timed.length === 1 && said.length === 1 ? { to: option(said[0]!), from: null } : null);
       const to = moved && said.find((t) => t.startMs === moved.to.startMs);
       if (moved && to?.sure) {
         out.moves ??= moved;
@@ -328,6 +336,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
         continue;
       }
     }
+    if (about && !s.no && !timed.length && whole.times.length > s.times.length) out.touches = true;
     if (about && RESCHEDULES.test(s.words) && changes(RESCHEDULES, s.words)) out.touches = true;
     else if (about && moves && changes(MOVES, s.words) && !s.blocked) out.touches = true;
     if (s.no) {
@@ -381,6 +390,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
     }
   }
   if (out.cancels && sentences.some((s) => !s.no && STILL_ON.test(s.words) && MEETING.test(s.words) && !CANCELS.test(s.words))) out.cancels = null;
+  if (out.cancels) out.cancels.more = sentences.reduce((n, s) => n + [...s.words.matchAll(EVERY_CANCEL)].length, 0) > 1;
   // one time read both ways in a mail ("confirmed for Thursday at 3 … does that still work?") is settled
   if (out.settled) out.proposes = out.proposes.filter((p) => p.startMs !== out.settled!.startMs);
   return out;

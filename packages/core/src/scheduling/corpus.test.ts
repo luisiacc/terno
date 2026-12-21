@@ -466,6 +466,26 @@ describe("a move confirmed before it's pressed (plan 522)", () => {
     for (const clock of ["4pm", "3pm"]) expect(said(`them: Can we move it to Friday at 10am instead of Thursday at ${clock}?`)).toBe("moved 10-23 10:00, 10-30 10:00 #2");
     expect(said("them: Can we push it to Friday at 10am instead of Thursday at 3pm?")).toBe("moved 10-30 10:00 #2");
   });
+  it("takes back no more, and no less, than it says (Astra's second look)", () => {
+    const FRIDAY = "them: Can we move it to Friday Oct 30 at 10am?";
+    expect(said(FRIDAY, "them: Scratch Friday. Cancel Thursday too.")).toBe("unsure #3");
+    // what it keeps is not the event
+    expect(said(FRIDAY, "them: Cancel Friday's meeting altogether. I'll keep you posted.")).toBe("unsure #3");
+    expect(said("them: ¿Podemos moverlo al viernes 30 de octubre a las 10am?", "them: Cancela la reunión del viernes. Te mantengo al tanto.")).toBe("unsure #3");
+    expect(said(FRIDAY, "them: Cancel Friday's meeting, let's keep Thursday.")).toBe("saved #1");
+    expect(said("them: ¿Podemos moverlo al viernes 30 de octubre a las 10am?", "them: Cancela lo del viernes, mantenemos el jueves.")).toBe("saved #1");
+    // the user's own ask, taken back by the user
+    expect(said("me: Can we move it to Friday at 10am?", "me: Scratch 10am! Keep Thursday.")).toBe("saved #1");
+    expect(said("me: Can we move it to Friday at 10am?", "me: Please cancel Friday's meeting altogether.")).toBe("unsure #3");
+  });
+  it("a zone the mail names is the one its weekday and clock are in (Astra's second look)", () => {
+    expect(said("them: Can we move it to Friday Nov 6 at 10am ET?", "them: Confirmed for Friday at 10am ET.")).toBe("moved 11-06 09:00 #3");
+  });
+  it("a day turned down with its clock is offered by no one (Astra's second look)", () => {
+    for (const ask of ["¿Podemos moverlo al viernes en vez del jueves a las 4pm?", "Can we move it to Friday instead of Thursday at 4pm?", "Could we do Friday instead of Thursday at 4pm?"]) expect(said(`them: ${ask}`)).toBe("unsure #2");
+    expect(said("them: Instead of Thursday at 3pm, could we do Friday Oct 30 at 10am?")).toBe("moved 10-30 10:00 #2");
+    expect(said("them: Can we do instead Friday Oct 30 at 4pm?")).toBe("moved 10-30 16:00 #2");
+  });
   it("the second of two weeks is a pick", () => {
     expect(said("them: Can we move it to Friday at 10am?", "me: The second one works")).toBe("moved 10-30 10:00 #3");
   });
