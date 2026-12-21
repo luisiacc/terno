@@ -64,3 +64,20 @@ No new read, no new model call. One more selector per message header that holds 
 ## Out of scope
 
 The wrong options of the report's item 7 ("before your 4pm"), "Suggest another time" on "No openings" (8), and the details lost on an event (10).
+
+## Revisions after the Codex review
+
+Astra critiqued the plan against the code (12 points). Where these differ from the design above, these hold.
+
+1. **The wait has its own place.** With no line there's no message the line is on. The conversation picks the newest message while the AI reads and no line shows.
+2. **One status region for the conversation**, outside every message and button, always there. A newest message the user has folded shows no words; the region still says it.
+3. **The words give way before the name does.** The indicator is one 16 px line inside the header's row, as wide as there is room for: the address gives its space first, then the indicator's words drop to the spinner alone, and the sender's name and the date never move for it. Tested by coordinates: header height, date and body, wide and narrow.
+4. **A refresh doesn't blink it.** A read that supersedes one the AI was on keeps saying "ai" until it knows better.
+5. **The day comes from its own option, not `near`**, which also re-reads weekdays and halves. `FindTimesOptions.day` is used only when the draft names no day at all, as `today` is.
+6. **A borrowed day needs an answer or an offer.** The short-draft fallback ("el jueves a las 10") never takes a borrowed one, so "I leave at 4pm" and "No, 4pm is too late" say nothing; a clock alone ("4pm", "a las 4") does. The offers come only from a line that shows, isn't being read again, isn't cancelled or unsure, and only in a reply.
+7. **A day at the end of a list is every clock's**: "10am, 11am or 12pm on Friday".
+8. **Halves are inferred from the neighbour**, last to first: the half that puts the clock nearest, and at most three hours away; farther, it isn't read. So "11, 12 or 1pm" is 11 AM, noon, 1 PM, and "3, 2 or 1pm" all PM. A half that's written stays.
+9. **A list needs evidence it's of clocks**: a written half in it, or "at" / "a las" before it. Never after a month, and never before what it counts ("people", "personas", "min", "weeks"). A list out of order loses its first number after a weekday ("viernes 6, 4 o 5 pm": the 6th). Compact "1/2/3pm" isn't read: it's a date's shape.
+10. **One place says how long a time is**: its own end, the draft's length, the length of the offer at that start, the usual half hour; for offers, answers and the fallback alike. The composer reads its text again when the offers change.
+11. **A name is weak evidence.** Only the last name counts, without honorifics ("Mr. Jonathan Hale" is "hale"), from the message the line is on, without the words of the user's own names (as that message was addressed) and addresses. It never silences the note above Send: a clash with an event known only by the name is still said there.
+12. **Open belongs to its row.** Each matched time of several opens its own event and has its own plus, named with its time. The plus is under the same guards as every press (busy, reading, the fresh read).

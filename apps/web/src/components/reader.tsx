@@ -1,5 +1,5 @@
 import { newEventFromMail } from "~/calendar/from-mail";
-import { useSchedulingRead } from "~/calendar/mail-scheduling";
+import { useSchedulingRead, useSchedulingWait } from "~/calendar/mail-scheduling";
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
 import { backToDigest, useToday } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
@@ -43,7 +43,7 @@ import { ActionRule } from "./action-preview-header";
 import { ScheduledReplyLine } from "./scheduled-popover";
 import { ForwardLine } from "./forward-line";
 import { InvitationCards } from "./invitation-card";
-import { SchedulingLine } from "./scheduling-line";
+import { SchedulingLine, SchedulingStatus, SchedulingWait } from "./scheduling-line";
 import { closeFeedConversation } from "~/lib/feed-pane";
 import { closePersonConversation } from "~/lib/people";
 import { PersonPage } from "./people/person-page";
@@ -484,7 +484,7 @@ const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(
  * A header is one family, open or folded: the same avatar column, the same name column, dates on the column's edge. The
  * open one's weight, recipients and body are what say it's open; its actions sit under the date, in a place kept for them.
  */
-const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, scheduling, dayLabel, quotes }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; /** plan 511: the conversation's scheduling line is on this one */ scheduling: boolean; dayLabel?: string; /** plan 394: the earlier message this one quotes */ quotes?: MessageDetail }) {
+const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, person, headless, solo, timed, current, onLeave, marks, scheduling, checking, dayLabel, quotes }: { m: MessageDetail; threadId: number; expanded: boolean; onToggle: (id: number, now: boolean) => void; icons: boolean; person: boolean; headless: boolean; solo: boolean; timed: boolean; current: boolean; onLeave: (id: number) => void; marks: BodyMatch | null; /** plan 511: the conversation's scheduling line is on this one */ scheduling: boolean; /** plan 523: it's being read for a time, and has no line yet */ checking: boolean; dayLabel?: string; /** plan 394: the earlier message this one quotes */ quotes?: MessageDetail }) {
   renderProbe("Message");
   const remoteImages = useApp((s) => s.settings?.remoteImages ?? "ask");
   const mailAppearance = useApp((s) => s.settings?.htmlMailAppearance ?? "auto");
@@ -525,6 +525,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
                 icon={icons}
                 person={person}
                 trailing={<>
+                  {checking && <SchedulingWait />}
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular"><span aria-hidden>{date}</span><span className="sr-only">{full}</span></span>
                   {!solo && <Disclosure open />}
                 </>}
@@ -690,6 +691,7 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
   // plan 511: its scheduling line, on the message that says it, or on the newest when that one is folded away
   const says = useSchedulingRead(threadId, messages);
   const scheduling = says === null || messages.some((m) => m.id === says && isOpen(m)) ? says : messages.at(-1)?.id;
+  const checking = useSchedulingWait(threadId) === "first" ? messages.at(-1)?.id : undefined;
   const days = new Map<string, number>();
   const messageDays: string[] = [];
   for (let i = 0; i < messages.length; i++) {
@@ -718,10 +720,11 @@ function Conversation({ threadId, messages, fold, icons, people, headless }: { t
     // the stronger hairline: these lines are what tell one message from the next. Under the summary's card none: the card's
     // own edge already ends what's above (the owner, plan 162)
     <div data-testid="conversation" className="hairline-t [--hairline-color:var(--border)] [[data-summary-card]+&]:border-t-0">
+      <SchedulingStatus threadId={threadId} />
       {items.map((it) =>
         it.kind === "message" ? (
           // the only one is open whatever it was before the others went (folded, nothing would open it again)
-          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} scheduling={scheduling === it.m.id} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} quotes={repliedTo(messages, it.m)} />
+          <Message key={it.m.id} m={it.m} marks={marks} threadId={threadId} icons={icons} person={personFor(it.m, people)} headless={headless && messages.length === 1} solo={messages.length === 1} scheduling={scheduling === it.m.id} checking={checking === it.m.id} dayLabel={messageDays[it.index]} timed={(days.get(messageDays[it.index]!) ?? 0) > 1} current={current === it.m.id} onLeave={leaveCurrent} expanded={messages.length === 1 || isOpen(it.m)} onToggle={toggle} quotes={repliedTo(messages, it.m)} />
         ) : (
           <div key={`more-${it.ids[0]}`} className="hairline-b">
             <button
@@ -1218,6 +1221,8 @@ function ReaderHeader({ detail, account, cats, fold, followups }: { detail: Thre
   );
   // plan 177: two or more messages, who's on it closes the header, in every design, on the subject's line start; its 4 px
   // under it (padding: a margin would collapse into the header's) keep the chips off a summary card's edge
+  // plan 523: a sender card is its one message's header
+  const checking = useSchedulingWait(detail.thread.id) === "first";
   const people = <ThreadPeople detail={detail} myEmails={myEmails} icons={iconsFor(detail.thread)} personOf={(m) => personFor(m, detail.thread.person === true)} className="mt-2.5 pb-1" />;
   return variant(design.variants.readerHeader, {
     classic: <div className={HEADER}>{titled}{people}</div>,
@@ -1245,7 +1250,8 @@ function ReaderHeader({ detail, account, cats, fold, followups }: { detail: Thre
             <div className="flex min-h-(--avatar-sender) min-w-0 flex-1 flex-col justify-center">
               <span className="flex items-baseline gap-2">
                 <span className="type-sender-name min-w-0 truncate">{name}</span>
-                {name !== one.from.email && <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground">{one.from.email}</span>}
+                {name !== one.from.email && <span className="min-w-0 flex-1 basis-0 truncate text-xs has-[+[data-scheduling-wait]]:@max-[420px]:hidden text-muted-foreground">{one.from.email}</span>}
+                {checking && <SchedulingWait />}
                 <MessageDate ms={one.date} className="ml-auto shrink-0 text-xs text-muted-foreground" />
               </span>
               <Recipients m={one} className="mt-px pr-8" />

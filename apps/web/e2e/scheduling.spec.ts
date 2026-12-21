@@ -356,6 +356,58 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     ai.modelFor = modelFor;
   });
 
+  await scenario("plan 523: a first email still being read says so in its header, and moves nothing as it comes and goes", async () => {
+    const ai = server.backend.aiService, forTask = ai.forTask.bind(ai);
+    let answer!: () => void;
+    let answered = Promise.resolve();
+    const hold = () => (answered = new Promise<void>((r) => (answer = r)));
+    ai.forTask = (async (job, o) => {
+      const tasks = await forTask(job, o);
+      return job === "scheduling" ? { ...tasks, readScheduling: async (...a: Parameters<typeof tasks.readScheduling>) => (await answered, /opening hours/.test(a[0].messages.at(-1)!.text) ? null : tasks.readScheduling(...a)) } : tasks;
+    }) as typeof ai.forTask;
+    const wait = page.getByTestId("scheduling-wait"), said = page.getByTestId("scheduling-said"), words = wait.getByText("Checking for a time…");
+    // one that has no time for the user: what's under the header, the sender's name and the date, before it's over and after
+    const reader = page.getByTestId("reader"), head = reader.getByTestId("message-header").or(reader.getByTestId("sender-card"));
+    // (a name too long for the row ends a spinner's width earlier: where it starts, and the row, stay)
+    const boxes = async () => (await Promise.all([head, head.locator(".type-sender-name"), head.getByText(/[AP]M$/).first(), reader.getByText("Here are our opening hours").last()].map((l) => l.boundingBox()))).map((b, i) => (i === 1 ? { ...b, width: 0 } : b));
+    let hours = 0;
+    const quietly = async (name: string, long: boolean, narrow = false) => {
+      hold();
+      const shop = await deliver(`Hours ${++hours}`, "Here are our opening hours, 7:15 to 19:45 every day but Sunday.", { from: { name: long ? "The Northern Quarter Bouldering and Climbing Collective of Manchester" : "Ana Ruiz", email: "a.rather.long.address.for.a.shop@hours.example.org" } });
+      await selectThread(page, shop, `subject:"Hours ${hours}"`);
+      await expect(wait).toBeVisible();
+      await expect(said).toHaveText("Checking for a time…");
+      await expect(line).toHaveCount(0);
+      if (!long && !narrow) await expect(words).toBeInViewport({ ratio: 1 });
+      const during = await boxes();
+      await axeBothModes(page, "[data-testid=reader]");
+      await shot(name);
+      answer();
+      await expect(wait).toHaveCount(0);
+      await expect(said).toHaveText("");
+      await expect(line).toHaveCount(0);
+      expect(during).toEqual(await boxes());
+    };
+    await quietly("checking", false);
+    await quietly("checking-long", true);
+    // one with a time: the line takes over
+    hold();
+    const load = await deliver("Load-out", "call time 9:30am sun at the dock, wrap by 6");
+    await selectThread(page, load, "subject:Load-out");
+    await expect(wait).toBeVisible();
+    answer();
+    await expect(line).toContainText(/Sun, .*9:30\sAM\s–\s6:00\sPM/);
+    await expect(wait).toHaveCount(0);
+    await page.setViewportSize({ width: 900, height: 800 });
+    await quietly("checking-narrow", false, true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    // the sender card is one message's header in Lumen
+    await page.evaluate(() => (window as unknown as { __terno: { setDesign(d: string): void } }).__terno.setDesign("lumen"));
+    await quietly("checking-lumen", false);
+    await page.evaluate(() => (window as unknown as { __terno: { setDesign(d: string): void } }).__terno.setDesign("macos"));
+    ai.forTask = forTask;
+  });
+
   await scenario("plan 520: “Can you join this one?” above a forward offers its time, and Add adds it", async () => {
     const sent = say(E2E_NOW - DAY, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
     const panel = await deliver("Fwd: Panel", `Can you join this one?\n\n---------- Forwarded message ---------\nFrom: Rob <rob@example.org>\nDate: ${sent} at 9:00 AM\nSubject: Panel\n\nLet's meet ${day(at(6, 14))} at 2 PM for an hour.\n\nRob`);

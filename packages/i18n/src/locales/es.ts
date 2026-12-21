@@ -5930,6 +5930,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "scheduling.change": "Cambiar la hora",
   "scheduling.checkTitle": "¿Cuándo es?",
   "scheduling.readingReply": "Leyendo la última respuesta…",
+  "scheduling.checking": "Buscando una hora…",
   "scheduling.starts": "Empieza",
   "scheduling.ends": "Termina",
   "scheduling.timeZone": "Zona horaria",

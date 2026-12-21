@@ -24,7 +24,8 @@ export interface SchedulingState {
   busy: ReadonlySet<number>;
   /**
    * Conversations being read again after their messages changed: what shows may be an older message's, and takes no press
-   * (plan 515). "ai": the account's AI is reading it, which takes a moment worth saying.
+   * (plan 515). "ai": the account's AI is reading it, which takes a moment worth saying, with a line or before the first
+   * (plan 523).
    */
   reading: ReadonlyMap<number, "messages" | "ai">;
 }
@@ -360,7 +361,8 @@ export function scheduling(host: SchedulingHost): Scheduling {
     const asked = ++e.asked;
     // a hold an older read had is this one's now: that one's end, whichever comes first, lets go of nothing (Astra's review)
     if ((changed && e.shown) || e.reading) {
-      e.reading = { asked, ai: false };
+      // a refresh while its AI reads waits on the same thing: it says so all along (plan 523)
+      e.reading = { asked, ai: e.reading?.ai ?? false };
       publish();
     }
     const current = () => !stopped && entries.get(threadId) === e && e.asked === asked;
