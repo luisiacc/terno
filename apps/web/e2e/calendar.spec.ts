@@ -3184,7 +3184,7 @@ test("working hours in Settings, Find a time and Mail", { tag: "@design" }, asyn
 test("Calendar reviews dropped files and applies reminder commands only on selection", async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };
-  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 0 }, dev);
   await fresh(page);
   await page.keyboard.press("Meta+2");
   const grid = page.getByTestId("calendar-main");
@@ -3193,33 +3193,67 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   const id = Number(await destination.getAttribute("data-calendar-id"));
   const source = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:review@example.org",
     "DTSTART:20261022T150000Z", "DTEND:20261022T160000Z", "SUMMARY:Project review", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
-  const drop = async (target: Locator, names: string[]) => {
-    const dataTransfer = await page.evaluateHandle(({ names, source }) => {
+  const drop = async (target: Locator, names: string[], type = "", text = source) => {
+    const dataTransfer = await page.evaluateHandle(({ names, text, type }) => {
       const data = new DataTransfer();
-      for (const name of names) data.items.add(new File([source], name));
+      for (const name of names) data.items.add(new File([text], name, { type }));
       return data;
-    }, { names, source });
+    }, { names, text, type });
     await target.dispatchEvent("dragover", { dataTransfer });
     await target.dispatchEvent("drop", { dataTransfer });
     await dataTransfer.dispose();
   };
   const review = page.getByTestId("calendar-import-review");
+  await drop(grid, ["photo.png"], "image/png");
+  await expect(page.getByTestId("snack-message")).toHaveCount(0);
   await drop(grid, ["one.ics", "two.ics"]);
   await expect(page.getByTestId("snack-message")).toContainText("one .ics");
+  await expect(review).toHaveCount(0);
+  await drop(grid, ["oversize.ics"], "text/calendar", "BEGIN:VCALENDAR\r\nMETHOD:CAN\r\n CEL\r\n" + "x".repeat(256 * 1024));
+  await expect(page.getByTestId("snack-message")).toContainText("256 KB");
   await expect(review).toHaveCount(0);
   await drop(grid, ["project.ICS"]);
   await expect(review).toContainText("Project review");
   await expect(review.getByRole("combobox")).toBeEnabled();
   await shot(page, "drop-preview");
+  await review.getByRole("combobox").click();
+  await page.getByRole("option").last().click();
+  await expect(review).toContainText("iCloud");
+  await review.getByText("Cancel").click();
+  await page.setViewportSize({ width: 1000, height: 550 });
+  await drop(grid, ["very-long-name-".repeat(15) + ".ics"], "", source.replace("SUMMARY:Project review", "SUMMARY:Project review\r\nLOCATION:Studio 2").replace(/BEGIN:VEVENT[\s\S]+?END:VEVENT/, (event) =>
+    Array.from({ length: 9 }, (_, n) => event.replace("review@", n + "review@")).join("\r\n")));
+  await expect(review).toContainText("Project review");
+  await expect(review.getByRole("button", { name: "Import events" })).toBeInViewport({ ratio: 1 });
+  await expect(review.getByRole("heading")).toBeInViewport({ ratio: 1 });
+  await shot(page, "drop-long");
   await review.getByText("Cancel").click();
   await expect(grid.getByTestId("calendar-event")).toHaveCount(0);
-  await drop(destination, ["project.ics"]);
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await rpc.invoke("calendar.updateCalendar", { id, name: "Production" }, dev);
+  const group = page.getByTestId("calendar-account").filter({ hasText: "Production" });
+  await expect(group).toBeVisible();
+  await drop(group.getByRole("button", { name: /iCloud/ }), ["project.ics"]);
+  await expect(review).toHaveCount(0);
+  await expect(page.getByTestId("snack-message")).toContainText("writable local calendar");
+  const previous = source.slice(source.indexOf("BEGIN:VEVENT"), source.indexOf("END:VCALENDAR"))
+    .replaceAll("20261022", "20260929").replace("review@", "kickoff@").replace("Project review", "Project kickoff");
+  await drop(destination, ["project.ics"], "text/calendar", source.replace("END:VCALENDAR", previous + "END:VCALENDAR"));
   await expect(review).toContainText("Project review");
   await review.getByRole("button", { name: "Import events" }).click();
   await expect(grid.getByTestId("calendar-event").filter({ hasText: "Project review" })).toBeVisible();
   const range = () => rpc.invoke("calendar.range", { fromMs: Date.parse("2026-10-22T00:00Z"), toMs: Date.parse("2026-10-23T00:00Z") }, dev);
   expect((await range()).find((i) => i.title === "Project review")?.calendarId).toBe(id);
 
+  await page.getByTestId("calendar-view-month").click();
+  const adjacent = page.locator("[data-testid=calendar-month-day][data-outside]").filter({ hasText: "Project kickoff" });
+  const kickoff = adjacent.getByTestId("calendar-event");
+  await kickoff.hover();
+  await expect.poll(() => kickoff.evaluate((el) => {
+    const color = getComputedStyle(el).backgroundColor;
+    return color !== "rgba(0, 0, 0, 0)" && color !== getComputedStyle(el.parentElement!).backgroundColor;
+  })).toBe(true);
+  await page.getByTestId("calendar-view-week").click();
   const ask = page.getByRole("button", { name: "Ask your calendar" });
   const query = page.getByTestId("palette-input");
   const reminder = async () => (await rpc.invoke("app.bootstrap", {}, dev)).settings.calendarDefaults.reminder;
@@ -3240,4 +3274,17 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   await page.getByTestId("calendar-new").click();
   await page.getByTestId("calendar-options").click();
   await expect(page.getByTestId("calendar-alert")).toContainText("10 minutes before");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+  for (const minutes of [15, 10]) {
+    await rpc.invoke("settings.update", { calendarDefaults: { reminder: minutes } }, dev);
+    await page.getByTestId("calendar-new").click();
+    await page.getByTestId("calendar-options").click();
+    await expect(page.getByTestId("calendar-alert")).toContainText(minutes + " minutes before");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+  }
+  await page.keyboard.press("z");
+  await expect(page.getByTestId("snack-message")).toContainText("reminder has changed");
+  expect(await reminder()).toBe(10);
 });

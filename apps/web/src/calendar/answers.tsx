@@ -16,7 +16,7 @@ import { useDateReturn } from "./date-return";
 import { spaceKey } from "~/lib/spaces";
 import { getApp } from "~/state/app";
 import type { CalendarHistory } from "@terno/core";
-import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, useWeekStart } from "./state";
+import { calendar, currentReminderRevision, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, useWeekStart } from "./state";
 
 const reminderLabel = (minutes: number | null) => minutes === null ? t("calendar.alert.empty") : alertLabel(minutes);
 
@@ -27,8 +27,9 @@ async function setReminder(minutes: number | null) {
   if (minutes === before) return snack(message);
   try {
     await updateSettings({ calendarDefaults: { reminder: minutes } }, { quiet: true });
+    const revision = currentReminderRevision();
     const undo = registerUndo(async () => {
-      if (getApp().settings?.calendarDefaults.reminder !== minutes) return snack(t("calendar.ask.changed"));
+      if (currentReminderRevision() !== revision || getApp().settings?.calendarDefaults.reminder !== minutes) return snack(t("calendar.ask.changed"));
       await updateSettings({ calendarDefaults: { reminder: before } }, { quiet: true });
     }, "calendar");
     snack(message, { action: { label: t("common.undo"), undo } });

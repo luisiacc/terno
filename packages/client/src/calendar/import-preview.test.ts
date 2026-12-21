@@ -17,5 +17,6 @@ it("recognizes a cancelled occurrence without DTSTART and rejects mixed UIDs", (
   const file = (...ids: string[]) => ["BEGIN:VCALENDAR", "VERSION:2.0", "METHOD:CANCEL", ...ids.flatMap((id) =>
     ["BEGIN:VEVENT", "UID:" + id, "RECURRENCE-ID:20261022T120000Z", "SUMMARY:Class", "END:VEVENT"]), "END:VCALENDAR"].join("\r\n");
   expect(importPreview(file("a"))).toMatchObject({ cancels: true, events: [{ title: "Class" }], skipped: 0 });
+  expect(importPreview(file("a").replace("METHOD:CANCEL", "METHOD:CAN\r\n CEL"))).toMatchObject({ cancels: true, events: [{ title: "Class" }] });
   expect(importPreview(file("a", "b"))).toMatchObject({ cancels: false, events: [] });
 });

@@ -88,6 +88,11 @@ export interface IcsLimits {
 
 const INVITATION_LIMITS: IcsLimits = { maxBytes: ICS_MAX_BYTES, maxLines: ICS_MAX_LINES };
 
+/** Route a file to the cancellation parser even if the method itself is folded. */
+export function isCancellationFile(text: string): boolean {
+  return /^METHOD:[ \t]*CANCEL[ \t]*$/im.test(text.replace(/(?:\r\n|\r|\n)[ \t]/g, ""));
+}
+
 /** Unfolded content lines, or null past the caps. */
 function contentLines(text: string, limits: IcsLimits): string[] | null {
   if (text.length > limits.maxBytes) return null;

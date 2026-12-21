@@ -1126,7 +1126,7 @@ describe("Astra's verification of stage 6, in the service", () => {
     const uid = (await t.backend.store.calendar.event(e.id))!.uid;
     const file = (organizer: string) => `BEGIN:VCALENDAR\r\nVERSION:2.0\r\nMETHOD:CANCEL\r\nBEGIN:VEVENT\r\nUID:${uid}\r\nDTSTAMP:20270104T130000Z\r\nSEQUENCE:5\r\nDTSTART:20270105T080000Z\r\nORGANIZER:mailto:${organizer}\r\nSTATUS:CANCELLED\r\nEND:VEVENT\r\nEND:VCALENDAR\r\n`;
     const calendarId = await t.calendarId();
-    expect(await t.client.call("calendar.import", { calendarId, ics: file("mallory@example.net") })).toMatchObject({ added: 0 });
+    expect(await t.client.call("calendar.import", { calendarId, ics: file("mallory@example.net").replace("METHOD:CANCEL", "METHOD:CAN\r\n CEL") })).toMatchObject({ added: 0 });
     expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ status: "confirmed" });
     expect(await t.client.call("calendar.import", { calendarId, ics: file("sam0@example.com") })).toMatchObject({ added: 1 });
   });
