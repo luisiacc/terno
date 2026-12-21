@@ -53,7 +53,9 @@ function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | n
   }, [draft, calendars]);
 }
 
-export function TimeGrid({ days, instances, calendars, accounts }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
+export type GridPosition = { current: { start: number; top: number } | null };
+
+export function TimeGrid({ days, instances, calendars, accounts, position }: { position: GridPosition; days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
   const now = useNow();
   const comparison = useComparison(days);
   const gutter = comparison.labels ? (comparison.labels.some((v) => v.includes("/")) ? "w-36" : "w-28") : "w-14";
@@ -80,9 +82,11 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
     if (!el) return;
     const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
     // Keep the first label off the clip edge, even on an exact hour.
-    el.scrollTop = Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
+    const first = days[0]!;
+    el.scrollTop = position.current?.start === first ? position.current.top : Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
+    return () => { position.current = { start: first, top: el.scrollTop }; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [days[0], days.length]);
+  }, [days[0], days.length, position]);
 
   // Jitter keeps the original press and deadline. A drag never rearms the hold.
   const holdOpened = useRef(false);
@@ -314,7 +318,7 @@ const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: C
 // In the tightest overlaps the hour gutter already supplies the day period.
 function BlockStart({ ms }: { ms: number }) {
   const [clock, period] = timeText(ms).split(/\s+/);
-  return <>{clock}{period && <span className="@max-[8rem]/block:hidden"> {period}</span>}</>;
+  return <>{clock}{period && <span className="@max-[11rem]/block:hidden"> {period}</span>}</>;
 }
 
 function Block({ item, wide, past, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
@@ -372,10 +376,10 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[7rem]/block:text-2xs">
-        {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
+      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[8rem]/block:text-2xs">
+        {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
         <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[4rem]/block:line-clamp-2 @min-[4rem]/block:whitespace-normal" : "truncate"}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[6rem]/block:hidden">{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
+        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[6.5rem]/block:hidden">{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">

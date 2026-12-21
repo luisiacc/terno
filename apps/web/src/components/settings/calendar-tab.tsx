@@ -92,7 +92,7 @@ function CalendarDefaults({ value, calendars, update }: {
         <span className="shrink-0 font-medium">{t("calendar.defaults")}</span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? fallback?.label ?? t("calendar.auto")} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="[&>div]:min-h-10 [&>div]:py-1">
+      <CollapsiblePanel className="[&>div]:min-h-9 [&>div]:py-0.5">
         <p className="pb-2 text-xs text-muted-foreground">{t("calendar.defaultHint")}</p>
         {row(t("calendar.field.calendar"), String(calendar?.id ?? "auto"),
           [automatic(fallback?.label), ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
@@ -207,6 +207,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
               {t("settings.calendar.rename")}
             </Button>
           )}
+          <span aria-hidden className="text-xs text-muted-foreground">{t(c.visible ? "calendar.shown" : "calendar.hidden")}</span>
           <Switch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
         </>
       )}
