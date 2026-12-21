@@ -266,9 +266,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         )}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div ref={askRef} role="group" aria-label={t(question)} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
+            <span className="font-medium">{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : question)}</span>
             {scopeAsk.action === "save" && !editing.drop && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
             {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
-            <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : question)}</span>
             <div className="flex flex-wrap gap-2">
               {!seriesOnly && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
               {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteFuture" : "calendar.scope.future")}</Button>}
