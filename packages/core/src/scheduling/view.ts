@@ -35,6 +35,8 @@ export interface SchedulingView {
   doubt: string | null;
   /** where they'd meet, as the mail says it */
   place: string | null;
+  /** plan 523: the last name a booking is under, never the user's own */
+  name: string | null;
   title: string;
   meetingUrl: string | null;
   /** the message an event made from this belongs to: theirs, never the user's own answer */

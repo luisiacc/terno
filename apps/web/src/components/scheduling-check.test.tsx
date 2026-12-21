@@ -19,7 +19,7 @@ const { SchedulingCheck } = await import("./scheduling-check");
 const FRI = Date.UTC(2026, 9, 30, 16);
 const option = { startMs: FRI, endMs: null, window: false, zone: "America/Mexico_City" };
 const event = { id: 5, calendarId: 1, title: "Design review", startMs: FRI - 3_600_000, endMs: FRI, allDay: false, messageId: 11, plain: true, updatedMs: 0 };
-const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 12, sourceMessageId: 12, kind: "moved", options: [option], answered: false, unsure: false, doubt: null, place: null, title: "Design review", meetingUrl: null, language: "en", person: null, event, ...over });
+const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 12, sourceMessageId: 12, kind: "moved", options: [option], answered: false, unsure: false, doubt: null, place: null, name: null, title: "Design review", meetingUrl: null, language: "en", person: null, event, ...over });
 
 describe("SchedulingCheck", () => {
   it("closes when what it was opened on changes under it, and gives back what it was opened on when it doesn't", () => {

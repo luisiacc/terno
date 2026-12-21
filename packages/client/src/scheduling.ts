@@ -49,9 +49,11 @@ export interface SchedulingRow {
   elsewhere: string | null;
   status: string | null;
   inTheWay: boolean;
+  /** plan 523: the event already in the calendar that this time seems to be: opened, and only added again on purpose */
+  opens: SchedulingOpens | null;
 }
 export type SchedulingAction = "add" | "suggest" | "update" | "remove" | "reply" | "open";
-/** what Open opens: the line's own event, or one already in the calendar that looks like it */
+/** what Open opens: the line's own event, or one of a row's already in the calendar that looks like it */
 export interface SchedulingOpens {
   id: number;
   startMs: number;
@@ -69,6 +71,7 @@ export interface SchedulingLine {
   each: "add" | "update" | null;
   /** plan 514: the sender's words, when the time can be read another way: Add and Update open it to check first */
   quote: string | null;
+  /** the line's own event */
   opens: SchedulingOpens | null;
 }
 
@@ -104,11 +107,12 @@ const wordsOf = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "")
 /**
  * Plan 514: an event at the same time that seems to be this one, put in by hand or from the calendar itself ("Dinner with
  * Ana"): its title or place shares a word with the email's title, its place or the other person's first name. Plan 516:
- * whichever of the events in the way it is, and one only; never one the user declined. Only ever opened, never changed.
+ * whichever of the events in the way it is, and one only; never one the user declined. Plan 523: or the name the booking is
+ * under. Only ever opened, never changed.
  */
-export function sameMeeting(v: Pick<SchedulingView, "title" | "person" | "place">, c: Conflict, startMs: number): CalendarInstance | null {
+export function sameMeeting(v: Pick<SchedulingView, "title" | "person" | "place" | "name">, c: Conflict, startMs: number): CalendarInstance | null {
   if (c.protectedOnly) return null;
-  const ours = wordsOf(`${v.title} ${v.place ?? ""} ${v.person?.name.split(/\s+/)[0] ?? ""}`);
+  const ours = wordsOf(`${v.title} ${v.place ?? ""} ${v.person?.name.split(/\s+/)[0] ?? ""} ${v.name ?? ""}`);
   const found = c.hits.filter((h) => !h.allDay && h.startMs === startMs && h.myAnswer !== "declined" && [...wordsOf(`${h.title} ${h.location ?? ""}`)].some((w) => ours.has(w)));
   return found.length === 1 ? found[0]! : null;
 }
@@ -125,14 +129,14 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
   const event = v.event;
   if (v.kind === "saved" || v.kind === "cancelled") {
     if (!event || event.endMs <= now) return null;
-    const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: null, status: null, inTheWay: false };
+    const row: SchedulingRow = { option: { startMs: event.startMs, endMs: event.endMs, window: false, zone: null }, when: eventWhen(event), elsewhere: null, status: null, inTheWay: false, opens: null };
     // what the mail does to it isn't plain: it's read, and the event opened, with no press that guesses
     const opens = { id: event.id, startMs: event.startMs };
     if (v.unsure) return { kind: v.kind, lead: t("scheduling.unsure"), rows: [row], note: t("scheduling.stillSaved"), actions: ["open"], each: null, quote: null, opens };
     const reply = v.kind === "saved" && !v.answered && v.person !== null;
     return { kind: v.kind, lead: t(v.kind === "saved" ? "scheduling.saved" : "scheduling.cancelled"), rows: [row], note: v.kind === "cancelled" ? event.title || null : null, actions: v.kind === "cancelled" ? [event.plain ? "remove" : "open"] : reply ? ["reply", "open"] : ["open"], each: null, quote: null, opens };
   }
-  let opens: SchedulingOpens | null = v.event && { id: v.event.id, startMs: v.event.startMs };
+  const opens: SchedulingOpens | null = v.event && { id: v.event.id, startMs: v.event.startMs };
   const rows = v.options
     .filter((o) => (o.window ? (o.endMs ?? 0) : o.startMs) > now)
     .map((o): SchedulingRow => {
@@ -140,28 +144,26 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
       // of a whole afternoon, only that it's all free is worth saying
       const busy = fit?.kind === "busy" && !o.window;
       const same = busy && !v.event ? sameMeeting(v, fit.conflict, o.startMs) : null;
-      if (same) {
-        opens ??= { id: same.eventId, startMs: same.startMs };
-        return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: t("scheduling.already", { title: same.title || t("invitation.untitled") }), inTheWay: false };
-      }
-      return { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone), status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy };
+      const row = { option: o, when: optionWhen(o), elsewhere: o.zone && timeThere(o.startMs, o.zone) };
+      if (same) return { ...row, status: t("scheduling.already", { title: same.title || t("invitation.untitled") }), inTheWay: false, opens: { id: same.eventId, startMs: same.startMs } };
+      return { ...row, status: busy ? conflictText(fit.conflict, o.startMs) : fit?.kind === "allDay" ? t("scheduling.allDay", { title: fit.event.title || t("invitation.untitled") }) : fit?.kind === "free" ? t("scheduling.free") : null, inTheWay: busy, opens: null };
     });
   if (!rows.length) return null;
   // a time they settled isn't asked again, and mail no one reads isn't answered
   const suggest = v.person !== null && !(v.kind === "agreed" && !rows[0]!.inTheWay) && !(v.kind === "moved" && v.answered);
   const each = rows.length === 1 && !rows[0]!.option.window;
   const act: SchedulingAction | null = v.kind === "moved" && event ? (!event.plain ? "open" : each ? "update" : null) : each ? "add" : null;
-  // what's there already, at that time: theirs to open first, and not answered with a yes again
-  const there = !event && opens !== null && rows.length === 1;
-  const both = there ? (["open", act].filter((a) => a !== null) as SchedulingAction[]) : [act, suggest ? ("suggest" as const) : null].filter((a) => a !== null);
+  // what's there already, at that time: theirs to open, not to add beside itself (plan 523), and not answered with a yes again
+  const there = rows.length === 1 ? rows[0]!.opens : null;
+  const both = there ? ["open" as const] : [act, suggest ? ("suggest" as const) : null].filter((a) => a !== null);
   return {
     kind: v.kind,
     lead: v.doubt === null ? null : t("scheduling.check"),
     quote: v.doubt,
-    opens,
+    opens: opens ?? there,
     rows,
     note: v.kind === "moved" && event && rows.length === 1 ? t("scheduling.instead", { when: whenBefore(event, rows[0]!.option.startMs) }) : null,
-    actions: rows.length === 1 && rows[0]!.inTheWay && !there ? both.reverse() : both,
+    actions: rows.length === 1 && rows[0]!.inTheWay ? both.reverse() : both,
     each: rows.length === 1 ? null : v.kind === "moved" && event ? (event.plain ? "update" : null) : "add",
   };
 }
@@ -223,7 +225,8 @@ export async function draftClash(rpc: RpcLike, o: { now: number; zone: string; s
   const times = busyAt.flatMap(({ span, conflict }) => {
     // never of a window: the match is for the exact time the mail offered
     const offered = view && !view.event && !span.window && view.options.some((x) => !x.window && x.startMs === span.startMs);
-    const same = offered ? sameMeeting(view, conflict, span.startMs) : null;
+    // nor by a booking's name alone, which is too little to stay silent for (plan 523)
+    const same = offered ? sameMeeting({ ...view, name: null }, conflict, span.startMs) : null;
     const left = conflict.hits.filter((h) => h.eventId !== own && !(same && h.eventId === same.eventId && h.occurrenceKey === same.occurrenceKey));
     const first = left.includes(conflict.first) ? conflict.first : left[0];
     return first ? [{ ...span, title: first.title || t("invitation.untitled") }] : [];

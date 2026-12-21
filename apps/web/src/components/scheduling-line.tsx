@@ -1,10 +1,10 @@
-import { schedulingLine, type CheckedTime, type SchedulingAction } from "@terno/client/scheduling";
+import { schedulingLine, type CheckedTime, type SchedulingAction, type SchedulingRow } from "@terno/client/scheduling";
 import type { TimeOption } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { Spinner } from "@terno/ui/components/spinner";
-import { CalendarDays, Pencil } from "@terno/ui/icons";
+import { CalendarDays, Pencil, Plus } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useRef } from "react";
 import { openEventFromMail } from "~/calendar/from-mail";
@@ -19,6 +19,7 @@ const LABEL = { add: "scheduling.add", suggest: "scheduling.suggest", update: "s
  * reader's clock, how it sits in their calendar, and at most two things to do about it, under the words where they don't
  * fit beside them. Several times are a row each, and one Suggest another time for all. Plan 514: when the time can be read
  * another way, the sender's words are under it, and Add opens the time to check first; any one time can be put right so.
+ * Plan 523: a time already in the calendar is opened; the match is a guess, so a quiet plus still adds it, checked first.
  */
 export function SchedulingLine({ threadId }: { threadId: number }) {
   const shown = useScheduling((s) => s.byThread.get(threadId));
@@ -53,7 +54,7 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
     if (action === "reply") return replyYes(view, view.options[0] ?? first);
     return line.opens ? openEventFromMail(line.opens) : undefined;
   };
-  /** Add or Update, as a button, or opening the time to check first; `quiet`: the pencil beside it */
+  /** Add or Update, from a button that opens the time to check first */
   const checked = (action: "add" | "update", option: TimeOption, button: React.ReactElement) => (
     <SchedulingCheck view={view} option={option} label={t(LABEL[action])} waiting={busy} trigger={button} onDone={(c, seen) => press(() => change(action, option, seen)(c))()} />
   );
@@ -65,7 +66,11 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
     );
     return line.quote && (action === "add" || action === "update") ? <span key={action} className="contents">{checked(action, first, plain)}</span> : plain;
   };
+  /** what's there already is opened; adding it anyway is on purpose, so its time is checked first */
+  const again = ({ option, when }: SchedulingRow) =>
+    checked("add", option, <IconButton label={several ? t("scheduling.addNewAt", { when }) : t("scheduling.addNew")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-add-new"><Plus aria-hidden /></IconButton>);
   const buttons = line.actions.map(button);
+  if (!several && line.rows[0]!.opens) buttons.push(<span key="again" className="contents">{again(line.rows[0]!)}</span>);
   // one time to add or move, read for sure: it can still be put right first
   const fixable = !several && !line.quote && line.actions.find((a): a is "add" | "update" => a === "add" || a === "update");
   if (fixable) buttons.push(<span key="change" className="contents">{checked(fixable, first, <IconButton label={t("scheduling.change")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-change"><Pencil aria-hidden /></IconButton>)}</span>);
@@ -84,7 +89,14 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
               {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
             </span>
           </p>
-          {several && line.each && !row.option.window ? (
+          {several && row.opens ? (
+            <div className={cn(AI_ACTIONS, "justify-end")}>
+              <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t("scheduling.openAt", { when: row.when })} data-testid="scheduling-open" onClick={press(() => openEventFromMail(row.opens!))}>
+                {t("common.open")}
+              </Button>
+              {again(row)}
+            </div>
+          ) : several && line.each && !row.option.window ? (
             line.quote ? (
               checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
             ) : (

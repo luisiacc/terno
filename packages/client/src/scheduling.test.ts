@@ -12,7 +12,7 @@ beforeEach(() => void vi.useFakeTimers({ now: NOW, toFake: ["Date"] }));
 afterEach(() => void vi.useRealTimers());
 
 const option = (startMs: number, over: Partial<TimeOption> = {}): TimeOption => ({ startMs, endMs: null, window: false, zone: null, ...over });
-const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 11, sourceMessageId: 11, kind: "proposed", options: [option(THU)], answered: false, unsure: false, doubt: null, place: null, title: "Design review", meetingUrl: null, language: "en", person: { name: "Ana", email: "ana@example.org" }, event: null, ...over });
+const view = (over: Partial<SchedulingView> = {}): SchedulingView => ({ threadId: 1, accountId: 7, messageId: 11, sourceMessageId: 11, kind: "proposed", options: [option(THU)], answered: false, unsure: false, doubt: null, place: null, name: null, title: "Design review", meetingUrl: null, language: "en", person: { name: "Ana", email: "ana@example.org" }, event: null, ...over });
 const event = (over: object = {}) => ({ id: 5, calendarId: 1, title: "Design review", startMs: THU, endMs: THU + HOUR, allDay: false, messageId: 11, plain: true, updatedMs: 0, ...over });
 const hit = (startMs: number, endMs: number, over: Partial<CalendarInstance> = {}): CalendarInstance => ({ eventId: 90, occurrenceKey: "", calendarId: 1, startMs, endMs, allDay: false, title: "Standup", location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false, ...over });
 const busy = (h: CalendarInstance, count = 1, others: CalendarInstance[] = []): Fit => ({ kind: "busy", conflict: { first: h, count, protectedOnly: false, hits: [h, ...others] } });
@@ -98,7 +98,7 @@ describe("what the line says (plan 511)", () => {
 
   it("an event already there at that time that looks like this one is opened, never answered or moved (plan 514)", () => {
     const dinner = hit(THU, THU + 2 * HOUR, { eventId: 44, title: "Dinner with Ana" });
-    expect(line(view({ title: "Friday" }), [[THU, busy(dinner)]])).toMatchObject({ rows: [{ status: "Already in your calendar as Dinner with Ana", inTheWay: false }], actions: ["open", "add"], opens: { id: 44, startMs: THU } });
+    expect(line(view({ title: "Friday" }), [[THU, busy(dinner)]])).toMatchObject({ rows: [{ status: "Already in your calendar as Dinner with Ana", inTheWay: false, opens: { id: 44, startMs: THU } }], actions: ["open"], opens: { id: 44, startMs: THU } });
     // another time, or another thing, is in the way as before
     expect(line(view({ title: "Friday" }), [[THU, busy({ ...dinner, title: "Standup" })]])).toMatchObject({ rows: [{ inTheWay: true }], actions: ["suggest", "add"], opens: null });
     expect(line(view({ title: "Friday" }), [[THU, busy({ ...dinner, startMs: THU - HOUR })]])!.rows[0]!.inTheWay).toBe(true);
@@ -108,7 +108,7 @@ describe("what the line says (plan 511)", () => {
     const climbing = hit(THU - HOUR, THU + HOUR, { eventId: 43, title: "Climbing gym" });
     const dinner = hit(THU, THU + 2 * HOUR, { eventId: 44, title: "Dinner with Ana", location: "Oliva" });
     // Sofia's "Cena de hoy en Oliva" from Ana, and Dev's reservation that names only the restaurant
-    expect(line(view({ title: "Cena de hoy en Oliva" }), [[THU, busy(climbing, 2, [dinner])]])).toMatchObject({ rows: [{ status: "Already in your calendar as Dinner with Ana", inTheWay: false }], actions: ["open", "add"], opens: { id: 44 } });
+    expect(line(view({ title: "Cena de hoy en Oliva" }), [[THU, busy(climbing, 2, [dinner])]])).toMatchObject({ rows: [{ status: "Already in your calendar as Dinner with Ana", inTheWay: false }], actions: ["open"], opens: { id: 44 } });
     expect(line(view({ title: "Your reservation at Oliva is confirmed", person: null }), [[THU, busy(climbing, 2, [dinner])]])!.rows[0]!.status).toBe("Already in your calendar as Dinner with Ana");
     expect(line(view({ title: "Reminder: Your dentist appointment tomorrow", person: null }), [[THU, busy(hit(THU, THU + HOUR, { title: "Dentist" }))]])!.rows[0]!.inTheWay).toBe(false);
     // words every such mail has, days and months, tell nothing
@@ -118,6 +118,23 @@ describe("what the line says (plan 511)", () => {
     // two that both look like it, or one the user declined: in the way, as before
     expect(line(view({ title: "Cena de hoy en Oliva" }), [[THU, busy(dinner, 2, [{ ...dinner, eventId: 45 }])]])!.rows[0]!.inTheWay).toBe(true);
     expect(line(view({ title: "Cena de hoy en Oliva" }), [[THU, busy({ ...dinner, myAnswer: "declined" })]])!.rows[0]!.inTheWay).toBe(true);
+  });
+
+  it("by the name a booking is under, one event only (plan 523)", () => {
+    const lunch = hit(THU, THU + HOUR, { eventId: 44, title: "Lunch: Mr. Hale / Dr. Brandt" });
+    const booking = view({ title: "Your reservation at Contramar", person: null, name: "Brandt" });
+    expect(line(booking, [[THU, busy(lunch)]])).toMatchObject({ rows: [{ status: "Already in your calendar as Lunch: Mr. Hale / Dr. Brandt", opens: { id: 44 } }], actions: ["open"] });
+    expect(line({ ...booking, name: null }, [[THU, busy(lunch)]])!.rows[0]).toMatchObject({ inTheWay: true, opens: null });
+    expect(line(booking, [[THU, busy(lunch, 2, [{ ...lunch, eventId: 45 }])]])!.rows[0]).toMatchObject({ inTheWay: true, opens: null });
+  });
+
+  it("of several times, each one already there opens its own event, and the others are added (plan 523)", () => {
+    const dinner = hit(THU, THU + HOUR, { eventId: 44, title: "Dinner with Ana" }), brunch = hit(FRI, FRI + HOUR, { eventId: 45, title: "Brunch with Ana" });
+    const SAT = FRI + 24 * HOUR;
+    expect(line(view({ title: "Food?", options: [option(THU), option(FRI), option(SAT)] }), [[THU, busy(dinner)], [FRI, busy(brunch)], [SAT, { kind: "free" }]])).toMatchObject({
+      rows: [{ opens: { id: 44, startMs: THU } }, { opens: { id: 45, startMs: FRI } }, { opens: null }],
+      each: "add", actions: ["suggest"], opens: null,
+    });
   });
 
   it("by the person alone, untitled by its place; never by a room, a building or May (Astra's review)", () => {
@@ -560,6 +577,8 @@ describe("a draft that names a time that's taken (plan 511)", () => {
     expect(await ask(unlinked([dinner, hit(THU, THU + HOUR, { eventId: 91, title: "Dentist" })], cena))).toMatchObject({ times: [{ title: "Dentist" }] });
     // another meeting at that time is in the way
     expect(await ask(unlinked([dinner], view({ title: "Quarterly numbers", person: null })))).toMatchObject({ times: [{ title: "Dinner with Ana" }] });
+    // a booking's name alone is enough to open it, and too little to stay silent for (plan 523)
+    expect(await ask(unlinked([hit(THU, THU + HOUR, { title: "Lunch: Dr. Brandt" })], view({ title: "Your reservation", person: null, name: "Brandt" })))).toMatchObject({ times: [{ title: "Lunch: Dr. Brandt" }] });
     // one calendar read: what's left is from what was read (Astra's review)
     const once = unlinked([dinner, hit(THU, THU + HOUR, { eventId: 91, title: "Dentist" })], cena);
     await ask(once);
