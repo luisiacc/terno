@@ -1,7 +1,8 @@
+import { aiHidden } from "@terno/client/ai-offer";
 import { appleOfferView, type AppleInterval } from "@terno/client/apple-purchase";
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
-import { Stack, usePreventRemove, useRouter, type Href } from "expo-router";
+import { Redirect, Stack, usePreventRemove, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
 import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
 import { appStore } from "../../modules/terno-iap";
@@ -32,6 +33,9 @@ import { snack } from "./snack-store";
  * its button whatever the plan says meanwhile: eligibility decided only that it was entered (Astra's review, 3).
  * Plan 477 §5: Pro confirmed (not a purchase still to be confirmed: Codex's critique, 2) shows its check in the buttons'
  * place before the step goes on; the step can't be left meanwhile.
+ *
+ * Plan 505: with AI hidden there's no such step, however it was reached (a link, a hide on another device): Add your mail
+ * takes its place, once nothing runs.
  */
 export function ProStep() {
   const router = useRouter();
@@ -92,6 +96,8 @@ export function ProStep() {
   // the preview's Close, drawn in the page's dark (the stack's own is in the system's scheme); gone while an action runs,
   // as Back is: a close the held page refused would spend the preview's one close (Astra's code review, 5)
   const close = busy === null && !welcomed ? onboarding.close : null;
+
+  if (boot && aiHidden(boot) && busy === null && !welcomed) return <Redirect href={addMailRoute} />;
 
   return (
     <>

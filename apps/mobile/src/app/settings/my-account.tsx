@@ -1,3 +1,4 @@
+import { aiHidden } from "@terno/client/ai-offer";
 import { appleOfferView } from "@terno/client/apple-purchase";
 import { deviceName, deviceWhen, devicesShown, groupedCode, notAddedLines, orderedDevices, pairingFailureLine, seenLine } from "@terno/client/devices";
 import { dayDate } from "@terno/client/format";
@@ -13,9 +14,11 @@ import { ActivityIndicator, Alert, ScrollView, StyleSheet, Text, View } from "re
 import { appStore } from "../../../modules/terno-iap";
 import { useBoot } from "../../lib/boot";
 import { useMailbox } from "../../lib/mailbox-context";
+import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { codeHandoff } from "../../lib/code-handoff";
 import { devicesStore } from "../../lib/devices-store";
 import { useDevicesCommands, useDevicesState, usePro } from "../../lib/pro";
+import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { useClient } from "../../client-context";
 import { usePalette } from "../../theme";
 import { FieldRow } from "../../ui/field-row";
@@ -36,6 +39,9 @@ const longDate = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "nu
  * Plan 385 §4, plan 421: whether Pro is offered is `appleOfferView`'s. Where it is (the sample mail too, where it isn't
  * sold, plan 347), the Free row opens the offer's own page (`settings/pro`); elsewhere it says in one line why there's
  * none (an empty catalog, no in-app purchase on this device). The sample mail reads nothing from Terno's server here.
+ *
+ * Plan 505: with AI hidden the plan, its management and the devices stay, and nothing offers Pro or speaks of its AI: the
+ * Free row opens nothing, and Restore Purchases, otherwise on the offer's page, is a row here.
  */
 export default function MyAccount() {
   const boot = useBoot();
@@ -75,13 +81,14 @@ export default function MyAccount() {
   // plan 421: the offer is its own page, the sample mail's too (StoreKit's price is read there, not here)
   const view = appleOfferView(boot.plan, { demo: sample, storeKit: !!appStore }, null);
   const offered = view.kind === "sample" || view.kind === "sell";
-  const free: FreeOffer = { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: offered ? () => router.push("/settings/pro" as Href) : undefined };
+  const noAi = aiHidden(boot);
+  const free: FreeOffer = noAi ? { line: null } : { line: view.kind === "closed" ? t("mobile.pro.closed") : view.kind === "noStore" ? t("mobile.pro.noStore") : null, onPress: offered ? () => router.push("/settings/pro" as Href) : undefined };
   return (
     <>
       <Stack.Screen options={{ title: t("settings.tab.account") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
-        <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} free={free} />
-        {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} />}
+        <ProSection standing={standing} owner={boot.owner?.email ?? null} managed={boot.settings.ai.managed ?? null} onCode={code} free={free} noAi={noAi} restores={noAi && !sample && !!appStore} />
+        {standing.kind !== "unavailable" && <DevicesSection onStepUp={stepUp} noAi={noAi} />}
       </ScrollView>
     </>
   );
@@ -103,7 +110,21 @@ function FreeRow({ hint, offer }: { hint: string; offer: FreeOffer }) {
   return <Row first label={t("pro.plan.free")} lines={[{ text: hint }, ...(offer.line ? [{ text: offer.line }] : [])]} accessory={offer.onPress ? { kind: "next" } : undefined} hint={offer.onPress ? t("mobile.pro.free.offer") : undefined} onPress={offer.onPress} />;
 }
 
-function ProSection({ standing, owner, managed, onCode, free }: { standing: ReturnType<typeof proStanding>; owner: string | null; managed: ManagedAi | null; onCode: (purpose: "signIn" | "again") => void; free: FreeOffer }) {
+/** Plan 505: a purchase made before brought back, while the offer's page that has it isn't shown; what it came to is said */
+function RestoreRow() {
+  const { flow, state } = useApplePurchase(true);
+  const restore = async () => {
+    if (!flow) return;
+    const result = await appleAct(flow, "restore");
+    if (result?.outcome === "pro") snack.show(t("mobile.pro.apple.bought"));
+    else if (result?.outcome) snack.show(t(APPLE_OUTCOME_LINE[result.outcome]));
+    else if (result?.error) snack.error(result.error);
+  };
+  const busy = !flow || !!state?.busy;
+  return <Row first={false} tone="accent" label={t(state?.busy === "restore" ? "mobile.pro.apple.restoring" : "mobile.pro.apple.restore")} disabled={busy} onPress={busy ? undefined : () => void restore()} />;
+}
+
+function ProSection({ standing, owner, managed, onCode, free, noAi, restores }: { standing: ReturnType<typeof proStanding>; owner: string | null; managed: ManagedAi | null; onCode: (purpose: "signIn" | "again") => void; free: FreeOffer; noAi: boolean; restores: boolean }) {
   const p = usePalette();
   const pro = usePro();
   const [consenting, setConsenting] = useState(false);
@@ -128,11 +149,13 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
 
   const manage = () => void appStore?.showManageSubscriptions().catch((error: unknown) => snack.error(t("mobile.pro.apple.manageFailed", { error: error instanceof Error ? error.message : String(error) })));
 
+  const freeHint = t(noAi ? "mobile.pro.free.hintNoAi" : "mobile.pro.free.hint");
   switch (standing.kind) {
     case "unavailable":
       return (
         <Section title={t("pro.plan.title")}>
-          <FreeRow hint={t("mobile.pro.free.hint")} offer={free} />
+          <FreeRow hint={freeHint} offer={free} />
+          {restores && <RestoreRow />}
         </Section>
       );
     case "free":
@@ -140,18 +163,20 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
       return standing.account ? (
         <Section title={t("pro.plan.title")}>
           <FreeRow hint={t("pro.linked", { email: standing.account })} offer={free} />
+          {restores && <RestoreRow />}
           <Row first={false} tone="danger" label={t("pro.signOut")} onPress={signOut} />
         </Section>
       ) : (
         <Section title={t("pro.plan.title")} note={standing.canSignIn ? t("mobile.pro.signIn.hint") : t("pro.confirm.noOwner")}>
-          <FreeRow hint={t("mobile.pro.free.hint")} offer={free} />
+          <FreeRow hint={freeHint} offer={free} />
+          {restores && <RestoreRow />}
           {standing.canSignIn && <Row first={false} tone="accent" label={t("mobile.pro.signIn")} accessory={{ kind: "next" }} onPress={() => onCode("signIn")} />}
         </Section>
       );
     case "starting":
       return (
         <Section title={t("pro.plan.title")}>
-          <Row first lead={<ActivityIndicator />} label={t("pro.starting.title")} lines={[{ text: t("pro.starting.body") }]} />
+          <Row first lead={<ActivityIndicator />} label={t("pro.starting.title")} lines={[{ text: t(noAi ? "pro.starting.bodyNoAi" : "pro.starting.body") }]} />
         </Section>
       );
     case "signInAgain":
@@ -167,11 +192,11 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
         <>
           {/* plan 372: bought here, it's managed in iOS's own sheet; bought on terno.app, no website is named (3.1.1) */}
           <Section title={t("pro.plan.title")} note={apple ? undefined : t("mobile.pro.managed")}>
-            <Row first label={proLine(standing.plan)} lines={[{ text: aiLine(managed, standing.aiConsent) }, ...(other ? [{ text: t("pro.linked", { email: other }) }] : [])]} />
+            <Row first label={proLine(standing.plan)} lines={[{ text: noAi ? t("errors.ai.hidden") : aiLine(managed, standing.aiConsent) }, ...(other ? [{ text: t("pro.linked", { email: other }) }] : [])]} />
             {apple && <Row first={false} tone="accent" label={t("pro.manage")} onPress={manage} />}
             <Row first={false} tone="danger" label={t("pro.signOut")} onPress={signOut} />
           </Section>
-          {(!standing.aiConsent || managed?.state === "needsConsent") && (
+          {!noAi && (!standing.aiConsent || managed?.state === "needsConsent") && (
             <Section title={t("pro.ai.title")} note={`${t("firstRun.pro.data.relay")} ${t("mobile.pro.dataLocal")}`}>
               <View accessible style={styles.block}>
                 <Text style={[type.subhead, { color: p.ink2 }]}>{t("pro.ai.body")}</Text>
@@ -192,7 +217,7 @@ function ProSection({ standing, owner, managed, onCode, free }: { standing: Retu
 }
 
 /** Plan 320 on the phone: what the desktop's Devices group shows, in grouped rows */
-function DevicesSection({ onStepUp }: { onStepUp: (then?: () => Promise<unknown>) => void }) {
+function DevicesSection({ onStepUp, noAi }: { onStepUp: (then?: () => Promise<unknown>) => void; noAi: boolean }) {
   const client = useClient();
   const { state, notMe } = useDevicesState();
   const devices = useDevicesCommands();
@@ -249,7 +274,7 @@ function DevicesSection({ onStepUp }: { onStepUp: (then?: () => Promise<unknown>
         {member && <DeviceRows state={state} onRemove={remove} />}
         {status === "paired" && (
           <>
-            <Row first={false} label={t("devices.shareAi")} accessory={{ kind: "switch", on: state.switches.shareAiWork, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("shareAiWork", on)) }} />
+            {!noAi && <Row first={false} label={t("devices.shareAi")} accessory={{ kind: "switch", on: state.switches.shareAiWork, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("shareAiWork", on)) }} />}
             <Row first={false} label={t("devices.syncSettings")} lines={[{ text: t("mobile.devices.syncSettings.hint") }]} accessory={{ kind: "switch", on: state.switches.syncSettings, disabled: busy === "switch", onChange: (on) => void act("switch", () => devices.setSwitch("syncSettings", on)) }} />
             {/* a first join took the account's settings: what it left out, and this phone's own back while they're kept (Astra's review, 4) */}
             {state.restoreUntil !== null && (

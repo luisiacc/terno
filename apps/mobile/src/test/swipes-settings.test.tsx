@@ -34,8 +34,8 @@ type ChoiceRow = ReactElement<{ label: string; name: string; accessory: { on: bo
 type Still = ReactElement<{ side: number; act: { label: string } | null; more: string | null }>;
 
 /** each way's group: its choices and its picture as drawn, with the phone's settings at `right` and `left` */
-function page(right?: string, left?: string) {
-  h.boot = { settings: { phoneSwipeRight: right, phoneSwipeLeft: left, phonePreviewLines: 2, phoneSenderLine: "above" } };
+function page(right?: string, left?: string, hideAi = false) {
+  h.boot = { settings: { hideAi, phoneSwipeRight: right, phoneSwipeLeft: left, phonePreviewLines: 2, phoneSenderLine: "above" } };
   const tree = [...elements(Swipes())];
   const way = (title: string) => {
     const section = tree.find((e) => e.type === "Section" && e.props.title === t(title))!;
@@ -68,6 +68,11 @@ describe("Settings → Swipes (plan 455)", () => {
     const { right, left } = page("archive", "none");
     expect(right.note).toBe(t("mobile.swipes.rightInMatters"));
     expect(left.note).toBe(t("mobile.swipes.leftInMatters"));
+  });
+
+  it("plan 505: nothing about What matters while AI is hidden", () => {
+    const { right, left } = page("archive", "none", true);
+    expect([right.note, left.note]).toEqual([undefined, undefined]);
   });
 
   it("a value this build doesn't know ticks that way's default, never nothing (Codex's critique, 4)", () => {

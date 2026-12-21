@@ -127,7 +127,7 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
     router.navigate("/mail");
   }, [welcome, accounts, landing, onLanded, router]);
   // plan 381 §4: a notification's tap, once yours is on the screen
-  useNoticeOpen(noticeOpen, which, accounts, welcome);
+  useNoticeOpen(noticeOpen, which, accounts, welcome, boot?.settings.hideAi === true);
   if (!boot) return <Opening />;
   return (
     <>

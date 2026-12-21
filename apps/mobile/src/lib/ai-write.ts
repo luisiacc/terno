@@ -6,7 +6,7 @@ import type { DraftSession } from "@terno/client/draft-session";
 import { oneButton } from "@terno/client/one-button";
 import type { RpcLike } from "@terno/client/rpc";
 import { PACE_START, paceDone, paceStep, shownOf, type Pace } from "@terno/client/stream-pace";
-import { BODY_READ_MAX, FILL_GAPS_MAX, readBody, settleBody, WRITING_ONE_OFF_MAX, type AiErrorKind, type BodyGap, type BodyRead, type BodyVerdict } from "@terno/core";
+import { BODY_GLANCE_MAX, BODY_READ_MAX, FILL_GAPS_MAX, readBody, settleBody, WRITING_ONE_OFF_MAX, type AiErrorKind, type BodyGap, type BodyRead, type BodyVerdict } from "@terno/core";
 import { t } from "@terno/i18n";
 
 /**
@@ -148,6 +148,8 @@ export class WriteSession {
   private suggestionFor: Pick<DraftFields, "bodyText" | "accountId" | "sendAs"> | null = null;
   /** bodies read as a note for the AI (the fast model's verdict, or written from as one): Send asks before sending one (Codex's code review, 2) */
   private readonly notes = new Set<string>();
+  /** the AI was there at some moment while this was open (`offered`) */
+  private wasOffered = false;
   /** an edited Undo's words, until the draft moves on */
   private undone: Undone | null = null;
   /** the prepared reply this draft was opened from, and how to give it back */
@@ -361,9 +363,18 @@ export class WriteSession {
     return this.write(this.last, now);
   }
 
-  /** whether this body was read as a note for the AI, by the fast model or by being written from (plan 462 Codex 1, 2) */
+  /** The AI was there while this was open: a note may have been typed for it, whatever became of the AI since (plan 505). */
+  offered(): void {
+    this.wasOffered = true;
+  }
+
+  /**
+   * Whether this body is a note for the AI: read as one by the fast model or written from (plan 462 Codex 1, 2), or
+   * reading as one here, if the AI was ever there to type it for: hidden or off since, Send still asks (plan 505, Codex's
+   * code review, 2).
+   */
   isNote(body: string): boolean {
-    return this.notes.has(body.trim());
+    return this.notes.has(body.trim()) || (this.wasOffered && readBody(body, { limit: BODY_GLANCE_MAX }).kind === "instruction");
   }
 
   private noteOf(body: string): void {

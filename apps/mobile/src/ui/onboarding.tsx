@@ -94,7 +94,7 @@ export function IntroPager() {
   const onward = () => {
     introSeen();
     const { proHandedOff } = onboardingRecord.read();
-    router.push(flow.way.route(flow.way.offerPro(boot?.plan, { storeKit: !!appStore, proHandedOff }) ? "pro" : "add-mail") as Href);
+    router.push(flow.way.route(flow.way.offerPro(boot?.plan, { storeKit: !!appStore, proHandedOff, aiHidden: boot?.settings.hideAi === true }) ? "pro" : "add-mail") as Href);
   };
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {

@@ -1,3 +1,4 @@
+import { aiHidden } from "@terno/client/ai-offer";
 import { appleOfferView, type AppleInterval } from "@terno/client/apple-purchase";
 import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
@@ -23,6 +24,9 @@ import { snack } from "../../ui/snack-store";
  * them (plan 372): Pro confirmed is felt and shown (plan 477 §5: a check in the buttons' place), and the page closes onto
  * My Account, which shows it; anything else is said under the buttons. While one runs the page can't be left. In the
  * sample mail nothing is sold (plan 347): its one button is the way to your own mail.
+ *
+ * Plan 505: with AI hidden the page isn't there, however it was reached (a link, a hide on another device): it closes, once
+ * nothing runs. Restore Purchases is a row in My Account meanwhile.
  */
 export default function ProOffer() {
   const boot = useBoot();
@@ -67,6 +71,11 @@ export default function ProOffer() {
     if (isPro && busy === null) welcome(finish);
   });
 
+  const hidden = !!boot && aiHidden(boot) && busy === null && !welcoming;
+  useEffect(() => {
+    if (hidden) leave();
+  });
+
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
   const price = state?.products.month?.displayPrice ?? null;
   // plan 461 (Codex review #9): whether Get Pro showed as Restore started, so it stays while Restore runs
@@ -93,6 +102,8 @@ export default function ProOffer() {
     <OfferTextButton key="terms" small label={t("mobile.onboarding.pro.terms")} a11y={t("mobile.settings.terms")} onPress={() => open(legalPage("terms", getLocale()))} />,
     <OfferTextButton key="privacy" small label={t("mobile.onboarding.pro.privacy")} a11y={t("mobile.settings.privacy")} onPress={() => open(legalPage("privacy", getLocale()))} />,
   ];
+
+  if (hidden) return <Stack.Screen options={{ title: t("mobile.pro.title"), headerTitle: "" }} />;
 
   return (
     <>

@@ -12,9 +12,10 @@ import { useSpace, type SpaceView } from "./space";
 /**
  * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: the Inbox);
  * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 419);
- * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own).
+ * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own); an old one tapped
+ * once AI is hidden (plan 505), Mail, the tab there is.
  */
-export function noticeHref(target: NoticeTarget): Href {
+export function noticeHref(target: NoticeTarget, noAi = false): Href {
   switch (target.to) {
     case "thread":
       return readerHref("mail", String(target.threadId)) as Href;
@@ -23,7 +24,7 @@ export function noticeHref(target: NoticeTarget): Href {
       return "/mail";
     case "whatMatters":
     case "followups":
-      return "/";
+      return noAi ? "/mail" : "/";
   }
 }
 
@@ -55,7 +56,7 @@ export function noticeSpace(target: NoticeTarget, view: Pick<SpaceView, "ids" | 
  * Opens the tap waiting in `pending` once yours is on the screen with its accounts (`ready`); a tap that came while the
  * sample mail is open switches to yours first (Settings' sheet goes with the switch). On Welcome (no account) it's dropped.
  */
-export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Which, accounts: readonly Account[] | null, welcome: boolean): void {
+export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Which, accounts: readonly Account[] | null, welcome: boolean, noAi: boolean): void {
   const router = useRouter();
   const switchMailbox = useSwitchMailbox();
   const space = useSpace();
@@ -79,7 +80,7 @@ export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Wh
       if (to !== undefined) space.switchTo(to);
       const account = noticeAccount(target, accounts);
       if (account !== undefined) mailAccount.open(which, account);
-      router.navigate(noticeHref(target));
+      router.navigate(noticeHref(target, noAi));
     }, () => {});
-  }, [tap, which, accounts, welcome, pending, router, switchMailbox, space]);
+  }, [tap, which, accounts, welcome, noAi, pending, router, switchMailbox, space]);
 }

@@ -44,7 +44,7 @@ export default function Swipes() {
       <Stack.Screen options={{ title: t("mobile.swipes.title") }} />
       <ScrollView contentInsetAdjustmentBehavior="automatic" contentContainerStyle={styles.page}>
         {WAYS.map(({ way, key, title, matters }) => (
-          <Section key={way} title={t(title)} note={t(matters)}>
+          <Section key={way} title={t(title)} note={s.hideAi ? undefined : t(matters)}>
             <SwipePicture way={way} ways={ways} preview={s.phonePreviewLines} sender={s.phoneSenderLine} />
             {PHONE_SWIPE_ACTS.map((choice) => (
               <Row key={choice} first={false} label={t(CHOICE_WORD[choice])} name={t("mobile.swipes.choice", { way: t(title), choice: t(CHOICE_WORD[choice]) })} accessory={{ kind: "check", on: ways[way] === choice }} onPress={() => change({ [key]: choice })} />

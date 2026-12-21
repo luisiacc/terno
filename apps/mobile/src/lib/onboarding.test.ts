@@ -77,6 +77,8 @@ describe("plan 400: Welcome's steps and Show Setup Again's", () => {
     expect(WELCOME_WAY.offerPro(free, { storeKit: true, proHandedOff: false })).toBe(true);
     expect(WELCOME_WAY.offerPro(free, { storeKit: true, proHandedOff: true })).toBe(false);
     expect(WELCOME_WAY.offerPro(pro, { storeKit: true, proHandedOff: false })).toBe(false);
+    // plan 505: the last account removed with AI hidden
+    expect(WELCOME_WAY.offerPro(free, { storeKit: true, proHandedOff: false, aiHidden: true })).toBe(false);
     expect(PREVIEW_WAY.offerPro(pro, { storeKit: true, proHandedOff: true })).toBe(true);
     expect(PREVIEW_WAY.offerPro(undefined, { storeKit: true, proHandedOff: false })).toBe(true);
     expect(PREVIEW_WAY.offerPro(free, { storeKit: false, proHandedOff: false })).toBe(false);

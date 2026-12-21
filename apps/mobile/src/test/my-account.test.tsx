@@ -27,6 +27,7 @@ const h = vi.hoisted(() => ({
   outcome: null as { outcome: string | null; error: string | null } | null,
   back: vi.fn(),
   announced: [] as string[],
+  acts: [] as string[],
 }));
 h.pro = { readPlans: h.readPlans };
 h.devices = { read: h.readDevices };
@@ -85,6 +86,8 @@ vi.mock("react-native-reanimated", () => {
   };
 });
 
+const snacks: string[] = [];
+vi.mock("../ui/snack-store", () => ({ snack: { show: (s: string) => snacks.push(s), error: (s: string) => snacks.push(s) } }));
 // plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
 vi.mock("../ui/sender-icon", () => ({ SenderIcon: () => null }));
 vi.mock("../../modules/terno-iap", () => ({
@@ -105,7 +108,7 @@ vi.mock("../lib/pro", () => ({
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
 vi.mock("../lib/haptics", () => ({ haptic: { success: h.success, act() {}, armed() {}, destructive() {}, selection() {}, warning() {}, error() {} }, successHaptic: h.success }));
 // what Get Pro came to, given here (apple-purchase.test.ts has how it's read)
-vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof import("../lib/apple-purchase")>()), appleAct: async () => h.outcome }));
+vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof import("../lib/apple-purchase")>()), appleAct: async (_flow: unknown, action: string) => (h.acts.push(action), h.outcome) }));
 
 const { default: Settings } = await import("../app/settings/index");
 const { default: MyAccount } = await import("../app/settings/my-account");
@@ -137,6 +140,8 @@ beforeEach(() => {
   h.storeKit = true;
   h.pushed.length = 0;
   h.announced.length = 0;
+  h.acts.length = 0;
+  snacks.length = 0;
   vi.clearAllMocks();
 });
 afterEach(() => act(() => root.unmount()));
@@ -281,5 +286,93 @@ describe("plan 421: the offer's page in Settings (Astra's code review)", () => {
     await act(async () => button(t("mobile.pro.apple.restore"))!.click());
     await act(async () => button(t("mobile.pro.apple.restore"))!.click());
     expect(h.announced).toEqual([t("mobile.pro.apple.none"), t("mobile.pro.apple.none")]);
+  });
+});
+
+describe("plan 505: Settings and My Account while AI is hidden", () => {
+  const settings = { hideAi: true, ai: { managed: null, hidden: true }, useSpaces: false };
+  const hidden = { ...boot, settings };
+
+  it("Settings names neither Terno Pro nor the setup that shows it; its AI section, the way back, stays", async () => {
+    h.boot = hidden;
+    await render(Settings);
+    expect(button(t("mobile.pro.title"))).toBeUndefined();
+    expect(button(t("menu.showSetup"))).toBeUndefined();
+    expect(button(t("settings.tab.ai"))).toBeDefined();
+    h.boot = boot;
+    await render(Settings);
+    expect(button(t("mobile.pro.title"))).toBeDefined();
+    expect(button(t("menu.showSetup"))).toBeDefined();
+  });
+
+  it("your card doesn't offer to sign in to Pro", async () => {
+    h.which = "mail";
+    const owner = { email: "ana@example.com", displayName: "Ana" };
+    h.boot = { ...boot, owner };
+    await render(Settings);
+    expect(text()).toContain(t("mobile.pro.signIn"));
+    h.boot = { ...hidden, owner };
+    await render(Settings);
+    expect(text()).toContain("ana@example.com");
+    expect(text()).not.toContain(t("mobile.pro.signIn"));
+  });
+
+  it("My Account: the Free row offers nothing, and Restore Purchases, on the offer's page otherwise, is a row that says what it came to", async () => {
+    h.which = "mail";
+    await render(MyAccount);
+    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+    h.boot = hidden;
+    h.outcome = { outcome: "none", error: null };
+    await render(MyAccount);
+    expect(button(t("pro.plan.free"))).toBeUndefined();
+    expect(text()).toContain(t("mobile.pro.free.hintNoAi"));
+    expect(text()).not.toMatch(/\bAI\b/);
+    await act(async () => button(t("mobile.pro.apple.restore"))!.click());
+    expect(snacks).toEqual([t("mobile.pro.apple.none")]);
+    expect(h.acts).toEqual(["restore"]);
+  });
+
+  it("Restore Purchases is there with sales closed too, and not where nothing could be bought: no StoreKit, the sample mail", async () => {
+    h.which = "mail";
+    h.boot = { ...hidden, plan: { ...free, offer: { ...free.offer, available: false } } };
+    await render(MyAccount);
+    expect(button(t("mobile.pro.apple.restore"))).toBeDefined();
+    h.storeKit = false;
+    await act(() => root.unmount());
+    root = createRoot(host);
+    await render(MyAccount);
+    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+    h.storeKit = true;
+    h.which = "demo";
+    await act(() => root.unmount());
+    root = createRoot(host);
+    await render(MyAccount);
+    expect(button(t("mobile.pro.apple.restore"))).toBeUndefined();
+  });
+
+  it("the offer's page, opened by a link or open as another device hides AI, closes and sells nothing", async () => {
+    h.which = "mail";
+    await render(ProOffer);
+    expect(button(t("pro.get", { price: "$14.99" }))).toBeDefined();
+    expect(h.back).not.toHaveBeenCalled();
+    h.boot = hidden;
+    await render(ProOffer);
+    await render(ProOffer);
+    expect(h.back).toHaveBeenCalledTimes(1);
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+  });
+
+  it("a subscriber keeps the plan and its management, and isn't asked for Terno AI's yes", async () => {
+    h.which = "mail";
+    const plan = { ...free, plan: { tier: "pro", store: "apple", renews: true, periodEnd: null, tierId: "pro", name: null, interval: "month" }, purchase: { claim: "none", account: "ana@example.com", signInAgain: false, aiConsent: false } };
+    h.boot = { ...boot, plan };
+    await render(MyAccount);
+    expect(button(t("pro.ai.use"))).toBeDefined();
+    h.boot = { ...hidden, plan };
+    await render(MyAccount);
+    expect(button(t("pro.ai.use"))).toBeUndefined();
+    expect(text()).toContain(t("errors.ai.hidden"));
+    expect(button(t("pro.manage"))).toBeDefined();
+    expect(button(t("pro.signOut"))).toBeDefined();
   });
 });

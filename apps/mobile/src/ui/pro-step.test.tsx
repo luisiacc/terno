@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { t } from "@terno/i18n";
-import { act, createElement, type ReactNode, type Ref } from "react";
+import { act, createElement, useEffect, type ReactNode, type Ref } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -117,6 +117,7 @@ vi.mock("expo-router", () => {
   return {
     Stack: { Screen: ({ options }: { options: Record<string, unknown> }) => ((h.screen = options), null) },
     useRouter: () => router,
+    Redirect: ({ href }: { href: unknown }) => (useEffect(() => void h.replaced.push(href), [href]), null),
     usePreventRemove: (on: boolean) => h.prevent.push(on),
     useFocusEffect: () => {},
   };
@@ -436,5 +437,29 @@ describe("plan 400: Terno Pro in Show Setup Again over the sample mail (Astra's 
     // neither StoreKit nor Terno's plans asked for the sample mail (Astra's code review of plan 421, 8)
     expect(h.asked).toBe(0);
     expect(h.readPlans).not.toHaveBeenCalled();
+  });
+});
+
+describe("plan 505: the step while AI is hidden", () => {
+  it("gives way to Add your mail, but never under a purchase that's running", async () => {
+    const hidden = { ...(h.boot as object), settings: { hideAi: true } };
+    const shown = h.boot;
+    h.boot = hidden;
+    await render();
+    expect(h.replaced).toEqual(["/welcome/add-mail"]);
+    expect(host.querySelectorAll("button")).toHaveLength(0);
+    h.replaced.length = 0;
+    h.boot = shown;
+    let done!: (v: unknown) => void;
+    h.purchase = () => new Promise((r) => (done = r));
+    await render();
+    await act(async () => button(GET)!.click());
+    h.boot = { ...hidden };
+    await render();
+    expect(h.replaced).toEqual([]);
+    expect(button(t("mobile.pro.apple.buying"))).toBeDefined();
+    await act(async () => done({ kind: "cancelled" }));
+    await render();
+    expect(h.replaced).toEqual(["/welcome/add-mail"]);
   });
 });

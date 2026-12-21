@@ -461,6 +461,17 @@ describe("plan 462: the one button", () => {
     expect(s.write.isNote("thursday works")).toBe(false);
   });
 
+  it("plan 505: a note typed while the AI was there, never written from, is still one after it's hidden; typed with no AI, it's an email", () => {
+    const note = "tell her yes, and ask for the address";
+    const s = setup({ bodyText: note });
+    expect(s.write.isNote(note)).toBe(false);
+    s.write.offered();
+    expect(s.write.isNote(note)).toBe(true);
+    // (its words changed since, and the user's own email)
+    expect(s.write.isNote(`${note} too`)).toBe(true);
+    expect(s.write.isNote("Hi Ana,\n\nYes, Monday works for me. See you then.\n\nLuis")).toBe(false);
+  });
+
   it("Try Again over words changed since asks from the body as it is now; Use over changed words is refused (Codex's code review, 6)", async () => {
     const s = setup({ bodyText: "tell her thursday" }, { "ai.readDraft": () => ({ kind: "instruction", gaps: [] }) });
     s.write.press(on());

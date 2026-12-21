@@ -83,13 +83,14 @@ export interface OnboardingWay {
   /** the step's route in this flow */
   route(step: OnboardingStep): string;
   /** whether page 2's Continue goes on to Terno Pro */
-  offerPro(plan: PlanState | undefined, o: { storeKit: boolean; proHandedOff: boolean; built?: boolean }): boolean;
+  offerPro(plan: PlanState | undefined, o: { storeKit: boolean; proHandedOff: boolean; built?: boolean; aiHidden?: boolean }): boolean;
 }
 
 export const WELCOME_WAY: OnboardingWay = {
   preview: false,
   route: (step) => `/welcome/${step}`,
-  offerPro: (plan, o) => afterIntro({ offerPro: offersPro(plan, o), proHandedOff: o.proHandedOff }) === "pro",
+  // plan 505: a phone whose last account was removed keeps AI hidden, and its offers with it
+  offerPro: (plan, o) => afterIntro({ offerPro: !o.aiHidden && offersPro(plan, o), proHandedOff: o.proHandedOff }) === "pro",
 };
 
 export const PREVIEW_WAY: OnboardingWay = {

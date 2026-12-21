@@ -124,3 +124,5 @@ Codex (10 findings on the code). Nine are fixed, each with a test; one is a deci
 8. **Dialogs open at that moment.** A category's note closes, or stays without "Connect AI" when something is typed; a rule's preview loses Try again and Check more, and keeps Skip. A category's menu doesn't offer its saved note while hidden.
 9. **Phone: Restore Purchases with sales closed.** Its row is there wherever the App Store is.
 10. **The join test** now has the account say "shown" outright, against a device that joins hidden.
+
+Checked on a simulator, a Release build on the sample mail, light and dark: hidden with What matters open, the app is on Mail with no bar and stays so after a relaunch; the links to Pro and the setup land in My Account and Settings; shown again, the tabs and each feature's switch are back as they were. Not checked there: Restore Purchases, which the sample mail doesn't have (unit tests only).

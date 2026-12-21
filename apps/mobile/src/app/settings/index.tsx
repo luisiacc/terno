@@ -1,3 +1,4 @@
+import { aiHidden } from "@terno/client/ai-offer";
 import { initials } from "@terno/client/format";
 import { formatNumber, t } from "@terno/i18n";
 import { proStanding, type ProStanding } from "@terno/client/pro";
@@ -30,6 +31,8 @@ export default function Settings() {
   const switchMailbox = useSwitchMailbox();
   // the sample mail's people aren't you: in their place, what this is and the way to your own (plan 379 §3)
   const me = boot && which === "mail" ? whoAmI(boot) : null;
+  // plan 505: nothing here offers Terno Pro or shows AI, but its own section's way back
+  const noAi = boot !== null && aiHidden(boot);
   const done = () => router.back();
   return (
     <>
@@ -48,7 +51,7 @@ export default function Settings() {
           {which === "demo" && (
             <Section title={t("mobile.sample.title")} note={t("mobile.sample.body")}>
               <Row first icon="accounts" label={t("mobile.sample.add")} accessory={{ kind: "next" }} onPress={() => void switchMailbox("mail")} />
-              <Row first={false} icon="ai" label={t("mobile.pro.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/my-account" as Href)} />
+              {!noAi && <Row first={false} icon="ai" label={t("mobile.pro.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/my-account" as Href)} />}
             </Section>
           )}
           {which === "mail" && (
@@ -56,7 +59,7 @@ export default function Settings() {
               <Row first icon="add" label={t("mobile.account.add")} tone="accent" accessory={{ kind: "next" }} onPress={() => router.push("/settings/add-account" as Href)} />
             </Section>
           )}
-          {me && <MeCard me={me} plan={proStanding(boot.plan, !!boot.owner)} onPress={() => router.push("/settings/my-account" as Href)} />}
+          {me && <MeCard me={me} plan={proStanding(boot.plan, !!boot.owner)} noAi={noAi} onPress={() => router.push("/settings/my-account" as Href)} />}
           <Section title={t("mobile.tab.mail")}>
             <Row first icon="accounts" label={t("settings.tab.accounts")} value={formatNumber(boot.accounts.length)} accessory={{ kind: "next" }} onPress={() => router.push("/settings/accounts" as Href)} />
             {boot.accounts.length > 1 && <Row first={false} icon="spaces" label={t("settings.spaces.title")} value={boot.settings.useSpaces ? undefined : t("mobile.off")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/spaces" as Href)} />}
@@ -78,7 +81,7 @@ export default function Settings() {
             <Row first icon="sound" label={t("mobile.sounds.title")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/sounds" as Href)} />
             <Row first={false} icon="about" label={t("mobile.settings.about")} accessory={{ kind: "next" }} onPress={() => router.push("/settings/about" as Href)} />
             {/* plan 400: the onboarding again, as a preview that changes nothing (the desktop's Help → Show Setup Again) */}
-            <Row first={false} icon="setup" label={t("menu.showSetup")} accessory={{ kind: "next" }} onPress={() => router.push("/setup" as Href)} />
+            {!noAi && <Row first={false} icon="setup" label={t("menu.showSetup")} accessory={{ kind: "next" }} onPress={() => router.push("/setup" as Href)} />}
           </Section>
         </ScrollView>
       )}
@@ -88,12 +91,12 @@ export default function Settings() {
 
 /**
  * Who you are, and where you stand with Terno Pro (plan 380 §3): Terno Pro when it's on, else the way to sign in; it opens
- * My Account
+ * My Account (plan 505: the way to sign in isn't offered while AI is hidden)
  */
-function MeCard({ me, plan, onPress }: { me: { name: string; email: string }; plan: ProStanding; onPress: () => void }) {
+function MeCard({ me, plan, noAi, onPress }: { me: { name: string; email: string }; plan: ProStanding; noAi: boolean; onPress: () => void }) {
   const p = usePalette();
   const [pressed, setPressed] = useState(false);
-  const line = plan.kind === "pro" ? t("mobile.pro.title") : plan.kind === "signInAgain" ? t("mobile.pro.confirmAgain") : plan.kind === "free" && plan.canSignIn ? t("mobile.pro.signIn") : plan.kind === "starting" ? t("pro.starting.title") : null;
+  const line = plan.kind === "pro" ? t("mobile.pro.title") : plan.kind === "signInAgain" ? t("mobile.pro.confirmAgain") : plan.kind === "free" && plan.canSignIn && !noAi ? t("mobile.pro.signIn") : plan.kind === "starting" ? t("pro.starting.title") : null;
   return (
     <Pressable
       {...ripple(p)}

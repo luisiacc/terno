@@ -4,6 +4,8 @@ import { Platform } from "react-native";
 // drawn from lib/ask-icon.ts by `pnpm --filter @terno/mobile ask-icon`
 import askIcon from "../../../assets/icons/ask.png";
 import { askSlot } from "../../lib/ask-slot";
+import { aiHidden } from "@terno/client/ai-offer";
+import { useBoot } from "../../lib/boot";
 import { tabPressed } from "../../lib/tab-feedback";
 import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
@@ -20,14 +22,19 @@ const feltTabs = ({ navigation, route }: { navigation: Parameters<typeof tabPres
  * The phone's tabs (design 01–08, plan 431): What matters and Mail, and Ask apart, in the round button where iOS's Search
  * was (Search is in the Mail bar, People in the Mail menu). On Android a Material navigation bar in the page's own colors
  * (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
+ *
+ * Plan 505: with AI hidden there's only Mail, so no bar either. Turning it over (in Settings, over the tabs) starts the
+ * tabs again, as the system's tab bar needs: Mail at its Inbox.
  */
 export default function Tabs() {
   const p = usePalette();
-  const hidden = useTabBarHidden();
+  const covered = useTabBarHidden();
+  const boot = useBoot();
+  const noAi = boot !== null && aiHidden(boot);
   return (
     <NativeTabs
       tintColor={p.tab}
-      hidden={hidden}
+      hidden={covered || noAi}
       backgroundColor={p.bg}
       indicatorColor={p.fill}
       rippleColor={p.hair}
@@ -36,7 +43,7 @@ export default function Tabs() {
       labelStyle={{ default: { color: p.ink2 }, selected: { color: p.tab } }}
       screenListeners={feltTabs}
     >
-      <NativeTabs.Trigger name="(matters)">
+      <NativeTabs.Trigger name="(matters)" hidden={noAi}>
         {/* SF Symbols has no outline sparkles: the selected tab shows by its capsule and tint */}
         <NativeTabs.Trigger.Icon sf="sparkles" md="auto_awesome" />
         <NativeTabs.Trigger.Label>{t("today.title")}</NativeTabs.Trigger.Label>
@@ -45,7 +52,7 @@ export default function Tabs() {
         <NativeTabs.Trigger.Icon sf={{ default: "tray", selected: "tray.fill" }} md="inbox" />
         <NativeTabs.Trigger.Label>{t("mobile.tab.mail")}</NativeTabs.Trigger.Label>
       </NativeTabs.Trigger>
-      <NativeTabs.Trigger name="ask" accessibilityLabel={t("ai.ask.title")} {...ASK_SLOT}>
+      <NativeTabs.Trigger name="ask" hidden={noAi} accessibilityLabel={t("ai.ask.title")} {...ASK_SLOT}>
         {/* the owner's own icon (plan 431): a template image, tinted as the others, on Android too (src alone) */}
         <NativeTabs.Trigger.Icon src={askIcon} renderingMode="template" />
         <NativeTabs.Trigger.Label>{t("mobile.tab.ask")}</NativeTabs.Trigger.Label>

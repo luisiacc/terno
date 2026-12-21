@@ -23,6 +23,12 @@ describe("plan 381 §4: a tap's destination", () => {
     expect(noticeAccount({ to: "thread", threadId: 7, accountId: 2 }, [account(2)])).toBeUndefined();
   });
 
+  it("plan 505: an old notice of What matters tapped once AI is hidden opens Mail, the only tab", () => {
+    expect(noticeHref({ to: "whatMatters" })).toBe("/");
+    for (const to of ["whatMatters", "followups"] as const) expect(noticeHref({ to }, true)).toBe("/mail");
+    expect(noticeHref({ to: "thread", threadId: 7, accountId: 2 }, true)).toEqual({ pathname: "/mail/[id]", params: { id: "7" } });
+  });
+
   it("lands in its account's space: the open one if it holds it, else the first that does, else All accounts (plan 382, Astra's review, 8)", () => {
     const work = { id: "w", name: "Work", accounts: [1, 2] } as never;
     const home = { id: "h", name: "Home", accounts: [3] } as never;

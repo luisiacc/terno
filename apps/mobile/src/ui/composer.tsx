@@ -132,6 +132,18 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
   const writing = ai.phase === "writing" || ai.phase === "reading";
   const held = sending || adding > 0 || picking || writing;
   const offered = draftingOffered({ devAi: boot?.devAi ?? null, settings: boot?.settings ?? null, accounts }, f.accountId);
+  // a note typed for it asks at Send from here on, whatever becomes of the AI
+  useEffect(() => {
+    if (offered) write.offered();
+  }, [offered, write]);
+  // plan 505: AI hidden while this was open (on another device): what runs ends, and nothing of it waits here
+  const noAi = boot?.settings.hideAi === true;
+  useEffect(() => {
+    if (!noAi) return;
+    write.stop();
+    write.dismiss();
+    write.dropSuggestion();
+  }, [noAi, write]);
   // plan 449 §3 (Codex 10): Send later's sheet, the composer's own
   const [later, setLater] = useState(false);
   const laterShown = later && !held;
@@ -437,11 +449,12 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       setProblem(null);
       return setWrong(bad);
     }
-    if (!asked.note && offered && (readBody(d.bodyText, { limit: BODY_GLANCE_MAX }).kind === "instruction" || write.isNote(d.bodyText))) {
+    // a body known as a note asks even once AI is off or hidden (plan 505), with nothing left to write from it
+    if (!asked.note && write.isNote(d.bodyText)) {
       Alert.alert(t("aiDraft.note.question"), undefined, [
         { text: t("common.cancel"), style: "cancel" },
         { text: t("aiDraft.note.sendAnyway"), onPress: () => void send({ ...asked, note: true }, later) },
-        { text: t("mobile.compose.ai.writeIt"), style: "default", onPress: pressAi },
+        ...(offered ? [{ text: t("mobile.compose.ai.writeIt"), style: "default" as const, onPress: pressAi }] : []),
       ]);
       return;
     }

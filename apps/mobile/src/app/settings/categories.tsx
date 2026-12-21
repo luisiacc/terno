@@ -36,7 +36,9 @@ export default function Categories() {
   const [gone, setGone] = useState<string[]>([]);
   // plan 134: said once, on the first look after it happened; it stays for that visit (Neon's review, 11)
   const [widened] = useState(() => boot?.settings.aiCategorizeWidened ?? false);
-  const clearWidened = boot?.settings.aiCategorizeWidened === true;
+  // plan 505: while AI is hidden its row isn't here, nor is its one notice used up
+  const noAi = boot?.settings.hideAi === true;
+  const clearWidened = boot?.settings.aiCategorizeWidened === true && !noAi;
   useEffect(() => {
     if (clearWidened) void save({ aiCategorizeWidened: false });
   }, [clearWidened, save]);
@@ -65,9 +67,9 @@ export default function Categories() {
             <Row key={m.value} first={i === 0} label={t(m.label)} accessory={{ kind: "check", on: s.autoCategorize === m.value }} onPress={() => change({ autoCategorize: m.value })} />
           ))}
         </Section>
-        <Section note={!aiReady ? t("settings.categories.askAi.noAi") : widened && !s.aiCategorize ? t("settings.categories.askAi.widened") : t("mobile.categories.askAi.hint")}>
+        {!noAi && <Section note={!aiReady ? t("settings.categories.askAi.noAi") : widened && !s.aiCategorize ? t("settings.categories.askAi.widened") : t("mobile.categories.askAi.hint")}>
           <Row first label={t("settings.categories.askAi")} accessory={{ kind: "switch", on: s.aiCategorize, disabled: !aiReady && !s.aiCategorize, onChange: (aiCategorize) => change({ aiCategorize }) }} />
-        </Section>
+        </Section>}
         <Section title={t("settings.tab.categories")} note={s.autoCategorize === "auto" ? t("settings.categories.footer.auto") : t("settings.categories.footer")}>
           {boot.categories.map((c, i) => {
             const line = statsLine(stats?.find((x) => x.categoryId === c.id), counts?.categorySuggestions[c.id] ?? 0);
