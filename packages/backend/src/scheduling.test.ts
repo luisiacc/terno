@@ -84,6 +84,11 @@ describe("what a conversation arranges (plan 511)", () => {
     const own = await setup({ ai: true });
     spyOnReading(own.backend, time);
     expect(await view(own, { ...booking("Sam Rivers"), to: [{ name: "Sam Rivers", email: sam.email }] })).toMatchObject({ options: [{ startMs: at(28, 13) }], name: null });
+    // nor when the mail is to the address alone: the account knows its name (Astra's review)
+    const bare = await setup({ ai: true });
+    spyOnReading(bare.backend, time);
+    await bare.client.call("accounts.update", { id: bare.account, senderName: "Sam Rivers" });
+    expect(await view(bare, { ...booking("Sam Rivers"), to: [{ name: "", email: sam.email }] })).toMatchObject({ options: [{ startMs: at(28, 13) }], name: null });
   });
 
   it("reads mail sent as HTML alone by its lines: what it answers isn't what it says, and its button's link is where they'd meet", async () => {

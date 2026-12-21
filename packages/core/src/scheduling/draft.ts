@@ -12,6 +12,22 @@ const BAD = /\b(?:bad|no good|not good|(?:don'?t|doesn'?t|won'?t) work|can'?t|ca
 /** a clock and nothing else: "4pm", "Yes, at 4:30!", "a las 4" */
 const ONLY_A_CLOCK = /^\W*(?:(?:yes|yep|ok|okay|sure|perfect|si|vale|claro|perfecto)\b\W*)?(?:(?:at|a las?)\s+\d{1,2}(?::\d{2})?(?:\s?[ap]\.?\s?m\b)?|\d{1,2}(?::\d{2})?\s?[ap]\.?\s?m\b|\d{1,2}:\d{2})\W*$/;
 
+/** the clause of a clock with no day answers or asks: "4 works", "could we do 5:30pm"; "I leave at 4pm" does neither (Astra's review) */
+const ANSWERS = /\b(?:works?|suits?|fits?|fine|good|great|perfect|ok|okay|free|available|better|best|prefer|can do|could do|do|make it|meet|chat|talk|have|how about|what about|let'?s|see you|it is|say|bien|libre|mejor|prefiero|puedo|podemos|podria|podriamos|puedes|funcionan?|sirven?|queda|parece|vemos|quedamos|que tal|sea|vernos|hablamos)\b/;
+const GOES = /\b(?:leav\w+|land\w*|arriv\w+|depart\w*|fl(?:y|ight)\w*|finish\w*|gets? (?:out|off|back|home|in)|pick(?:ing)? up|(?:start|end)s?|out (?:at|by)|salgo|sales?|salimos|llego|llegan?|aterriz\w+|vuelo|termin\w+|acab\w+|recoj\w+|recoger)\b/;
+const CLAUSE = /[,;.!?\n]|\s(?:but|because|since|and|as|so|though|although|pero|porque|ya que|y|aunque)\s/g;
+/** what's left of a clause once its clocks and what joins them are gone */
+const CLOCKS = /\b(?:(?:at|a las?|las?|or|o|u|then|entonces|yes|si)\b|\d{1,2}(?:[:.]\d{2})?(?:\s?[ap]\.?\s?m\b\.?)?)|\W/g;
+/** the words around a clock, to where its clause ends either way */
+function clauseAt(sentence: string, at: number): string {
+  let from = 0;
+  for (const m of sentence.matchAll(CLAUSE)) {
+    if (m.index >= at) return sentence.slice(from, m.index);
+    from = m.index + m[0].length;
+  }
+  return sentence.slice(from);
+}
+
 /** A time of the line a reply answers, as `draftTimes` takes it. */
 export interface OfferedTime {
   startMs: number;
@@ -45,6 +61,13 @@ export function draftTimes(text: string, { offered = [], ...given }: FindTimesOp
   const own = { ...o, own: true };
   const sentences = sentencesOf(text, sameTimeAs(text, own));
   const found = findTimes(text, own, sentences);
+  /** it takes the conversation's day, and its own words are no answer: what they do then is theirs */
+  const elsewhere = (startMs: number) => {
+    const f = found.find((x) => x.startMs === startMs);
+    if (!f?.borrowed) return false;
+    const clause = clauseAt(fold(sentences[f.sentence] ?? ""), f.clock);
+    return GOES.test(clause) || (!ANSWERS.test(clause) && clause.replace(CLOCKS, "") !== "");
+  };
   /** a window as the mail writes it, from the sentence that says it */
   const windowAt = (startMs: number) => found.find((f) => f.window && f.endMs !== null && f.startMs === startMs);
   // a window is the writer's to offer ("I'm free", "let's", "works for me"), in its own sentence: never one they pass on
@@ -73,5 +96,5 @@ export function draftTimes(text: string, { offered = [], ...given }: FindTimesOp
   if (!spans.size && !said.declines && !said.cancels && text.trim().split(/\s+/).length <= SHORT && !notAMeeting(folded) && !BAD.test(folded)) {
     for (const t of found) if (t.sure && !t.allDay && !t.limit && !t.window && (!t.borrowed || ONLY_A_CLOCK.test(folded))) spans.set(t.startMs, span(t.startMs, t.endMs));
   }
-  return [...spans.values()].filter((t) => t.startMs > o.sentAt).sort((a, b) => a.startMs - b.startMs);
+  return [...spans.values()].filter((t) => t.startMs > o.sentAt && !elsewhere(t.startMs)).sort((a, b) => a.startMs - b.startMs);
 }

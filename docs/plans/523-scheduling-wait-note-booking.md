@@ -81,3 +81,20 @@ Astra critiqued the plan against the code (12 points). Where these differ from t
 10. **One place says how long a time is**: its own end, the draft's length, the length of the offer at that start, the usual half hour; for offers, answers and the fallback alike. The composer reads its text again when the offers change.
 11. **A name is weak evidence.** Only the last name counts, without honorifics ("Mr. Jonathan Hale" is "hale"), from the message the line is on, without the words of the user's own names (as that message was addressed) and addresses. It never silences the note above Send: a clash with an event known only by the name is still said there.
 12. **Open belongs to its row.** Each matched time of several opens its own event and has its own plus, named with its time. The plus is under the same guards as every press (busy, reading, the fresh read).
+
+## Code review
+
+Astra reviewed the four commits and found eight problems. Each is fixed with a test that fails without the fix.
+
+1. "viernes 6, a las 7 u 8 pm" read the 6th as six o'clock on the next Friday. A number after a weekday is its date when what follows it says "a las".
+2. "at 4pm or 5pm before Friday" was two times on Friday. Only the words that put a list on a day do ("on Friday", "work for you Friday"); a deadline after a single clock isn't its day either.
+3. "Friday at 8, 9, 10pm" was 8 AM, 9 AM and 10 PM. A list that starts with "at" needs no "or"; "Friday 2, 3pm" still does.
+4. "works for 45 minutes" wasn't an answer, while "45 min" was.
+5. "I can do 3pm but I leave at 4pm" was checked at both. A clock on the conversation's day counts only when its own clause answers or asks.
+6. A range anywhere in the sentence stopped its lists being read.
+7. The user's own last name could match when the mail was to the address alone. The names of their accounts count as theirs too.
+8. "Smith-Jones" matched "Call with Bob Smith". A last name matches whole or not at all.
+
+Also found: a long run of spaces after "Name" took 46 ms (runs are now read as one space, with a perf gate), and a table of times took twice as long as before (each phrase is now worked out once: 14 ms, from 18 before the plan).
+
+A restaurant's own confirmation comes from an automated address, so it's read by the account's AI; the name it's under is read by the rules either way. The rules' eval is unchanged (161 right, 5 asked, 46 missed, 6 wrong; the same 107 sent to the AI), so the paid one wasn't run.

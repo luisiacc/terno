@@ -44,7 +44,7 @@ const EVENTS_TOLD = 5;
 const URLS = /https:\/\/[^\s<>()"']+/g;
 
 export interface SchedulingHost {
-  store: Pick<MailStore, "aiSummaries" | "calendar" | "folderExport" | "attachments">;
+  store: Pick<MailStore, "accounts" | "aiSummaries" | "calendar" | "folderExport" | "attachments">;
   now(): number;
   /** Calendar is on */
   enabled(): Promise<boolean>;
@@ -158,6 +158,8 @@ export class Scheduling {
     const line = withEvents(old ? null : said, old ? [done] : events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);
     const at = line && messages.find((m) => m.id === line.messageId);
     if (!line || !at) return { ...read, view: null };
+    // the user's names, as their accounts and this message have them: a booking under one tells nothing apart (plan 523)
+    const names = [...sources.ownEmails.map((e) => e.split("@")[0]!), ...(await store.accounts.list()).flatMap((a) => [a.displayName, a.senderName ?? ""]), ...[...at.to, ...at.cc].filter(mine).map((a) => a.name ?? "")];
     // who'd get the answer: the sender, or for the user's own message the one it went to
     const person = at.own ? [...at.to, ...at.cc].find((a) => !mine(a)) : { name: at.fromName, email: at.fromEmail };
     return {
@@ -172,7 +174,7 @@ export class Scheduling {
         title: reading?.title ?? baseSubject(sources.subject),
         meetingUrl: link(links),
         place: reading?.place ?? recent.reduceRight<string | null>((place, m) => place ?? placeIn(words.get(m.id)!), null),
-        name: bookedFor(words.get(at.id) ?? "", [...sources.ownEmails.map((e) => e.split("@")[0]!), ...[...at.to, ...at.cc].filter(mine).map((a) => a.name ?? "")]),
+        name: bookedFor(words.get(at.id) ?? "", names),
         person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
       },
     };

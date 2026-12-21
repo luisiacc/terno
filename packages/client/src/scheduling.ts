@@ -103,7 +103,10 @@ const MINOR = new Set([
   ..."monday tuesday wednesday thursday friday saturday sunday january february march april may june july august september october november december".split(" "),
   ..."lunes martes miercoles jueves viernes sabado domingo enero febrero marzo abril mayo junio julio agosto septiembre octubre noviembre diciembre".split(" "),
 ]);
-const wordsOf = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().match(/\p{L}{3,}/gu)?.filter((w) => !MINOR.has(w)));
+const plain = (s: string) => s.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/’/g, "'");
+const wordsOf = (s: string) => new Set(plain(s).match(/\p{L}{3,}/gu)?.filter((w) => !MINOR.has(w)));
+/** a last name is evidence only whole: "Smith-Jones" isn't a call with Bob Smith (Astra's review) */
+const named = (s: string, name: string) => !MINOR.has(plain(name)) && (plain(s).match(/\p{L}[\p{L}'-]*/gu) ?? []).some((w) => w.replace(/'s$/, "") === plain(name));
 /**
  * Plan 514: an event at the same time that seems to be this one, put in by hand or from the calendar itself ("Dinner with
  * Ana"): its title or place shares a word with the email's title, its place or the other person's first name. Plan 516:
@@ -112,8 +115,8 @@ const wordsOf = (s: string) => new Set(s.normalize("NFD").replace(/\p{M}/gu, "")
  */
 export function sameMeeting(v: Pick<SchedulingView, "title" | "person" | "place" | "name">, c: Conflict, startMs: number): CalendarInstance | null {
   if (c.protectedOnly) return null;
-  const ours = wordsOf(`${v.title} ${v.place ?? ""} ${v.person?.name.split(/\s+/)[0] ?? ""} ${v.name ?? ""}`);
-  const found = c.hits.filter((h) => !h.allDay && h.startMs === startMs && h.myAnswer !== "declined" && [...wordsOf(`${h.title} ${h.location ?? ""}`)].some((w) => ours.has(w)));
+  const ours = wordsOf(`${v.title} ${v.place ?? ""} ${v.person?.name.split(/\s+/)[0] ?? ""}`);
+  const found = c.hits.filter((h) => !h.allDay && h.startMs === startMs && h.myAnswer !== "declined" && ([...wordsOf(`${h.title} ${h.location ?? ""}`)].some((w) => ours.has(w)) || (v.name !== null && named(h.title, v.name))));
   return found.length === 1 ? found[0]! : null;
 }
 

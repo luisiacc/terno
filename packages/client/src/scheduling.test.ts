@@ -124,6 +124,9 @@ describe("what the line says (plan 511)", () => {
     const lunch = hit(THU, THU + HOUR, { eventId: 44, title: "Lunch: Mr. Hale / Dr. Brandt" });
     const booking = view({ title: "Your reservation at Contramar", person: null, name: "Brandt" });
     expect(line(booking, [[THU, busy(lunch)]])).toMatchObject({ rows: [{ status: "Already in your calendar as Lunch: Mr. Hale / Dr. Brandt", opens: { id: 44 } }], actions: ["open"] });
+    // the whole last name, or nothing (Astra's review)
+    expect(line({ ...booking, name: "Smith-Jones" }, [[THU, busy({ ...lunch, title: "Call with Bob Smith" })]])!.rows[0]).toMatchObject({ inTheWay: true });
+    expect(line({ ...booking, name: "Smith-Jones" }, [[THU, busy({ ...lunch, title: "Lunch: Ms. Smith-Jones" })]])!.rows[0]).toMatchObject({ inTheWay: false });
     expect(line({ ...booking, name: null }, [[THU, busy(lunch)]])!.rows[0]).toMatchObject({ inTheWay: true, opens: null });
     expect(line(booking, [[THU, busy(lunch, 2, [{ ...lunch, eventId: 45 }])]])!.rows[0]).toMatchObject({ inTheWay: true, opens: null });
   });
