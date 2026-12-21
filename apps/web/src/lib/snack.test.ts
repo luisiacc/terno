@@ -481,3 +481,15 @@ it("a loading snack given a lifetime spins until then, and isn't waiting on a re
   snack.loading("Working", { id: "job" });
   expect(current()?.duration).toBe(Infinity);
 });
+
+it("walks back successive Calendar actions without reaching an older Mail action", async () => {
+  const order: string[] = [];
+  registerUndo(() => order.push("mail"));
+  const first = registerUndo(() => order.push("time"), "calendar");
+  const last = registerUndo(() => order.push("notes"), "calendar");
+  await runUndo(last);
+  expect(useSnack.getState().undo).toBe(first);
+  await runUndo(first);
+  expect(useSnack.getState().undo).toBeNull();
+  expect(order).toEqual(["notes", "time"]);
+});

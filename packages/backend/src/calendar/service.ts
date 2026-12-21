@@ -1202,7 +1202,19 @@ export class CalendarService {
         return withInstances(input, overrides, now);
       });
       await store.writeEvents(saves, remove);
-      await this.track([...current.values()], [...(await this.rowsAt(entry.places)).values()]);
+      const restored = await this.rowsAt(entry.places);
+      await this.track([...current.values()], [...restored.values()]);
+      // A restoration stamps updatedAt again. Advance only a token that matched the
+      // exact pre-edit family, and only if that timestamp was the sole change.
+      const before = new Map(entry.before.map((row) => [row.id, row]));
+      const previous = fingerprint(before);
+      const comparable = new Map([...restored].map(([id, row]) => [id, { ...row, updatedAt: before.get(id)?.updatedAt }]));
+      if (before.size && fingerprint(comparable) === previous) {
+        const after = fingerprint(restored);
+        for (const prior of this.undos.values()) {
+          if (prior.after === previous) prior.after = after;
+        }
+      }
       // let go once it's done (a write that failed keeps it, to try again)
       this.undos.delete(token);
       return true;

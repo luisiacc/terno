@@ -142,7 +142,7 @@ const editing = calendarEditing({
   engine: calendar,
   scope: () => windowAccounts(),
   // a save or a delete offers its Undo (z too); what has none is only said
-  said: (text, run) => (run === undefined ? snack(text) : snack(text, { action: { label: t("common.undo"), undo: run ? registerUndo(run) : undefined } })),
+  said: (text, run) => (run === undefined ? snack(text) : snack(text, { action: { label: t("common.undo"), undo: run ? registerUndo(run, "calendar") : undefined } })),
   error: (message) => snack.error(message),
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
