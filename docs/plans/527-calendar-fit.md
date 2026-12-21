@@ -27,3 +27,11 @@ The read-only code review found six edge cases. The resize decoration stays insi
 ## Short-event follow-up
 
 The first round on 50825b155 averaged 7.28/10 with 617 of 630 scores below 9. Multiple reviewers saw the resize grip crossing the label. A new failing browser assertion confirmed that a quarter-hour event still painted the grip. Preserve the resize cursor and drag behavior while suppressing that decoration on short events. Omit the inset stroke on compact blocks with clear space on both sides of the interval, retaining the calendar rail, edge distinction for adjacent events, and explicit selection and tentative states.
+
+## Verification
+
+All 69 Calendar browser tests passed after the grip change. The 20 focused unit suites passed (243 tests), along with lint and type checks for web, client, UI and i18n. The follow-up review had no findings. Inspected light and dark captures of the quarter-hour resize boundary, Week overlaps, Month, and scheduling with and without guests. The quarter-hour check verifies the transparent hit area by testing actual pointer targets above and below the 12 px button.
+
+Claude and Codex returned ten valid reports across five styles for 34458cc0b. Mean overall was 7.45/10. The gate failed with 607 of 630 scores under 9. The full local report is at `/tmp/terno-scratch/cal527/rating-final/summary.md`.
+
+Reviewers still found the quarter-hour label tight at 48 pixels per hour. The target extends to 24 pixels only where gaps permit. Shorter intervals without a full line rely on hover or keyboard focus for the title. Crowded Week and Month titles still truncate. Other reported issues include tall expanded guest lists, chips overlapping the guest hint, weak dark menu boundaries and move feedback that obscures the new time. No changes to guest delivery or save behavior were made in this round.
