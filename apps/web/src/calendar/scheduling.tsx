@@ -1,4 +1,5 @@
 // Plans 490–491. Stage complete scheduling changes in the event draft and save once per picker.
+import { cn } from "@terno/ui/lib/utils";
 import { useRef, useState, type ReactNode, type RefObject } from "react";
 import { alertLabel, dayOf, firstRepeatDate, partsOf, repeatChoiceOf, repeatChoices, repeatOfChoice, type RepeatChoice } from "@terno/client/calendar/draft";
 import { CALENDAR_ALERTS_MAX, type CalendarEventDraft, type CalendarRepeat } from "@terno/core";
@@ -39,7 +40,7 @@ function Picker({ id, label, summary, testId, children, wide, compact, anchor, o
   };
   return (
     <Popover open={open} onOpenChange={toggle}>
-      <PopoverTrigger render={<Button id={id} size="sm" variant={compact ? "secondary" : "outline"} data-testid={testId} className="w-full min-w-0 shrink justify-between font-normal" title={summary} />}>
+      <PopoverTrigger render={<Button id={id} size="sm" variant={compact ? "secondary" : "outline"} data-testid={testId} className={cn("w-full min-w-0 shrink justify-between font-normal", compact && "dark:inset-ring dark:inset-ring-input")} title={summary} />}>
         <span className="truncate">{summary}</span><ChevronDown aria-hidden className="text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent anchor={anchor} align="end" aria-label={label}

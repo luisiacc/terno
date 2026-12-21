@@ -266,7 +266,7 @@ test.describe("calendar", () => {
             const time = el.lastElementChild!;
             const title = time.previousElementSibling!;
             return title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight
-              && time.getBoundingClientRect().width > 0 && time.getBoundingClientRect().top >= title.getBoundingClientRect().bottom;
+              && time.getBoundingClientRect().width > 0 && time.getBoundingClientRect().top === title.getBoundingClientRect().top;
           })).toBe(true);
           await shot(page, "month-compact");
           await page.keyboard.press("Escape");
@@ -341,6 +341,13 @@ test.describe("calendar", () => {
         await page.getByTestId("calendar-stranded-discard").click();
         await expect(stranded).toHaveCount(0);
         await expect(page.getByTestId("calendar-inspector")).not.toContainText("Bring the slides");
+        const anchor = events.filter({ hasText: "Design review" });
+        await anchor.evaluate((el) => el.scrollIntoView({ block: "end" }));
+        await expect.poll(async () => {
+          const card = (await page.getByTestId("calendar-inspector").boundingBox())!;
+          const button = (await anchor.boundingBox())!;
+          return card.y + card.height > button.y && card.y < button.y + button.height;
+        }).toBe(true);
         await page.getByTestId("calendar-inspector-close").click();
         await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
       } finally {
@@ -397,6 +404,13 @@ test.describe("calendar", () => {
       await expect(page.getByText(/Its guests were invited/)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("No answer yet");
+      await page.setViewportSize({ width: 1100, height: 700 });
+      await page.getByTestId("calendar-options").click();
+      await expect(page.getByTestId("calendar-visibility")).toBeInViewport({ ratio: 1 });
+      await expect(invites).toBeInViewport({ ratio: 1 });
+      await shot(page, "options-with-guests");
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await detail(page, "guests");
       await expect(page.getByTestId("calendar-guests-input")).toHaveAccessibleName("Add more people");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("bob@example.org,");
@@ -1158,6 +1172,30 @@ test("a dropped event stays at the preview position on every frame until the ran
   await page.getByTestId("snack-action").click();
   await expect.poll(() => block.boundingBox()).toEqual(before);
 
+  await scenario("a one-minute neighbour cannot intercept a quarter-hour resize", async () => {
+    for (const [title, from, to] of [["Call", "00", "15"], ["Ping", "15", "16"]] as const) {
+      await rpc.invoke("calendar.save", { draft: {
+        calendarId, title, allDay: false,
+        start: { kind: "zoned", local: `2026-10-22T18:${from}`, zone: "UTC" },
+        end: { kind: "zoned", local: `2026-10-22T18:${to}`, zone: "UTC" },
+      } }, dev);
+    }
+    const call = grid.getByRole("button", { name: /^Call,/ });
+    const ping = grid.getByRole("button", { name: /^Ping,/ });
+    await expect(ping).toBeVisible();
+    await call.scrollIntoViewIfNeeded();
+    const rect = (await call.boundingBox())!;
+    const x = rect.x + rect.width / 2;
+    const y = rect.y + rect.height - 2;
+    expect(await call.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), { x, y })).toBe(true);
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 12, { steps: 3 });
+    await page.mouse.up();
+    await expect(call).toHaveAccessibleName(/12:00.*12:30/);
+    await expect(ping).toHaveAccessibleName(/12:15.*12:16/);
+  });
+
   await scenario("Day keeps a resized occurrence and its agenda time until the user cancels", async () => {
     await page.keyboard.press("d");
     await page.setViewportSize({ width: 1260, height: 800 });
@@ -1213,17 +1251,29 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   const short = block("Stand-up");
   await short.scrollIntoViewIfNeeded();
   const edge = (await short.boundingBox())!;
-  expect(edge.height).toBeGreaterThanOrEqual(22);
+  expect(edge.height).toBeCloseTo(12);
   expect(await short.evaluate((el) => {
     const box = el.getBoundingClientRect();
-    return [box.top - 0.5, box.bottom + 0.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    return [box.top - 5.5, box.bottom + 5.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
   await expect(short).toContainText("12:00");
   const start = block("Design session").locator("span.tabular-nums");
   await expect(start).toBeVisible();
   await expect(start).toContainText("10:00");
   expect(await start.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const label = block("Design session").getByText("Design", { exact: true });
+  await expect(label).toHaveCSS("white-space", "nowrap");
+  await expect(block("Design session").getByText("session", { exact: true })).toBeVisible();
   await shot(page, "week-overlap");
+  await page.setViewportSize({ width: 1180, height: 760 });
+  const clock = short.locator("span.tabular-nums");
+  await expect(clock).toBeVisible();
+  expect(await clock.evaluate((el) => {
+    const paint = el.closest("button")!.getBoundingClientRect();
+    const line = el.getBoundingClientRect();
+    return line.top >= paint.top && line.bottom <= paint.bottom;
+  })).toBe(true);
+  await page.setViewportSize({ width: 1100, height: 760 });
   await rpc.invoke("calendar.save", { id: standup.event.id, draft: {
     calendarId, title: "Stand-up", allDay: false,
     start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
@@ -1388,6 +1438,18 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await first.click();
   await expect(title).toHaveText("Design session");
   await expect(fields).toHaveCSS("transition-duration", "0s");
+  await page.keyboard.press("Escape");
+  await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Retrospectives", allDay: false,
+    start: { kind: "zoned", local: "2026-10-20T18:45", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-20T19:45", zone: "UTC" },
+  } }, dev);
+  await page.setViewportSize({ width: 1100, height: 800 });
+  await page.getByTestId("calendar-view-month").click();
+  const word = page.getByTestId("calendar-month").getByText("Retrospectives", { exact: true });
+  await expect(word).toBeVisible();
+  expect(await word.evaluate((el) => el.clientHeight > 18 && el.scrollWidth <= el.clientWidth &&
+    el.getBoundingClientRect().top === el.nextElementSibling!.getBoundingClientRect().top)).toBe(true);
 });
 
 test("event date shortcuts choose dates from today in Starts and Ends", { tag: "@design" }, async ({ app: page, server }) => {
@@ -1612,7 +1674,8 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await expect(page.getByTestId("calendar-repeat")).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("calendar-alert")).toBeInViewport({ ratio: 1 });
     const last = page.getByTestId("calendar-visibility");
-    if (layout === "roomy") await expect(last).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("calendar-buffer-after")).toBeInViewport({ ratio: 1 });
+    await expect(last).toBeInViewport({ ratio: 1 });
     expect((await last.boundingBox())!.x).toBe((await page.getByTestId("calendar-busy").boundingBox())!.x);
     await shot(page, `options-${layout}`);
     await expect(options).toBeFocused();
@@ -1652,6 +1715,17 @@ test("scheduling options grow below the trigger without moving the editor", { ta
       await page.keyboard.press("Space");
       await settle();
       await expect(options).toBeInViewport({ ratio: 1 });
+    }
+    if (compact) {
+      await options.click();
+      await settle();
+      for (const side of ["before", "after"]) {
+        await page.getByTestId(`calendar-buffer-${side}`).click();
+        await page.getByRole("option", { name: "15 min", exact: true }).click();
+      }
+      await settle();
+      await expect(last).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("calendar-buffer-after")).toBeInViewport({ ratio: 1 });
     }
     if (layout === "bottom") {
       await options.click();
@@ -2275,7 +2349,7 @@ test.describe("Google Calendar demo", () => {
       await expect(timed.first()).toBeVisible();
       expect(await timed.evaluateAll((rows) => rows.every((row) => {
         const start = row.querySelector<HTMLElement>("[data-calendar-start]");
-        return start && start.offsetWidth > 0 && start.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
+        return start && start.offsetWidth > 0 && start.getBoundingClientRect().top === start.previousElementSibling!.getBoundingClientRect().top && start.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
           /[ap]$/.test(start.textContent ?? "") && start.previousElementSibling!.clientWidth > 0;
       }))).toBe(true);
       await shot(page, `busy-month-${width}`);
@@ -2699,6 +2773,7 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await page.mouse.up({ clickCount: 2 });
   await expect(when).toContainText(/10:15.*10:30/);
   await expect(title).toBeFocused();
+  await expect.poll(async () => (await page.getByTestId("calendar-ghost").boundingBox())?.height).toBe(12);
   await shot(page, "quarter-hour");
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
@@ -2744,6 +2819,19 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await title.press("Enter");
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Quick sync");
   await expect(when).toContainText(/10:15.*10:30/);
+  const edge = (await day.getByTestId("calendar-event").filter({ hasText: "Quick sync" }).boundingBox())!;
+  expect(edge.height).toBe(12);
+  // Dragging in the invisible click padding starts a fresh range, even with a card open.
+  for (const offset of [3, 48]) {
+    const x = edge.x + 14;
+    const y = edge.y + edge.height + offset;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x, y + 28, { steps: 4 });
+    await page.mouse.up();
+    await expect(title, `drag from offset ${offset}`).toBeFocused();
+    await expect(when).toContainText(offset === 3 ? /10:30.*11:15/ : /11:30.*12:15/);
+  }
 });
 
 test("Find a time reveals the draft in place and only leaves Month for Day", { tag: "@design" }, async ({ app: page, server }) => {

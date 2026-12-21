@@ -198,7 +198,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       <div className="flex shrink-0 items-center gap-2 px-4 pt-2 pb-1">
         {writable && destinations.length > 1 ? (
           <Select value={draft.calendarId} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
-            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={home?.label} data-testid="calendar-calendar">
+            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm dark:inset-ring dark:inset-ring-input" title={home?.label} data-testid="calendar-calendar">
               <span className="flex min-w-0 items-center gap-2"><CalendarDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
             </SelectTrigger>
             <CalendarOptions calendars={destinations} />
@@ -396,7 +396,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
                 </>,
                 active === "guests" && !!draft.guests?.length && <GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />)}
-              {event?.organizer && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
+              {event?.organizer && (!guestsShown || !sender || !participants.length || active === "guests") && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
               {!guestsShown && !!event?.attendees.length && <ul aria-label={t("calendar.invites.answers")} className="pl-7 text-sm">
                 {event.attendees.map((g) => <li key={g.email} className="flex justify-between gap-2 py-1">
                   <span className="truncate">{g.name || g.email}</span>
@@ -404,7 +404,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </li>)}
               </ul>}
               {show("notes") && group("notes", <NotepadText aria-hidden className={glyph} />,
-                active === "notes" && draft.notes ? t("calendar.field.notes") : draft.notes ? <span className="line-clamp-2">{draft.notes}</span> : <span className="text-muted-foreground">{t("calendar.field.addNotes")}</span>,
+                active === "notes" && draft.notes ? t("calendar.field.notes") : draft.notes ? <span className="block truncate">{draft.notes}</span> : <span className="text-muted-foreground">{t("calendar.field.addNotes")}</span>,
                 <Textarea readOnly={!writable} autoFocus aria-label={t("calendar.field.notes")} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)}
                   onBlur={finish} rows={3} data-testid="calendar-notes" />)}
             </div>
@@ -425,7 +425,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               <span className="block text-muted-foreground">{t(shortcut ? "calendar.repeatAndAvailability" : "calendar.details.options")}</span>
               {schedule && <span className="block truncate text-xs text-muted-foreground" title={schedule}>{schedule}</span>}
             </>,
-              <div className={cn(fieldGrid, "py-1")}>
+              <div className={cn(fieldGrid, "gap-y-0.5 py-0.5")}>
                 <Field label={t("calendar.field.repeat")}>
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={stage} finish={finish} writable={writable} />}
                 </Field>
@@ -441,18 +441,20 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                       options={[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: n ? durationLabel(n) : t("calendar.findNoBuffer") }))}
                       onChange={(v) => set({ protection: { ...protection, [side]: Number(v) } })} />}
                   </Field>)}
-                  <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.buffersHint")}</p>
+                </>}
+                {!graph && <Field label={t("calendar.field.visibility")}>
+                  {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
+                    testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
+                    options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
+                </Field>}
+                {local && draft.busy !== false && !draft.allDay && <>
+                  {(protection.before > 0 || protection.after > 0) && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.buffersHint")}</p>}
                   {protection.before > 0 && <label className="col-start-2 flex items-center gap-2 text-xs">
                     <Checkbox checked={protection.departure} onCheckedChange={(departure) => set({ protection: { ...protection, departure } })} />
                     {t("calendar.departure")}
                   </label>}
                 </>}
                 {local && (protection.kind !== "busy" || protection.before > 0 || protection.after > 0) && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.privateBlock")}</p>}
-                {!graph && <Field label={t("calendar.field.visibility")}>
-                  {(id) => <Choice id={id} label={t("calendar.field.visibility")} value={draft.visibility ?? "default"} disabled={!writable}
-                    testId="calendar-visibility" onChange={(visibility) => set({ visibility })}
-                    options={([ "default", "private", "public", "confidential" ] as const).map((value) => ({ value, label: t(`calendar.visibility.${value}`) }))} />}
-                </Field>}
                 {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
               </div>,
               shortcut && reminders(headingId + "-reminder", true)
