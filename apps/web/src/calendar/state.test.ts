@@ -90,6 +90,14 @@ describe("the inspector's saves (plan 475)", () => {
     await leaveEditing();
     expect(kept[1]).toMatchObject({ title: "Lunch tomorrow at 3pm" });
     expect(kept[1]!.start.local).toMatch(/^2027-03-01T09:00/);
+    // left for another event: it's kept at the time shown, and the other one opens
+    fake.handlers["calendar.event"] = async () => view(9, "Other");
+    await newEvent(slot);
+    typed("Lunch tomorrow at 3pm");
+    await openInstance({ eventId: 9, occurrenceKey: "", recurring: false });
+    expect(kept[2]).toMatchObject({ title: "Lunch" });
+    expect(useEditing.getState().editing?.event?.id).toBe(9);
+    await leaveEditing();
   });
 
   it("reports edited calendars again on reconnect and releases the listener after closing", async () => {

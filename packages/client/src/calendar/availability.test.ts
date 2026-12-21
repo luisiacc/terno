@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, dayOpenings, fitsOf, freeTimes, hiddenEvents } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, dayOpenings, fitsOf, freeTimes, wholeStretch } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -123,10 +123,10 @@ it("a day's free time counts what a hidden calendar holds, and says nothing whil
   const meeting = inst(at(2, 10), at(2, 11), { calendarId: 2 });
   const r = rpc(state, [meeting]);
   const span = { startMs: at(2, 0), endMs: at(3, 0) };
-  expect(await hiddenEvents(r.rpc, state, calendars, span, at(1, 8))).toEqual([meeting]);
-  expect(r.asked.map((a) => a.params.calendarIds)).toEqual([[2]]);
-  expect(await hiddenEvents(rpc(state, []).rpc, state, [cal(1, 7)], span, at(1, 8))).toEqual([]);
-  expect(await hiddenEvents(r.rpc, state, [cal(1, 7), { ...cal(3, 9, false), source: "google" }], span, at(1, 8))).toBeNull();
+  expect(await wholeStretch(r.rpc, state, calendars, span, at(1, 8))).toEqual([meeting]);
+  // the time kept around an event over midnight comes with it
+  expect(r.asked.map((a) => a.params)).toMatchObject([{ calendarIds: [1, 2], includeProtection: true }]);
+  expect(await wholeStretch(r.rpc, state, [cal(1, 7), { ...cal(3, 9, false), source: "google" }], span, at(1, 8))).toBeNull();
 });
 
 it("distinguishes a clash involving only reserved time on either or both events", async () => {

@@ -251,13 +251,13 @@ export async function laterOpening(rpc: RpcLike, o: {
 }
 
 /**
- * What the calendars not shown have on a stretch: an hour they fill isn't free. Null when some calendar, shown or not,
- * can't be read that far, so nothing says what's free.
+ * Everything on a stretch, in the calendars not shown as well: an hour they fill isn't free. Null when some calendar can't
+ * be read that far, so nothing says what's free.
  */
-export async function hiddenEvents(rpc: RpcLike, state: CalendarState, calendars: readonly CalendarInfo[], span: Stretch, now: number): Promise<readonly CalendarInstance[] | null> {
+export async function wholeStretch(rpc: RpcLike, state: CalendarState, calendars: readonly CalendarInfo[], span: Stretch, now: number): Promise<readonly CalendarInstance[] | null> {
   if (!calendars.every((c) => hasCoverage(state, c, now) && reaches(c, span.endMs))) return null;
-  const calendarIds = calendars.filter((c) => !c.visible).map((c) => c.id);
-  return calendarIds.length ? rpc.call("calendar.range", { fromMs: span.startMs, toMs: span.endMs, calendarIds }) : [];
+  if (!calendars.length) return null;
+  return rpc.call("calendar.range", { fromMs: span.startMs, toMs: span.endMs, includeProtection: true, calendarIds: calendars.map((c) => c.id) });
 }
 
 /** What's left free of a day from `now`, half an hour or more, in its working hours (nine to six until they're set). An

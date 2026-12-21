@@ -130,7 +130,8 @@ function takeShown() {
   if (field instanceof HTMLElement && field.closest("[data-slot=time-field]")) field.blur();
   const { section, timed } = useEventForm.getState();
   const suggestion = section === "when" ? null : suggestionFor(useEditing.getState().editing, useApp.getState().settings?.calendarDefaults?.duration, timed);
-  if (suggestion) edit(suggestion);
+  // not an `edit`: that is the user typing again, which calls off the event they're leaving for
+  if (suggestion) useEditing.setState(({ editing }) => editing ? { editing: { ...editing, draft: { ...editing.draft, ...suggestion } } } : {});
 }
 
 // A keyboard opener can hide before the inspector takes focus. Never steal focus from another control.

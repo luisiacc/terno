@@ -73,7 +73,7 @@ at 1440×900 and 1100×700, light and dark, are looked at. `calendar.spec.ts` ru
 
 ## Performance
 
-No new queries. Shading is one background per day. List reports a day only when it changes. The grid's render counts
+One new query: Day's panel reads its day in every calendar, hidden ones too. Shading is one background per day. List reports a day only when it changes. The grid's render counts
 stay asserted.
 
 ## Out of scope
@@ -125,6 +125,11 @@ Twelve findings. Eleven are fixed, with a regression test where a test can catch
 10. An event past midnight reads "Now" only under today.
 11. Left and right go one event at a time across events side by side.
 12. Day's panel does nothing while it's hidden, and an older reply never replaces a newer one.
+
+A second pass over the fixes found six. Four are fixed: taking the shown time no longer calls off the switch to another
+event, a length or a zone set by hand counts as a time set by hand, and Day reads its free time itself, once per day shown,
+from every calendar and with the time kept around their events. Two are left as very rare: a title saying "tomorrow" left
+open over midnight, and a working day that ends inside the hour a clock change skips.
 
 Testing found three more: the card moved a pixel as its options opened (its top fell on a half pixel), List's card opened over
 the sidebar in the styles with a wider one, and the free time buttons' names didn't hold their visible text.

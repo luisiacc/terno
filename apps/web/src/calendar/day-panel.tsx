@@ -1,7 +1,7 @@
 // Plan 529: beside Day's hours, what they can't show: the next event in full, and the time still free.
 import { calendarColor, spanText } from "@terno/client/calendar/format";
 import { draftOf } from "@terno/client/calendar/editing";
-import { dayOpenings, hiddenEvents } from "@terno/client/calendar/availability";
+import { dayOpenings, wholeStretch } from "@terno/client/calendar/availability";
 import { addDays, dayStart, inBand, onDay } from "@terno/client/calendar/view";
 import type { Account, CalendarEventView, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -39,19 +39,17 @@ function useWhole(i: CalendarInstance | undefined): CalendarEventView | null {
   return event?.key === key ? event?.view ?? null : null;
 }
 
-/** The day's events in every calendar the window has, shown or not; null until they're all known. */
+/** The day's events in every calendar the window has, shown or not; null until they're known. Read again with the view. */
 function useWholeDay(day: number, instances: readonly CalendarInstance[], calendars: readonly CalendarInfo[]): readonly CalendarInstance[] | null {
-  const ready = useCalendar((s) => s.fromMs === day && s.toMs === addDays(day, 1));
   const state = useCalendar((s) => s.state);
-  const [hidden, set] = useState<{ day: number; calendars: typeof calendars; events: readonly CalendarInstance[] | null }>();
+  const [read, set] = useState<{ day: number; calendars: typeof calendars; events: readonly CalendarInstance[] | null }>();
   useEffect(() => {
-    if (!ready) return;
     let live = true;
-    void hiddenEvents(client, state, calendars, { startMs: day, endMs: addDays(day, 1) }, Date.now())
-      .then((events) => { if (live) set({ day, calendars, events }); }, () => { if (live) set({ day, calendars, events: null }); });
+    const show = (events: readonly CalendarInstance[] | null) => { if (live) set({ day, calendars, events }); };
+    void wholeStretch(client, state, calendars, { startMs: day, endMs: addDays(day, 1) }, Date.now()).then(show, () => show(null));
     return () => { live = false; };
-  }, [ready, day, state, calendars, instances]);
-  return useMemo(() => ready && hidden?.day === day && hidden.calendars === calendars && hidden.events ? [...instances, ...hidden.events] : null, [ready, hidden, day, calendars, instances]);
+  }, [day, state, calendars, instances]);
+  return read?.day === day && read.calendars === calendars ? read.events : null;
 }
 
 export function DayPanel({ day, instances, calendars, accounts }: { day: number; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {

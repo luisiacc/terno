@@ -388,7 +388,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             {incomplete && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.incompleteTime")}</p>}
             {invalid && <p role="alert" className="col-start-2 -mt-1 text-xs text-destructive">{t("calendar.field.endBeforeStart")}</p>}
             {!draft.allDay && <Field label={t("calendar.field.zones")}>
-              {(id) => <TimeZones id={id} draft={draft} save={stage} finish={finish} writable={writable} />}
+              {(id) => <TimeZones id={id} draft={draft} save={(patch) => { useEventForm.setState({ timed: true }); stage(patch); }} finish={finish} writable={writable} />}
             </Field>}
           </div>)}
           <div className="my-1 shrink-0 border-y border-hairline py-1">
