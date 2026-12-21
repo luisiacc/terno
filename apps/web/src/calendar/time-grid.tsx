@@ -332,6 +332,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       tabIndex={ghost ? -1 : undefined}
       aria-hidden={ghost || undefined}
       data-testid={ghost ? "calendar-ghost" : "calendar-event"}
+      data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
       title={ghost || narrow || short ? undefined : [instanceLabel(i), calendarName].filter(Boolean).join(" · ")}
       onPointerDown={(e) => onDown(e, i)}

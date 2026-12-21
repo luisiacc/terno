@@ -107,7 +107,9 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       const rect = placement.anchor.getBoundingClientRect();
       // Until the portal mounts, use the width of the 25rem card.
       const width = expansion.popup.current?.offsetWidth || 25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
-      setBelow(Math.max(rect.left, innerWidth - rect.right) < width + CARD_GAP + FLOAT_INSET);
+      // Keep short, concurrent Day blocks clickable whichever one opens first.
+      const overlap = placement.anchor.contextElement?.hasAttribute("data-day-overlap") && rect.height < innerHeight / 3;
+      setBelow(!!overlap || Math.max(rect.left, innerWidth - rect.right) < width + CARD_GAP + FLOAT_INSET);
     };
     measure();
     const observer = new ResizeObserver(measure);

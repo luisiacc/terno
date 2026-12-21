@@ -1207,6 +1207,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await first.click();
   await expect(title).toHaveText("Design session");
   await expect(inspector).toBeVisible();
+  await expect(inspector).toHaveAttribute("data-side", /^(top|bottom)$/);
   expect(await grid.boundingBox()).toEqual(before);
   await inspector.evaluate((el) => el.setAttribute("data-original", "true"));
   await grid.evaluate((el) => el.setAttribute("data-original", "true"));
@@ -1265,7 +1266,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // The card can cover the concurrent block in Day. Switch via its agenda entry.
+  // Also switch via the Day agenda entry.
   await page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Team check-in" }).click();
   await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
