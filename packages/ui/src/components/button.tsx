@@ -80,6 +80,19 @@ const isIcon = (node: React.ReactNode) =>
   React.isValidElement(node) && typeof node.type === "function" && Boolean((node.type as { displayName?: string }).displayName)
 
 /**
+ * Plan 522: an unusable button that keeps focus takes Enter and Space, and leaves the window its shortcuts: Base UI prevents
+ * every key but Tab on it, and shortcuts skip a prevented key. Its handler runs from the rendered element's props, the only
+ * ones Base UI still calls while a button is disabled.
+ */
+const LEAVES_KEYS = (
+  <button
+    onKeyDown={(e) => {
+      if (e.key !== "Enter" && e.key !== " ") (e as unknown as { preventBaseUIHandler(): void }).preventBaseUIHandler()
+    }}
+  />
+)
+
+/**
  * `loading` (plan 125): a spinner in place of the leading icon (over the label when there is none), the button busy and
  * unusable but still focusable, its width and fill unchanged.
  */
@@ -91,10 +104,13 @@ function Button({
   loading = false,
   disabled,
   focusableWhenDisabled,
+  render,
   children,
   ...props
 }: ButtonPrimitive.Props & VariantProps<typeof buttonVariants> & { loading?: boolean }) {
   let content = children
+  const unusable = disabled || loading
+  const focusable = focusableWhenDisabled || loading
   if (loading) {
     const kids = React.Children.toArray(children as React.ReactNode)
     content = isIcon(kids[0]) ? (
@@ -119,8 +135,9 @@ function Button({
       // plan 444: a button's tap with interface sounds on (ahead of the props: a trigger rendering a Button keeps it)
       data-ui-sound="button"
       className={cn(buttonVariants({ variant, surface, size, className }))}
-      disabled={disabled || loading}
-      focusableWhenDisabled={focusableWhenDisabled || loading}
+      disabled={unusable}
+      focusableWhenDisabled={focusable}
+      render={render ?? (unusable && focusable ? LEAVES_KEYS : undefined)}
       aria-busy={loading || undefined}
       {...props}
     >

@@ -134,3 +134,31 @@ describe("on the sidebar (plan 465)", () => {
     expect(classes(host.querySelector("button")!)).toEqual(expect.arrayContaining(["hover:bg-muted", "focus-visible:ring-ring"]));
   });
 });
+
+describe("An unusable button that keeps focus (plan 522)", () => {
+  it("leaves the window its shortcuts, takes Enter and Space, and stays the same element", async () => {
+    const onClick = vi.fn();
+    const App = ({ off }: { off: boolean }) => <Button disabled={off} focusableWhenDisabled onClick={onClick}>Update</Button>;
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    cleanup = () => (act(() => root.unmount()), host.remove());
+    await act(async () => root.render(<App off={false} />));
+    const button = host.querySelector("button")!;
+    button.focus();
+    await act(async () => root.render(<App off />));
+    expect(host.querySelector("button")).toBe(button);
+    expect(document.activeElement).toBe(button);
+    const press = (init: KeyboardEventInit) => {
+      const e = new KeyboardEvent("keydown", { bubbles: true, cancelable: true, ...init });
+      button.dispatchEvent(e);
+      return e.defaultPrevented;
+    };
+    expect(press({ key: "2", metaKey: true })).toBe(false);
+    expect(press({ key: "j" })).toBe(false);
+    expect(press({ key: "Enter" })).toBe(true);
+    expect(press({ key: " " })).toBe(true);
+    await act(async () => button.click());
+    expect(onClick).not.toHaveBeenCalled();
+  });
+});
