@@ -1,6 +1,7 @@
 // Plan 491. Edit the selected part of an event in place, keeping the same autosave session.
 import { draftOf, strandedIn } from "@terno/client/calendar/editing";
-import { allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart } from "@terno/client/calendar/draft";
+import { durationLabel } from "./zones";
+import { elapsed, allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart } from "@terno/client/calendar/draft";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails } from "./event-details";
 import { Meeting, MeetingActions, MeetingMark } from "./meeting";
@@ -24,13 +25,13 @@ import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select"
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { cn } from "@terno/ui/lib/utils";
-import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pencil, Pin, Trash2, Users } from "@terno/ui/icons";
+import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pencil, Plus, Pin, Trash2, Users } from "@terno/ui/icons";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { useApp } from "~/state/app";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, closeEditing, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { ProtectTime, TeamTime } from "./team-time";
 import { AttendeeMail, DocumentLinks, SenderGuest } from "./event-actions";
 import { openThreadFromCalendar } from "./from-mail";
@@ -51,7 +52,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const scopeAtPress = useRef<typeof scopeAsk>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
-  const { title, section, paired } = useEventForm();
+  const { title, section, extra, deciding } = useEventForm();
+  useEffect(() => {
+    if (deciding) expansion.body.current?.querySelector<HTMLButtonElement>("[data-testid=calendar-draft-decision] button:not(:disabled)")?.focus();
+  }, [deciding]);
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
   const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
@@ -72,7 +76,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const writable = event ? event.writable : true;
   const set = (patch: Partial<CalendarEventDraft>, commit = true) => {
     edit(patch);
-    if (commit) void saveEditing();
+    if (commit && !deciding) void saveEditing();
   };
   // a start moved keeps the length; an end before the start isn't saved (it says so)
   const setStart = (next: CalendarTime) => set(movedStart(draft, next));
@@ -108,6 +112,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const suggestion = !event && !draft.sourceMessageId && !draft.location && !draft.repeat && draft.title.length < 300
     ? quickEntry(draft.title, Date.now(), deviceZone()) : null;
   const suggested = suggestion && eventWhen(suggestion);
+  const duration = draft.allDay ? null : durationLabel(elapsed(draft.start, draft.end, deviceZone()));
   const active = badLink ? "meeting" : section;
   const submitting = scopeAsk?.action === "save" && scopeAsk.saving;
   const invalidChange = incomplete || invalid || !!guestError || badLink || tooLong;
@@ -115,28 +120,34 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const change = (next: EventSection | null) => {
     if (incomplete || invalid || guestError || badLink || locked) return;
     if (next) expansion.expand();
-    useEventForm.setState({ section: next, paired: next === "notes" || next === "guests" ? compact : undefined });
+    useEventForm.setState({ section: next });
   };
   const finish = () => {
-    if (useEditing.getState().editing?.session === editing.session) void saveEditing();
+    if (!useEventForm.getState().deciding && useEditing.getState().editing?.session === editing.session) void saveEditing();
   };
   const stage = (patch: Partial<CalendarEventDraft>) => {
     if (useEditing.getState().editing?.session === editing.session) edit(patch);
   };
   const participants = draft.guests ?? event?.attendees ?? [];
-  // Keep the two add actions aligned while the first note or guest is entered.
-  const compact = guestsShown && sender !== null && !event?.organizer && (paired ?? (!draft.notes && !participants.length));
+  const available = {
+    meeting: !native && !manual && !legacy,
+    place: !draft.location || !!legacy,
+    guests: guestsShown && sender !== null && !participants.length,
+    notes: !draft.notes,
+  };
+  const hasExtras = Object.values(available).some(Boolean);
+  const show = (key: keyof typeof available) => extra || !available[key] || active === key;
   const group = (name: EventSection, icon: ReactNode, summary: ReactNode, children: ReactNode, actions?: ReactNode) => (
-    <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className={compact && (name === "notes" || name === "guests") ? "contents" : "shrink-0"}>
+    <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className="shrink-0">
       <div className="row-start-1 flex items-center gap-4">
-        <CollapsibleTrigger disabled={locked} chevron={!compact || (name !== "notes" && name !== "guests")} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
+        <CollapsibleTrigger disabled={locked} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
           className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1.5 pb-1.25 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
         {actions}
       </div>
       <CollapsiblePanel className="col-span-full">
-        <div className="pt-1 pb-2">{children}</div>
+        <div className={cn("pt-1 pb-2", name !== "when" && name !== "options" && "pl-7")}>{children}</div>
       </CollapsiblePanel>
     </CalendarDisclosure>
   );
@@ -171,11 +182,12 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         <div className="ml-auto flex shrink-0 items-center gap-2">
           {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", !draft.title.trim() && "invisible")}>{t("calendar.inspector.autosave")}</span>}
           {event && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
-            onClick={() => void deleteEditing()} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
+            onClick={() => { expansion.expand(); void deleteEditing(); }} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
           <CloseButton ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
             onPointerDown={() => { scopeAtPress.current = scopeAsk; }}
             onClick={(e) => {
               // A picker closing on this press can ask which occurrences to save before the click arrives.
+              if (deciding && !event) return;
               if (!scopeAsk) void leaveEditing();
               else if (e.detail === 0 || scopeAtPress.current === scopeAsk) dismissCalendarQuestion();
             }} />
@@ -191,6 +203,14 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           !still && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
+        {deciding && !event && <div className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2" data-testid="calendar-draft-decision">
+          <span className="font-medium">{t("calendar.saveNew")}</span>
+          <div className="flex flex-wrap items-center gap-1">
+            <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={() => void leaveEditing()}>{t("common.save")}</Button>
+            <Button size="sm" variant="ghost" onClick={() => { useEventForm.setState({ deciding: false }); titleRef.current?.focus(); }}>{t("calendar.editNew")}</Button>
+            <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
+          </div>
+        </div>}
         {scopeAsk?.action === "tell" && (
           <div ref={askRef} role="group" aria-label={t("calendar.invites.tellQuestion")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-tell">
             <span>{t("calendar.invites.tellQuestion")}</span>
@@ -286,7 +306,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           {writable && (!scopeAsk || scopeAsk.action === "save") && !invalid && !incomplete && <EventConflict key={editing.session} draft={suggestion ? { ...draft, ...suggestion } : draft}
             calendars={calendars} id={event?.id} occurrence={editing.occurrenceKey} />}
           {group("when", <Clock aria-hidden className={glyph} />, <>
-            {when.date}<span className="block text-muted-foreground tabular-nums">{when.time}</span>
+            <span className="font-medium">{when.date}</span>
+            <span className="block text-muted-foreground tabular-nums">{when.time}{duration && !invalid && " · " + duration}</span>
             {when.scheduled && <span className="block text-xs text-muted-foreground">{when.scheduled}</span>}
           </>, <div className={fieldGrid} data-testid="calendar-fields">
             <Field label={t("calendar.field.allDay")}>
@@ -306,7 +327,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </div>)}
           <div className="my-1 shrink-0 border-y border-hairline py-1">
             {native && <Meeting link={native} simulated={home?.simulated} />}
-            {(!native || active === "meeting" || (manual && manual.href !== native.href)) && group("meeting", <MeetingMark link={manual ?? legacy} />,
+            {show("meeting") && (!native || active === "meeting" || (manual && manual.href !== native.href)) && group("meeting", <MeetingMark link={manual ?? legacy} />,
               manual || legacy ? manual?.provider ?? manual?.host ?? legacy?.provider : <span className="text-muted-foreground">{t("calendar.link.add")}</span>,
               <>
                 <div className="flex items-center gap-1">
@@ -321,16 +342,16 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             {active === "meeting" && (google || graph) && <p className="px-2 pb-2 text-xs text-muted-foreground">
               {t(home?.simulated ? "calendar.demoConferencing" : "calendar.providerConferencing")}
             </p>}
-            {group("place", <Pin aria-hidden className={glyph} />,
+            {show("place") && group("place", <Pin aria-hidden className={glyph} />,
               active === "place" ? t("calendar.field.location") : draft.location && !legacy ? draft.location : <span className="text-muted-foreground">{t("calendar.field.addLocation")}</span>,
               <>
                 <Input readOnly={!writable} autoFocus aria-label={t("calendar.field.location")} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)}
                   onBlur={finish} onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); finish(); change(null); } }} className="h-8" data-testid="calendar-location" />
                 {writable && legacy && <Button variant="ghost" size="sm" onClick={() => set({ location: null, meetingUrl: legacy.href })}>{t("calendar.link.move")}</Button>}
               </>)}
-            <div className={compact ? "grid grid-cols-2 gap-x-6" : undefined}>
-              {guestsShown && sender !== null && group("guests", <Users aria-hidden className={glyph} />,
-                active === "guests" && guestNames ? t("calendar.field.guests") : guestNames ? <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
+            <div>
+              {show("guests") && guestsShown && sender !== null && group("guests", <Users aria-hidden className={glyph} />,
+                active === "guests" ? t("calendar.field.guests") : guestNames ? <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
                 <>
                   <Guests id={`${headingId}-guests`} onInvalid={setInvalidGuest} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
@@ -342,11 +363,21 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   <span>{g.optional && t("calendar.field.optional") + " · "}{t(`calendar.invites.answer.${g.answer === "unknown" ? "needsAction" : g.answer}`)}</span>
                 </li>)}
               </ul>}
-              {group("notes", <NotepadText aria-hidden className={glyph} />,
+              {show("notes") && group("notes", <NotepadText aria-hidden className={glyph} />,
                 active === "notes" && draft.notes ? t("calendar.field.notes") : draft.notes ? <span className="line-clamp-2">{draft.notes}</span> : <span className="text-muted-foreground">{t("calendar.field.addNotes")}</span>,
                 <Textarea readOnly={!writable} autoFocus aria-label={t("calendar.field.notes")} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)}
                   onBlur={finish} rows={3} data-testid="calendar-notes" />)}
             </div>
+            {hasExtras && <Button variant="ghost" size="sm" data-testid="calendar-add-details" aria-expanded={!!extra}
+              className="-mx-2 h-9 w-[calc(100%+1rem)] justify-start gap-3 px-2 text-muted-foreground"
+              disabled={locked || !!guestError || badLink} onClick={() => { expansion.expand(); useEventForm.setState({ extra: !extra }); }}>
+              <Plus aria-hidden className={cn(glyph, extra && "rotate-45")} />
+              {t("calendar.moreDetails")}
+              {!extra && <span aria-hidden className="ml-auto flex items-center gap-3">
+                {available.meeting && <MeetingMark link={null} />}{available.place && <Pin className={glyph} />}
+                {available.guests && <Users className={glyph} />}{available.notes && <NotepadText className={glyph} />}
+              </span>}
+            </Button>}
           </div>
           {tooLong && <p className="text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}
           {group("options", <AlarmClock aria-hidden className={glyph} />,
@@ -375,9 +406,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 {local && draft.busy !== false && !draft.allDay && <>
                   {(["before", "after"] as const).map((side) => <Field key={side} label={t(`calendar.block.${side}`)}>
                     {(id) => <Choice id={id} testId={`calendar-buffer-${side}`} label={t(`calendar.block.${side}`)} value={String(protection[side])} disabled={!writable}
-                      options={[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: n + " min" }))}
+                      options={[0, 5, 10, 15, 20, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: n ? durationLabel(n) : t("calendar.findNoBuffer") }))}
                       onChange={(v) => set({ protection: { ...protection, [side]: Number(v) } })} />}
                   </Field>)}
+                  <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.buffersHint")}</p>
                   {protection.before > 0 && <label className="col-start-2 flex items-center gap-2 text-xs">
                     <Checkbox checked={protection.departure} onCheckedChange={(departure) => set({ protection: { ...protection, departure } })} />
                     {t("calendar.departure")}
@@ -395,11 +427,6 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         </>}
         {home?.simulated && <p className="mt-2 text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
         {event && !writable && home?.writable && provider && <p className="text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
-        {inviteState && event?.invites && (
-          <p className="text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : undefined}>
-            {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
-          </p>
-        )}
         {draft.notes && active !== "notes" && <DocumentLinks notes={draft.notes} />}
         {event && local && !editing.recurring && !scopeAsk && !invalid && <ProtectTime
           key={JSON.stringify([event.id, event.start, event.end, event.protection?.kind])} event={event} calendars={calendars} />}
@@ -418,11 +445,15 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </button>
         )}
       </div>
-      {sendable && (
-        <div className="flex shrink-0 justify-end border-t border-hairline px-4 py-2.5">
+      {inviteState && event?.invites && (
+        <div className="flex max-h-[30dvh] shrink-0 items-center justify-between gap-3 overflow-auto border-t border-hairline px-4 py-2.5">
+          <p className="min-w-0 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : undefined}>
+            {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event.invites.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
+          </p>
+          {sendable && (
           <Button size="sm" disabled={!!guestError || incomplete || invalid || badLink || tooLong || !!scopeAsk} data-testid="calendar-send-invites" onClick={() => void sendInvites()}>
             {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
-          </Button>
+          </Button>)}
         </div>
       )}
     </EventPopover>
@@ -493,7 +524,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}

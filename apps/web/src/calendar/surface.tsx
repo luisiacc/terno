@@ -2,6 +2,7 @@
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
 // stretch shown (Day, Week, Month or List) under its toolbar, with the selected event floating above it.
 
+import { PendingUpdates } from "./pending-updates";
 import { CalendarSets } from "./sets";
 import { SidebarAsk, SidebarFooter } from "~/components/sidebar-footer";
 import { toggleCalendarAsk } from "~/lib/palette-open";
@@ -114,6 +115,7 @@ function CalendarPicker() {
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>
+      <PendingUpdates />
       <CalendarMenu calendars={calendars} accounts={accounts} parents={parents} manage={setRequest}>
         <div className="flex items-center gap-1 px-2 pb-1">
           <h2 id="calendar-list-heading" className="me-auto text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>

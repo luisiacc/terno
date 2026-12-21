@@ -13,8 +13,14 @@ const inZone = (time: CalendarTime, zone: string): CalendarTime => time.kind ===
 const display = (zone: string) => zone.replaceAll("_", " ");
 const city = (time: CalendarTime) => display(zoneOf(time).split("/").at(-1)!);
 
+export function durationLabel(count: number) {
+  if (count < 60) return t("calendar.field.elapsed", { count });
+  const hours = Math.floor(count / 60);
+  return count % 60 ? t("calendar.durationBoth", { hours, minutes: count % 60 }) : t("calendar.durationHours", { hours });
+}
+
 export function zoneSummary({ start, end }: CalendarEventDraft) {
-  return [city(start), ...(zoneOf(start) !== zoneOf(end) ? [city(end)] : [])].join(" → ") + " · " + t("calendar.field.elapsed", { count: elapsed(start, end, device) });
+  return [city(start), ...(zoneOf(start) !== zoneOf(end) ? [city(end)] : [])].join(" → ") + " · " + durationLabel(elapsed(start, end, device));
 }
 
 export function ZoneEditor({ draft, writable, stage }: { draft: CalendarEventDraft; writable: boolean; stage: (patch: Partial<CalendarEventDraft>) => void }) {
