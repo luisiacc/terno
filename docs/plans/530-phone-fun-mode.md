@@ -80,3 +80,10 @@ Twelve points, all taken; where they change the design above, this holds.
 6. The warm light follows Reduce Motion as it is now, not as Reanimated read it at launch.
 7. The mid-fade and swipe tests now test an unfinished fade, More's resting place and the edge each cut is held at.
 8. An Android build's output under `modules/` had been committed: taken out, and ignored.
+
+## Checked
+
+- iPhone 26.1 simulator, Release: late, clear, empty and centred (where it was without Fun mode), light and dark, scrolled, a row opened to the left and rows swiped to Done, the tab tapped back to the top, on and off while scrolled, Increase Contrast turned on and off, large text.
+- Android 16 emulator, Release: late, scrolled, a row opened, light and dark, on and off. This was the build before the code review's fixes; the ripple under the words is tested, not seen.
+- Scrolling, Android emulator, on and off in turn: no steady difference, but the Mac was busy and the emulator drops most frames either way, so it settles nothing. **Still owed: a real phone, an older Android one if possible.**
+- Not looked at: iOS before 26, Reduce Transparency and Reduce Motion on a device (both unit tested).
