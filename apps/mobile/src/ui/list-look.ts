@@ -1,13 +1,15 @@
 import { Platform } from "react-native";
 import { useBoot } from "../lib/boot";
-import type { Palette } from "../theme";
+import { GLOW, type Palette } from "../theme";
 
 /**
  * Plan 454: the Mail tab's lists of conversations as cards or as rows, the phone's own setting (Settings → Appearance), off
  * until the bootstrap says otherwise. Read here once; the rows themselves stay props-only (`card`).
  */
 export function useListCards(): boolean {
-  return useBoot()?.settings.phoneListCards ?? false;
+  const chosen = useBoot()?.settings.phoneListCards ?? false;
+  // Glow's conversations are its glass cards
+  return GLOW || chosen;
 }
 
 /** the page under a list: the canvas under cards, so a card stands off it; the page itself under rows */

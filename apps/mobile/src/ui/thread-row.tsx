@@ -94,7 +94,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const text = threadRowText(thread, preview, search);
   const row = (
     // a change of the ways' settings is a new swipe: a row left open never keeps a side that's gone (Codex's critique, 3)
-    <SwipeRow id={`${thread.id}:${ways.right}:${ways.left}`} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>
+    <SwipeRow id={`${thread.id}:${ways.right}:${ways.left}`} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0} card={card}>
       <ContextRow href={inert ? null : href} menu={menu} style={card ? styles.card : styles.row} first={first} hair="text" card={card} label={text.label} {...(voice ? { actions: voice, onAction } : {})} onPress={inert ? null : open}>
         <ThreadRowView thread={thread} text={text} sender={sender} match={match} icons={icons} inset={card ? metrics.cardInset : metrics.gutter} live={!inert} />
       </ContextRow>

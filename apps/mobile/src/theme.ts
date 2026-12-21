@@ -37,6 +37,8 @@ export type Palette = {
   card: string;
   /** the card's faint lift: light only, where the step from the page is small; none (null) in dark */
   cardShadow: string | null;
+  /** a glass card's rim (Glow): a hairline of light around a see-through card; none (null) on an opaque one */
+  cardEdge: string | null;
   /** a hairline between conversations (the owner, 2026-12-13): fainter than `hair`, there to part the rows, not to draw boxes; halved again 2026-12-14 (plan 454) */
   rowHair: string;
   fill: string;
@@ -89,6 +91,7 @@ const light: Palette = {
   canvas: "#f1f0ec",
   card: "#ffffff",
   cardShadow: "#1d1c1a14",
+  cardEdge: null,
   ink: "#1d1c1a",
   inkRead: "#2e2c29",
   ink2: "#5e5b53",
@@ -127,6 +130,7 @@ const dark: Palette = {
   canvas: "#0d0d0d",
   card: "#1e1e1e",
   cardShadow: null,
+  cardEdge: null,
   ink: "#ededed",
   inkRead: "#dadada",
   ink2: "#aaaaaa",
@@ -159,6 +163,58 @@ const dark: Palette = {
 };
 
 export const palettes = { light, dark } as const;
+
+/**
+ * Glow (an exploration, 2026-12-21): the tab screens on a soft field of colored light, their conversations on glass cards
+ * that let it through, as Alyx's single view. One switch while it's explored; off, nothing here is read.
+ */
+export const GLOW = true;
+
+/** one soft light of the field: a color, its middle (fractions of the screen) and reach (of its longer side), its strength */
+export interface AuroraLight {
+  color: string;
+  x: number;
+  y: number;
+  r: number;
+  strength: number;
+}
+
+/** the field under Glow's screens: a ground and the lights on it, warm at the top where the eye starts */
+export interface Aurora {
+  base: string;
+  lights: readonly AuroraLight[];
+}
+
+export const auroras: { light: Aurora; dark: Aurora } = {
+  light: {
+    base: "#f5f2f4",
+    lights: [
+      { color: "#ffc9a8", x: 0.12, y: 0.04, r: 0.62, strength: 0.75 },
+      { color: "#f8bfd9", x: 0.95, y: 0.22, r: 0.55, strength: 0.55 },
+      { color: "#d2c8ff", x: 0.1, y: 0.58, r: 0.6, strength: 0.5 },
+      { color: "#bcd6ff", x: 0.9, y: 0.78, r: 0.58, strength: 0.55 },
+      { color: "#ffd9bd", x: 0.4, y: 1.02, r: 0.5, strength: 0.6 },
+    ],
+  },
+  dark: {
+    base: "#0b0908",
+    lights: [
+      { color: "#a2441a", x: 0.08, y: 0.02, r: 0.62, strength: 0.55 },
+      { color: "#7a2e12", x: 0.98, y: 0.36, r: 0.5, strength: 0.42 },
+      { color: "#45215e", x: 0.12, y: 0.6, r: 0.52, strength: 0.48 },
+      { color: "#16305e", x: 0.86, y: 0.86, r: 0.58, strength: 0.5 },
+      { color: "#5a2a12", x: 0.42, y: 1.0, r: 0.45, strength: 0.4 },
+    ],
+  },
+};
+
+/**
+ * Glow's palettes: the lists' page is the field itself (transparent: the field is drawn under every tab screen), a card is
+ * glass, white or smoke over it with a rim of light, and needs no lift. The words keep their tones: each is still over
+ * 4.5:1 on a card over the field's brightest (light) and warmest (dark) light.
+ */
+const glowLight: Palette = { ...light, canvas: "transparent", card: "#ffffffad", cardShadow: null, cardEdge: "#ffffffe0" };
+const glowDark: Palette = { ...dark, canvas: "transparent", card: "#1d1a18b3", cardShadow: null, cardEdge: "#ffffff17" };
 
 /** The phone's shared measures (Neon's review, 10): rows, faces and the bars every screen sits between. */
 export const metrics = {
@@ -193,7 +249,14 @@ export function useScheme(): "light" | "dark" {
 }
 
 export function usePalette(): Palette {
-  return useScheme() === "dark" ? dark : light;
+  const dim = useScheme() === "dark";
+  if (GLOW) return dim ? glowDark : glowLight;
+  return dim ? dark : light;
+}
+
+/** Glow's field in this view's scheme */
+export function useAurora(): Aurora {
+  return auroras[useScheme()];
 }
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
