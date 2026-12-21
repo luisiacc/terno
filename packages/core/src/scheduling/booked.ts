@@ -17,7 +17,8 @@ const SAID = new RegExp(String.raw`\b(?:under|in) (?:the )?name(?: of)?:?\s+${NA
  */
 export function bookedFor(text: string, own: readonly string[]): string | null {
   const ours = own.map((o) => fold(o));
-  const said = text.slice(0, MAX_TEXT);
+  // a run of spaces is one: the patterns would try every way to share it out
+  const said = text.slice(0, MAX_TEXT).replace(/[ \t]+/g, " ");
   for (const m of [...said.matchAll(LABELLED), ...said.matchAll(SAID)]) {
     const last = (m.groups!.name ?? m.groups!.nombre)!.trim().split(/\s+/).at(-1)!;
     if (/\p{L}{3}/u.test(last) && !ours.some((o) => o.includes(fold(last)))) return last;

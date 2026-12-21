@@ -1,5 +1,6 @@
 /** Plan 511: what a conversation arranges is read whenever one shows, and a draft's times at every pause in typing. */
 import { expect, it } from "vitest";
+import { bookedFor } from "./booked";
 import { readConversation } from "./conversation";
 import { scheduledWords } from "./forward";
 import { readScheduling } from "./intent";
@@ -83,4 +84,17 @@ it.each([
     best = Math.min(best, performance.now() - t0);
   }
   expect(best).toBeLessThan(40);
+});
+
+it.each([
+  ["spaces after its label", `Name${" ".repeat(7_900)}x`],
+  ["labels and names", "Name Aaaa Bbbb Cccc Dddd Eeee\n".repeat(270)],
+])("the name a booking is under, among %s, is looked for quickly (plan 523)", (_, text) => {
+  let best = Infinity;
+  for (let i = 0; i < 7; i++) {
+    const t0 = performance.now();
+    bookedFor(text, []);
+    best = Math.min(best, performance.now() - t0);
+  }
+  expect(best).toBeLessThan(10);
 });
