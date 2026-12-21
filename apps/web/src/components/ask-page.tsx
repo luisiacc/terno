@@ -20,7 +20,10 @@ import { Marked } from "~/components/match-mark";
 import { answerBlocks, boldParts, citationRuns, linkParts, unlinkedClaims } from "~/lib/ask-citations";
 import { cn } from "@terno/ui/lib/utils";
 import { imeKey } from "~/lib/ime-escape";
-import { answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
+import { DefaultAction } from "~/calendar/default-action";
+import { defaultCommand } from "~/calendar/default-command";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
+import { useDefaultReview, answerChoice, askConfigChanged, askPlace, askQuestion, atTurnLimit, openReady, deleteConversation, loadAskHistory, newQuestion, openConversation, openSource, keepAskPlace, restoreConversation, returning, searchOlder, startOver, stopAsking, useAsk, useVisited } from "~/lib/ask";
 import { pinAnswer, unpinAnswer } from "~/lib/pinned-ask";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { calendarDay, listDate, messageDate } from "~/lib/format";
@@ -890,8 +893,7 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
           if (!changed || readOnly) return;
           // sent: the words are no longer this conversation's. The page starts again under it (`started`), its follow-up
           // box with the keys, empty
-          setDraft(null);
-          startOver(draft);
+          if (startOver(draft)) setDraft(null);
         }}
         className="h-7 min-w-24 flex-1 truncate bg-transparent text-sm outline-none read-only:cursor-default"
       />
@@ -1057,8 +1059,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
           e.stopPropagation();
           e.preventDefault();
           if (!value.trim() || running) return;
-          askQuestion(value);
-          setValue("");
+          if (askQuestion(value)) setValue("");
         }}
         className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
       />
@@ -1371,6 +1372,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
   const notice = useAsk((s) => s.notice);
   const query = value.trim();
   const busy = running !== null || error !== null;
+  const preference = !busy && defaultCommand(query);
   // plan 162 (after ai162-r01): a request that found nothing, or failed, keeps its words in the field, selected, to change
   // or send again (they were cleared, so the user retyped them)
   const missed = notice?.question ?? error?.question ?? null;
@@ -1396,11 +1398,11 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
         onKeyDown={(e) => {
           // an Enter that ends an input method's word is the word's (Codex review)
           if (e.key !== "Enter" || imeKey(e.nativeEvent) || !query || busy) return;
+          if (preference) return;
           // the field's own: cmdk has no row to choose while there are words
           e.preventDefault();
           e.stopPropagation();
-          askQuestion(value);
-          setValue("");
+          if (askQuestion(value)) setValue("");
         }}
         data-testid="palette-input"
         end={<AskNav onBack={onBack} onClose={onClose} />}
@@ -1413,7 +1415,8 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
       )}
       {/* kept while there are words, empty and unpadded: the field's combobox points at it (Codex review) */}
       {!busy && (
-        <CommandList label={t("palette.results")} className={cn(query && !notice && "p-0")}>
+        <CommandList label={t("palette.results")} className={cn(query && !notice && !preference && "p-0")}>
+          {preference && <DefaultAction request={preference} close={onClose} />}
           <PaddedNotice />
           {!query && (
             <CommandGroup value="ask-actions" forceMount>
@@ -1424,7 +1427,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           )}
         </CommandList>
       )}
-      <AskHints where="empty" sources={0} end={query && !busy ? <HistoryLink esc={false} /> : undefined} />
+      <AskHints where="empty" sources={0} enter={preference ? "invalid" in preference ? null : t("calendar.ask.apply") : undefined} end={query && !busy && !preference ? <HistoryLink esc={false} /> : undefined} />
     </>
   );
 }
@@ -1453,6 +1456,9 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   const choice = useAsk((s) => s.choice);
   const notice = useAsk((s) => s.notice);
   const announcedAtOpen = useRef(announced);
+  const review = useDefaultReview((s) => s.request);
+  const cancelReview = () => useDefaultReview.setState({ request: null });
+  useEffect(() => cancelReview, []);
   // what the palette's last row asked, and where ⌘⇧K returns
   useEffect(() => {
     const asked = askFrom.question;
@@ -1461,8 +1467,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
     askFrom.draft = null;
     // the root's row is a question of its own, not a follow-up on the last conversation
     if (asked) {
-      newQuestion();
-      askQuestion(asked);
+      startOver(asked);
       // plan 333: search's row only fills in a new question (Enter asks); an answer underway is left to finish
     } else if (draft && !useAsk.getState().running) {
       newQuestion();
@@ -1488,6 +1493,13 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   return (
     <>
       {content}
+      {review && <Dialog open onOpenChange={(open) => { if (!open) cancelReview(); }}>
+        <DialogContent onKeyDown={stopKeys}>
+          <DialogHeader><DialogTitle>{t("calendar.defaults")}</DialogTitle></DialogHeader>
+          <DefaultAction request={review} review close={() => { cancelReview(); onClose(); }} />
+          <Button variant="ghost" onClick={cancelReview}>{t("common.cancel")}</Button>
+        </DialogContent>
+      </Dialog>}
       {/* never the deltas: what's underway, and that it's done */}
       <div role="status" aria-live="polite" className="sr-only" data-testid="ask-live">
         {/* plan 162: a failure is the alert's to say, never "Answer ready" */}

@@ -24,7 +24,7 @@ vi.mock("~/rpc/connection", () => ({
 const opened = vi.hoisted(() => ({ threads: [] as number[] }));
 vi.mock("~/lib/page", () => ({ openThread: (id: number) => opened.threads.push(id), readerShown: () => true, listLayout: () => false }));
 
-const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, searchOlder, startOver, useAsk } = await import("./ask");
+const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, searchOlder, startOver, useAsk, useDefaultReview } = await import("./ask");
 const { askReady } = await import("./ai");
 installAsk();
 
@@ -364,4 +364,17 @@ describe("a long reading says how much it reads (plan 369)", () => {
     expect(rpc.calls.find((c) => c.method === "ai.cancel")?.params).toEqual({ requestId: asked.requestId });
     expect(useAsk.getState().running).toBeNull();
   });
+});
+
+it("intercepts calendar settings before any AI call or conversation reset", () => {
+  newQuestion();
+  const before = useAsk.getState();
+  const count = rpc.calls.length;
+  expect(askQuestion("set default event duration to 75 minutes")).toBe(false);
+  expect(useDefaultReview.getState().request).toEqual({ field: "duration", value: 75 });
+  expect(startOver("start the week on Friday")).toBe(false);
+  expect(useDefaultReview.getState().request).toEqual({ invalid: "weekStart" });
+  expect(useAsk.getState()).toBe(before);
+  expect(rpc.calls).toHaveLength(count);
+  useDefaultReview.setState({ request: null });
 });

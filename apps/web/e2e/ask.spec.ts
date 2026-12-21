@@ -913,3 +913,48 @@ test.describe("ask your mail (plan 141)", () => {
     expect(await englishLeaks(page)).toEqual([]);
   });
 });
+
+test("Ask your mail previews Calendar defaults locally and keeps the conversation on cancel", async ({ app: page, server }) => {
+  await ingestConversation(server, { subject: WORD, count: 3, now: E2E_NOW });
+  await settingUp(page, server, { calendarEnabled: true, ai: { provider: "fake", model: "demo" } });
+  const rpc = server.backend.server;
+  const defaults = async () => (await rpc.invoke("app.bootstrap", {}, dev)).settings.calendarDefaults;
+  const before = await defaults();
+  const action = page.getByTestId("calendar-default-command");
+  await open(page);
+  await ask(page).fill("set default duration to 77 minutes");
+  await expect(page.getByText(/15-minute steps/)).toBeVisible();
+  await ask(page).fill("always set reminders 10 min before my events");
+  await expect(action).toContainText("10 minutes before");
+  await ask(page).fill("set default event duration to 75 minutes");
+  await expect(action).toContainText("75 min");
+  expect(await defaults()).toEqual(before);
+  if (SHOTS) for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    await expect.poll(() => page.locator("html").evaluate((el) => el.classList.contains("dark"))).toBe(colorScheme === "dark");
+    await page.screenshot({ path: `${SHOTS}/mail-default-${colorScheme}.png` });
+  }
+  await ask(page).press("Enter");
+  await expect.poll(defaults).toEqual({ ...before, duration: 75 });
+  await page.getByTestId("snack-action").click();
+  await expect.poll(defaults).toEqual(before);
+  const calendar = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable && c.visible)!;
+  await open(page);
+  await ask(page).fill("Set my default calendar to " + calendar.name);
+  await expect(action).toBeVisible();
+  await action.click();
+  await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id });
+  await open(page);
+  await question(page, "what about Quokka?");
+  await expect(followUp(page)).toBeFocused();
+  const change = "set my default time zone to Europe/London";
+  await followUp(page).fill(change);
+  await followUp(page).press("Enter");
+  await expect(action).toContainText("Europe/London");
+  await page.getByRole("button", { name: "Cancel", exact: true }).click();
+  await expect(followUp(page)).toHaveValue(change);
+  await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+  await followUp(page).press("Enter");
+  await action.click();
+  await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id, zone: "Europe/London" });
+});
