@@ -47,7 +47,7 @@ describe("Review's way in and out", () => {
     enterReview(1);
     expect(getApp().reviewCategoryId).toBe(1);
     leaveReview();
-    expect(getApp()).toMatchObject({ view: "all", categoryId: 1, reviewCategoryId: null });
+    expect(getApp()).toMatchObject({ view: "inbox", categoryId: 1, reviewCategoryId: null });
   });
 
   it("entered from a search, it comes back to the search, on the rows it showed and the result that was open (Codex code review #2)", async () => {
@@ -64,6 +64,19 @@ describe("Review's way in and out", () => {
     expect(getApp()).toMatchObject({ query: "pago", reviewCategoryId: null, selectedId: 43 });
     expect(useList.getState()).toMatchObject({ itemsKey: listKey(), nextCursor: { lastDate: 2, id: 2 } });
     expect(useList.getState().items.map((t) => t.id)).toEqual([41, 42, 43]);
+  });
+
+  it("plan 505: entered from a list whose feature went meanwhile, it goes to the Inbox, never back to that list", () => {
+    for (const from of ["today", "people", "followups"] as const) {
+      setApp({ categories: CATS, settings: { hideAi: false, ai: { provider: "fake", model: "demo", local: true, keys: {} }, followups: { enabled: true }, dated: { enabled: true }, today: { show: true } } as never, devAi: null });
+      navigate({ [from]: true });
+      expect(getApp()[from], from).toBe(true);
+      enterReview(3);
+      setApp({ settings: { ...getApp().settings!, hideAi: true } });
+      leaveReview();
+      expect(getApp(), from).toMatchObject({ view: "inbox", [from]: false, reviewCategoryId: null });
+    }
+    setApp({ settings: null });
   });
 
   it("a sentence's preview opened from Review and cancelled keeps the way back (Codex code review round 2 #1)", () => {

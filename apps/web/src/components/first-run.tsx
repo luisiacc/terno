@@ -14,6 +14,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { getApp, useApp } from "~/state/app";
 import type { ConnectAttempt } from "~/lib/connect-attempt";
+import { aiHidden } from "~/lib/ai";
 import { confirmsPurchase, PREVIEW_STEPS, passOffer, setClickSounds, SETUP_STEPS, moveSetup, useClickSounds, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
 import type { ProInterval } from "~/lib/pro-offer";
@@ -105,7 +106,7 @@ export function FirstRun() {
   const proScope = useRef<HTMLDivElement>(null);
   const showFeature = (f: ProFeature) => setupMove(proScope.current, "pro", () => setFeature(f));
   /** plan 297: the offer's step is counted only where this build can sell Pro (the account isn't known yet) */
-  const sells = useApp((s) => s.plan.offer.available && !s.demo && !(s.devAi && s.settings?.devAi));
+  const sells = useApp((s) => s.plan.offer.available && !aiHidden(s) && !s.demo && !(s.devAi && s.settings?.devAi));
   /** plan 298: Get Pro was pressed: after the account, the purchase is confirmed and Pro starts */
   const withoutPro = useSetup((s) => s.withoutPro);
   const buying = useApp((s) => confirmsPurchase(s.plan, withoutPro));

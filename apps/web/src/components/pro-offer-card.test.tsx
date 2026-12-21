@@ -45,6 +45,13 @@ beforeEach(() => {
 });
 
 describe("ProOfferCard", () => {
+  it("plan 505: not shown while AI is hidden, and there again once it isn't", async () => {
+    await show({ settings: { devAi: false, hideAi: true, ai: { hidden: true } } as never });
+    expect(card()).toBeNull();
+    await show();
+    expect(card()).not.toBeNull();
+  });
+
   it("says what Pro does and offers it; plan 348: Get Pro opens Pro's offer in its own dialog, never a checkout", async () => {
     openSettings.mockClear();
     await show();

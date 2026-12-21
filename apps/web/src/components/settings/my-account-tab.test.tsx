@@ -87,3 +87,31 @@ describe("plan 372: Pro bought on the iPhone", () => {
     expect(q("plan-manage")!.textContent).toBe("Manage subscription");
   });
 });
+
+describe("plan 505: My Account while AI is hidden", () => {
+  const tiers = [{ id: "pro", rank: 10, name: null, tagline: null, benefits: null, monthly: { amount: 15, currency: "USD" }, yearly: null }];
+  const hide = (plan: unknown) => act(async () => useApp.setState({ plan: plan as never, settings: { devAi: false, hideAi: true, ai: { hidden: true } } as never }));
+
+  it("Free: no offer, and a line that doesn't speak of AI; Restore stays for whoever paid before", async () => {
+    const free = { plan: { tier: "free" }, offer: { available: true, tiers, revision: 1 }, purchase: { claim: "none", account: null, signInAgain: false, aiConsent: false } };
+    await show({ account: null }, { tier: "free" });
+    shown = free;
+    await act(async () => useApp.setState({ plan: free as never }));
+    expect(q("plan-offer")).not.toBeNull();
+    await hide(free);
+    expect(q("plan-offer")).toBeNull();
+    expect(q("plan-group")!.textContent).toContain("The whole email client, forever.");
+    expect(q("plan-group")!.textContent).not.toMatch(/\bAI\b/);
+    // (Restore's code, opened by the test above, is still there to finish)
+    expect(q("pro-confirm")!.textContent).toContain("the Pro on your Terno account comes back.");
+  });
+
+  it("Pro: the plan and its management stay; its AI's yes isn't asked for", async () => {
+    await show({ account: "ana@gmail.com", aiConsent: false });
+    const asked = host.textContent;
+    await hide(shown);
+    expect(host.textContent).not.toBe(asked);
+    expect(q("plan-group")!.textContent).toContain("AI is hidden. Show it again in Settings → AI.");
+    expect(q("plan-sign-out")).not.toBeNull();
+  });
+});

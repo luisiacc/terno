@@ -26,7 +26,7 @@ import { setCategoryArchive, setListFilter, toggleUnreadFilter } from "~/lib/unr
 import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, offersFilter } from "~/lib/unread-filter";
 import { DESIGNS } from "@terno/ui/designs/index";
 import { designName } from "~/lib/design";
-import { aiFeaturesOffered, aiReady, askOffered, followupsOffered, summariesOffered, todayOffered } from "~/lib/ai";
+import { aiFeaturesOffered, aiHidden, aiReady, askOffered, followupsOffered, summariesOffered, todayOffered } from "~/lib/ai";
 import { openPeople } from "~/lib/people";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
@@ -368,6 +368,7 @@ export function CommandPalette() {
   const design = useApp((s) => (open ? (s.settings?.design ?? null) : null));
   const canAi = useApp((s) => open && aiReady(s.settings?.ai));
   const hasDevMode = useApp((s) => s.devAi !== null);
+  const noAi = useApp(aiHidden);
   const followupsOn = useApp((s) => open && followupsOffered(s));
   const todayOn = useApp((s) => open && todayOffered(s));
   const peopleOn = useApp((s) => open && aiFeaturesOffered(s));
@@ -746,6 +747,8 @@ export function CommandPalette() {
     // plan 246: Settings where it was left, as ⌘, and the sidebar's gear open it; plan 158: "preferences" finds it
     add({ id: "settings:open", group: "settings", label: t("common.settings"), icon: <Settings2 />, shortcut: keysOf("settings.open"), testId: "palette-settings", ...synonyms("palette.alias.settings", english("common.settings")), run: () => openSettings() });
     for (const { value: tab, label, icon: Icon } of settingsTabs({ whatMatters: canAi, dev: hasDevMode })) {
+      // plan 505: hidden, AI is turned back on in Settings alone
+      if (noAi && tab === "ai") continue;
       add({
         id: `settings:${tab}`,
         group: "settings",

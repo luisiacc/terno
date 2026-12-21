@@ -1,5 +1,6 @@
 import { proOfferEligible, type Price } from "@terno/core";
 import { localeTag } from "@terno/i18n";
+import { aiHidden } from "~/lib/ai";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { noteCheckout } from "~/lib/first-run";
@@ -40,9 +41,9 @@ if (typeof window !== "undefined") {
 
 type OfferFields = Pick<AppState, "plan" | "settings" | "devAi" | "demo">;
 
-/** Rev. 8 and 9: the one rule, read from the app's state (Dev mode's Pro AI on = the app already runs as Pro). */
+/** Rev. 8 and 9: the one rule, read from the app's state (Dev mode's Pro AI on = the app already runs as Pro). Plan 505: nothing is offered while AI is hidden. */
 export function offerEligible(s: OfferFields): boolean {
-  return proOfferEligible({ state: s.plan, simulated: Boolean(s.devAi && s.settings?.devAi), demo: s.demo });
+  return !aiHidden(s) && proOfferEligible({ state: s.plan, simulated: Boolean(s.devAi && s.settings?.devAi), demo: s.demo });
 }
 
 export function useProOffered(): boolean {

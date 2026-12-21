@@ -1,4 +1,5 @@
 import { getApp, markVisit, navigate, setApp, useApp, type AppState } from "~/state/app";
+import { featureOffered } from "~/lib/place";
 import { reloadList, useList } from "~/state/list";
 import { groupOf, markUnfolded } from "~/state/review-groups";
 
@@ -85,10 +86,14 @@ export function reviewToInbox(): void {
   navigate({ view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null }, "auto");
 }
 
-/** Is the place still there (its category, account or folder gone meanwhile, maybe in another window: Codex code review #3)? */
+/**
+ * Is the place still there (its category, account or folder gone meanwhile, maybe in another window: Codex code review #3)?
+ * And its feature: What matters turned off, or AI hidden (plan 505), since.
+ */
 function stillThere(o: Origin, s: AppState): boolean {
   if (o.categoryId !== null && !s.categories.some((c) => c.id === o.categoryId)) return false;
   if (o.accountId !== null && !s.accounts.some((a) => a.id === o.accountId)) return false;
+  if (!featureOffered(o, s)) return false;
   return o.folder === null || s.folders.some((f) => f.accountId === o.accountId && f.key === o.folder && f.selectable);
 }
 

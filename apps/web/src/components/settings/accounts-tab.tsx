@@ -25,7 +25,7 @@ import { openSettings } from "~/lib/settings-place";
 import { useSignatures } from "~/lib/signatures";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { patchAccount, setAccountFeed, type AccountEdit } from "~/lib/accounts";
-import { accountAiSwitchOffered, aiFeaturesOffered } from "~/lib/ai";
+import { accountAiSwitchOffered, aiFeaturesOffered, aiHidden } from "~/lib/ai";
 import { fieldEdits } from "./field-edits";
 import { DaysField } from "./days-field";
 import { AccountWriting } from "./ai-drafting";
@@ -291,6 +291,7 @@ function AccountEditor({ account, generalWindow, isOwner, edits }: { edits: Retu
   // a JEV key alone reads replies' asks for a file (plan 434's revision): the account's switch keeps its mail from it too
   const switchOffered = useApp(accountAiSwitchOffered);
   const aiOn = account.ai !== false;
+  const hidden = useApp(aiHidden);
   // plan 238: with several accounts (with one, the Inbox is that account's), or while it's out
   const allInbox = useApp((s) => allInboxOffered(account, s.accounts.length));
   return (
@@ -351,7 +352,8 @@ function AccountEditor({ account, generalWindow, isOwner, edits }: { edits: Retu
         </SettingsRow>
       </SettingsGroup>
       {(account.kind === "gmail" || native || !!account.nativeSenders?.length) && <SendingAddresses account={account} native={native} />}
-      {(switchOffered || aiOn) && (
+      {/* plan 505: none of it while AI is hidden */}
+      {!hidden && (switchOffered || aiOn) && (
         <SettingsGroup title={t("account.part.ai")} testId="account-part-ai">
           {switchOffered && (
             <SettingsRow find="account.ai" labelFor label={t("account.ai")} hint={t("account.ai.hint")}>

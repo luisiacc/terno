@@ -47,3 +47,33 @@ it("plan 392 after landing (Codex review #5): Send without the attachments? aske
   act(() => root.unmount());
   form.remove();
 });
+
+it("plan 505: AI hidden since a note for it was typed: Send still asks, with Cancel in Generate's place, focused", async () => {
+  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const { act, createElement } = await import("react");
+  const { createRoot } = await import("react-dom/client");
+  const { SendOrAsk } = await import("./send-button");
+  const { clearEmptySend, useEmptySend } = await import("~/lib/send-problem");
+  const { createDraft, useDrafts } = await import("~/lib/drafts");
+  const { newFields } = await import("~/lib/compose-fields");
+  const { setApp } = await import("~/state/app");
+  const ai = { provider: "fake", model: "demo", local: true, keys: {}, profiles: {} };
+  const key = createDraft({ ...newFields(1), toText: "ana@x.io", bodyText: "tell her yes", bodyHtml: "<p>tell her yes</p>" });
+  const form = document.body.appendChild(document.createElement("form"));
+  const root = createRoot(form);
+  const q = (id: string) => form.querySelector<HTMLElement>(`[data-testid=${id}]`);
+  for (const hidden of [false, true]) {
+    setApp({ accounts: [{ id: 1, email: "me@x.io" }] as never, settings: { hideAi: hidden, ai: { ...ai, ...(hidden ? { hidden: true } : {}) } } as never });
+    act(() => useEmptySend.setState({ key, reason: "note" }));
+    act(() => root.render(createElement(SendOrAsk, { d: useDrafts.getState().drafts[key]!, onSend: () => {}, children: null })));
+    expect(q("compose-note-write") === null).toBe(hidden);
+    expect(q("compose-note-cancel")).not.toBeNull();
+    if (hidden) {
+      expect(q("compose-note-cancel")!.textContent).toBe("Cancel");
+      act(() => q("compose-note-cancel")!.click());
+      expect(q("compose-note-cancel")).toBeNull();
+    } else act(() => clearEmptySend(key));
+  }
+  act(() => root.unmount());
+  form.remove();
+});

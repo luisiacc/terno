@@ -3,7 +3,7 @@ import { ContextMenu, ContextMenuCheckboxItem, ContextMenuContent, ContextMenuIt
 import { t } from "@terno/i18n";
 import { Forward, Inbox, NotepadText, AiMark, Trash2 } from "@terno/ui/icons";
 import { useState, type ReactElement } from "react";
-import { categoryNoteOffered } from "~/lib/ai";
+import { aiHidden, categoryNoteOffered } from "~/lib/ai";
 import { setShowInInbox } from "~/lib/categorize";
 import { enterReview } from "~/lib/review";
 import { setApp, useApp } from "~/state/app";
@@ -24,6 +24,7 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
   // its own count of openings: the two dialogs never share a key
   const [noted, setNoted] = useState(0);
   const noteOffered = useApp(categoryNoteOffered);
+  const hidden = useApp(aiHidden);
   // each opening starts from the saved addresses (a key per opening, so closing still animates)
   const [opened, setOpened] = useState(0);
   return (
@@ -54,8 +55,8 @@ export function CategoryMenu({ category, suggested = 0, children }: { category: 
             <Forward />
             <span className="flex-1">{t("category.forward.menu")}</span>
           </ContextMenuItem>
-          {/* a saved note stays reachable (to remove it) when the AI has gone */}
-          {(noteOffered || category.aiNote) && (
+          {/* a saved note stays reachable (to remove it) when the AI has gone, but not while it's hidden (plan 505) */}
+          {(noteOffered || (category.aiNote && !hidden)) && (
             <ContextMenuItem
               data-testid="category-menu-ai-note"
               onClick={() => {

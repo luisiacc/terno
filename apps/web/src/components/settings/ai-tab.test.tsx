@@ -4,6 +4,7 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { client } from "~/rpc/connection";
+import { useAiDraftUi } from "~/lib/ai-draft-state";
 import { useApp } from "~/state/app";
 import { AiTab } from "./ai-tab";
 
@@ -77,6 +78,59 @@ describe("Settings → AI", () => {
     // nothing asks which models exist there: Terno doesn't offer them
     await act(async () => new Promise((r) => setTimeout(r, 450)));
     expect(calls().some(([method]) => method === "ai.listModels")).toBe(false);
+  });
+
+  it("plan 505: the switch comes first, off; on, it's all there is, and a subscriber is told the plan goes on", async () => {
+    const s = settings();
+    const free = { plan: { tier: "free" }, offer: { available: true, tiers: [], revision: null } };
+    useApp.setState({ devAi: null, settings: s, plan: free } as never);
+    const update = vi.fn(async () => {});
+    const host = await render(<AiTab settings={{ ...s, hideAi: false }} update={update as never} />);
+    const toggle = $(host, "ai-hide-switch")!;
+    expect(toggle.getAttribute("aria-checked")).toBe("false");
+    expect($(host, "ai-hide")!.compareDocumentPosition($(host, "ai-provider")!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    await act(async () => toggle.click());
+    expect(update).toHaveBeenCalledWith({ hideAi: true });
+    cleanup!();
+    const hidden = { ...s, hideAi: true, ai: { ...s.ai, hidden: true } } as AppSettings;
+    useApp.setState({ settings: hidden } as never);
+    const alone = await render(<AiTab settings={hidden} update={update as never} />);
+    expect(alone.querySelectorAll("[data-find], [data-setting], [role=switch]").length).toBeGreaterThan(0);
+    expect([...alone.querySelectorAll("[role=switch]")].map((e) => (e as HTMLElement).dataset.testid)).toEqual(["ai-hide-switch"]);
+    expect($(alone, "ai-provider")).toBeNull();
+    expect($(alone, "ai-hide-pro")).toBeNull();
+    cleanup!();
+    useApp.setState({ plan: { ...free, plan: { tier: "pro" } } } as never);
+    const pro = await render(<AiTab settings={hidden} update={update as never} />);
+    expect($(pro, "ai-hide-pro")!.textContent).toContain("Your Terno Pro subscription continues.");
+  });
+
+  it("plan 505: hidden from another device, an open Writing style page stays with what was typed until it's left (Codex's code review, 4)", async () => {
+    const s = { ...settings(), hideAi: false } as AppSettings;
+    const hidden = { ...s, hideAi: true, ai: { ...s.ai, hidden: true } } as AppSettings;
+    useApp.setState({ devAi: null, settings: s, accounts: [] } as never);
+    useAiDraftUi.setState({ stylePage: true });
+    const profile = { scopeKey: "you", scope: "you", label: null, language: "en", habits: { greetings: [{ text: "Hi", share: 1 }], signOffs: [] }, phrases: ["speak soon"], judgment: null, samples: 40, newSince: 0, edited: false, updatedAt: 1 };
+    const others = vi.mocked(client.call).getMockImplementation()!;
+    vi.mocked(client.call).mockImplementation((async (method: string, params: { scope?: string }) => (method === "writing.profiles.list" ? { profiles: params.scope === "you" ? [profile] : [], nextCursor: null, total: 1 } : (others as (...a: unknown[]) => unknown)(method, params))) as never);
+    const host = document.createElement("div");
+    document.body.append(host);
+    const root = createRoot(host);
+    cleanup = () => {
+      act(() => root.unmount());
+      host.remove();
+    };
+    const draw = (x: AppSettings) => act(async () => (useApp.setState({ settings: x } as never), root.render(<AiTab settings={x} update={vi.fn() as never} />)));
+    await draw(s);
+    expect($(host, "ai-hide")).toBeNull();
+    const page = $(host, "writing-style");
+    expect(page).not.toBeNull();
+    await draw(hidden);
+    // the same page, never a new one: an editor open in it keeps its words
+    expect($(host, "writing-style")).toBe(page);
+    await act(async () => useAiDraftUi.setState({ stylePage: false }));
+    expect($(host, "writing-style")).toBeNull();
+    expect([...host.querySelectorAll<HTMLElement>("[role=switch]")].map((e) => e.dataset.testid)).toEqual(["ai-hide-switch"]);
   });
 
   // the owner: typing "ol" on the closed control switched to Ollama unseen, and the local model froze the machine

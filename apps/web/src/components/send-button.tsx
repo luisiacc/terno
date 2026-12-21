@@ -10,6 +10,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { Clock, Send, AiMark } from "@terno/ui/icons";
 import { useOpenedByKey } from "~/lib/input-way";
 import { openAiDraft } from "~/lib/ai-draft";
+import { useCanDraft } from "~/lib/ai-draft-state";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { create } from "zustand";
 import { useFilesOnTheirWay } from "~/lib/attachments";
@@ -231,6 +232,7 @@ function AttachingFiles({ draftKey }: { draftKey: string }) {
  */
 function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onSend: (later?: Later) => void; reason: SendQuestion }) {
   const note = reason === "note";
+  const canWrite = useCanDraft({ key: draftKey });
   const id = useId();
   const root = useRef<HTMLDivElement>(null);
   const confirm = useRef<HTMLButtonElement>(null);
@@ -280,12 +282,21 @@ function EmptySendQuestion({ draftKey, onSend, reason }: { draftKey: string; onS
             <Send aria-hidden />
             {t("aiDraft.note.sendAnyway")}
           </Button>
-          <Button ref={confirm} type="button" size="sm" variant="outline" aria-keyshortcuts="Meta+J" data-testid="compose-note-write" onClick={() => { clearEmptySend(draftKey); toText(); openAiDraft({ key: draftKey }); }}>
-            <AiMark aria-hidden />
-            {t("aiDraft.note.write")}
-          </Button>
-          {/* the question's way out without the keyboard (Esc and typing are the others) */}
-          <CloseButton label={t("common.cancel")} onClick={cancel} data-testid="compose-note-cancel" />
+          {canWrite ? (
+            <>
+              <Button ref={confirm} type="button" size="sm" variant="outline" aria-keyshortcuts="Meta+J" data-testid="compose-note-write" onClick={() => { clearEmptySend(draftKey); toText(); openAiDraft({ key: draftKey }); }}>
+                <AiMark aria-hidden />
+                {t("aiDraft.note.write")}
+              </Button>
+              {/* the question's way out without the keyboard (Esc and typing are the others) */}
+              <CloseButton label={t("common.cancel")} onClick={cancel} data-testid="compose-note-cancel" />
+            </>
+          ) : (
+            // plan 505: AI hidden since the note was typed: nothing generates, and the keys go to the safe answer
+            <Button ref={confirm} type="button" size="sm" variant="outline" onClick={cancel} data-testid="compose-note-cancel">
+              {t("common.cancel")}
+            </Button>
+          )}
         </>
       ) : (
         <>

@@ -3,6 +3,7 @@ import { t } from "@terno/i18n";
 import { pickedText, REFUSED, STEPS_SHOWN, stepOf, type AskTrailItem } from "@terno/client/ask-task-words";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
+import { aiHidden } from "~/lib/ai";
 import { localized } from "~/lib/i18n";
 import { openThread } from "~/lib/page";
 import { revealSummaryMessage } from "~/lib/summaries";
@@ -409,6 +410,12 @@ export function askConfigChanged(): void {
 
 export function installAsk(): void {
   installFocusIntent();
+  // plan 505: AI hidden (another window or device: Ask is over Settings here) closes Ask
+  useApp.subscribe((app, prev) => {
+    if (app.settings === prev.settings || !aiHidden(app) || aiHidden(prev)) return;
+    stopAsking();
+    if (askShowing()) setApp({ dialog: null });
+  });
   // another conversation in the reader: the way back to the answer was that one's
   useApp.subscribe((app, prev) => {
     const { returnTo } = useAsk.getState();

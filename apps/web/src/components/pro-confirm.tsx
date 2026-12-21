@@ -4,9 +4,10 @@ import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
 import { Spinner } from "@terno/ui/components/spinner";
 import { useEffect, useId, useRef, useState } from "react";
+import { aiHidden } from "~/lib/ai";
 import { checkPurchase, deviceCode, sendCode, verifyCode, watchCode } from "~/lib/pro-account";
 import { checkout } from "~/lib/pro-offer";
-import { setApp } from "~/state/app";
+import { setApp, useApp } from "~/state/app";
 
 /**
  * Why the owner confirms who they are: a restore on a new install, or Pro asking again (plan 344: never a purchase);
@@ -122,7 +123,8 @@ export function ProConfirm({ reason, email, other = false, via = PRO_VIA, onCanc
       void submit(digits);
     }, setWatching);
   }, [sends]);
-  const body = BODY[reason];
+  const hidden = useApp(aiHidden);
+  const body = hidden && reason === "restore" ? "pro.confirm.restore.bodyNoAi" : BODY[reason];
   const typed = address !== null && isValidEmail(address.trim());
 
   return (
@@ -294,6 +296,7 @@ export function ProPending() {
  * (plan 347: never in a dev demo's simulated purchase, which starts for the demo's first account).
  */
 export function ProStarting({ needsAccount }: { needsAccount: boolean }) {
+  const hidden = useApp(aiHidden);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const start = async () => {
@@ -321,7 +324,7 @@ export function ProStarting({ needsAccount }: { needsAccount: boolean }) {
             {!error && <Spinner className="size-3.5 text-muted-foreground" />}
             {t("pro.starting.title")}
           </p>
-          <p className="mt-0.5 text-xs text-muted-foreground">{t("pro.starting.body")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground">{t(hidden ? "pro.starting.bodyNoAi" : "pro.starting.body")}</p>
         </div>
         {error && (
           <Button variant="outline" size="sm" loading={busy} onClick={() => void start()} data-testid="plan-starting-retry">

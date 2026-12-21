@@ -14,6 +14,7 @@ import { PRO_BOX_MESSAGES, useProBoxMessage } from "~/lib/pro-box-rotation";
 /** plan 334: from this many unread in the Inbox, the count is a pain worth naming (below it, "4 unread" isn't) */
 export const UNREAD_ENOUGH = 20;
 import { tierName } from "./pro-plan-choice";
+import { aiHidden } from "~/lib/ai";
 import { useSetup } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
 import { useApp } from "~/state/app";
@@ -117,7 +118,9 @@ export function ProUpgradePrompt() {
   const card = useRef<HTMLDivElement>(null);
   const pausedUntil = managed?.state === "paused" && managed.pausedUntil !== null && managed.pausedUntil > Date.now() ? managed.pausedUntil : null;
   const paused = pausedUntil !== null && hiddenUntil !== pausedUntil;
-  if (setup || (!paused && !(suggest && upgrade))) return null;
+  // plan 505: nothing about AI or a bigger plan while AI is hidden
+  const hidden = useApp(aiHidden);
+  if (hidden || setup || (!paused && !(suggest && upgrade))) return null;
   const name = upgrade ? tierName(upgrade) : null;
   const dismiss = () => {
     // focus that was in the card goes to the footer, the next thing down

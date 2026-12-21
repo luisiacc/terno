@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/comp
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { useSetup } from "~/lib/first-run";
 import { askReachable } from "~/lib/palette-open";
+import { aiHidden } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { isMac } from "~/lib/select";
 import { FORMATTING, SECTIONS, SIDEBAR } from "~/lib/shortcut-sections";
@@ -17,7 +18,9 @@ export function ShortcutsDialog() {
   const setupOpen = useSetup((st) => st.open);
   const canAsk = useApp((s) => askReachable(s, setupOpen));
   const spaces = useApp((s) => s.settings?.useSpaces === true);
-  const hidden = (command: Command) => (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces);
+  // plan 505: What matters' keys and People have nothing behind them
+  const noAi = useApp(aiHidden);
+  const hidden = (command: Command) => (noAi && (command === "go.people" || command.startsWith("today."))) || (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces);
   return (
     <Dialog open={open} onOpenChange={(o) => !o && setApp({ dialog: null })}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" data-testid="shortcuts-dialog">

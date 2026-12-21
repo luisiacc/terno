@@ -10,6 +10,7 @@ import { findAttrs, openSettingsTab, PrivacyNote, SettingsGroup, SettingsNote, S
 import { Button } from "@terno/ui/components/button";
 import { Input } from "@terno/ui/components/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectLabel, SelectSeparator, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { Switch } from "@terno/ui/components/switch";
 import { CircleAlert, CircleCheck, RefreshCw } from "@terno/ui/icons";
 import { localeTag, refText, t } from "@terno/i18n";
 import { useEffect, useRef, useState } from "react";
@@ -216,7 +217,45 @@ function OwnConfirmGroup() {
   );
 }
 
-export function AiTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
+/**
+ * Plan 505: the one way to hide AI and Terno Pro's offers, and the one way back. First, in a group of its own, so it
+ * stays where it was pressed. A subscriber is told the plan goes on.
+ */
+function HideAiGroup({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
+  const pro = useApp((s) => s.plan.plan.tier === "pro");
+  return (
+    <SettingsGroup testId="ai-hide">
+      <SettingsRow find="ai.hide" label={t("ai.hide")} hint={t("ai.hide.hint")}>
+        {(a) => <Switch {...a} checked={settings.hideAi} data-testid="ai-hide-switch" onCheckedChange={(hideAi) => void update({ hideAi })} />}
+      </SettingsRow>
+      {settings.hideAi && pro && (
+        <SettingsNote testId="ai-hide-pro">
+          {t("ai.hide.pro")}
+          <Button variant="link" size="sm" className="mt-1 block text-xs" data-testid="ai-hide-manage" onClick={() => openSettingsTab("account")}>
+            {t("ai.hide.pro.manage")}
+          </Button>
+        </SettingsNote>
+      )}
+    </SettingsGroup>
+  );
+}
+
+/** Settings → AI: the switch that hides it all, then (plan 505: only while it's off) what runs AI and each feature */
+export function AiTab(props: { settings: AppSettings; update: SettingsUpdate }) {
+  const stylePage = useAiDraftUi((s) => s.stylePage);
+  const hidden = props.settings.hideAi;
+  return (
+    <>
+      {/* Writing style is a page of its own */}
+      {!stylePage && <HideAiGroup {...props} />}
+      {/* hidden from another device while the page is open: it stays until it's left, so an edit in it isn't lost (Codex's
+          code review, 4) */}
+      {(!hidden || stylePage) && <AiSetup {...props} />}
+    </>
+  );
+}
+
+function AiSetup({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const { ai } = settings;
   const [catalog, setCatalog] = useState<Catalog | null>(null);
   const choice = choiceOf(ai);

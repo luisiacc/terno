@@ -10,8 +10,8 @@ import { aiErrorCopy, errorTarget } from "~/components/ai-error";
 import { client } from "~/rpc/connection";
 import { getApp, useApp } from "~/state/app";
 import { loadThread, useThreads } from "~/state/threads";
-import { draftingOffered, errorHelp, writingModel, writingTarget } from "./ai";
-import { aiDraftHooks, canDraft, glanceNow, isNote, refreshGlance, useAiDraftUi, type AiDraftBadge } from "./ai-draft-state";
+import { aiHidden, draftingOffered, errorHelp, writingModel, writingTarget } from "./ai";
+import { aiDraftHooks, canDraft, glanceNow, heldNotes, isNote, refreshGlance, useAiDraftUi, type AiDraftBadge } from "./ai-draft-state";
 import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leaveNewDraft, sendDraft } from "./compose";
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
@@ -2244,5 +2244,27 @@ useDrafts.subscribe((state, previous) => {
     }
     const moved = fieldsMoved(run.binding, after);
     if (moved !== run.moved) update(key, { run: { ...run, moved } });
+  }
+});
+
+// ── plan 505: AI hidden
+
+/** Every draft's AI work is put away as AI is hidden: what runs ends, the text stays as it is, and a note for AI still asks at Send. */
+useApp.subscribe((state, previous) => {
+  if (state.settings === previous.settings || aiHidden(state) === aiHidden(previous)) return;
+  if (!aiHidden(state)) return heldNotes.clear();
+  if (!draftingOffered(previous)) return;
+  const { sessions } = useAiDraft.getState();
+  const { glances } = useAiDraftUi.getState();
+  for (const key of Object.keys(useDrafts.getState().drafts)) {
+    const s = sessions[key];
+    // (a strip's text is the email already)
+    if (s ? s.phase !== "strip" : (glanceNow(key) ?? glances[key]) === "write") heldNotes.add(key);
+  }
+  for (const [key, s] of Object.entries(sessions)) {
+    const fill = s.run?.spec.kind === "fill" ? s.run.spec.fill : undefined;
+    if (fill) controllerFor(key)?.endFill(fill.run);
+    cancel(s);
+    remove(key);
   }
 });

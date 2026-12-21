@@ -196,13 +196,15 @@ export function CategoriesTab({ settings, update }: { settings: AppSettings; upd
   // plan 168: where categorizing really goes (JEV with a usable key, else the provider routing picks), as the backend sends it
   const categorizer = routeOf("categorize", settings.ai).provider;
   const noAi = categorizer === "none";
+  // plan 505: the row isn't there while AI is hidden, nor is its one notice used up
+  const hidden = settings.hideAi;
   // plan 134: said once, on the first look after it happened; it stays for that visit
   const [widened] = useState(settings.aiCategorizeWidened);
   // plan 246: come back to, the categories open when Settings was left
   const [reopen] = useState(reopenedRows);
   useEffect(() => {
-    if (settings.aiCategorizeWidened) void update({ aiCategorizeWidened: false });
-  }, [settings.aiCategorizeWidened, update]);
+    if (settings.aiCategorizeWidened && !hidden) void update({ aiCategorizeWidened: false });
+  }, [settings.aiCategorizeWidened, hidden, update]);
 
   return (
     <div data-testid="categories-tab">
@@ -223,13 +225,15 @@ export function CategoriesTab({ settings, update }: { settings: AppSettings; upd
             </Select>
           )}
         </SettingsRow>
-        <SettingsRow find="categories.askAi"
-          label={t("settings.categories.askAi")}
-          hint={noAi ? t("settings.categories.askAi.noAi") : t("settings.categories.askAi.hint", { provider: providerLabel(categorizer, settings.ai) })}
-        >
-          {(a) => <Switch {...a} data-testid="ai-categorize-switch" checked={settings.aiCategorize} disabled={noAi && !settings.aiCategorize} onCheckedChange={(on) => void update({ aiCategorize: on })} />}
-        </SettingsRow>
-        {widened && !settings.aiCategorize && <SettingsNote testId="ai-categorize-widened">{t("settings.categories.askAi.widened")}</SettingsNote>}
+        {!hidden && (
+          <SettingsRow find="categories.askAi"
+            label={t("settings.categories.askAi")}
+            hint={noAi ? t("settings.categories.askAi.noAi") : t("settings.categories.askAi.hint", { provider: providerLabel(categorizer, settings.ai) })}
+          >
+            {(a) => <Switch {...a} data-testid="ai-categorize-switch" checked={settings.aiCategorize} disabled={noAi && !settings.aiCategorize} onCheckedChange={(on) => void update({ aiCategorize: on })} />}
+          </SettingsRow>
+        )}
+        {!hidden && widened && !settings.aiCategorize && <SettingsNote testId="ai-categorize-widened">{t("settings.categories.askAi.widened")}</SettingsNote>}
       </SettingsGroup>
 
       <SettingsGroup

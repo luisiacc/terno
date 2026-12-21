@@ -3,13 +3,14 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { Check, CircleCheck } from "@terno/ui/icons";
+import { aiHidden } from "~/lib/ai";
 import { landAfterPurchase } from "~/lib/first-run";
 import { applyPlan } from "~/lib/pro-account";
 import { client } from "~/rpc/connection";
 import { useApp, type AppState } from "~/state/app";
 
-/** the welcome to show: Pro started from a purchase here and not seen yet (its time, which acknowledges it) */
-const dueWelcome = (s: AppState): number | null => (s.plan.plan.tier === "pro" ? (s.plan.purchase?.welcome ?? null) : null);
+/** the welcome to show: Pro started from a purchase here and not seen yet (its time, which acknowledges it); plan 505: it waits while AI is hidden */
+const dueWelcome = (s: AppState): number | null => (!aiHidden(s) && s.plan.plan.tier === "pro" ? (s.plan.purchase?.welcome ?? null) : null);
 /** a stage it may open on: the app up, no other dialog but Settings (it opens over it, where Pro was usually bought), no menu */
 const clearStage = (s: AppState): boolean => s.ready && (s.dialog === null || s.dialog === "settings") && !s.menuOpen;
 

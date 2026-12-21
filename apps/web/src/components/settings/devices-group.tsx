@@ -25,6 +25,7 @@ import {
   type DevicesOutcome,
 } from "~/lib/devices";
 import { deviceName, devicesShown, notAddedLines, orderedDevices, seenLine } from "@terno/client/devices";
+import { aiHidden } from "~/lib/ai";
 import { dayDate } from "~/lib/format";
 import { snack } from "~/lib/snack";
 import { useApp } from "~/state/app";
@@ -54,6 +55,7 @@ export function DevicesGroup() {
 }
 
 function Devices({ state }: { state: DevicesState }) {
+  const hidden = useApp(aiHidden);
   const [error, setError] = useState<string | null>(null);
   /** the action a code to the Terno account comes before (asked again once the code checks out) */
   const [stepUp, setStepUp] = useState<(() => Promise<unknown>) | null>(null);
@@ -165,7 +167,7 @@ function Devices({ state }: { state: DevicesState }) {
 
   return (
     <>
-      <SettingsGroup find="myAccount.devices" title={t("devices.title")} testId="devices-group" footer={t("devices.footer")}>
+      <SettingsGroup find="myAccount.devices" title={t("devices.title")} testId="devices-group" footer={t(hidden ? "devices.footer.noAi" : "devices.footer")}>
         {/* the banners at the top of the group too, their icon and text on the rows' content line */}
         <DevicesNotices className="-mx-2.5 my-2" onNotYou={(notice) => openRemove(notice.installId, true)} onSignOutOthers={() => void signOutOthers()} onError={setError} signingOut={busy === "signOutOthers"} />
         {stopped && <SettingsNote testId="devices-stopped">{t("devices.stopped")}</SettingsNote>}
@@ -191,9 +193,11 @@ function Devices({ state }: { state: DevicesState }) {
 
         {status === "paired" && (
           <>
-            <SettingsRow find="myAccount.devices.shareAi" label={t("devices.shareAi")} testId="devices-share-ai">
-              {(a) => <Switch {...a} data-testid="devices-share-ai-switch" checked={state.switches.shareAiWork} onCheckedChange={(on) => void act("switch", () => setDevicesSwitch("shareAiWork", on))} />}
-            </SettingsRow>
+            {!hidden && (
+              <SettingsRow find="myAccount.devices.shareAi" label={t("devices.shareAi")} testId="devices-share-ai">
+                {(a) => <Switch {...a} data-testid="devices-share-ai-switch" checked={state.switches.shareAiWork} onCheckedChange={(on) => void act("switch", () => setDevicesSwitch("shareAiWork", on))} />}
+              </SettingsRow>
+            )}
             <SettingsRow find="myAccount.devices.syncSettings" label={t("devices.syncSettings")} hint={t("devices.syncSettings.hint")} testId="devices-sync-settings">
               {(a) => <Switch {...a} data-testid="devices-sync-settings-switch" checked={state.switches.syncSettings} onCheckedChange={(on) => void act("switch", () => setDevicesSwitch("syncSettings", on))} />}
             </SettingsRow>

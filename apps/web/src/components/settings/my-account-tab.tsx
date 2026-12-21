@@ -4,6 +4,7 @@ import { Button } from "@terno/ui/components/button";
 import { Check } from "@terno/ui/icons";
 import { PRO_BENEFITS, proLine } from "@terno/client/pro";
 import { useEffect, useState } from "react";
+import { aiHidden } from "~/lib/ai";
 import { richT } from "~/lib/i18n";
 import { changePlan, checkPurchase, openPortal, readPlans, signOutOfTerno } from "~/lib/pro-account";
 import { getPro, offerEligible, proPrice } from "~/lib/pro-offer";
@@ -132,6 +133,8 @@ function PlanGroup() {
   const state = useApp((s) => s.plan);
   const simulated = useApp((s) => Boolean(s.devAi && s.settings?.devAi));
   const offered = useApp(offerEligible);
+  // plan 505: the plan and its management stay; what offers Pro, or speaks of its AI, doesn't
+  const hidden = useApp(aiHidden);
   const owner = useApp((s) => s.owner?.email ?? null);
   const demo = useApp((s) => s.demo);
   const plan = state.plan;
@@ -159,10 +162,10 @@ function PlanGroup() {
 
   const pro = plan.tier === "pro";
   const [title, hint] = pro
-    ? [proLine(plan), purchase?.aiConsent ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting")]
+    ? [proLine(plan), hidden ? t("errors.ai.hidden") : purchase?.aiConsent ? t("pro.plan.pro.hint") : t("pro.plan.pro.waiting")]
     : simulated
       ? [t("pro.plan.simulated"), t("pro.plan.simulated.hint")]
-      : [t("pro.plan.free"), t("pro.plan.free.hint")];
+      : [t("pro.plan.free"), t(hidden ? "pro.plan.free.hintNoAi" : "pro.plan.free.hint")];
 
   const manage = async () => {
     setOpening(true);
@@ -201,8 +204,8 @@ function PlanGroup() {
         </p>
       )}
       {purchase?.signInAgain && confirm("again")}
-      {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && <TernoAiReady />}
-      {pro && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && state.offer.revision !== null && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} revision={state.offer.revision} />}
+      {pro && !purchase?.signInAgain && purchase && !purchase.aiConsent && !hidden && <TernoAiReady />}
+      {pro && !hidden && !purchase?.signInAgain && purchase?.account && state.upgrade && plan.interval && state.offer.revision !== null && <PlanUpgrade upgrade={state.upgrade} interval={plan.interval} revision={state.offer.revision} />}
       {/* plan 344: paid: it starts by itself (no code) */}
       {!pro && claim === "paid" && <ProStarting needsAccount={!owner && !(state.offer.standIn && demo)} />}
       {!pro && claim === "pending" && <ProPending />}

@@ -54,6 +54,8 @@ export interface IndexEntry {
   scope?: "account" | "category";
   /** a page inside its section (AI → Drafting → Writing style) */
   page?: "style";
+  /** plan 505: outside Settings → AI and What matters, a row about AI: not there while AI is hidden */
+  ai?: true;
   /** whether it can exist here; with a scope, for that account */
   when?: (ctx: FindContext, account?: Account) => boolean;
 }
@@ -115,10 +117,10 @@ export const SETTINGS_INDEX = [
   // plan 211: where AI features can run; what depends on the account's AI only while it's on
   { id: "account.ai", tab: "accounts", label: "account.ai", hint: "account.ai.hint", scope: "account", when: ai },
   { id: "account.feed", tab: "accounts", label: "account.feed", hint: "account.feed.hint", scope: "account", when: ai },
-  { id: "account.followups", tab: "accounts", label: "account.followups", hint: "account.followups.hint", scope: "account", when: accountAi },
-  { id: "account.instructions", tab: "accounts", label: "aiDraft.account.instructions", hint: "aiDraft.account.instructionsHint", words: "settings.find.words.instructions", scope: "account", when: accountAi },
-  { id: "account.replies", tab: "accounts", label: "replies.account", hint: "replies.accountHint", scope: "account", when: accountAi },
-  { id: "account.useGeneral", tab: "accounts", label: "aiDraft.account.useGeneral", hint: "aiDraft.account.useGeneralHint", scope: "account", when: accountAi },
+  { id: "account.followups", ai: true, tab: "accounts", label: "account.followups", hint: "account.followups.hint", scope: "account", when: accountAi },
+  { id: "account.instructions", ai: true, tab: "accounts", label: "aiDraft.account.instructions", hint: "aiDraft.account.instructionsHint", words: "settings.find.words.instructions", scope: "account", when: accountAi },
+  { id: "account.replies", ai: true, tab: "accounts", label: "replies.account", hint: "replies.accountHint", scope: "account", when: accountAi },
+  { id: "account.useGeneral", ai: true, tab: "accounts", label: "aiDraft.account.useGeneral", hint: "aiDraft.account.useGeneralHint", scope: "account", when: accountAi },
   { id: "account.connection", tab: "accounts", label: "account.status", words: "settings.find.words.connection", scope: "account" },
   { id: "account.sentCopies", tab: "accounts", label: "account.sentCopies", hint: "account.sentCopies.hint", scope: "account", when: (_c, a) => a?.kind === "imap" },
   { id: "account.recipientReceipts", tab: "accounts", label: "account.recipientReceipts", hint: "account.recipientReceipts.hint", scope: "account", when: (c, a) => a?.kind === "imap" || !!c.nativeSmtp || !!a?.nativeSenders?.length },
@@ -129,7 +131,7 @@ export const SETTINGS_INDEX = [
   { id: "accounts.owner", tab: "account", label: "account.owner.title", hint: "account.owner.footer", words: "settings.find.words.owner" },
   // plan 320: Devices, under Pro; its switches only once a second device is added (else the group opens)
   { id: "myAccount.devices", tab: "account", label: "devices.title", hint: "devices.footer", words: "settings.find.words.devices", when: (c) => c.devices },
-  { id: "myAccount.devices.shareAi", tab: "account", group: "devices.title", label: "devices.shareAi", under: "myAccount.devices", when: (c) => c.devices },
+  { id: "myAccount.devices.shareAi", ai: true, tab: "account", group: "devices.title", label: "devices.shareAi", under: "myAccount.devices", when: (c) => c.devices },
   { id: "myAccount.devices.syncSettings", tab: "account", group: "devices.title", label: "devices.syncSettings", hint: "devices.syncSettings.hint", under: "myAccount.devices", when: (c) => c.devices },
 
   // Appearance
@@ -169,7 +171,7 @@ export const SETTINGS_INDEX = [
 
   // Categories
   { id: "categories.smart", tab: "categories", label: "settings.categories.smart", hint: "settings.categories.smart.hint", words: "settings.find.words.smart" },
-  { id: "categories.askAi", tab: "categories", label: "settings.categories.askAi" },
+  { id: "categories.askAi", ai: true, tab: "categories", label: "settings.categories.askAi" },
   { id: "categories.new", tab: "categories", label: "settings.categories.new" },
   { id: "category.autoAdd", tab: "categories", label: "settings.categories.autoAdd", words: "settings.find.words.smart", scope: "category" },
   { id: "category.name", tab: "categories", label: "account.name", words: "settings.find.words.rename", scope: "category" },
@@ -183,7 +185,8 @@ export const SETTINGS_INDEX = [
   { id: "snippets.list", tab: "snippets", label: "snippets.yours", words: "settings.find.words.snippets" },
   { id: "signatures.list", tab: "signatures", label: "signatures.yours", hint: "signatures.import.hint", words: "settings.find.words.signatures" },
 
-  // AI
+  // AI (plan 505: hidden, only the way back)
+  { id: "ai.hide", tab: "ai", label: "ai.hide", hint: "ai.hide.hint", words: "settings.find.words.hideAi" },
   { id: "ai.devNote", tab: "ai", label: "settings.dev.aiNote", hint: "settings.dev.aiNote.hint", when: (c) => c.settings.ai.fromEnv === true },
   { id: "ai.provider", tab: "ai", label: "ai.provider", hint: "ai.provider.hint", words: "settings.find.words.provider", when: ownAi },
   { id: "ai.service", tab: "ai", label: "ai.service", under: "ai.provider", when: ownAi },
@@ -295,6 +298,7 @@ export function findEntries(ctx: FindContext, accounts: readonly Account[], cate
   for (const { displayName } of accounts) names.set(displayName, (names.get(displayName) ?? 0) + 1);
   for (const raw of SETTINGS_INDEX) {
     const e: IndexEntry = raw;
+    if (ctx.settings.hideAi && (e.ai || (e.tab === "ai" && e.id !== "ai.hide"))) continue;
     const section = { text: settingsTabLabel(e.tab), weight: PLACE };
     const page = e.page === "style" ? [{ text: t("aiDraft.settings.title"), weight: PLACE }, { text: t("aiDraft.style.title"), weight: PLACE }] : [];
     // a group named as its section ("Categories" in Categories) says nothing more

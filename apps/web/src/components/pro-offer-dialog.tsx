@@ -4,6 +4,7 @@ import { Dialog, DialogContent, DialogDescription, DialogTitle } from "@terno/ui
 import { designById, withFont } from "@terno/ui/designs/index";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { baseId, resolveTheme, useAppearance } from "~/lib/appearance";
+import { aiHidden } from "~/lib/ai";
 import { checkout, proOfferFrom, purchaseUnderway, type ProInterval } from "~/lib/pro-offer";
 import { focusFooter } from "~/lib/sidebar-footer";
 import { useWide } from "~/lib/wide";
@@ -24,6 +25,8 @@ export function ProOfferDialog() {
   const tier = useApp((s) => s.plan.plan.tier);
   const underway = useApp(purchaseUnderway);
   const mode = useAppearance((s) => s.mode);
+  // plan 505: AI hidden from another device or window
+  const hidden = useApp(aiHidden);
   const wide = useWide();
   const [feature, setFeature] = useState<ProFeature>("whatMatters");
   /** this opening, while it's mounted: a late answer closes only it, never Settings nor a later opening (Codex #2, #4) */
@@ -38,8 +41,9 @@ export function ProOfferDialog() {
   useEffect(() => {
     const before = was.current;
     if ((before.tier !== "pro" && tier === "pro") || (!before.underway && underway && !asking.current)) close();
+    if (hidden) close();
     was.current = { tier, underway };
-  }, [tier, underway]);
+  }, [tier, underway, hidden]);
   // the opener gone meanwhile (the box dismissed in another window): focus lands on the footer, as the box's own × does
   const opener = useRef(proOfferFrom.focus);
   useEffect(

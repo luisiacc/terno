@@ -43,6 +43,7 @@ const { snack } = await import("~/lib/snack");
 
 const SERVER: AppSettings = {
   devAi: false,
+  hideAi: false,
   localMode: true,
   summaries: { enabled: false, enabledAt: null },
       ask: { enabled: true },

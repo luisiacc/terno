@@ -120,6 +120,18 @@ describe("the entries a search runs on", async () => {
   ] as unknown as Parameters<typeof findEntries>[1];
   const categories = [{ id: 7, name: "Receipts" }] as unknown as Parameters<typeof findEntries>[2];
 
+  it("plan 505: AI hidden, a search finds the way back and nothing else of AI", () => {
+    const on = { ...settings, ai: { ...settings.ai, provider: "ollama", model: "m", local: true }, summaries: { enabled: true }, followups: { enabled: true } } as unknown as typeof settings;
+    const shown = findEntries({ ...ctx, settings: on }, accounts, categories);
+    // what's left out is there otherwise
+    expect(shown.some((e) => e.data.id === "categories.askAi")).toBe(true);
+    expect(shown.filter((e) => e.data.tab === "ai").length).toBeGreaterThan(3);
+    const entries = findEntries({ ...ctx, settings: { ...on, hideAi: true, ai: { ...on.ai, hidden: true } } }, accounts, categories);
+    expect(entries.filter((e) => e.data.tab === "ai").map((e) => e.key)).toEqual(["ai.hide"]);
+    for (const id of ["account.ai", "account.feed", "account.followups", "account.instructions", "account.replies", "account.useGeneral", "categories.askAi", "myAccount.devices.shareAi"]) expect(entries.some((e) => e.data.id === id), id).toBe(false);
+    for (const query of ["turn off AI", "ads", "hide AI"]) expect(findSettings(entries, query)[0]?.entry.key, query).toBe("ai.hide");
+  });
+
   it("distinguishes identically named accounts by their address in the result path", () => {
     const projects = accounts.map((account, i) => ({ ...account, displayName: "Work", email: `team-${i}@example.test` }));
     const found = findSettings(findEntries(ctx, projects, []), "work sender name").filter((f) => f.entry.data.id === "account.sender");

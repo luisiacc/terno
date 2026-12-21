@@ -1,7 +1,8 @@
 import { orderReasons, placementLive, type Category, type Folder, type Placement, type PlacementDetail, type Reason, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { dayDate, weekdayName } from "~/lib/format";
-import { reasonText } from "~/lib/reasons";
+import { aiHidden } from "~/lib/ai";
+import { reasonText, shownReasons } from "~/lib/reasons";
 import { leaveList, undoAction } from "~/lib/actions";
 import { registerUndo, snack } from "~/lib/snack";
 import type { TopSections } from "~/lib/row-offsets";
@@ -40,7 +41,7 @@ export const senderOf = (d: Extract<PlacementDetail, { by: "terno" }>): string =
  * other reasons in words. The row says the lead short, the box says it whole and the rest after it.
  */
 export function whyOf(reasons: readonly Reason[]): { identity: { k: "sameSender" | "sameList" | "sameDomain"; count: number; domain: string } | null; words: string[] } {
-  const { lead, rest } = orderReasons(reasons);
+  const { lead, rest } = orderReasons(shownReasons(reasons, aiHidden(getApp())));
   if (lead && typeof lead !== "string" && (lead.k === "reason.sameSender" || lead.k === "reason.sameList" || lead.k === "reason.sameDomain")) {
     const k = lead.k.slice("reason.".length) as "sameSender" | "sameList" | "sameDomain";
     return { identity: { k, count: Number(lead.p?.count ?? 0), domain: String(lead.p?.domain ?? "") }, words: rest.map(reasonText) };

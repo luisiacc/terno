@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { getApp, setApp, type AppState } from "~/state/app";
-import { aiAllowed, askOffered, askReady } from "./ai";
+import { aiAllowed, aiHidden, askOffered, askReady } from "./ai";
 import { useSetup } from "./first-run";
 import { offerEligible, openProOffer, purchaseUnderway } from "./pro-offer";
 import { toggleAskOffer, useAskOffer } from "./ask-offer";
@@ -135,6 +135,8 @@ export type AskWayIn = "ask" | "account" | "offer" | "snack";
 export function askWayIn(s: Pick<AppState, "devAi" | "settings" | "accounts" | "plan" | "demo">, setupOpen: boolean): AskWayIn {
   if (askOffered(s)) return "ask";
   if (aiAllowed(s) && askReady(s.settings?.ai)) return "snack";
+  // plan 505: hidden, Ask leads nowhere (the snack stays quiet too: AI isn't allowed)
+  if (aiHidden(s)) return "snack";
   // the setup first: My Account never opens behind it (the Codex code review)
   if (setupOpen) return "snack";
   if (purchaseUnderway(s)) return "account";

@@ -10,7 +10,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { cn } from "@terno/ui/lib/utils";
 import { AiErrorNotice, aiErrorCopy, errorTarget } from "./ai-error";
 import { useEffect, useLayoutEffect, useRef, type ReactNode } from "react";
-import { routeOf } from "~/lib/ai";
+import { aiHidden, routeOf } from "~/lib/ai";
 import { listDate } from "~/lib/format";
 import { boundaryDay } from "~/lib/when";
 import { PenLine } from "@terno/ui/icons";
@@ -210,6 +210,8 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
   const leftOutShown = useActionRows((s) => s.showLeftOut);
   const unticked = useActionRows((s) => s.unticked);
   const ai = useApp((s) => s.settings?.ai);
+  // plan 505: hidden from another device meanwhile: no further check to ask for; Skip and what's ticked still decide
+  const noAi = useApp(aiHidden);
   const accounts = useApp((s) => s.accounts);
   const folderName = useFolderName();
   const shown = useList((s) => s.items.length);
@@ -346,7 +348,7 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
                 textTestId="action-check-error-text"
                 actions={
                   <>
-                    <Button size="sm" variant="outline" className="no-drag" data-testid="action-check-retry" onClick={() => void check({})}>{t("ask.tryAgain")}</Button>
+                    {!noAi && <Button size="sm" variant="outline" className="no-drag" data-testid="action-check-retry" onClick={() => void check({})}>{t("ask.tryAgain")}</Button>}
                     <Button size="sm" variant="ghost" className="no-drag text-muted-foreground hover:text-foreground" data-testid="action-check-skip" onClick={() => void check({ skip: true })}>{t("action.skipCheck")}</Button>
                   </>
                 }
@@ -360,7 +362,7 @@ export function ActionRule({ variant }: { variant: "reader" | "list" }) {
               {preview.leftOut > 0 && <span className="font-medium">{t("action.leftOut", { count: preview.leftOut })}</span>}
               {preview.leftOut > 0 && preview.unchecked > 0 && <Dot />}
               {preview.unchecked > 0 && <span data-testid="action-unchecked">{t("action.unchecked", { count: preview.unchecked })}</span>}
-              {preview.unchecked > 0 && !checking && <Button variant="link-secondary" size="xs" className="no-drag" data-testid="action-check-more" onClick={() => void check({})}>{t("action.checkMore")}</Button>}
+              {preview.unchecked > 0 && !checking && !noAi && <Button variant="link-secondary" size="xs" className="no-drag" data-testid="action-check-more" onClick={() => void check({})}>{t("action.checkMore")}</Button>}
               <Button variant="outline" size="xs" className="no-drag ms-1 text-foreground" data-testid="action-show-left-out" aria-expanded={leftOutShown} onClick={() => showLeftOut(!leftOutShown)}>{t(leftOutShown ? "action.leftOut.hide" : "action.leftOut.show")}</Button>
             </p>
           )}

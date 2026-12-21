@@ -52,6 +52,11 @@ export function placeValid(p: Place, s: Validity): boolean {
     const a = s.accounts.find((x) => x.id === p.accountId);
     if (!a || !separatesTabs(a)) return false;
   }
+  return featureOffered(p, s);
+}
+
+/** The place's feature (What matters, People, Follow-ups) is offered now; a place of mail always is. */
+export function featureOffered(p: Pick<Place, "today" | "people" | "followups">, s: Pick<AppState, "accounts" | "settings" | "devAi">): boolean {
   if (p.today && !todayAvailable(s)) return false;
   if (p.people && !aiFeaturesOffered(s)) return false;
   return !p.followups || followupsOffered(s);

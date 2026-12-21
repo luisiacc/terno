@@ -13,8 +13,8 @@ const free = (over: Record<string, unknown> = {}) => ({ plan: { tier: "free" }, 
 const noAi = { provider: "none", model: "", keys: {}, profiles: {} };
 const localAi = { provider: "ollama", model: "m", keys: {}, profiles: {} };
 type S = Parameters<typeof askWayIn>[0];
-const state = ({ ai = noAi, ask = true, plan = free(), demo = false, devAi = null as unknown }: { ai?: object; ask?: boolean; plan?: object; demo?: boolean; devAi?: unknown } = {}): S =>
-  ({ devAi, demo, accounts: [], plan, settings: { devAi: false, ai, ask: { enabled: ask } } }) as unknown as S;
+const state = ({ ai = noAi, ask = true, plan = free(), demo = false, devAi = null as unknown, hideAi = false }: { ai?: object; ask?: boolean; plan?: object; demo?: boolean; devAi?: unknown; hideAi?: boolean } = {}): S =>
+  ({ devAi, demo, accounts: [], plan, settings: { devAi: false, hideAi, ai: { ...ai, ...(hideAi ? { hidden: true } : {}) }, ask: { enabled: ask } } }) as unknown as S;
 
 describe("askWayIn", () => {
   it("Ask that can run opens Ask", () => {
@@ -54,6 +54,13 @@ describe("askWayIn", () => {
     expect(askWayIn(state({ devAi: { on: false } }), false)).toBe("offer");
     expect(askWayIn(state({ devAi: { on: false }, ai: localAi }), false)).toBe("offer");
     expect(askWayIn(state({ devAi: { on: false }, plan: free({ offer: { available: false, tiers: [], revision: 1 } }) }), false)).toBe("snack");
+  });
+
+  it("plan 505: AI hidden: never the offer or My Account, and no row, whatever could run it or is being bought", () => {
+    for (const over of [{}, { ai: localAi }, { plan: free({ purchase: { claim: "pending" } }) }, { demo: true, plan: free({ offer: { available: true, tiers: [PRO], revision: 1, standIn: true } }) }]) {
+      expect(askWayIn(state({ ...over, hideAi: true }), false)).toBe("snack");
+      expect(askReachable(state({ ...over, hideAi: true }), false)).toBe(false);
+    }
   });
 
   it("the row shows where AI may run, or where it's off and Ask leads to the offer or My Account", () => {

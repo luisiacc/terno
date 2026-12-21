@@ -30,7 +30,7 @@ const threads = vi.hoisted(() => ({ listeners: new Set<(state: unknown) => void>
 vi.mock("~/state/threads", () => ({ invalidateThreads: vi.fn(), loadThread: vi.fn(async () => null), useThreads: { getState: () => ({ details: threads.details }), subscribe: (l: (state: unknown) => void) => { threads.listeners.add(l); return () => threads.listeners.delete(l); } } }));
 
 const store = await import("./ai-draft");
-const { aiDraftHooks, canDraft, noteState, setGlance, useAiDraftUi } = await import("./ai-draft-state");
+const { aiDraftHooks, canDraft, isNote, noteState, setGlance, useAiDraftUi } = await import("./ai-draft-state");
 const { sendDraft } = await import("./compose");
 const { newFields } = await import("./compose-fields");
 const drafts = await import("./drafts");
@@ -191,6 +191,61 @@ beforeEach(() => {
   globalThis.localStorage?.clear?.();
 });
 afterEach(() => { for (const key of Object.keys(useDrafts.getState().drafts)) forgetDraft(key); });
+
+describe("plan 505: AI hidden while drafts are open", () => {
+  const ai = { provider: "fake", model: "demo", local: true, keys: {}, hasKey: false, keyConfirmed: false, profiles: {} };
+  const hide = (on: boolean) => setApp({ settings: { hideAi: on, ai: { ...ai, ...(on ? { hidden: true } : {}) } } as never });
+  afterEach(() => hide(false));
+
+  it("what it was writing stops, and what the user has is as it was", async () => {
+    const { key, c } = await writing({ body: "Thanks, Ana. I'll send the contract on Monday morning." });
+    const was = c.text;
+    const { requestId } = last("ai.compose").params;
+    hide(true);
+    expect(session(key)).toBeUndefined();
+    expect(last("ai.cancel").params).toEqual({ requestId });
+    expect(canDraft(key)).toBe(false);
+    // an answer that comes after all lands nowhere
+    last("ai.compose").resolve(done("Hi Ana,\n\nMonday it is."));
+    await tick();
+    expect(c.text).toBe(was);
+    expect(session(key)).toBeUndefined();
+  });
+
+  it("a note for AI still asks at Send, until it's the user's own words; a plain email never does", () => {
+    const make = (bodyText: string) => {
+      const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>", subject: "Re: x", bodyText });
+      return { key, ...editor(key, bodyText) };
+    };
+    const note = make("tell her yes, and ask for the address");
+    const mail = make("Hi Ana,\n\nYes, Monday works for me. See you then.\n\nLuis");
+    expect([isNote(note.key), isNote(mail.key)]).toEqual([true, false]);
+    hide(true);
+    expect([isNote(note.key), isNote(mail.key)]).toEqual([true, false]);
+    note.c.text = "Hi Ana,\n\nYes, Monday works for me. See you then.\n\nLuis";
+    expect(isNote(note.key)).toBe(false);
+  });
+
+  it("hidden on another device, it comes as two events, the AI's settings first: a note still asks, and what ran stops", async () => {
+    const { key: running } = await writing({ body: "Thanks, Ana. I'll send the contract on Monday morning." });
+    const text = "tell her yes, and ask for the address";
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>", subject: "Re: x", bodyText: text });
+    editor(key, text);
+    setApp({ settings: { hideAi: false, ai: { ...ai, hidden: true } } as never });
+    expect(session(running)).toBeUndefined();
+    expect(isNote(key)).toBe(true);
+    hide(true);
+    expect(isNote(key)).toBe(true);
+    expect(canDraft(key)).toBe(false);
+  });
+
+  it("a draft begun while it's hidden is only an email", () => {
+    hide(true);
+    const key = createDraft({ ...newFields(1), mode: "reply", threadId: 7, inReplyToMessageId: 3, toText: "Ana <ana@example.test>", subject: "Re: x", bodyText: "tell her yes, and ask for the address" });
+    editor(key, "tell her yes, and ask for the address");
+    expect(isNote(key)).toBe(false);
+  });
+});
 
 describe("plan 211: an account with AI off", () => {
   it("drafting isn't offered for its drafts, nor for another account's in its conversation", () => {

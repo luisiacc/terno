@@ -3,8 +3,8 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
 import { Textarea } from "@terno/ui/components/textarea";
-import { useId, useState } from "react";
-import { categoryNoteOffered } from "~/lib/ai";
+import { useEffect, useId, useState } from "react";
+import { aiHidden, categoryNoteOffered } from "~/lib/ai";
 import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -15,6 +15,8 @@ import { useApp } from "~/state/app";
 type Off = { text: "category.aiNote.off.noAi"; tab: "ai" } | { text: "category.aiNote.off.smart" | "category.aiNote.off.askAi"; tab: "categories" } | null;
 const useOff = (): Off =>
   useApp((s) => {
+    // plan 505: hidden, nothing here offers to connect it
+    if (aiHidden(s)) return null;
     if (!categoryNoteOffered(s)) return OFF_NO_AI;
     if (s.settings?.autoCategorize === "off") return OFF_SMART;
     return s.settings?.aiCategorize === true ? null : OFF_ASK_AI;
@@ -36,6 +38,11 @@ export function CategoryAiNoteDialog({ category, open, onOpenChange }: { categor
   const [failed, setFailed] = useState<string | null>(null);
   const id = useId();
   const changed = value.trim() !== initial;
+  // plan 505: AI hidden from another device closes it, unless there's something typed to keep or drop
+  const closes = useApp(aiHidden) && open && !changed && !busy;
+  useEffect(() => {
+    if (closes) onOpenChange(false);
+  }, [closes, onOpenChange]);
 
   /** true once it's saved; the dialog stays, with what was typed, when it isn't */
   const save = async (note: string | null): Promise<boolean> => {

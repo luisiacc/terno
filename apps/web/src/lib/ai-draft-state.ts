@@ -51,11 +51,21 @@ export function glanceNow(key: string): BodyGlance | null {
 }
 
 /**
+ * Plan 505: the drafts that held a note for AI (or AI's work on one) when AI was hidden: Send still asks before mailing the
+ * note, though nothing else of AI is left. Forgotten once AI is shown again, when the draft's own state answers.
+ */
+export const heldNotes = new Set<string>();
+
+/**
  * Send's question: read from the body at the moment of the send, never the glance (it follows typing by up to 150 ms, so
  * an instruction pasted and sent at once would go as the email: Codex review).
  */
 export const isNote = (key: string): boolean => {
   const s = useAiDraftUi.getState();
+  if (heldNotes.has(key)) {
+    const glance = glanceNow(key) ?? s.glances[key];
+    return glance === "write" || glance === "unsure";
+  }
   return canDraft(key) && noteState(s.rows[key], glanceNow(key) ?? s.glances[key]);
 };
 

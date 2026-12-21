@@ -74,7 +74,7 @@ import { imeKey } from "~/lib/ime-escape";
 import { MailReaderView, useMailReaderView } from "./mail-reader-view";
 import { backgroundMenu, MessageActions, MessageMenu } from "./message-menu";
 import { OriginalHost } from "./original-message";
-import { reasonText } from "~/lib/reasons";
+import { reasonText, shownReasons } from "~/lib/reasons";
 import { useDesign, variant } from "~/lib/design";
 import { renderProbe } from "~/lib/render-probe";
 import { usePeople } from "~/state/people";
@@ -87,7 +87,7 @@ import { useReviewGroups } from "~/state/review-groups";
 import { Badge } from "@terno/ui/components/badge";
 import { LinkPeekLine } from "./link-peek";
 import { useSnack } from "~/lib/snack";
-import { aiAllowed, askOffered, repliesOffered, summariesOffered } from "~/lib/ai";
+import { aiAllowed, aiHidden, askOffered, repliesOffered, summariesOffered } from "~/lib/ai";
 import { noteShown, summarizable, summarize, useSummaries } from "~/lib/summaries";
 import { RemindPicker } from "./remind-picker";
 import DigestPage from "./digest-page";
@@ -974,6 +974,8 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
   const group = useReviewGroups((s) => (reviewing !== null ? (s.groups.get(detail.thread.id)?.rows.length ?? 0) : 0));
   const many = (categoryId: number) => (categoryId === reviewing && group > 1 ? group : 0);
   const thread = detail.thread;
+  // plan 505: what the AI filed or suggested stays, without its words
+  const noAi = useApp(aiHidden);
   const chipped = cats.length > 0 || !!detail.categorization?.suggestions.length;
   return (
     // plan 296: Hide follow-ups at the end of the first line, whatever wraps under it; the line's own height (a design's
@@ -1002,14 +1004,14 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
                     <button
                       type="button"
                       data-testid="auto-mark"
-                      aria-label={t("reader.auto.label", { category: c.name, reasons: auto.reasons.map(reasonText).join("; ") })}
+                      aria-label={t("reader.auto.label", { category: c.name, reasons: shownReasons(auto.reasons, noAi).map(reasonText).join("; ") })}
                       className="rounded-sm bg-foreground/10 px-1 text-[10px] font-medium uppercase focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
                     >
                       {t("reader.auto")}
                     </button>
                   }
                 />
-                <Reasons title={t("reader.auto.title", { category: c.name })} reasons={auto.reasons} hint={t("reader.auto.hint", { category: c.name })} />
+                <Reasons title={t("reader.auto.title", { category: c.name })} reasons={shownReasons(auto.reasons, noAi)} hint={t("reader.auto.hint", { category: c.name })} />
               </Tooltip>
             )}
           </Chip>
@@ -1044,7 +1046,7 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
                 }
               />
               {/* plan 134: the AI's own confidence, not the engine's score: said as such */}
-              <Reasons title={t(sg.reasons.some((r) => typeof r !== "string" && (r.k === "reason.aiLocal" || r.k === "reason.aiCloud")) ? "reader.suggestion.aiTitle" : "reader.suggestion.title", { category: c.name, percent: Math.round(sg.p * 100) })} reasons={sg.reasons} hint={keyed(i, c.id) ? t("reader.suggestion.hint") : undefined} />
+              <Reasons title={t(!noAi && sg.reasons.some((r) => typeof r !== "string" && (r.k === "reason.aiLocal" || r.k === "reason.aiCloud")) ? "reader.suggestion.aiTitle" : "reader.suggestion.title", { category: c.name, percent: Math.round(sg.p * 100) })} reasons={shownReasons(sg.reasons, noAi)} hint={keyed(i, c.id) ? t("reader.suggestion.hint") : undefined} />
             </Tooltip>
           </Chip>
         );
