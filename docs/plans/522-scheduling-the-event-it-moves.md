@@ -69,3 +69,19 @@ No new model call; fewer than before. One extra pass over a message's few senten
 ## Out of scope
 
 Problems 5 to 13 of the round's report.
+
+## Revisions after the Codex review
+
+Astra read the plan against the code (12 points). Where these differ from the design above, these hold.
+
+1. **A confirmation is the move only when it names a time offered for it** (its weekday and clock; its date too, when it says one). "Separately, dinner is confirmed for Saturday" stays a time of its own, with Add. A confirmation at a third time stays Add too: it can't be told from a second meeting.
+2. **The event's own weekday is its own day**, as now: "push Thursday's meeting back to Thursday at 4pm" never crosses a week. The new rule is for the other six.
+3. **Turning Thursday down doesn't settle which Friday.** That exception goes: "cant do thurs 3pm, fri 10 ok?" offers Oct 23 and Oct 30, the same on every run. An answer that names only the weekday ("Friday works") picks neither.
+4. **After a press** (points 4 to 6), `withEvents` stays as it is: its test that an event from a later message leaves an earlier move alone holds. Instead the backend looks for the event made or last set from the newest message that isn't the user's. `withEvents` already says "In your calendar" for it whatever that message is read as (`own`), so an AI reading changes nothing and isn't asked for; an older message's offer doesn't show in its place. That is also so after the user edits the event by hand, as now. A message that arranges two things shows only the first after its Add, as now: out of scope.
+5. **Both weeks keep the end** the mail gives ("7–10am").
+6. **The AI's path** reads the way and the weekday from the sender's whole message, not only the quote. Where the message doesn't name the reading's weekday, plan 515's doubt stays.
+7. **"delay … to", "retrasar/atrasar … al"** count as a move. "Move forward" and "push forward" say no direction.
+8. **Only a message that changes something** (moves, turns down, "instead") is read this way: "Can we also meet Friday at 5pm?" isn't, nor are drafts and forwards.
+9. **"Scratch 1:30pm! Keep Thursday"**, of a replacement still open, takes back the replacement: the event stays "In your calendar". Of several times offered, the others stand.
+10. **The button:** a handler passed as a prop isn't called while Base UI's button is disabled. One on the rendered element is, and runs first; `Button` uses that, with a test on the real primitive.
+11. "agreed" for a named event at another time, from the AI, is a change to check, never a sure one.
