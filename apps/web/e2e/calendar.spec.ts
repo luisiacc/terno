@@ -13,6 +13,12 @@ import { msg } from "@terno/store/conformance";
 import { E2E_NOW } from "./constants";
 import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, test } from "./fixtures";
 
+async function detail(page: Page, name: string) {
+  const row = page.getByTestId("calendar-section-" + name);
+  if (!await row.isVisible()) await page.getByTestId("calendar-add-details").click();
+  await row.click();
+}
+
 const SHOTS = process.env.CALENDAR_SHOTS;
 
 const titleInset = (event: Locator) => event.evaluate((el) => {
@@ -297,7 +303,7 @@ test.describe("calendar", () => {
       const service = (server.backend as { calendar: { event: (...a: unknown[]) => Promise<Record<string, unknown> | null>; syncChanged: () => Promise<void> } }).calendar;
       const event = service.event;
       await events.filter({ hasText: "Design review" }).click();
-      await page.getByTestId("calendar-section-notes").click();
+      await detail(page, "notes");
       await page.getByTestId("calendar-notes").fill("Bring the slides");
       // its calendar became one Terno can't change, elsewhere (the event as the backend now reads it), and the calendars changed
       service.event = async (...a: unknown[]) => {
@@ -337,7 +343,7 @@ test.describe("calendar", () => {
 
     await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {
       await events.filter({ hasText: "Design review" }).click();
-      await page.getByTestId("calendar-section-guests").click();
+      await detail(page, "guests");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("ana@example.org,");
       // left, the guests are saved: nobody is told yet
@@ -368,6 +374,9 @@ test.describe("calendar", () => {
       await title.press("Enter");
       await expect(invites).toHaveAttribute("data-state", "changed");
       await expect(page.getByTestId("calendar-send-invites")).toHaveText("Send update");
+      await page.getByTestId("calendar-inspector-close").click();
+      await page.getByTestId("calendar-pending-update").click();
+      await expect(invites).toHaveAttribute("data-state", "changed");
       await page.getByTestId("calendar-delete").click();
       await expect(page.getByTestId("calendar-tell")).toBeVisible();
       await shot(page, "invites-delete");
@@ -1328,7 +1337,7 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
       end: { kind: "zoned", local: "2026-10-22T12:00:15", zone: "America/Mexico_City" },
     } }, dev);
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Weekly catch-up/ }).click();
-    await page.getByTestId("calendar-section-notes").click();
+    await detail(page, "notes");
     const notes = page.getByTestId("calendar-notes");
     await notes.fill("Crew call at 6");
     await notes.press("Tab");
@@ -1336,9 +1345,9 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await page.getByTestId("calendar-inspector-close").click();
     await page.keyboard.press("Escape");
     await expect(notes).toHaveValue("Crew call at 6");
-    await page.getByTestId("calendar-section-place").click();
+    await detail(page, "place");
     await page.getByTestId("calendar-location").fill("Pier 9");
-    await page.getByTestId("calendar-section-notes").click();
+    await detail(page, "notes");
     await expect(notes).toBeFocused();
     await notes.fill("Crew call at 7");
     await shot(page, "scope-revision");
@@ -1394,7 +1403,7 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   await expect(page.getByTestId("calendar-inspector")).toContainText("Enter a complete time");
   await minute.press("3");
   await minute.press("0");
-  await page.getByTestId("calendar-section-guests").click();
+  await detail(page, "guests");
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("incomplete-address");
   await options.click();
@@ -1466,7 +1475,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await settle();
     expect(await watch.evaluate((stop) => stop())).toEqual([]);
     const notes = page.getByTestId("calendar-notes");
-    if (layout === "roomy") await page.getByTestId("calendar-section-notes").click();
+    if (layout === "roomy") await detail(page, "notes");
     if (layout === "roomy") await notes.fill("One\nTwo\nThree\nFour\nFive");
     await options.click();
     await settle();
@@ -1475,7 +1484,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
       await page.setViewportSize({ width: 1430, height: 1100 });
       await settle();
       expect((await card.boundingBox())!.y).toBe(top);
-      await page.getByTestId("calendar-section-notes").click();
+      await detail(page, "notes");
       await notes.fill("");
       await options.click();
       await settle();
@@ -1694,7 +1703,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.press("c");
   await scenario("guest suggestions stay inside the window and the last option is reachable", async () => {
     await page.setViewportSize({ width: 1100, height: 540 });
-    await page.getByTestId("calendar-section-guests").click();
+    await detail(page, "guests");
     const input = page.getByTestId("calendar-guests-input");
     await expect(input).toBeFocused();
     await page.keyboard.type("zena");
@@ -1734,7 +1743,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByLabel("Duration", { exact: true }).fill("75");
   await shot(page, "scheduling-zones");
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 75 min");
+  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 1 hr 15 min");
   // An invalid final zone must discard the intermediate duration when the picker closes.
   await page.getByTestId("calendar-zones").click();
   await page.getByLabel("Duration", { exact: true }).fill("45");
@@ -1743,7 +1752,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.getByRole("option", { name: "Asia/Tokyo" }).click();
   await expect(page.getByText("The end is before the start. Change one of them to save.")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 75 min");
+  await expect(page.getByTestId("calendar-zones")).toContainText("Madrid · 1 hr 15 min");
   await page.getByTestId("calendar-options").click();
   await page.getByTestId("calendar-alert").click();
   const add = page.getByRole("button", { name: "Add reminder" });
@@ -1751,7 +1760,7 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await add.click();
   await expect(apply).toHaveCount(0);
   await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
-  await page.getByTestId("calendar-section-guests").click();
+  await detail(page, "guests");
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("ana@example.org,");
   const roles = page.getByTestId("calendar-roles");
@@ -2221,7 +2230,7 @@ test.describe("Google Calendar demo", () => {
     await expect(page.getByTestId("calendar-detail-title")).toHaveText("Product workshop");
     // The two local zones in the demo have the same wall time on this date.
     await expect(page.getByTestId("calendar-inspector")).not.toContainText("12:00 PM CST");
-    await page.getByTestId("calendar-section-guests").click();
+    await detail(page, "guests");
     await expect(page.getByTestId("calendar-guest-answers")).toContainText("Theo Kim · Optional");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
     await expect(page.getByTestId("calendar-options")).toContainText("Repeat, reminders and availability");
@@ -2232,14 +2241,14 @@ test.describe("Google Calendar demo", () => {
 
     await expect(page.getByTestId("calendar-roles")).toContainText("1");
     await shot(page, "google-edit");
-    await page.getByTestId("calendar-section-place").click();
+    await detail(page, "place");
     const location = page.getByTestId("calendar-location");
     await location.fill("Studio 3");
     await location.press("Enter");
     const card = page.getByTestId("calendar-inspector");
     await expect(card).toContainText("Studio 3");
     await expect(page.getByTestId("calendar-title")).toHaveCount(0);
-    await page.getByTestId("calendar-section-place").click();
+    await detail(page, "place");
     await expect(location).toHaveValue("Studio 3");
     await page.getByTestId("calendar-surface").getByTestId("surface-mail").click();
     await expect(card).toHaveCount(0);
@@ -2282,7 +2291,7 @@ test.describe("Google Calendar demo", () => {
       await page.getByTestId("calendar-inspector-close").click();
       writable = true;
       await workshop.click();
-      await page.getByTestId("calendar-section-meeting").click();
+      await detail(page, "meeting");
       const field = page.getByTestId("calendar-meeting");
       await field.fill("");
       await expect(field).toBeFocused();
@@ -2296,7 +2305,7 @@ test.describe("Google Calendar demo", () => {
     await page.getByRole("button", { name: /^Focus time, Thursday, October 22/ }).first().click();
     const warning = page.getByTestId("calendar-conflict");
     await expect(warning).toContainText(/\+\d+ more/);
-    await page.getByTestId("calendar-section-notes").click();
+    await detail(page, "notes");
     await page.getByTestId("calendar-notes").fill("Reserving this slot");
     await page.getByTestId("calendar-notes").press("Tab");
     await expect(page.getByTestId("calendar-scope")).toBeVisible();
@@ -2340,10 +2349,21 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.keyboard.press("Meta+2");
   await page.keyboard.press("c");
   const card = page.getByTestId("calendar-inspector");
+  const titleInput = page.getByTestId("calendar-title");
+  await titleInput.fill("Uncommitted");
+  await titleInput.press("Escape");
+  await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
+  await shot(page, "discard");
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByText("Uncommitted")).toHaveCount(0);
+  await page.getByTestId("calendar-new").click();
   const section = (name: string) => page.getByTestId("calendar-section-" + name);
   const link = page.getByTestId("calendar-meeting");
   await expect(link).toHaveCount(0);
   await expect(page.getByTestId("calendar-start-date")).toHaveCount(0);
+  await expect(section("meeting")).toHaveCount(0);
+  await page.getByTestId("calendar-add-details").click();
   const meeting = section("meeting");
   await meeting.hover();
   await shot(page, "meeting-hover");
@@ -2356,7 +2376,7 @@ test("a compact event keeps the room and optional video link separate", async ({
     const [first, second] = await Promise.all([a.boundingBox(), b.boundingBox()]);
     return second!.x - first!.x - first!.width;
   };
-  expect(await gap(section("guests"), section("notes"))).toBeGreaterThanOrEqual(8);
+  expect((await section("guests").boundingBox())!.x).toBe((await section("notes").boundingBox())!.x);
   const service = server.backend.calendar;
   const save = service.save;
   let resume!: () => void;
@@ -2369,7 +2389,7 @@ test("a compact event keeps the room and optional video link separate", async ({
     const title = page.getByTestId("calendar-title");
     await title.fill("Hybrid planning");
     await title.press("Enter");
-    await section("notes").click();
+    await detail(page, "notes");
     const notes = page.getByTestId("calendar-notes");
     const top = (await notes.boundingBox())!.y;
     await notes.fill("Agenda");
@@ -2411,7 +2431,7 @@ test("a compact event keeps the room and optional video link separate", async ({
   await expect(link).toHaveValue("https://meet.google.com/qwe");
   await link.fill("https://us02web.zoom.us/j/567?pwd=x%2By");
   await expect(section("meeting")).toContainText("Zoom");
-  await section("notes").click();
+  await detail(page, "notes");
   await expect.poll(async () => (await read())?.meetingUrl).toBe("https://us02web.zoom.us/j/567?pwd=x%2By");
   await section("meeting").click();
   await link.fill("https://teams.microsoft.com/l/meetup-join/123");
@@ -2667,7 +2687,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   const title = page.getByTestId("calendar-title");
   await expect(title).not.toHaveValue("");
   await title.fill("Campaign review");
-  await page.getByTestId("calendar-section-guests").click();
+  await detail(page, "guests");
   const sender = page.getByTestId("calendar-add-sender");
   await expect(sender).toBeVisible();
   await shot(page, "sender-guest");
@@ -2677,9 +2697,9 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("reviewer@example.org,");
   await expect(page.getByTestId("calendar-guests-input")).toHaveAccessibleName("Name or email");
-  await page.getByTestId("calendar-section-notes").click();
+  await detail(page, "notes");
   await page.getByTestId("calendar-notes").fill("Brief https://example.org/brief");
-  await page.getByTestId("calendar-section-notes").click();
+  await detail(page, "notes");
   await expect(page.getByTitle("https://example.org/brief")).toBeVisible();
   await expect(page.getByTestId("calendar-source")).toBeVisible();
   await page.getByText("Include time and location").click();

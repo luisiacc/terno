@@ -4,7 +4,7 @@ import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popo
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
-import { dismissCalendarQuestion, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, type Editing } from "./state";
+import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, type Editing } from "./state";
 
 export type EventOrigin = { button: HTMLElement; key: string; rect: DOMRect };
 
@@ -68,7 +68,7 @@ export function useEventExpansion() {
     if (!card || limit) return;
     const { top, height } = card.getBoundingClientRect();
     resting.current = height;
-    const inset = FLOAT_INSET + 2;
+    const inset = 78;
     setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height}px, 100dvh - ${top + inset}px)`);
   };
   const growth = () => limit && popup.current && resting.current !== null
@@ -97,6 +97,23 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   useLayoutEffect(() => {
     expansion.setLimit(undefined);
   }, [view, editing.session]);
+  const [padding, setPadding] = useState({ top: FLOAT_INSET, bottom: 76 });
+  useLayoutEffect(() => {
+    const head = document.querySelector<HTMLElement>("[data-testid=calendar-day-head]") ??
+      document.querySelector<HTMLElement>("[data-testid=calendar-range]")?.parentElement;
+    const dock = document.querySelector<HTMLElement>("[data-testid=calendar-surface] [data-testid=snack-dock]");
+    const measure = () => {
+      const top = Math.ceil(head?.getBoundingClientRect().bottom ?? FLOAT_INSET) + 6;
+      const bottom = Math.max(76, (dock?.offsetHeight ?? 0) + 24);
+      setPadding({ top, bottom: Math.max(FLOAT_INSET, Math.min(bottom, innerHeight - top - 240)) });
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    if (head) observer.observe(head);
+    if (dock) observer.observe(dock);
+    observer.observe(document.documentElement);
+    return () => observer.disconnect();
+  }, [view]);
   if (waiting || !placement) return null;
   const { popup, limit, growth } = expansion;
   const dismiss = (escape: boolean) => {
@@ -109,7 +126,8 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     const at = document.activeElement;
     if (at?.closest("[data-slot=time-field]"))
       at.closest<HTMLElement>("[data-testid=calendar-inspector]")?.focus({ preventScroll: true });
-    void leaveEditing();
+    if (escape) escapeEditor();
+    else if (!useEventForm.getState().deciding) void leaveEditing();
   };
   return (
     <Popover open modal={false} onOpenChange={(open, details) => {
@@ -126,9 +144,9 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       dismiss(false);
     }}>
       <PopoverContent {...placement} sideOffset={12} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
-        ref={popup}
+        ref={popup} collisionPadding={{ ...padding, left: FLOAT_INSET, right: FLOAT_INSET }}
         alignOffset={({ side }) => side === "left" || side === "right" ? growth() / 2 : 0}
-        style={limit ? { maxHeight: `min(90dvh, var(--available-height), ${limit})` } : undefined}
+        style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
         className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none">
