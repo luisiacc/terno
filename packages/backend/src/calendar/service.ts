@@ -1188,12 +1188,13 @@ export class CalendarService {
         this.undos.delete(token);
         return false;
       }
-      const kept = new Set(entry.before.map((e) => e.id));
+      const bySyncId = new Map([...current.values()].map((row) => [row.syncId, row.id]));
+      const kept = new Set(entry.before.map((e) => bySyncId.get(e.syncId)));
       // removed first (the store's order): a row made since that holds a gone one's place makes way for it
       const remove = [...current.keys()].filter((id) => !kept.has(id));
       const inputs = entry.before.map((e) => {
         const input = inputOf(e, now);
-        if (!current.has(e.id)) delete input.id;
+        input.id = bySyncId.get(e.syncId);
         return { e, input };
       });
       const saves = inputs.map(({ e, input }) => {
@@ -1204,11 +1205,14 @@ export class CalendarService {
       await store.writeEvents(saves, remove);
       const restored = await this.rowsAt(entry.places);
       await this.track([...current.values()], [...restored.values()]);
-      // A restoration stamps updatedAt again. Advance only a token that matched the
-      // exact pre-edit family, and only if that timestamp was the sole change.
-      const before = new Map(entry.before.map((row) => [row.id, row]));
-      const previous = fingerprint(before);
-      const comparable = new Map([...restored].map(([id, row]) => [id, { ...row, updatedAt: before.get(id)?.updatedAt ?? row.updatedAt }]));
+      // Only a deletion can reallocate IDs. Normalize those and the fresh timestamps
+      // for comparison, then update the predecessor to the actual restored revisions.
+      const before = new Map(entry.before.map((row) => [row.syncId, row]));
+      const previous = fingerprint(new Map(entry.before.map((row) => [row.id, row])));
+      const comparable = new Map([...restored].map(([id, row]) => {
+        const old = before.get(row.syncId);
+        return [id, old ? { ...row, id: old.id, createdAt: old.createdAt, updatedAt: old.updatedAt } : row];
+      }));
       if (before.size && fingerprint(comparable) === previous) {
         const after = fingerprint(restored);
         for (const prior of this.undos.values()) {
