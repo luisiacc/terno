@@ -40,7 +40,7 @@ import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
-import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, useWeekStart } from "./state";
+import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useMiniMonth, useScopedCalendars, useWeekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
 export function CalendarSurface() {
@@ -94,8 +94,10 @@ function CalendarPicker() {
     }
   }, [hidden]);
   const day = new Date(anchor);
-  const [browse, setBrowse] = useState<{ anchor: number; month: Date }>();
-  if (browse && browse.anchor !== anchor) setBrowse(undefined);
+  const browse = useMiniMonth();
+  useLayoutEffect(() => {
+    if (browse.month && browse.anchor !== anchor) useMiniMonth.setState({}, true);
+  }, [anchor, browse]);
   const row = (c: DisplayCalendar, nested: boolean) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
   return (
@@ -107,11 +109,11 @@ function CalendarPicker() {
           mode="single"
           required
           selected={day}
-          month={browse?.month ?? day}
-          onMonthChange={(month) => setBrowse({ anchor, month })}
+          month={browse.anchor === anchor && browse.month ? browse.month : day}
+          onMonthChange={(month) => useMiniMonth.setState({ anchor, month })}
           weekStartsOn={useWeekStart() as 0 | 1}
           locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-          onSelect={(d) => { setBrowse(undefined); calendar.goTo(d.getTime()); }}
+          onSelect={(d) => { useMiniMonth.setState({}, true); calendar.goTo(d.getTime()); }}
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>

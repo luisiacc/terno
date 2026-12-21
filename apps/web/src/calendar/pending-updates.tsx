@@ -3,64 +3,69 @@ import { Button } from "@terno/ui/components/button";
 import { Mail } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
 import { client } from "~/rpc/connection";
-import { openInstance, useCalendar, useEditing } from "./state";
+import { openInstance, useCalendar, useEditing, useRemovedOccurrence, useScopedCalendars } from "./state";
 
-// Remember only IDs. The visible range supplies the title and occurrence. A fresh
-// read checks whether an Undo, delivery or another window already resolved it.
+// Invitations belong to the whole series. Persist only IDs and recheck the
+// current state in this space before showing any details.
+type Pending = { id: number; calendarId: number };
 const key = "terno.calendar.pendingUpdates";
-function read(): number[] {
+function read(): Pending[] {
   try {
     const ids = JSON.parse(localStorage.getItem(key) ?? "[]");
-    if (Array.isArray(ids)) return ids.filter(Number.isSafeInteger).slice(0, 50);
+    if (Array.isArray(ids)) return ids.filter((v) => Number.isSafeInteger(v?.id) && Number.isSafeInteger(v?.calendarId)).slice(0, 50);
   } catch { /* storage unavailable */ }
   return [];
 }
 
 export function PendingUpdates() {
   const [ids, setIds] = useState(read);
+  const calendars = useScopedCalendars();
   const instances = useCalendar((s) => s.instances);
-  const [verified, setVerified] = useState<number[]>([]);
-  const current = useEditing((s) => s.editing?.event?.id);
+  const revision = useCalendar((s) => s.state.revision);
+  const [verified, setVerified] = useState<(Pending & { title: string })[]>([]);
+  const current = useEditing((s) => s.editing?.event?.seriesId ?? s.editing?.event?.id);
   useEffect(() => {
     const reload = (e: StorageEvent) => { if (e.key === key) setIds(read()); };
+    const track = ({ id, calendarId }: Pending, changed: boolean) => {
+      setIds((old) => {
+        if (old.some((v) => v.id === id) === changed) return old;
+        return changed ? [{ id, calendarId }, ...old].slice(0, 50) : old.filter((v) => v.id !== id);
+      });
+    };
     window.addEventListener("storage", reload);
     const off = useEditing.subscribe(({ editing }, previous) => {
       const event = editing?.event;
       if (!event || event === previous.editing?.event) return;
-      const changed = event.invites?.state === "changed";
-      setIds((old) => {
-        if (old.includes(event.id) === changed) return old;
-        return changed ? [event.id, ...old].slice(0, 50) : old.filter((id) => id !== event.id);
-      });
+      track({ id: event.seriesId ?? event.id, calendarId: event.calendarId }, event.invites?.state === "changed");
     });
-    return () => { off(); window.removeEventListener("storage", reload); };
+    const removed = useRemovedOccurrence.subscribe((item) => { if (item) track(item, true); });
+    return () => { removed(); off(); window.removeEventListener("storage", reload); };
   }, []);
   useEffect(() => {
     try {
       if (JSON.stringify(ids) !== JSON.stringify(read())) localStorage.setItem(key, JSON.stringify(ids));
     } catch { /* keep the reminder for this session */ }
+  }, [ids]);
+  useEffect(() => {
     if (!ids.length) return;
     let active = true;
-    const visible = new Set(instances.map((i) => i.eventId));
-    const check = ids.filter((id) => visible.has(id));
-    void Promise.all(check.map(async (id) => {
-      const event = await client.call("calendar.event", { id });
-      return event?.invites?.state === "changed" ? id : null;
+    const visible = ids.filter((v) => calendars.some((c) => c.id === v.calendarId && c.visible));
+    void Promise.all(visible.map(async (v) => {
+      const event = await client.call("calendar.event", { id: v.id });
+      return event?.calendarId === v.calendarId && event.invites?.state === "changed" ? { ...v, title: event.title } : null;
     })).then((result) => {
-      if (active) setVerified(result.filter((id) => id !== null));
+      if (active) setVerified(result.filter((v) => v !== null));
     }).catch(() => {});
     return () => { active = false; };
-  }, [ids, instances]);
+  }, [ids, calendars, revision]);
   if (!ids.length) return null;
-  const pending = new Set(verified.filter((id) => ids.includes(id) && id !== current));
-  const shown = new Set<number>();
-  return instances.map((i) => {
-    if (!pending.has(i.eventId) || shown.has(i.eventId)) return null;
-    shown.add(i.eventId);
-    return <Button key={i.eventId} size="sm" variant="ghost" surface="sidebar" data-testid="calendar-pending-update"
-      className="h-auto justify-start px-2 py-1.5 text-start" onClick={(e) => void openInstance(i, { keyboard: !e.detail })}>
+  return verified.map(({ id, calendarId, title }) => {
+    if (current === id || !ids.some((v) => v.id === id) || !calendars.some((c) => c.id === calendarId && c.visible)) return null;
+    const event = instances.find((i) => i.eventId === id) ?? { eventId: id, occurrenceKey: "", recurring: false };
+    return <Button key={id} size="sm" variant="ghost" surface="sidebar" data-testid="calendar-pending-update"
+      className="h-auto justify-start px-2 py-1.5 text-start" onClick={(e) => void openInstance(event, { keyboard: !e.detail })}>
       <Mail aria-hidden className="size-[1.15em] shrink-0 text-sidebar-muted" />
-      <span className="min-w-0 truncate">{i.title || t("calendar.untitled")}
+      <span className="min-w-0 truncate">{title || t("calendar.untitled")}
         <span className="block truncate text-xs text-sidebar-muted">{t("calendar.reviewUpdate")}</span>
       </span>
     </Button>;

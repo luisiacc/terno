@@ -66,6 +66,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
     return row.kind === "day" ? `d${row.day}` : `e${row.day}:${row.instance.eventId}:${row.instance.occurrenceKey}`;
   }, [rows]);
   const virtual = useVirtualizer({
+    scrollPaddingStart: headingSpace,
     initialOffset: !besideDay && listPosition.key === key ? listPosition.offset : 0,
     count: rows.length, getScrollElement: () => scroller.current, rangeExtractor, getItemKey,
     estimateSize: (i) => rows[i]!.kind === "day" ? headingSpace : eventHeight, overscan: 8,
