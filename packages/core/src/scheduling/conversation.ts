@@ -116,8 +116,31 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       continue;
     }
     if (r.cancels && !one(r.proposes) && !r.moves) {
+      // "scratch the 2pm", of 2 or 4 still offered: the other one stands; of the time something would move to, it stays
+      // where it is (plan 522)
+      const off = r.cancels.at;
+      // a clock alone is of the day it would move to, when that has it
+      const its = open?.move && days.length === 1 && off && !open.options.some((p) => isAt(p, off)) ? (on(open.options[0]!.startMs, true).cancels?.at ?? off) : off;
+      const left: TimeOption[] = open && !m.mine && its ? open.options.filter((p) => !isAt(p, its)) : [];
+      const dropped = open !== null && !m.mine && off !== null && left.length < open.options.length && !(saved && isAt({ ...open.options[0]!, startMs: saved.startMs }, off));
+      if (open && dropped && (left.length || open.move)) {
+        const kept: Open | null = left.length ? { ...open, messageId: m.id, from: m.from, options: left, others: m.others } : null;
+        last = !kept || kept.mine ? null : kept.move ? { kind: "moved", messageId: m.id, options: left, from: kept.move.from, answered: false } : { kind: "proposed", messageId: m.id, options: left.map(lasting) };
+        open = kept;
+        continue;
+      }
       open = null;
       last = { kind: "cancelled", messageId: m.id, byUser: m.mine, at: r.cancels.at };
+      continue;
+    }
+    // "Confirmed for Friday at 10", of the time it was asked to move to, by whoever asked: that move, never a second event
+    // (plan 522); any other time may be another meeting's
+    const move: { options: TimeOption[]; from: { startMs: number; allDay: boolean } | null } | null = open ? (open.move ? { options: open.options, from: open.move.from } : null) : last?.kind === "moved" ? last : null;
+    const confirmed: TimeOption[] = move && r.settled && !m.list && r.settled.startMs !== saved?.startMs ? sameClock(move.options, r.settled, m.text) : [];
+    if (move && confirmed.length) {
+      const options = confirmed.map((p) => ({ ...p, endMs: p.endMs ?? (r.settled!.endMs && p.startMs + r.settled!.endMs - r.settled!.startMs) }));
+      last = { kind: "moved", messageId: m.id, options, from: move.from, answered: options.length === 1 };
+      open = options.length === 1 ? null : { messageId: m.id, mine: false, from: m.from, options, others: m.others, move: { from: move.from } };
       continue;
     }
     const answers: boolean = open !== null && open.from !== m.from && (m.mine || open.others === 0);
@@ -127,6 +150,8 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       const each = open!.options.filter((p, i, all) => all.findIndex((q) => dayOf(q.startMs, o.zone) === dayOf(p.startMs, o.zone)) === i).map((p) => pick(open!.options, on(p.startMs))).filter((p) => p !== null);
       if (new Set(each.map((p) => p.startMs)).size === 1) taken = each[0]!;
     }
+    // "Friday works", of this week's or that one's: which isn't said (plan 522)
+    if (open?.move && taken && sameClock(open.options, taken, m.text).length > 1) continue;
     if (open && taken) {
       const answered: boolean = open.mine || m.mine;
       // a move agreed to is still the same event's new time
@@ -193,6 +218,16 @@ function shiftedTo(about: number, shiftMs: number, known: ReadonlySet<number>): 
 const quiet = (r: MailScheduling) => !r.proposes.length && !r.settled && !r.states && !r.accepts && !r.declines && !r.moves && r.shiftMs === null && !r.touches && !r.cancels;
 
 const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);
+
+/** Which of a move's times words name: theirs to the week when they give a date, else each one on that weekday at that clock. */
+function sameClock(options: readonly TimeOption[], t: TimeOption, text: string): TimeOption[] {
+  const exact = options.filter((p) => p.startMs === t.startMs);
+  return DATED.test(fold(text)) ? exact : options.filter((p) => !p.window && (p.startMs - t.startMs) % (7 * DAY_MS) === 0);
+}
+/** it says which day: a date, tomorrow, this week's */
+const DATED = /\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[/-]\d{1,2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)[a-z]*\.? \d|\b\d{1,2} (?:of |de )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)|\b(?:the|el|(?:mon|tues|wednes|thurs|fri|satur|sun)day|lunes|martes|miercoles|jueves|viernes|sabado|domingo) \d{1,2}\b(?!\s?(?:[:.]\d|[ap]\.?m))|\b(?:today|tonight|tomorrow|tmrw|hoy|manana|this|este)\b/;
+/** the time a mail names, or one on the day it names */
+const isAt = (p: TimeOption, at: { startMs: number; allDay: boolean }) => (at.allDay ? p.startMs >= at.startMs && p.startMs < at.startMs + DAY_MS : p.startMs === at.startMs);
 
 /** an instant's day in a zone, as `parseWhen` reads one back */
 const dayOf = (ms: number, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);

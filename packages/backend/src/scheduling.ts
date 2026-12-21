@@ -6,6 +6,7 @@ import {
   addressOnly,
   automatedLevel,
   baseSubject,
+  dealtWith,
   FORWARD_LINE,
   isCalendarPart,
   meetingLink,
@@ -116,8 +117,9 @@ export class Scheduling {
     // a list's mail is no one's to tell the AI of, and the subject of a reply to one is still the list's (Astra's review)
     let left = clientId !== null && !messages.some((m) => m.list) && events.length <= EVENTS_TOLD && regionClock(p.zone) !== null && unclear(asked, rules, { zone: p.zone, events }) && (await this.mayAsk([sources.accountId, ...accounts]));
     if (left) {
-      // the events it's told of too: a window of another space has others (Astra's review)
-      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, fingerprint(m.text)]), events.map((e) => [e.id, e.startMs, e.endMs, e.updatedMs])]);
+      // the events it's told of too, as it's told of them: a window of another space has others (Astra's review), and one
+      // put back by Undo is the one it was read with (plan 522)
+      const key = JSON.stringify([sources.accountId, p.zone, sources.subject, tell.map((m) => [m.id, fingerprint(m.text)]), events.map((e) => [e.id, e.title, e.startMs, e.endMs, e.allDay])]);
       if (p.ai || p.early)
         await this.host.ai.read(
           {
@@ -133,7 +135,7 @@ export class Scheduling {
       if (found) {
         taken = true;
         ({ reading } = found);
-        ({ said, doubt } = settle(rules.said, reading, { mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", sentAt: (id) => spoken.find((m) => m.id === id)?.sentAt ?? 0, events }));
+        ({ said, doubt } = settle(rules.said, reading, { zone: p.zone, mine: (id) => spoken.some((m) => m.id === id && m.mine), written: (id) => words.get(id) ?? "", sentAt: (id) => spoken.find((m) => m.id === id)?.sentAt ?? 0, events }));
       }
       left = !found && !this.host.ai.gaveUp(key);
     }
@@ -149,7 +151,10 @@ export class Scheduling {
     }
     const read = { accountId: sources.accountId, unclear: left };
     const order = new Map(messages.map((m, i) => [m.id, i]));
-    const line = withEvents(said, events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);
+    // set from the newest message, in words the rules made nothing of: what an older one said isn't offered again (plan 522)
+    const done = dealtWith(spoken, events);
+    const old = done && said && (order.get(said.messageId) ?? 0) < (order.get(done.messageId) ?? 0);
+    const line = withEvents(old ? null : said, old ? [done] : events, (id) => order.get(id) ?? -1, (id) => messages.find((m) => m.id === id)?.date ?? 0);
     const at = line && messages.find((m) => m.id === line.messageId);
     if (!line || !at) return { ...read, view: null };
     // who'd get the answer: the sender, or for the user's own message the one it went to

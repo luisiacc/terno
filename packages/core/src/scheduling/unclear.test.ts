@@ -44,6 +44,15 @@ describe("an email the rules can't settle", () => {
     expect(isUnclear(moving, [{ messageId: 1, startMs: at(29, 15), endMs: at(29, 16) }])).toBe(true);
   });
 
+  it("isn't one whose event was made or set from its newest message (plan 522)", () => {
+    const saved = (messageId: number) => [{ messageId, startMs: at(30, 9), endMs: at(30, 10) }];
+    const call = "ana: call time 6:30am sat at the quarry gate, wrap by 5";
+    expect(isUnclear(messages(call), saved(1))).toBe(false);
+    expect(isUnclear(messages(call, "me: works, see you there"), saved(1))).toBe(false);
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", call), saved(1))).toBe(true);
+    expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", call), saved(2))).toBe(false);
+  });
+
   it("is never a list's", () => {
     expect(isUnclear(messages("news: call time 6:30am sat, wrap by 5").map((m) => ({ ...m, list: true })))).toBe(false);
   });
@@ -51,7 +60,7 @@ describe("an email the rules can't settle", () => {
 
 describe("a model's reading, in the place of the rules'", () => {
   const reading = (over: Partial<SchedulingReading> = {}): SchedulingReading => ({ about: "changed", messageId: 2, times: [{ startMs: at(30, 10), endMs: null, window: false, zone: null }], eventId: 5, answered: false, sure: true, words: "can we push it to fri 10", place: null, title: null, ...over });
-  const o = { mine: () => false, written: () => "ok so can we push it to fri 10?", sentAt: () => NINE, events: [{ id: 5, startMs: at(29, 15), allDay: false }] };
+  const o = { zone, mine: () => false, written: () => "ok so can we push it to fri 10?", sentAt: () => NINE, events: [{ id: 5, startMs: at(29, 15), allDay: false }] };
 
   it("says a change of the event it names, from that event's time now", () => {
     expect(settle(null, reading(), o)).toEqual({ said: { kind: "moved", messageId: 2, options: reading().times, from: { startMs: at(29, 15), allDay: false }, answered: false }, doubt: null });
@@ -61,10 +70,28 @@ describe("a model's reading, in the place of the rules'", () => {
     expect(settle(null, reading({ eventId: null }), o).doubt).toBe("can we push it to fri 10");
     expect(settle(null, reading(), { ...o, written: () => "ok" }).doubt).not.toBeNull();
     expect(settle({ kind: "moved", messageId: 2, options: [{ startMs: at(30, 11), endMs: null, window: false, zone: null }], from: null, answered: false }, reading(), o).doubt).not.toBeNull();
-    // "push it to fri" a week ahead, read as this week's Friday: a day before the event it moves is checked (plan 515's eval)
-    const sooner = reading({ times: [{ startMs: at(23, 9), endMs: null, window: false, zone: null }], words: "can we push it to fri" });
-    expect(settle(null, sooner, { ...o, written: () => "can we push it to fri 9ish?" }).doubt).toBe("can we push it to fri");
-    expect(settle(null, sooner, { ...o, written: () => "can we push it to fri 9ish?", sentAt: () => at(27, 9) }).doubt).toBeNull();
+    // a day before the event it moves, in words that don't say which week, is checked (plan 515's eval)
+    const sooner = reading({ times: [{ startMs: at(23, 9), endMs: null, window: false, zone: null }], words: "can we do it at 9ish" });
+    expect(settle(null, sooner, { ...o, written: () => "end of the week suits, can we do it at 9ish?" }).doubt).toBe("can we do it at 9ish");
+    expect(settle(null, sooner, { ...o, written: () => "can we do it at 9ish?", sentAt: () => at(27, 9) }).doubt).toBeNull();
+  });
+
+  it("the week is the event's to say, whichever one the model read (plan 522)", () => {
+    const said = (written: string, day: number, over: Partial<SchedulingReading> = {}) => {
+      const r = settle(null, reading({ times: [{ startMs: at(day, 9), endMs: at(day, 10), window: false, zone: null }], words: written.slice(0, 20), ...over }), { ...o, written: () => written });
+      return [r.said?.kind === "moved" ? r.said.options.map((p) => [p.startMs, p.endMs]) : null, r.doubt];
+    };
+    const [f23, f30] = [[at(23, 9), at(23, 10)], [at(30, 9), at(30, 10)]];
+    for (const day of [23, 30]) {
+      expect(said("can we push it to fri 9ish? for an hr", day)).toEqual([[f30], null]);
+      // the way is said before the words it quotes (Astra's critique)
+      expect(said("we need to postpone the recce, sorry! fri 9ish for an hr?", day)).toEqual([[f30], null]);
+      expect(said("could it be fri 9ish for an hr?", day)).toEqual([[f23, f30], null]);
+    }
+    // a date is the model's to read
+    expect(said("can we push it to fri 23rd 9ish?", 23)[0]).toEqual([f23]);
+    expect(said("can we push it to fri 30 oct 9ish?", 30)[0]).toEqual([f30]);
+    expect(said("can we do next friday 9ish?", 30)[0]).toEqual([f30]);
   });
 
   it("a cancellation it isn't sure of removes nothing: the event may have changed", () => {

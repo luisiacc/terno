@@ -1,4 +1,4 @@
-import { findTimes, lengthIn, sameTimeAs, type FindTimesOptions, type MailTime } from "./find-times";
+import { DAYISH, findTimes, lengthIn, sameTimeAs, type FindTimesOptions, type MailTime } from "./find-times";
 import { fold } from "./fold";
 import { NO, sentencesOf } from "./sentences";
 import { zoneLine } from "./zone-words";
@@ -91,7 +91,7 @@ function timeAsked(s: Sentence): boolean {
 const FILLER = /^(?:at|on|or|the|and|so|maybe|then|say|pm|am|el|la|las|los|de|en|por|o|y|tarde|manana|noche|hi|hey|hello|hola)$/;
 
 /** "I'm free Thursday at 3", "puedo el martes a las 11": their own openings, offered, or those of who they write for */
-const OFFERS = /^(?:\W|hi|hey|hello|yes|sure|ok|okay)*can do\b|\b(?:hold(?:s|ing)?|another (?:option|possibility|slot|time)|better (?:for|on)|would (?:also )?(?:suit|prefer|work|be (?:good|fine|ideal|convenient)))\b|\b(?:he|she|they|(?:mr|mrs|ms|dr|sir|lady|prof)\b\.? ?[\w'-]+) (?:is|are|can|could) (?:also )?(?:free|available|do|make|meet|manage)\b|\b(?:i'?m|i am|we'?re|we are) (?:\w+ )?(?:free|available|open|around)\b|\b(?:i|we) (?:can|could) (?:\w+ )?(?:do|meet|make|talk|chat|call|offer)\b|\b(?:i|we) have (?:\w+ ){0,3}(?:openings?|slots?|availability|time)\b|\b(?:works?|suits?|is (?:good|best|better|perfect|great|fine|ideal)|are good)\b.{0,12}\b(?:for|on) (?:me|us|my (?:side|end))\b|\bworks? (?:best|better|well|great)\b|\b(?:mejor|puedo|podemos|tengo (?:libre|hueco|disponible)|estoy (?:libre|disponible)|me (?:va|viene|queda|sirve|funciona|acomoda))\b/;
+const OFFERS = /^(?:\W|hi|hey|hello|yes|sure|ok|okay)*can do\b|\b(?:hold(?:s|ing)?(?! (?:on|off|up)\b(?! (?:mon|tue|wed|thu|fri|sat|sun|the \d|\d)))|another (?:option|possibility|slot|time)|better (?:for|on)|would (?:also )?(?:suit|prefer|work|be (?:good|fine|ideal|convenient)))\b|\b(?:he|she|they|(?:mr|mrs|ms|dr|sir|lady|prof)\b\.? ?[\w'-]+) (?:is|are|can|could) (?:also )?(?:free|available|do|make|meet|manage)\b|\b(?:i'?m|i am|we'?re|we are) (?:\w+ )?(?:free|available|open|around)\b|\b(?:i|we) (?:can|could) (?:\w+ )?(?:do|meet|make|talk|chat|call|offer)\b|\b(?:i|we) have (?:\w+ ){0,3}(?:openings?|slots?|availability|time)\b|\b(?:works?|suits?|is (?:good|best|better|perfect|great|fine|ideal)|are good)\b.{0,12}\b(?:for|on) (?:me|us|my (?:side|end))\b|\bworks? (?:best|better|well|great)\b|\b(?:mejor|puedo|podemos|tengo (?:libre|hueco|disponible)|estoy (?:libre|disponible)|me (?:va|viene|queda|sirve|funciona|acomoda))\b/;
 const SETTLED = /\bto confirm\b.{0,80}\bwill\b|\b(?:we|they)(?:'ll| will) (?:meet|see|speak|talk)\b|\b(?:is|are|been|'s|now|all) (?:\w+ )?(?:confirmed|booked|scheduled|set|reserved|on the calendar|locked in)\b|\b(?:confirming|this confirms|reminder (?:of|for|that)|reminder:)|\bconfirmed(?: for| on|:)|\byour (?:\w+ ){0,3}(?:appointment|reservation|booking|interview|consultation|table|session|visit|flight|check-?in|class|lesson|viewing|tour)\b(?: \w+){0,6} (?:is|on|at|for)\b|\b(?:see|talk to|speak to) (?:you|u|ya)\b|\b(?:tu|su) (?:\w+ ){0,2}(?:cita|reserva|reservacion|entrevista|consulta|vuelo|mesa|clase|sesion|visita)\b|\b(?:confirmad[oa]s?|agendad[oa]s?|reservad[oa]s?|programad[oa]s?)\b|\b(?:nos vemos|quedamos|hablamos|te (?:veo|espero)|los? esper[oa]mos?)\b/;
 const YES = /\b(?:works? (?:for (?:me|us)|on (?:my|our) (?:end|side)|great|well|perfectly)|that works|sounds (?:good|great|perfect|lovely|like a plan)|perfect|see (?:you|u) (?:then|there)|you'?re on|it'?s a (?:date|plan|deal)|deal|i'?ll be there|count me in|i'?m in|that'?s (?:fine|good|great|perfect|ok(?:ay)?)|(?:that|this|it|time|day) (?:is|suits|fits)(?: \w+)? (?:me|fine|good|great|perfect)|let'?s do (?:it|that|this)|looking forward to it|i can (?:do|make) (?:that|it)|i(?:'ll| will) take|i(?:'d| would) prefer|let'?s (?:do|go with))\b|^(?:\W*(?:hi|hey|hola|hello)\b[^.!,\n]{0,20}[,.!]?\s*)?(?:yes|yep|yeah|yup|sure|done|confirmed|confirmado|si|claro|vale|dale|perfecto|genial|listo|de acuerdo|hecho|okay|ok|great)\b|\b(?:me (?:va|viene|queda|sirve|funciona|parece) (?:bien|perfecto|genial|estupendo|muy bien)|me (?:sirve|funciona)|perfecto|de acuerdo|ahi (?:nos vemos|estare)|alli estare|nos vemos (?:entonces|ahi|alli)|cuenta conmigo|quedamos asi|trato hecho)\b|\bworks(?= *(?:[!.,]|$))/;
 /** yes to each of several */
@@ -115,12 +115,14 @@ const PAST = /\b(?:if (?:we|i|you|they) (?:had|met|were|did)|would have|had (?:w
 export const notAMeeting = (words: string): boolean => PAST.test(words) || NOT_ONE.test(words);
 /** plainly a meeting asked for, whatever it's about ("… to go over the launch") */
 const DIRECT = /\b(?:can|could|shall) (?:we|you|u|i) (?:\w+ )?(?:meet(?! (?:the|our|this) (?:deadline|target|goal|date))|talk|chat|speak|hop|jump|catch up|sync|connect|pair|grab|join|have (?:a|our) (?:\w+ )?(?:call|chat|meeting))\b|\bare (?:you|u) (?:free|available|around)\b|\b(?:podemos|podriamos|puedes) (?:vernos|reunirnos|hablar|reunirte|tener una (?:llamada|reunion))\b/;
-const CANCELS = /\b(?:cancel(?:l?ed|l?ing|s)?|call(?:ing|ed)? (?:\w+ )?off|scrap|(?:is|has been|was) cancell?ed|not happening|cancel(?:o|a|an|amos|emos|ar|ada|ado|aron|ando|e|en)|suspend(?:ida|ido|emos|er))\b/;
+/** "scratch 1:30pm", "scratch Thursday", "scratch our call": a time or a meeting, never "scratch that" of a typo */
+const SCRATCHED = String.raw`\d{1,2}(?::\d{2})?\s?(?:[ap]m\b|o'?clock\b|[,.;!?]|$)|\d{1,2}:\d{2}|today\b|tonight\b|tomorrow\b|(?:mon|tues|wednes|thurs|fri|satur|sun)day\b|(?:call|meeting|lunch|dinner|coffee|interview|session|review|shoot|appointment|shift|invite)\b`;
+const CANCELS = new RegExp(String.raw`\b(?:cancel(?:l?ed|l?ing|s)?|call(?:ing|ed)? (?:\w+ )?off|scrap|(?<!\bfrom )scratch(?= (?:(?:the|our|this|my|that|your) )?(?:${SCRATCHED}))|(?:is|has been|was) cancell?ed|not happening|cancel(?:o|a|an|amos|emos|ar|ada|ado|aron|ando|e|en)|suspend(?:ida|ido|emos|er))\b`);
 /** said of something arranged, where they can mean nothing else */
 const CALLS_OFF = /\b(?:stand(?:ing)? down|(?:releas(?:e|ed|ing)|free(?:d|ing)? up|let(?:ting)? go of) (?:the|that|this|his|her|your|their|my) (?:time|slot|hold|date|booking|diary|table)|bow out|(?:meeting|call|dinner|lunch|shoot|session|interview|thing|it|that|tomorrow|tonight|today|\w+day) is off|no (?:longer any )?need to meet|won'?t be (?:happening|going ahead)|not going ahead|ya no (?:hace falta|es necesari[oa]) (?:reunirnos|vernos|la reunion))\b/;
 /** about a rule or an offer, or something else that's cancelled, never this meeting */
 const CANCEL_TALK = /\b(?:free cancell?ation|cancell?ation (?:policy|fee|is)|cancel (?:any ?time|your (?:subscription|plan|membership|order)|at any)|(?:subscription|membership|order|trial|payment|invoice|card|suscripcion|pedido) |^to cancel|\bto cancel,|\bor cancel\b|cancel or\b|if you (?:need|want|have) to|unless|can cancel|may cancel|politica de cancelacion|para cancelar|si (?:necesitas|necesita|deseas|desea|quieres) cancelar)\b/;
-const MOVES = /\b(?:move|moved|moving|push|pushed|pushing|reschedul(?:e|ed|ing)|shift|shifted|bump|bumped|postpone[d]?|change[d]?|swap|(?:bring|bringing|brought)(?: \w+){0,4} forward|make (?:it|that)|mover|movemos|movamos|muevo|moverla|moverlo|movido|movida|pasar|pasamos|pasemos|pasarla|pasarlo|pasa|cambiar|cambiamos|cambiemos|cambiarla|cambiarlo|cambio|cambia|reprogram\w+|reagend\w+|aplaz\w+|pospon\w+|posponer|adelant\w+|recorr\w+|corr(?:emos|er|amos|erla|erlo)|dejar(?:lo|la)|dejamos(?:lo|la)?)\b/;
+const MOVES = /\b(?:move|moved|moving|push|pushed|pushing|reschedul(?:e|ed|ing)|shift|shifted|bump|bumped|postpone[d]?|change[d]?|swap|(?:bring|bringing|brought)(?: \w+){0,4} forward|make (?:it|that)|mover|movemos|movamos|muevo|moverla|moverlo|movido|movida|pasar|pasamos|pasemos|pasarla|pasarlo|pasa|cambiar|cambiamos|cambiemos|cambiarla|cambiarlo|cambio|cambia|reprogram\w+|reagend\w+|aplaz\w+|pospon\w+|posponer|adelant\w+|delay(?=(?: [\w'-]+){1,5} (?:to|until|till)\b)|(?:a|re)tras(?:ar|amos|emos|o|a)(?:l[oa])?(?=(?: [\w'-]+){0,5} (?:al?|para|hasta)\b)|recorr\w+|corr(?:emos|er|amos|erla|erlo)|dejar(?:lo|la)|dejamos(?:lo|la)?)\b/;
 /** that can only be said of something arranged */
 const RESCHEDULES = /\b(?:reschedul\w+|postpon\w+|rearrang\w+|re-arrang\w+|(?:bring|bringing|brought)(?: \w+){0,4} forward|rain ?check|another (?:time|day)|(?:different|new) (?:time|day|date)|call(?:ing|ed)? (?:\w+ )?off|reprogram\w+|reagend\w+|aplaz\w+|pospon\w+|otro (?:dia|momento)|otra (?:hora|fecha))\b/;
 /** what a meeting is called, by the people in it */
@@ -256,14 +258,17 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
   // with something arranged every word may change it
   if (!talked && !WORTH.test(text)) return NONE;
   const said = sentencesOf(text, sameTimeAs(text, o));
-  const found = findTimes(text, o, said);
+  const folded = said.map(fold);
+  // a weekday alone in words that change what's arranged is reckoned from it (plan 522); in others it's the next one
+  const changed = about && folded.some((w) => !ANOTHER_ONE.test(w) && (MOVES.test(w) || RESCHEDULES.test(w) || INSTEAD.test(w) || (NO.test(w) && (DAYISH.test(w) || COMING.test(w)))));
+  const found = findTimes(text, changed ? { ...o, change: true } : o, said);
   const sentences = said.map((s, n): Sentence => {
-    const words = fold(s);
+    const words = folded[n]!;
     return { words, times: found.filter((t) => t.sentence === n), no: NO.test(words), blocked: PAST.test(words) || (NOT_ONE.test(words) && !DIRECT.test(words)), zone: zoneLine(s) !== null };
   });
   const length = lengthIn(text);
   const option = (t: MailTime): TimeOption => ({ startMs: t.startMs, endMs: t.endMs ?? (length ? t.startMs + length : null), window: t.window, zone: t.zone });
-  const options = (t: MailTime): TimeOption[] => (t.or === null ? [option(t)] : [{ ...option(t), startMs: t.or, endMs: length && t.or + length }, option(t)]);
+  const options = (t: MailTime): TimeOption[] => (t.or === null ? [option(t)] : [{ ...option(t), startMs: t.or, endMs: t.endMs !== null ? t.or + t.endMs - t.startMs : length && t.or + length }, option(t)]);
   const out: MailScheduling = { ...NONE, proposes: [], lengthMs: length };
   const exact = (t: MailTime) => !t.allDay && t.sure && !t.limit;
   // "Thursday at 5" on a Thursday may be either one: both are offered, neither is ever the new time of something
@@ -302,6 +307,14 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       const moved = movedIn(s, timed.filter(exact), option) ?? (now && timed.length === 1 && exact(timed[0]!) ? { to: option(timed[0]!), from: null } : null);
       if (moved) {
         out.moves ??= moved;
+        continue;
+      }
+      // "moved to Sunday 7–10am": this week's or that one's, for the user to pick (plan 522)
+      const either = about ? (movedIn(s, timed.filter(open).map((t) => ({ ...t, sure: true })), option)?.to ?? (now && timed.length === 1 ? timed[0] : undefined)) : undefined;
+      const two = either && timed.find((t) => open(t) && t.or !== null && t.startMs === either.startMs);
+      if (two) {
+        out.touches = true;
+        out.proposes.push(...options(two));
         continue;
       }
     }

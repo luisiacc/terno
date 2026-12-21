@@ -13,15 +13,12 @@ export function unclear(messages: readonly ScheduledMessage[], read: ReadConvers
   // a list's mail, and a conversation that lies behind it, waits on no one
   const people = messages.filter((m) => !m.list);
   const last = people.at(-1);
-  if (!last) return false;
+  if (!last || dealtWith(messages, o.events)) return false;
   // it changes something, and can't say how
   const { said } = read;
   if (said?.kind === "unsure") return true;
   // a machine's mail states times that are nobody's to attend (an auto-debit): its words alone don't tell
   if (said && messages.find((m) => m.id === said.messageId)?.automated) return true;
-  // "push it to fri", of something a week or more ahead: this week's Friday or that one's
-  const near = o.events.length === 1 ? o.events[0]!.startMs : null;
-  if (said?.kind === "moved" && near !== null && near - last.sentAt > 6 * DAY_MS && said.options.some((t) => t.startMs < near - DAY_MS)) return true;
   const known = new Set<number>();
   for (const t of [...read.named, ...o.events.map((e) => ({ ...e, zone: null }))]) {
     for (const zone of [o.zone, t.zone]) {
@@ -37,7 +34,14 @@ export function unclear(messages: readonly ScheduledMessage[], read: ReadConvers
   return (said !== null && clocksIn(last.text).length > 0) || CHANGE.test(fold(last.text.slice(0, MAX_TEXT)));
 }
 
-const DAY_MS = 86_400_000;
+/**
+ * Plan 522: the event made or last set from the newest message someone else sent. Its Add or Update was pressed, and the
+ * line says the event is there however that message is read (`withEvents`): nothing is left to read it for.
+ */
+export function dealtWith<E extends { messageId: number }>(messages: readonly ScheduledMessage[], events: readonly E[]): E | null {
+  const newest = messages.findLast((m) => !m.mine && !m.list);
+  return (newest && events.find((e) => e.messageId === newest.id)) ?? null;
+}
 /** words that may move, shorten or end what's in the calendar, or name a day it isn't on */
 const CHANGE = /\b(?:off|drop(?:ping)?|cancel\w*|anul\w*|mov\w+|push\w*|shift\w*|swap\w*|instead|rather|later|earlier|late|longer|shorter|extend\w*|alarg\w*|acort\w*|can'?t|cannot|won'?t|unable|no longer|postpon\w*|pospon\w*|aplaz\w*|resched\w*|reprogram\w*|reagend\w*|rebook\w*|skip\w*|scrap\w*|another (?:day|time)|rain ?check|unfortunately|lamentablemente|no (?:puedo|podemos|podre|podremos)|cambi\w+|pas(?:ar|emos|amos)\w*|dej(?:ar|emos|amos)\w*|mejor|suspend\w*|(?:mon|tues|wednes|thurs|fri|satur|sun)day|lunes|martes|miercoles|jueves|viernes|sabado|domingo|tomorrow|tmrw|tonight|manana)\b/;
 

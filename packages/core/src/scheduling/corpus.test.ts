@@ -79,15 +79,15 @@ describe("a change to what's already in the calendar", () => {
   const ask = "Can we do the mill shoot Thursday, October 29 at 3 PM?";
   const on = "10-29 15:00";
   it.each([
-    ["Heads up: mill shoot moved to Sunday 7-10am, same place.", "moved 10-25 07:00–10:00 #2"],
-    ["Change of plan, owner needs the morning. The mill shoot is now Sunday 7–10am. Same place.", "moved 10-25 07:00–10:00 #2"],
+    ["Heads up: mill shoot moved to Sunday 7-10am, same place.", "moved 10-25 07:00–10:00, 11-01 07:00–10:00 #2"],
+    ["Change of plan, owner needs the morning. The mill shoot is now Sunday 7–10am. Same place.", "moved 10-25 07:00–10:00, 11-01 07:00–10:00 #2"],
     ["We need to reschedule to Friday, 30 October at 11:00 a.m., if Mr. Hale can manage it.", "moved 10-30 11:00 #2"],
     ["Could we push the meeting back by half an hour?", "moved 10-29 15:30 #2"],
     ["Can we start an hour earlier?", "moved 10-29 14:00 #2"],
     ["Thursday's meeting with Mr. Hale has been brought forward to 2:00 p.m. on the same day.", "moved 10-29 14:00 #2"],
     ["Make it 4 not 3. A", "moved 10-29 16:00 #2"],
     ["3.30 better for me. A", "moved 10-29 15:30 #2"],
-    ["Same time Friday instead? A", "moved 10-23 15:00 #2"],
+    ["Same time Friday instead? A", "moved 10-23 15:00, 10-30 15:00 #2"],
     ["cant do thurs 3pm, fri 30 oct at 10 ok?", "moved 10-30 10:00 #2"],
     ["Thursday at 3pm doesn't work for me anymore — how about Wednesday Oct 28 at 1:30pm instead?", "moved 10-28 13:30 #2"],
     ["Thursday at 3pm doesn't work for me — how about Monday at 2pm or Tuesday at 1pm instead?", "moved 10-26 14:00, 10-27 13:00 #2"],
@@ -355,4 +355,87 @@ describe("somebody else's, only maybe, or not a time at all (Astra's last review
     ["Can you pick up 2 boxes Friday at 3pm?", ""],
     ["Can you take 10 minutes to read this on Friday at 3pm?", ""],
   ])("%s", (text, expected) => expect(line(text)).toBe(expected));
+});
+
+describe("called off before it's saved (plan 522)", () => {
+  const ask = "them: Hi! Let's meet Monday Oct 26 at 1:30pm for an hour to finalize the Q4 roadmap deck. Sound good?";
+  it.each([
+    "Actually hold on — just saw leadership moved our Monday review, so scratch 1:30pm! Don't put it on the calendar yet, I'll send new times next week.",
+    "scratch 1:30pm, sorry!",
+    "Scratch Monday. More soon.",
+    "Scratch our call, I'll be in touch.",
+    "Let's scratch the meeting on Monday.",
+  ])("%s offers nothing", (text) => expect(line([ask, `them: ${text}`])).toBe(""));
+  it.each(["Scratch that typo in the deck, it's fixed.", "I rebuilt slide 3 from scratch.", "Hold on, I'll send the deck first."])("%s calls nothing off", (text) => expect(line([ask, `them: ${text}`])).toBe("proposed 10-26 13:30–14:30 #1"));
+  it("another time in its place is still offered, and a slot held is one", () => {
+    expect(line([ask, "them: Scratch Monday, can we do Tuesday Oct 27 at 1:30pm instead?"])).toBe("proposed 10-27 13:30–14:30 #2");
+    const two = "them: Could you do Monday Oct 26 at 2pm or 4pm?";
+    expect(line([two, "them: Scratch the 2pm, sorry."])).toBe("proposed 10-26 16:00 #2");
+    expect(line([two, "them: Scratch Monday, sorry."])).toBe("");
+    expect(line("I'm holding Tuesday at 3pm for you.")).toBe("proposed 10-27 15:00 #1");
+    expect(line("We could hold on Tuesday at 3pm for you.")).toBe("proposed 10-27 15:00 #1");
+  });
+});
+
+describe("a weekday alone, in a change, is reckoned from the event (plan 522)", () => {
+  // written Thursday, October 22, an hour after its ask
+  const said = (day: string, text: string) => line([`them: Can we do the quarry recce on ${day} at 2pm?`, `them: ${text}`], `${{ "Wednesday Oct 28": "10-28", "Thursday Oct 29": "10-29", "Friday Oct 30": "10-30", "Thursday Nov 5": "11-05" }[day]!} 14:00`);
+  const THU = "Thursday Oct 29";
+  it.each([
+    // later: the first one after it, whatever its distance
+    ["Wednesday Oct 28", "can we push the recce to fri 9ish?", "moved 10-30 09:00 #2"],
+    [THU, "can we push the recce to fri 9ish? truck is at the garage thurs", "moved 10-30 09:00 #2"],
+    ["Friday Oct 30", "can we push the recce to mon 9ish?", "moved 11-02 09:00 #2"],
+    ["Thursday Nov 5", "can we push the recce to fri 9ish?", "moved 11-06 09:00 #2"],
+    [THU, "Delay the recce to Friday at 9am, please.", "moved 10-30 09:00 #2"],
+    [THU, "We need to postpone the recce. Can we do Friday at 9am instead?", "moved 10-30 09:00 #2"],
+    [THU, "¿Podemos aplazar la reunión al viernes a las 9?", "moved 10-30 09:00 #2"],
+    [THU, "Hay que retrasar la reunión al viernes a las 9.", "moved 10-30 09:00 #2"],
+    // earlier: the last one before it
+    ["Thursday Nov 5", "Can we bring the recce forward to Monday at 9am?", "moved 11-02 09:00 #2"],
+    ["Thursday Nov 5", "¿Podemos adelantar la reunión al lunes a las 9?", "moved 11-02 09:00 #2"],
+    // no way said: both, when they aren't one
+    [THU, "cant do thurs 2pm, fri 10 ok?", "moved 10-23 10:00, 10-30 10:00 #2"],
+    [THU, "Can we move the recce to Friday at 9am?", "moved 10-23 09:00, 10-30 09:00 #2"],
+    [THU, "¿Podemos pasar la reunión al viernes a las 9?", "moved 10-23 09:00, 10-30 09:00 #2"],
+    [THU, "Can we move the recce to Tuesday at 9am?", "moved 10-27 09:00 #2"],
+    [THU, "The board pushed our review to November, so can we move the recce to Friday at 9am?", "moved 10-23 09:00, 10-30 09:00 #2"],
+    // its own weekday is its own day (Astra's critique)
+    [THU, "Can we push Thursday's meeting back to Thursday at 4pm?", "moved 10-29 16:00 #2"],
+    // a date, tomorrow or "next" says which itself
+    [THU, "Can we push the recce to Friday Oct 23 at 9am?", "moved 10-23 09:00 #2"],
+    [THU, "Can we move the recce to tomorrow at 9am?", "moved 10-23 09:00 #2"],
+    // another meeting isn't reckoned from it (Astra's critique)
+    [THU, "Can we also meet Friday at 5pm?", "proposed 10-23 17:00 #2"],
+  ])("%s: %s", (day, text, expected) => expect(said(day, text)).toBe(expected));
+
+  it("an answer that says only the weekday picks neither week; a date picks one", () => {
+    const talk = [`them: Can we do the quarry recce on ${THU} at 2pm?`, "them: Can we move the recce to Friday at 9am?"];
+    const both = "moved 10-23 09:00, 10-30 09:00 #2";
+    expect(line(talk, "10-29 14:00")).toBe(both);
+    expect(line([...talk, "me: Friday at 9 works"], "10-29 14:00")).toBe(both);
+    expect(line([...talk, "me: Friday Oct 30 at 9 works"], "10-29 14:00")).toBe("moved 10-30 09:00 #3");
+  });
+});
+
+describe("a move confirmed before it's pressed (plan 522)", () => {
+  const ASK = "them: Can you meet me Thursday 10/29 at 15:00 for the dock handoff?";
+  const said = (...lines: string[]) => line([ASK, ...lines], "10-29 15:00");
+  it("is that move, whoever says it", () => {
+    expect(said("them: cant do thurs 3pm, fri 10 ok?", "them: Confirmed for Friday Oct 30 at 10am. See you then!")).toBe("moved 10-30 10:00 #3");
+    expect(said("them: Can we move it to Friday Oct 30 at 10am?", "them: Confirmed for Friday at 10am.")).toBe("moved 10-30 10:00 #3");
+    expect(said("me: Can we move it to Friday Oct 30 at 10am?", "them: Confirmed for Friday Oct 30 at 10am. See you then!")).toBe("moved 10-30 10:00 #3");
+    expect(said("them: Can we move it to Friday Oct 30 at 10am?", "me: Works for me!", "them: Confirmed for Friday Oct 30, 10 to 11am.")).toBe("moved 10-30 10:00–11:00 #4");
+    // of both weeks still open, the weekday alone leaves both
+    expect(said("them: cant do thurs 3pm, fri 10 ok?", "them: Confirmed for Friday at 10am.")).toBe("moved 10-23 10:00, 10-30 10:00 #3");
+  });
+  it("is another meeting's at any other time, and the event's own at its own (Astra's critique)", () => {
+    expect(said("them: Can we push it to Friday Oct 30 at 10am?", "them: Separately, dinner is confirmed for Saturday Oct 31 at 7pm.")).toBe("agreed 10-31 19:00 #3");
+    expect(said("them: Can we push it to Friday Oct 30 at 10am?", "them: All good after all. Confirmed for Thursday Oct 29 at 3pm.")).toBe("saved #3");
+    expect(said("them: Your table is confirmed for Friday Oct 30 at 8pm.")).toBe("agreed 10-30 20:00 #2");
+  });
+  it("taken back, the event stays where it is (Astra's critique)", () => {
+    expect(said("them: Can we move it to Friday Oct 30 at 1:30pm?", "them: Scratch 1:30pm! Keep Thursday as planned.")).toBe("saved #1");
+    expect(said("them: Can we move it to Friday Oct 30 at 1:30pm?", "them: Scratch Thursday, sorry.")).toBe("cancelled #3");
+  });
 });
