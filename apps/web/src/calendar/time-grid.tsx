@@ -404,7 +404,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -above - gap, bottom: -below - gap }} />}
-      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", "border-l-2 border-(--calendar-color)", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
+      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] border-l-2 border-(--calendar-color)", (!compact || !above || !below) && "inset-ring inset-ring-(--calendar-color)/35", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
@@ -422,8 +422,8 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
         {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
       </span>}
       {writable && !ghost && !item.continuedAfter && (
-        // the foot: drag to change when it ends
-        <span aria-hidden className={cn("absolute inset-x-0 bottom-0 cursor-ns-resize overflow-hidden after:pointer-events-none after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70", compact ? "h-1 max-h-1/3" : "h-1.5")} onPointerDown={(e) => onDown(e, i, true)} />
+        // Keep the resize cursor, but don't draw a grip across a short title.
+        <span aria-hidden className={cn("absolute inset-x-0 bottom-0 cursor-ns-resize overflow-hidden", !short && "after:pointer-events-none after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70", compact ? "h-1 max-h-1/3" : "h-1.5")} onPointerDown={(e) => onDown(e, i, true)} />
       )}
     </button>
   );

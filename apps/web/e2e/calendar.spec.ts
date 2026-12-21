@@ -1189,6 +1189,10 @@ test("a dropped event stays at the preview position on every frame until the ran
     const y = rect.y + rect.height - 2;
     expect(await call.evaluate((el, { x, y }) => el.contains(document.elementFromPoint(x, y)), { x, y })).toBe(true);
     await page.mouse.move(x, y);
+    const foot = call.locator(".cursor-ns-resize");
+    await expect(foot).toHaveCSS("cursor", "ns-resize");
+    expect(await foot.evaluate((el) => getComputedStyle(el, "::after").content)).toBe("none");
+    await shot(page, "quarter-resize");
     await page.mouse.down();
     await page.mouse.move(x, y + 12, { steps: 3 });
     await page.mouse.up();
