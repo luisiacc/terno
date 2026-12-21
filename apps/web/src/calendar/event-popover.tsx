@@ -168,7 +168,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
           // Reserve space below low events without changing the offset as sections grow.
           const center = placement.anchor.getBoundingClientRect().top + anchor.height / 2;
           const roomBelow = innerHeight - padding.bottom - center;
-          const shift = Math.min(96, Math.max(0, 320 - roomBelow));
+          const shift = Math.min(96, Math.max(0, Math.min(320, innerHeight / 3) - roomBelow));
           return growth() / 2 - shift;
         }}
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}

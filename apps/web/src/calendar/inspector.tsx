@@ -70,7 +70,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
   useEffect(() => {
     if (scopeAsk && !(scopeAsk.action === "save" && scopeAsk.saving)) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
-    if (scopeAsk && useEventForm.getState().deferScope) useEventForm.setState({ deferScope: false });
+    if (scopeAsk?.action === "save" && useEventForm.getState().deferScope) useEventForm.setState({ deferScope: false });
   }, [scopeAsk]);
   if (!editing) return null;
   const { draft, event } = editing;
@@ -372,7 +372,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 <>
                   <Guests id={`${headingId}-guests`} onInvalid={(entry) => useEventForm.setState({ invalidGuest: entry })} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
-                </>)}
+                </>,
+                active === "guests" && !!draft.guests?.length && <GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />)}
               {event?.organizer && <p className="py-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
               {!guestsShown && !!event?.attendees.length && <ul aria-label={t("calendar.invites.answers")} className="pl-7 text-sm">
                 {event.attendees.map((g) => <li key={g.email} className="flex justify-between gap-2 py-1">
@@ -495,7 +496,6 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
   const told = new Set(event?.invites?.sentTo);
   const answers = new Map((event?.attendees ?? []).filter((a) => simulated || told.has(a.email.toLowerCase())).map((a) => [a.email.toLowerCase(), a]));
   const all = draft.guests ?? [];
-  const optionalCount = all.filter((g) => g.optional).length;
   const listed = all.filter((g) => answers.has(g.email.toLowerCase()));
   const added = all.filter((g) => !answers.has(g.email.toLowerCase()));
   const [text, setText] = useState(() => formatAddressList(added.map((g) => ({ name: g.name ?? "", email: g.email }))));
@@ -548,25 +548,30 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       </div>
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
         add={(guest) => onChange([guest], true)} />}
-      {all.length > 0 && <Popover>
-        <PopoverTrigger render={<Button size="sm" variant="ghost" className="-ml-2 h-7 self-start" data-testid="calendar-roles" />}
-          onKeyDown={(e) => {
-            // The trigger can still have focus while the popup is opening.
-            if (e.currentTarget.getAttribute("aria-expanded") === "true" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
-          }}>
-          {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
-        </PopoverTrigger>
-        <PopoverContent align="end" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
-          <h3 className="font-medium">{t("calendar.field.optionalGuests")}</h3>
-          {all.map((g, i) => <label key={i} className="flex min-w-0 items-center gap-2">
-            <Checkbox checked={!!g.optional} aria-label={t("calendar.field.optionalFor", { name: g.name || g.email })}
-              onCheckedChange={(optional) => onChange(all.map((a) => a !== g ? a : { email: g.email, name: g.name, ...(optional && { optional: true }) }), true)} />
-            <span className="truncate" title={g.email}>{g.name || g.email}</span>
-          </label>)}
-        </PopoverContent>
-      </Popover>}
-
     </div>
+  );
+}
+
+function GuestRoles({ all, onChange }: { all: CalendarGuest[]; onChange: (guests: CalendarGuest[]) => void }) {
+  const optionalCount = all.filter((g) => g.optional).length;
+  return (
+    <Popover>
+      <PopoverTrigger render={<Button size="sm" variant="ghost" className="-mr-2 h-7 text-xs" data-testid="calendar-roles" />}
+        onKeyDown={(e) => {
+          // The trigger can still have focus while the popup is opening.
+          if (e.currentTarget.getAttribute("aria-expanded") === "true" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
+        }}>
+        {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
+      </PopoverTrigger>
+      <PopoverContent align="end" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
+        <h3 className="font-medium">{t("calendar.field.optionalGuests")}</h3>
+        {all.map((g, i) => <label key={i} className="flex min-w-0 items-center gap-2">
+          <Checkbox checked={!!g.optional} aria-label={t("calendar.field.optionalFor", { name: g.name || g.email })}
+            onCheckedChange={(optional) => onChange(all.map((a) => a !== g ? a : { email: g.email, name: g.name, ...(optional && { optional: true }) }))} />
+          <span className="truncate" title={g.email}>{g.name || g.email}</span>
+        </label>)}
+      </PopoverContent>
+    </Popover>
   );
 }
 
