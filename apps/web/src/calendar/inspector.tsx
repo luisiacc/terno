@@ -25,7 +25,7 @@ import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select"
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { cn } from "@terno/ui/lib/utils";
-import { AlarmClock, CalendarDays, Clock, Mail, NotepadText, Pencil, Plus, Pin, Trash2, Users } from "@terno/ui/icons";
+import { AlarmClock, CalendarDays, Clock, Lock, Mail, NotepadText, Pencil, Plus, Pin, Trash2, Users } from "@terno/ui/icons";
 import { useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { useApp } from "~/state/app";
@@ -53,9 +53,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const scopeAtPress = useRef<typeof scopeAsk>(null);
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
+  const decisionRef = useRef<HTMLDivElement>(null);
   const { title, section, extra, deciding } = useEventForm();
   useEffect(() => {
-    if (deciding) expansion.body.current?.querySelector<HTMLButtonElement>("[data-testid=calendar-draft-decision] button:not(:disabled)")?.focus();
+    if (deciding) decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [deciding]);
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
@@ -87,6 +88,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     set({ end: next }, !bad);
   };
   const toggleAllDay = (on: boolean) => set(allDayToggled(draft, on, deviceZone()));
+  const question = scopeAsk?.action === "delete" ? "calendar.scope.deleteQuestion" : "calendar.scope.question";
   const guestChange = scopeAsk?.action === "save" && event && JSON.stringify(draft.guests) !== JSON.stringify(draftOf(event).guests);
   const seriesOnly = guestChange || (scopeAsk?.action === "save" && draft.repeat !== undefined && JSON.stringify(draft.repeat) !== JSON.stringify(event?.repeat));
   // stage 6: guests on an event of the user's own in a plain IMAP account's calendar (a new one: by its calendar's account)
@@ -170,25 +172,37 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   return (
     <EventPopover editing={editing} expansion={expansion} origin={origin} still={still} labelledBy={headingId} initialFocus={() => titleRef.current ?? editRef.current ?? closeRef.current}>
       <div className="flex shrink-0 items-center gap-2 px-4 pt-3 pb-1">
-        {writable ? (
-          <Select value={draft.calendarId} disabled={destinations.length < 2} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
-            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={invited !== undefined && destinations.length < 2 ? t("calendar.refused.invitedMove") : home?.label} data-testid="calendar-calendar">
+        {writable && destinations.length > 1 ? (
+          <Select value={draft.calendarId} onValueChange={(v) => set({ calendarId: Number(v), ...(!event && !guestCalendars.has(Number(v)) && { guests: undefined }) })} items={items}>
+            <SelectTrigger aria-label={t("calendar.field.calendar")} look="inline" size="sm" className="min-w-0 text-sm" title={home?.label} data-testid="calendar-calendar">
               <span className="flex min-w-0 items-center gap-2"><CalendarDot color={calendarColor(home, accounts)} /><SelectValue className="block min-w-0 truncate" /></span>
             </SelectTrigger>
             <CalendarOptions calendars={destinations} />
           </Select>
+        ) : writable && invited !== undefined ? (
+          <Popover>
+            <PopoverTrigger render={<Button size="sm" variant="ghost" className="min-w-0 gap-2" data-testid="calendar-locked" />}>
+              <CalendarDot color={calendarColor(home, accounts)} />
+              <span className="truncate">{home?.label}</span>
+              <Lock className="size-[1.15em] shrink-0 text-muted-foreground" aria-hidden />
+            </PopoverTrigger>
+            <PopoverContent className="w-64 text-sm">{t("calendar.refused.invitedMove")}</PopoverContent>
+          </Popover>
         ) : <span className="flex min-w-0 items-center gap-2 text-sm text-muted-foreground">
           <CalendarDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
         </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", !draft.title.trim() && "invisible")}>{t("calendar.inspector.autosave")}</span>}
+          {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", (!draft.title.trim() || deciding) && "invisible")}>{t("calendar.inspector.autosave")}</span>}
           {event && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
             onClick={() => { expansion.expand(); void deleteEditing(); }} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
           <CloseButton ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
             onPointerDown={() => { scopeAtPress.current = scopeAsk; }}
             onClick={(e) => {
               // A picker closing on this press can ask which occurrences to save before the click arrives.
-              if (deciding && !event) return;
+              if (deciding && !event) {
+                decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+                return;
+              }
               if (!scopeAsk) void leaveEditing();
               else if (e.detail === 0 || scopeAtPress.current === scopeAsk) dismissCalendarQuestion();
             }} />
@@ -204,7 +218,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           !still && "transition-opacity duration-fast ease-motion starting:opacity-80",
         )}
       >
-        {deciding && !event && <div className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2" data-testid="calendar-draft-decision">
+        {deciding && !event && <div ref={decisionRef} className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2" data-testid="calendar-draft-decision">
           <span className="font-medium">{t("calendar.saveNew")}</span>
           <div className="flex flex-wrap items-center gap-1">
             <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={() => { useEventForm.setState({ deciding: false }); void leaveEditing(); }}>{t("common.save")}</Button>
@@ -249,13 +263,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </div>
         )}
         {scopeAsk && scopeAsk.action !== "tell" && (
-          <div ref={askRef} role="group" aria-label={t("calendar.scope.question")} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
+          <div ref={askRef} role="group" aria-label={t(question)} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
             {scopeAsk.action === "save" && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
             {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
-            <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : "calendar.scope.question")}</span>
+            <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : question)}</span>
             <div className="flex flex-wrap gap-2">
               {!seriesOnly && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}
-              {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t("calendar.scope.future")}</Button>}
+              {!seriesOnly && event?.canSplit && event.calendarId === draft.calendarId && <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-future" onClick={() => void answerScope("future")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteFuture" : "calendar.scope.future")}</Button>}
               <Button size="sm" variant="outline" disabled={submitting || (scopeAsk.action === "save" && invalidChange)} data-testid="calendar-scope-all" onClick={() => void answerScope("all")}>{t(scopeAsk.action === "delete" ? "calendar.scope.deleteAll" : "calendar.scope.all")}</Button>
               <Button size="sm" variant="ghost" disabled={submitting} onClick={cancelScope}>{t("common.cancel")}</Button>
             </div>
@@ -264,7 +278,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {!writable && event && !strandedIn(editing) ? <EventDetails event={event} draft={draft} headingId={headingId} simulated={home?.simulated} /> : <>
           {title || !event ? <Input
             ref={titleRef} id={headingId} autoFocus aria-label={t("calendar.field.title")}
-            aria-describedby={!event && draft.title.trim() ? `${headingId}-save` : undefined}
+            aria-describedby={!event && !deciding && draft.title.trim() ? `${headingId}-save` : undefined}
             placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
             data-testid="calendar-title" value={draft.title}
             onChange={(e) => set({ title: e.target.value }, false)}
@@ -446,6 +460,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </button>
         )}
       </div>
+      {!inviteState && home?.source === "local" && guestsShown && sender !== null && !!draft.guests?.length &&
+        <p className="shrink-0 border-t border-hairline px-4 py-2.5 text-xs text-muted-foreground" role="status">{t("calendar.invites.state.unsent")}</p>}
       {inviteState && event?.invites && (
         <div className="flex max-h-[30dvh] shrink-0 items-center justify-between gap-3 overflow-auto border-t border-hairline px-4 py-2.5">
           <p className="min-w-0 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : undefined}>

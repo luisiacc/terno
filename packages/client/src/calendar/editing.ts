@@ -348,6 +348,11 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const overlap = await check;
       host.said(t(overlap === "allDay" ? "calendar.overlapDay" : overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
       await host.engine.refresh();
+      const current = get().editing;
+      if (current?.session === editing.session && !current.background && current.event?.id === saved.id) {
+        const instance = host.shown.get().instances.find((i) => i.eventId === saved.id && (!current.occurrenceKey || i.occurrenceKey === current.occurrenceKey));
+        if (instance) host.engine.select({ eventId: saved.id, occurrenceKey: instance.occurrenceKey });
+      }
       return true;
     } catch (e) {
       askedFields.delete(editing.session);

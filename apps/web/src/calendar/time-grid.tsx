@@ -251,7 +251,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 {ghostOf?.protection && <ReservedTime event={ghostOf} day={d} color={color(ghostOf)} />}
                 {fresh?.protection && <ReservedTime event={fresh} day={d} color={color(fresh)} />}
                 {d === today && (
-                  <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
                     <span className="absolute -top-1.25 -left-1 size-2 rounded-full bg-destructive" />
                   </div>
                 )}
@@ -259,7 +259,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                   <Block
                     key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
                     item={item}
-                    wide={wide}
+                    wide={wide} past={item.instance.endMs <= now}
                     color={color(item.instance)} calendarName={byId.get(item.instance.calendarId)?.name}
                     selected={isSelected(selected, item.instance)}
                     dragging={drag !== null && drag.kind !== "create" && drag.moved && sameOccurrence(drag.instance, item.instance)}
@@ -311,7 +311,7 @@ const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, wide, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, wide, past, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 100;
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
@@ -351,18 +351,18 @@ function Block({ item, wide, calendarName, color, selected, dragging, ghost, res
       )}
       style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: (item.height / 60) * HOUR_PX - 2, left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {!outlined && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-(--calendar-color)/15" />}
+      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/15")} />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
       {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
-        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere @max-[4rem]/block:block @max-[4rem]/block:truncate" : "truncate"}>{i.title || t("calendar.untitled")}</span>
+        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate"}>{i.title || t("calendar.untitled")}</span>
         {!tall && <span className="shrink-0 font-normal tabular-nums @max-[11rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
-        {timeText(i.endMs)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
+        {spanText(i)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
       </span>}
       {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[4rem]/block:hidden">
         {wide ? spanText(i) : timeText(i.startMs)}

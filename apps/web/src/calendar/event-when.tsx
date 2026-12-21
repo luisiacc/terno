@@ -47,6 +47,19 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
       </Popover>
       {minutes !== null && (
         <div
+          onKeyDownCapture={(e) => {
+            if (e.nativeEvent.isComposing || disabled) return;
+            if (e.key === "Enter" && complete && typed !== null) {
+              e.stopPropagation();
+              e.preventDefault();
+              if (typed !== minutes) onChange(withParts(time, date, typed));
+            } else if (e.key === "Escape" && (!complete || typed !== minutes)) {
+              e.stopPropagation();
+              e.preventDefault();
+              setTyped(minutes);
+              onCompleteChange(true);
+            }
+          }}
           // the time is saved when it's left whole (each segment typed isn't a save of its own)
           onBlur={(e) => {
             if (e.currentTarget.contains(e.relatedTarget as Node | null) || !complete || typed === null || typed === minutes) return;
