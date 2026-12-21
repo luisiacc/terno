@@ -54,7 +54,7 @@ export function CalendarSurface() {
   const drop = useCalendarDrop(calendars);
   const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
-    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[184px_minmax(0,1fr)]" data-testid="calendar-surface" {...drop.handlers}
+    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" data-testid="calendar-surface" {...drop.handlers}
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />

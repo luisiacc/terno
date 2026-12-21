@@ -543,7 +543,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
