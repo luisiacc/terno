@@ -85,3 +85,21 @@ Astra read the plan against the code (12 points). Where these differ from the de
 9. **"Scratch 1:30pm! Keep Thursday"**, of a replacement still open, takes back the replacement: the event stays "In your calendar". Of several times offered, the others stand.
 10. **The button:** a handler passed as a prop isn't called while Base UI's button is disabled. One on the rendered element is, and runs first; `Button` uses that, with a test on the real primitive.
 11. "agreed" for a named event at another time, from the AI, is a change to check, never a sure one.
+
+## Code review
+
+Astra read the code (8 findings, all taken; each has a test that fails without its fix, in `corpus.test.ts` and `unclear.test.ts`).
+
+1. **An ask taken back offered to remove the event it left alone.** "Scratch Friday! Keep Thursday" was a cancellation unless it named the ask's date. Now the ask is matched by whatever the message gives: its date, its weekday or its clock. The event stays, or what they had settled on when nothing is saved.
+2. **When both are at that clock** ("cancel our 3pm") it doesn't say which: a change to check. "Keep Thursday" says.
+3. **"Friday instead of Thursday at 4pm"** offered Thursday. The new time is found first, then its week.
+4. **A confirmation with a "this" anywhere in it** ("Thanks for this!") counted as dated and gave Add. What a time was read from is now told by its reading (`MailScheduling.loose`), not looked for in the whole message.
+5. **Weekdays and clocks are compared in the zone**, not a week's milliseconds apart: an hour changes in between.
+6. **The AI's day moved to a weekday from another sentence** ("the Friday deadline. Can we do tomorrow at 9?"). Only the sentence it quotes, and the one before for the direction; "tomorrow" stays the model's.
+7. **Withdrawing a weekday that could be two weeks** left the other week open. Both go.
+8. **A withdrawal the rules read** was still sent to the AI. It isn't.
+
+Two cases of the eval (218) showed what the first fix got wrong, and it was narrowed:
+
+- An offer the event was made from isn't open any more, wherever the user then put it: calling it off is a cancellation.
+- "She must cancel Friday's meeting altogether", after asking to move it there, may be all of it. Only "scratch", "forget", "never mind" and the like take the ask back; "cancel" is a change to check.
