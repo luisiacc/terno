@@ -8,6 +8,7 @@ import { Time, TimeField } from "@terno/ui/components/time-field";
 import { CalendarDays } from "@terno/ui/icons";
 import { useEffect, useMemo, useState } from "react";
 import { dayText } from "~/components/when-fields";
+import { useWeekStart } from "./state";
 import { EventDatePicker } from "./event-date-picker";
 
 /** A day (BoardUI's date picker) and, for a timed event, a time of day (its Time Field). */
@@ -19,6 +20,7 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
   // React Aria resets a partially typed segment when the controlled Time object changes.
   const value = useMemo(() => typed === null ? null : new Time(Math.floor(typed / 60), typed % 60), [typed]);
   const day = dayOf(date);
+  const first = useWeekStart();
   return (
     <div className="flex min-w-0 flex-1 flex-wrap gap-1.5" onKeyDown={(e) => {
       // Cover both the trigger and its portal while focus moves into the picker.
@@ -36,7 +38,7 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
         />
         <PopoverContent side="bottom" align="start" sideOffset={6} data-own-keys data-testid={`${testId}-picker`} aria-label={label}
           className="max-h-(--available-height) w-auto max-w-(--available-width) flex-row gap-2.5 overflow-auto rounded-[calc(var(--radius-md)+var(--spacing)*2.5)] p-2.5">
-          <EventDatePicker time={time} selected={day} onSelect={(d) => {
+          <EventDatePicker first={first} time={time} selected={day} onSelect={(d) => {
             setOpen(false);
             const next = dayDate(d.getTime());
             if (next !== date) onChange(withDate(time, next));

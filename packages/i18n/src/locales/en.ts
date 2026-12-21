@@ -5962,6 +5962,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.importCancel": "This file cancels matching events.",
   "calendar.importRepeats": "Repeating event",
   "calendar.importEmpty": "No events to preview",
+  "calendar.now": "Now",
+  "calendar.leftToday": "{count} left",
   "calendar.reviewImport": "Import {file} into {calendar}?",
   "calendar.historyBack": "Return to previous dates",
   "calendar.suggestWhen": "Use these details",

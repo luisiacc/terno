@@ -2,7 +2,8 @@
 // tomorrow named), from the anchor day through List's stretch, an event over several days once, on its first. What's over
 // is faded. Virtualized, as every list is.
 
-import { addDays, dayStart, onDay } from "@terno/client/calendar/view";
+import { useNow } from "./use-now";
+import { addDays, dateDay, dayStart, onDay } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -11,7 +12,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { defaultRangeExtractor, useVirtualizer, type Range } from "@tanstack/react-virtual";
 import { useCallback, useLayoutEffect, useMemo, useRef } from "react";
 import { eventMenuProps } from "./event-menu";
-import { calendarColor, dayLong, instanceLabel, spanText } from "@terno/client/calendar/format";
+import { calendarColor, dayLong, instanceLabel, spanText, timeText } from "@terno/client/calendar/format";
 import { spaceKey } from "~/lib/spaces";
 import { useApp } from "~/state/app";
 import { setCalendarVisibility } from "./calendar-preferences";
@@ -41,8 +42,10 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
     }
     return result;
   }, [days, instances]);
-  const now = Date.now();
+  const now = useNow();
   const today = dayStart(now);
+  const remaining = besideDay && days[0] === today ? rows.filter((r) => r.kind === "event" && (r.instance.allDay ? dateDay(r.instance.endMs) : r.instance.endMs) > now).length : null;
+  const next = rows.findIndex((r) => r.kind === "event" && r.day === today && !r.instance.allDay && r.instance.startMs > now);
   const scroller = useRef<HTMLDivElement>(null);
   const start = days[0]!;
   const key = `${start}:${useApp(spaceKey)}`;
@@ -79,6 +82,15 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
       listPosition.current = null;
     };
   }, [key, ready, populated]);
+  const pendingFocus = useRef<string | null>(null);
+  const focusRow = () => {
+    if (!pendingFocus.current) return;
+    const button = scroller.current?.querySelector<HTMLButtonElement>(`[data-agenda-key="${CSS.escape(pendingFocus.current)}"]`);
+    if (!button) return;
+    pendingFocus.current = null;
+    button.focus({ preventScroll: true });
+  };
+  useLayoutEffect(focusRow);
   if (!populated) {
     // nothing because every calendar is hidden: said so, with the way back
     const hidden = calendars.length > 0 && calendars.every((c) => !c.visible);
@@ -95,7 +107,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   }
   return (
     <div ref={scroller} style={{ scrollPaddingTop: headingSpace }} className="min-h-0 flex-1 overflow-y-auto" data-testid="calendar-agenda">
-      <ul className="relative w-full max-w-5xl" style={{ height: virtual.getTotalSize() }}>
+      <ul className="relative w-full" style={{ height: virtual.getTotalSize() }}>
         {virtual.getVirtualItems().map((v) => {
           const row = rows[v.index]!;
           if (row.kind === "day")
@@ -105,7 +117,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                   {besideDay ? (
                     <>
                       <span className="font-medium">{t("calendar.dayList")}</span>
-                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">{rows.length - 1}</span>
+                      <span className="ml-auto text-xs text-muted-foreground tabular-nums">{remaining === null ? row.count : t("calendar.leftToday", { count: remaining })}</span>
                     </>
                   ) : row.day === today || row.day === addDays(today, 1) ? (
                     <>
@@ -115,30 +127,45 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                   ) : (
                     <span className="font-medium">{dayLong(row.day)}</span>
                   )}
+                  {!besideDay && row.day === today && <span className="ml-auto text-xs font-medium text-destructive-ink tabular-nums" data-testid="calendar-list-now">{t("calendar.now")} · {timeText(now)}</span>}
                 </h2>
               </li>
             );
           const i = row.instance;
           const sel = selected?.eventId === i.eventId && selected.occurrenceKey === i.occurrenceKey;
-          const over = i.endMs <= now;
+          const over = (i.allDay ? dateDay(i.endMs) : i.endMs) <= now;
+          const ongoing = !i.allDay && i.startMs <= now && !over;
           return (
             <li key={v.key} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
+              {v.index === next && <div aria-hidden className="pointer-events-none absolute inset-x-3 top-0 border-t border-destructive" />}
               <button
+                data-agenda-key={v.key}
+                onKeyDown={(e) => {
+                  if (e.altKey || e.metaKey || e.ctrlKey || e.shiftKey || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+                  e.preventDefault();
+                  const step = e.key === "ArrowDown" ? 1 : -1;
+                  let index = v.index + step;
+                  if (rows[index]?.kind === "day") index += step;
+                  if (rows[index]?.kind !== "event") return;
+                  pendingFocus.current = getItemKey(index);
+                  virtual.scrollToIndex(index, { align: "auto" });
+                  focusRow();
+                }}
                 type="button"
                 {...eventMenuProps(i)}
                 data-testid="calendar-event"
                 title={[instanceLabel(i), byId.get(i.calendarId)?.name].filter(Boolean).join(" · ")}
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
-                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", i.myAnswer === "declined" && "text-muted-foreground line-through")}
+                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted", over && "text-muted-foreground", ongoing && "bg-primary/5", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
                 {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
                 <CalendarDot color={calendarColor(byId.get(i.calendarId), accounts)} />
-                <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "grid items-baseline gap-3", !besideDay && i.location && "grid-cols-[minmax(0,3fr)_minmax(0,2fr)]")}>
-                  <span className={cn("min-w-0 shrink truncate", over ? "font-medium" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
+                <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "flex items-baseline gap-2")}>
+                  <span className={cn("min-w-0 shrink truncate", over ? "font-normal" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>
                   {besideDay ? (
-                    <span className="truncate text-xs text-muted-foreground tabular-nums">{spanText(i)}{i.location && ` · ${i.location}`}</span>
-                  ) : i.location && <span data-calendar-location className="min-w-0 truncate text-muted-foreground">{i.location}</span>}
+                    <span className="truncate text-xs text-muted-foreground tabular-nums">{ongoing && t("calendar.now") + " · "}{spanText(i)}{i.location && ` · ${i.location}`}</span>
+                  ) : i.location && <span data-calendar-location className="min-w-0 max-w-1/2 truncate text-muted-foreground">· {i.location}</span>}
                 </span>
               </button>
             </li>
