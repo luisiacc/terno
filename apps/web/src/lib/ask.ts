@@ -1,6 +1,7 @@
 import { ASK_QUESTION_MAX, ASK_TURNS_MAX, isFullEmail, type AiAskResult, type AiErrorKind, type AskChoice, type AskConversationSummary, type AskOlderOffer, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTaskPhase, type AskTurn } from "@terno/core";
 import { t } from "@terno/i18n";
 import { pickedText, REFUSED, STEPS_SHOWN, stepOf, type AskTrailItem } from "@terno/client/ask-task-words";
+import { defaultCommand, type DefaultRequest } from "~/calendar/default-command";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { localized } from "~/lib/i18n";
@@ -334,16 +335,26 @@ export function answerChoice(selection: { optionId: string } | { email: string }
 
 const viewsOf = async (sources: readonly AskSourceRef[]): Promise<Record<number, AskSourceView>> => (sources.length ? client.call("ai.askSources", { messageIds: sources.map((s) => s.messageId) }) : {});
 
+// Follow-ups, retries and edited questions must also stay local without resetting the conversation.
+export const useDefaultReview = create<{ request: DefaultRequest | null }>(() => ({ request: null }));
+
+function reviewDefault(question: string) {
+  const request = defaultCommand(question);
+  if (request) useDefaultReview.setState({ request });
+  return !!request;
+}
+
 /** A question, or a follow-up on the conversation showing. */
-export function askQuestion(question: string): void {
+export function askQuestion(question: string): boolean {
   const text = question.trim();
   const s = useAsk.getState();
-  if (!text || s.running) return;
+  if (!text || s.running || reviewDefault(text)) return false;
   const requestId = globalThis.crypto.randomUUID();
   useAsk.setState({ running: { requestId, question: text, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, choice: null, readyDraft: null, noProvider: false, olderFound: null, olderPartial: false, usedAt: Date.now() });
   // plan 446: this window shows tasks; plan 382: a space's Ask is only its accounts
   const accounts = windowAccounts();
   void settle(client.call("ai.ask", { requestId, question: text, ...(s.conversationId !== null ? { conversationId: s.conversationId } : {}), timezone: timezone(), tasks: true, ...(accounts ? { accounts: [...accounts] } : {}) }), requestId, text);
+  return true;
 }
 
 /** §3: only ever on this click. */
@@ -378,10 +389,10 @@ export function newQuestion(): void {
 }
 
 /** Plan 270: the header's question changed and sent: a new conversation with it, as New question and asking would be. */
-export function startOver(question: string): void {
-  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX) return;
+export function startOver(question: string): boolean {
+  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX || reviewDefault(question)) return false;
   newQuestion();
-  askQuestion(question);
+  return askQuestion(question);
 }
 
 /** What ⌘⇧K comes back to: the last conversation for 30 minutes, as it is now, then nothing (it's in the history). */

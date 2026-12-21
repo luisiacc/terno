@@ -3,11 +3,9 @@ import { dateDay, dayStart, viewRange } from "@terno/client/calendar/view";
 import { normalizeText } from "@terno/core";
 import { t } from "@terno/i18n";
 import { CommandDescription, CommandGroup, CommandItem } from "@terno/ui/components/command";
-import { alertLabel } from "@terno/client/calendar/draft";
-import { registerUndo, snack } from "~/lib/snack";
-import { updateSettings } from "~/lib/update-settings";
-import { reminderCommand } from "./reminder-command";
-import { AlarmClock, CalendarDays, Clock } from "@terno/ui/icons";
+import { DefaultAction } from "./default-action";
+import { defaultCommand } from "./default-command";
+import { CalendarDays, Clock } from "@terno/ui/icons";
 import { useMemo, useState } from "react";
 import { handBackKeysNow } from "~/lib/palette-open";
 import { findEvents } from "./event-search";
@@ -16,27 +14,7 @@ import { useDateReturn } from "./date-return";
 import { spaceKey } from "~/lib/spaces";
 import { getApp } from "~/state/app";
 import type { CalendarHistory } from "@terno/core";
-import { calendar, currentReminderRevision, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, useWeekStart } from "./state";
-
-const reminderLabel = (minutes: number | null) => minutes === null ? t("calendar.alert.empty") : alertLabel(minutes);
-
-async function setReminder(minutes: number | null) {
-  const before = getApp().settings?.calendarDefaults.reminder;
-  if (before === undefined) return;
-  const message = t("calendar.ask.reminder", { time: reminderLabel(minutes) });
-  if (minutes === before) return snack(message);
-  try {
-    await updateSettings({ calendarDefaults: { reminder: minutes } }, { quiet: true });
-    const revision = currentReminderRevision();
-    const undo = registerUndo(async () => {
-      if (currentReminderRevision() !== revision || getApp().settings?.calendarDefaults.reminder !== minutes) return snack(t("calendar.ask.changed"));
-      await updateSettings({ calendarDefaults: { reminder: before } }, { quiet: true });
-    }, "calendar");
-    snack(message, { action: { label: t("common.undo"), undo } });
-  } catch (error) {
-    snack.error(error instanceof Error ? error.message : String(error));
-  }
-}
+import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, useWeekStart } from "./state";
 
 // Only mounted on the Calendar page. The grid's range can still belong to the previous view during a read.
 export function CalendarAnswers({ query, onFree, close }: { query: string; onFree(): void; close(): void }) {
@@ -56,7 +34,8 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
     const finish = (next: typeof history) => setHistory((last) => last?.key === key ? next : last);
     void client.call("calendar.history", { ids: [...visible.keys()], query, continuation: cursor }).then((data) => finish({ key, data }), () => finish({ key, failed: true }));
   };
-  const reminder = reminderCommand(query);
+  const preference = defaultCommand(query);
+  if (preference) return <DefaultAction request={preference} close={close} />;
   const question = normalizeText(t("calendar.ask.free"));
   const free = normalizeText(query).split(/\s+/).every((word) => question.includes(word));
   const empty = !ready ? t(loading ? "palette.freeTimes.reading" : "palette.freeTimes.failed")
@@ -64,19 +43,6 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
 
   return (
     <>
-      {reminder !== undefined && (
-        <CommandItem value="calendar-default-reminder" data-testid="calendar-default-command" onSelect={() => {
-          close();
-          handBackKeysNow();
-          void setReminder(reminder);
-        }}>
-          <AlarmClock />
-          <span className="flex min-w-0 flex-col gap-0.5">
-            <span>{t("calendar.ask.apply", { time: reminderLabel(reminder) })}</span>
-            <span className="text-xs text-muted-foreground">{t("calendar.ask.scope")}</span>
-          </span>
-        </CommandItem>
-      )}
       {free && (
         <CommandItem value="calendar-free" data-testid="calendar-ask-free" onSelect={onFree}>
           <Clock /> {t("calendar.ask.free")}
@@ -130,7 +96,7 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
             <CommandDescription>{dayLong(i.allDay ? dateDay(i.startMs) : i.startMs)} · {spanText(i)}</CommandDescription>
           </CommandItem>
         ))}
-        {!results.length && reminder === undefined && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
+        {!results.length && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
       </CommandGroup>}
       {ready && query.trim() && query.length <= 256 && !!visible.size && !found?.data && (
         <CommandItem value="calendar-history" data-testid="calendar-history" onSelect={() => search()} disabled={!!found && !found.failed}>
