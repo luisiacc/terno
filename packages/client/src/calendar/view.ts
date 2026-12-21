@@ -65,13 +65,20 @@ export interface ViewRange {
   toMs: number;
 }
 
-/** The days a view shows around a day: one, its week, its month's six weeks, or List's stretch ahead. */
-export function viewRange(view: CalendarView, anchor: number, weekStart: number): ViewRange {
+/** The days a view shows around a day: one, its week, the whole weeks of its month, or List's stretch ahead. */
+export function viewRange(view: CalendarView, anchor: number, weekStart: number, fixedMonth = false): ViewRange {
   const day = dayStart(anchor);
   let first: number, count: number;
   if (view === "day") { first = day; count = 1; }
   else if (view === "week") { first = weekOf(day, weekStart); count = 7; }
-  else if (view === "month") { const d = new Date(day); first = weekOf(new Date(d.getFullYear(), d.getMonth(), 1).getTime(), weekStart); count = 42; }
+  else if (view === "month") {
+    const d = new Date(day);
+    const start = new Date(d.getFullYear(), d.getMonth(), 1);
+    first = weekOf(start.getTime(), weekStart);
+    const days = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const leading = (start.getDay() - weekStart + 7) % 7;
+    count = fixedMonth ? 42 : Math.ceil((leading + days) / 7) * 7;
+  }
   else { first = day; count = LIST_DAYS; }
   const days = Array.from({ length: count }, (_, i) => addDays(first, i));
   return { days, fromMs: days[0]!, toMs: addDays(days.at(-1)!, 1) };

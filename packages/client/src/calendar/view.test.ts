@@ -9,14 +9,25 @@ let n = 0;
 const inst = (startMs: number, endMs: number, o: Partial<CalendarInstance> = {}): CalendarInstance => ({ eventId: ++n, occurrenceKey: String(startMs), calendarId: 1, startMs, endMs, allDay: false, title: `e${n}`, location: null, status: "confirmed", myAnswer: null, busy: true, recurring: false, ...o });
 
 describe("the days a view shows (plan 475)", () => {
-  it("a week from its first day, a month's six weeks, a day, and List's stretch", () => {
+  it("uses whole calendar weeks even across a clock change, with a fixed phone sheet", () => {
+    const feb = new Date(2027, 1, 1).getTime();
+    expect(viewRange("month", feb, 1).days).toHaveLength(28);
+    expect(viewRange("month", feb, 0).days).toHaveLength(35);
+    expect(viewRange("month", feb, 1, true).days).toHaveLength(42);
+    expect(viewRange("month", at(20), 0).days).toHaveLength(42);
+    const march = viewRange("month", new Date(2026, 2, 8).getTime(), 0);
+    expect(march.days).toHaveLength(35);
+    expect(march.toMs).toBe(new Date(2026, 3, 5).getTime());
+  });
+
+  it("a week from its first day, a month's weeks, a day, and List's stretch", () => {
     // 6 January 2027 is a Wednesday
     const week = viewRange("week", at(6, 15), 1);
     expect(week.days.map((d) => new Date(d).getDate())).toEqual([4, 5, 6, 7, 8, 9, 10]);
     expect([week.fromMs, week.toMs]).toEqual([at(4), at(11)]);
     expect(viewRange("week", at(6), 0).days[0]).toBe(at(3));
     const month = viewRange("month", at(20), 1);
-    expect(month.days).toHaveLength(42);
+    expect(month.days).toHaveLength(35);
     expect(new Date(month.days[0]!).getDate()).toBe(28); // Monday 28 December 2026
     expect(viewRange("day", at(6, 23, 59), 1).days).toEqual([at(6)]);
     expect(viewRange("list", at(6, 9), 1).days).toHaveLength(42);

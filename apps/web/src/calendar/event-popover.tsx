@@ -163,7 +163,14 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     }}>
       <PopoverContent anchor={placement.anchor} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
         ref={popup} collisionPadding={{ ...padding, left: FLOAT_INSET, right: FLOAT_INSET }}
-        alignOffset={({ side }) => side === "left" || side === "right" ? growth() / 2 : 0}
+        alignOffset={({ side, anchor }) => {
+          if (side !== "left" && side !== "right") return 0;
+          // Reserve space below low events without changing the offset as sections grow.
+          const center = placement.anchor.getBoundingClientRect().top + anchor.height / 2;
+          const roomBelow = innerHeight - padding.bottom - center;
+          const shift = Math.min(96, Math.max(0, 320 - roomBelow));
+          return growth() / 2 - shift;
+        }}
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}

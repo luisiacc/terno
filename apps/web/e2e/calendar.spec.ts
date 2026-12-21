@@ -1375,13 +1375,15 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await notes.press("Tab");
     await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
     await page.getByTestId("calendar-inspector-close").click();
-    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
+    await expect(page.getByTestId("calendar-section-notes")).toBeFocused();
     await expect(notes).toHaveValue("Crew call at 6");
     await detail(page, "place");
     await page.getByTestId("calendar-location").fill("Pier 9");
     await detail(page, "notes");
     await expect(notes).toBeFocused();
     await notes.fill("Crew call at 7");
+    await page.getByTestId("calendar-inspector-close").click();
     await shot(page, "scope-revision");
     await page.getByTestId("calendar-scope-all").click();
     await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
@@ -1865,7 +1867,9 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page.getByTestId("calendar-scope-all")).toBeVisible();
+  await expect(page.getByTestId("calendar-scope-all")).toHaveCount(0);
+  await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+  await page.getByTestId("calendar-inspector-close").click();
   await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
   await expect(page.getByTestId("calendar-alert")).toHaveText("2 reminders");
   await page.getByTestId("calendar-alert").click();
@@ -2146,6 +2150,7 @@ test.describe("Google Calendar demo", () => {
 
     await page.getByTestId("calendar-view-month").click();
     const month = page.getByTestId("calendar-month");
+    await expect(month.getByTestId("calendar-month-day")).toHaveCount(35);
     await expect(month.getByTestId("calendar-more").first()).toBeVisible();
     for (const width of [1440, 1100]) {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
@@ -2701,14 +2706,14 @@ test("Find a time reveals the draft in place and only leaves Month for Day", { t
   await find.click();
   await expect(options).toContainText(/Oct 25.*31/);
   await page.keyboard.press("Escape");
-  for (const [v, dates] of [["month", /Sep 27.*Nov 7/], ["day", /^Oct 22$/], ["list", /Oct 22.*Dec 2/]] as const) {
+  for (const [v, dates] of [["month", /Sep 27.*Oct 31/], ["day", /^Oct 22$/], ["list", /Oct 22.*Dec 2/]] as const) {
     await view(v).click();
     await find.click();
     const range = options.getByRole("button", { name: dates });
     await expect(range).toBeVisible();
     if (v === "month") {
       await range.click();
-      await expect(page.getByRole("combobox", { name: "Next 42 days" })).toContainText("Next 42 days");
+      await expect(page.getByRole("combobox", { name: "Next 35 days" })).toContainText("Next 35 days");
       await page.keyboard.press("Escape");
     }
     await slot.click();

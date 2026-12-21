@@ -103,7 +103,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; invalidGuest?: string | null; revealOpening?: boolean }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; revealOpening?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -260,7 +260,14 @@ export function showOpening(startMs: number) {
 export function dismissCalendarQuestion() {
   const { scopeAsk, editing } = useEditing.getState();
   if (scopeAsk?.action === "save" && !editing?.drop) {
-    document.querySelector<HTMLButtonElement>("[data-testid=calendar-scope] button")?.focus();
+    if (scopeAsk.saving) return;
+    // Resume editing without asking again on each blur. Close will ask for scope.
+    useEventForm.setState({ deferScope: true });
+    useEditing.setState({ scopeAsk: null });
+    const card = document.querySelector<HTMLElement>("[data-testid=calendar-inspector]");
+    const section = useEventForm.getState().section;
+    const target = section === "options" ? "calendar-options" : "calendar-section-" + section;
+    (card?.querySelector<HTMLElement>(`[data-testid="${target}"]`) ?? card)?.focus();
     return;
   }
   cancelScope();

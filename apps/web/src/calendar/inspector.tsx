@@ -70,13 +70,17 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
   useEffect(() => {
     if (scopeAsk && !(scopeAsk.action === "save" && scopeAsk.saving)) askRef.current?.querySelector<HTMLButtonElement>("button")?.focus();
+    if (scopeAsk && useEventForm.getState().deferScope) useEventForm.setState({ deferScope: false });
   }, [scopeAsk]);
   if (!editing) return null;
   const { draft, event } = editing;
   const writable = event ? event.writable : true;
+  const autosave = () => {
+    if (!useEventForm.getState().deferScope) void saveEditing();
+  };
   const set = (patch: Partial<CalendarEventDraft>, commit = true) => {
     edit(patch);
-    if (commit && !deciding) void saveEditing();
+    if (commit && !deciding) autosave();
   };
   // a start moved keeps the length; an end before the start isn't saved (it says so)
   const setStart = (next: CalendarTime) => set(movedStart(draft, next));
@@ -124,7 +128,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     useEventForm.setState({ section: next });
   };
   const finish = () => {
-    if (!useEventForm.getState().deciding && useEditing.getState().editing?.session === editing.session) void saveEditing();
+    if (!useEventForm.getState().deciding && useEditing.getState().editing?.session === editing.session) autosave();
   };
   const stage = (patch: Partial<CalendarEventDraft>) => {
     if (useEditing.getState().editing?.session === editing.session) edit(patch);
@@ -193,7 +197,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", (!draft.title.trim() || deciding) && "invisible")}>{t("calendar.inspector.autosave")}</span>}
           {event && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
             onClick={() => { expansion.expand(); void deleteEditing(); }} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
-          <CloseButton ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
+          <CloseButton size="sm" ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
             onPointerDown={() => { scopeAtPress.current = scopeAsk; }}
             onClick={(e) => {
               // A picker closing on this press can ask which occurrences to save before the click arrives.
@@ -262,7 +266,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         )}
         {scopeAsk && scopeAsk.action !== "tell" && (
           <div ref={askRef} role="group" aria-label={t(question)} className="flex flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid="calendar-scope">
-            {scopeAsk.action === "save" && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
+            {scopeAsk.action === "save" && !editing.drop && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
             {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
             <span>{t(guestChange ? "calendar.refused.guestsOfAll" : seriesOnly ? "calendar.repeat.seriesOnly" : question)}</span>
             <div className="flex flex-wrap gap-2">
@@ -408,7 +412,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                       if (useEditing.getState().editing?.session === editing.session) set(patch, !editing.recurring);
                     }}
                     finish={() => {
-                      if (editing.recurring && useEditing.getState().editing?.session === editing.session) void saveEditing();
+                      if (editing.recurring && useEditing.getState().editing?.session === editing.session) autosave();
                     }} />}
                 </Field>
                 <Field label={t("calendar.field.showAs")}>
@@ -503,11 +507,11 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5" data-testid="calendar-guests">
       {listed.length > 0 && (
-        <ul className="flex flex-col" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
+        <ul className="flex flex-col gap-1" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="flex min-h-6 min-w-0 items-center gap-1.5 text-sm">
+              <li key={g.email} className="flex min-h-7 min-w-0 items-center gap-1.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}{g.optional && " · " + t("calendar.field.optional")}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
                 <CloseButton size="sm" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
@@ -521,7 +525,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
         className="flex min-h-8 min-w-0 items-center rounded-lg border border-input bg-background px-2.5 shadow-(--depth-field) transition-colors hover:border-ring focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
         // the guests are saved when the field is left (each chip isn't a save of its own)
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null)) void saveEditing();
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !useEventForm.getState().deferScope) void saveEditing();
         }}
       >
         <RecipientInput
@@ -545,7 +549,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
         add={(guest) => onChange([guest], true)} />}
       {all.length > 0 && <Popover>
-        <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-6 self-start" data-testid="calendar-roles" />}
+        <PopoverTrigger render={<Button size="sm" variant="ghost" className="-ml-2 h-7 self-start" data-testid="calendar-roles" />}
           onKeyDown={(e) => {
             // The trigger can still have focus while the popup is opening.
             if (e.currentTarget.getAttribute("aria-expanded") === "true" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
