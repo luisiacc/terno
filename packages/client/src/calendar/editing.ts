@@ -706,10 +706,11 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       set((s) => (s.editing?.event ? { editing: { ...s.editing, draft: draftOf(s.editing.event) } } : {}));
     },
 
-    /** Not now: the question goes, and the fields show the event as saved. */
+    /** Cancel only the requested action. A delete question can sit over unsaved edits. */
     cancelScope() {
       const { scopeAsk, editing } = get();
       if (!scopeAsk || editing?.drop?.scope || (scopeAsk.action === "save" && scopeAsk.saving)) return;
+      if (scopeAsk.action !== "save") return void set({ scopeAsk: null });
       editing?.drop?.finish(false);
       set((s) => (s.editing?.event ? { scopeAsk: null, editing: { ...s.editing, drop: undefined, draft: draftOf(s.editing.event) } } : { scopeAsk: null }));
     },

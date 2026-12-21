@@ -360,6 +360,8 @@ test.describe("calendar", () => {
       const pending = page.getByTestId("calendar-pending-update");
       await pending.press("Enter");
       await expect(invites).toHaveAttribute("data-state", "unsent");
+      // Simulate Escape in the gap between hiding the opener and focusing the inspector.
+      await page.getByTestId("calendar-inspector-close").evaluate((el) => { el.focus(); el.blur(); });
       await page.keyboard.press("Escape");
       await expect(pending).toBeFocused();
       await pending.click();
@@ -1377,6 +1379,8 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await page.getByTestId("calendar-inspector-close").click();
     await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
     await expect(page.getByTestId("calendar-section-notes")).toBeFocused();
+    await page.getByTestId("calendar-delete").click();
+    await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
     await expect(notes).toHaveValue("Crew call at 6");
     await detail(page, "place");
     await page.getByTestId("calendar-location").fill("Pier 9");
@@ -1820,6 +1824,9 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.type("ana@example.org,");
   const roles = page.getByTestId("calendar-roles");
   await expect(roles).toHaveText("Optional guests");
+  const guestRow = (await page.getByTestId("calendar-section-guests").boundingBox())!;
+  const roleButton = (await roles.boundingBox())!;
+  expect(roleButton.y + roleButton.height / 2).toBeCloseTo(guestRow.y + guestRow.height / 2, 0);
   await roles.click();
   // Exercise the open trigger even when focus has already reached the checkbox.
   await roles.press("m");

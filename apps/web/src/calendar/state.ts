@@ -114,7 +114,7 @@ export function editingKey(editing: Editing) {
   return instance && eventKey(instance);
 }
 
-// Restore focus only when closing the inspector removed the focused control.
+// A keyboard opener can hide before the inspector takes focus. Never steal focus from another control.
 let opener: HTMLElement | null = null;
 useEditing.subscribe(({ editing }, previous) => {
   if (editing?.session === previous.editing?.session || typeof document === "undefined") return;
@@ -127,8 +127,9 @@ useEditing.subscribe(({ editing }, previous) => {
   }
   const back = opener;
   opener = null;
-  if (inside && back) requestAnimationFrame(() => {
-    if (document.activeElement !== document.body || useEditing.getState().editing) return;
+  if (back && (inside || (previous.editing?.keyboard && at === document.body))) requestAnimationFrame(() => {
+    const active = document.activeElement;
+    if (useEditing.getState().editing || (active !== document.body && !active?.closest("[data-testid=calendar-inspector]"))) return;
     const key = !back.isConnected && back.dataset.calendarInstance && previous.editing && editingKey(previous.editing);
     const replacement = key && document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`);
     (replacement || back).focus({ preventScroll: true });
