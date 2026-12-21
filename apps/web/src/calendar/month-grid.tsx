@@ -104,7 +104,7 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
               onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
-            {shown.map((i, row) => <Line muted={outside || i.endMs <= now} wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {shown.map((i, row) => <Line muted={outside || i.endMs <= now} wrap={wrap.has(row)} stackTime={wrap.size === shown.length} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
             {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
@@ -114,8 +114,8 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
   );
 }
 
-/** Use a spare line for the start in compact months. Keep the full label in overflow. */
-function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { muted?: boolean; wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
+/** In compact cells, stack starts only when every row can fit one. Otherwise give the space to titles. */
+function Line({ instance: i, color, selected, wide, muted, wrap, stackTime, onOpened }: { stackTime?: boolean; muted?: boolean; wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
       type="button"
@@ -127,7 +127,8 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        wrap ? "min-h-4.5 max-h-9 @max-[10rem]:grid @max-[10rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:gap-y-0" : "h-4.5",
+        wrap ? "min-h-4.5 max-h-9" : "h-4.5",
+        stackTime && "@max-[10rem]:grid @max-[10rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:gap-y-0",
         "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         muted && !selected && "text-muted-foreground",
         selected && "bg-muted inset-ring inset-ring-primary",
@@ -136,8 +137,8 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-break-word" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[7rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1 truncate", stackTime ? "@min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-break-word" : wrap && "line-clamp-2 whitespace-normal wrap-break-word")}>{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", stackTime && "col-start-2", !stackTime && !wide && "@max-[10rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }
