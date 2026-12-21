@@ -2,3 +2,5 @@
 /android
 /.expo
 expo-env.d.ts
+# the local modules' own Android builds
+/modules/*/android/build/

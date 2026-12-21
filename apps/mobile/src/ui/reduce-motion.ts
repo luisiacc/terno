@@ -1,12 +1,12 @@
 import { useSyncExternalStore } from "react";
-import { AccessibilityInfo } from "react-native";
+import { AccessibilityInfo, Platform } from "react-native";
 import { useReducedMotion } from "react-native-reanimated";
 
 /**
  * A system accessibility setting as the system says it now, kept current while the app runs: one listener for every
  * user, while any (Astra's review of plan 380 steps 3 and 4, 13: Reanimated's `useReducedMotion` is read once, at launch).
  */
-export function systemSetting(event: "reduceMotionChanged" | "screenReaderChanged", read: () => Promise<boolean>) {
+export function systemSetting(event: "reduceMotionChanged" | "screenReaderChanged" | "reduceTransparencyChanged" | "darkerSystemColorsChanged" | "highTextContrastChanged", read: () => Promise<boolean>) {
   let known: boolean | null = null;
   const listeners = new Set<() => void>();
   let sub: { remove: () => void } | null = null;
@@ -39,6 +39,12 @@ export function systemSetting(event: "reduceMotionChanged" | "screenReaderChange
 
 const reduceMotion = systemSetting("reduceMotionChanged", () => AccessibilityInfo.isReduceMotionEnabled());
 const screenReader = systemSetting("screenReaderChanged", () => AccessibilityInfo.isScreenReaderEnabled());
+const reduceTransparency = systemSetting("reduceTransparencyChanged", () => AccessibilityInfo.isReduceTransparencyEnabled());
+/** iOS's Increase Contrast; Android's High contrast text */
+const moreContrast =
+  Platform.OS === "ios"
+    ? systemSetting("darkerSystemColorsChanged", () => AccessibilityInfo.isDarkerSystemColorsEnabled())
+    : systemSetting("highTextContrastChanged", () => AccessibilityInfo.isHighTextContrastEnabled());
 
 /**
  * Reduce Motion as the system says it now, for code outside a component (a list's next change): kept current by one
@@ -64,4 +70,11 @@ export function useReduceMotion(): boolean {
  */
 export function useScreenReader(): boolean {
   return useSyncExternalStore(screenReader.subscribe, () => screenReader.known() ?? true);
+}
+
+/** The person asked the system for solid grounds (Reduce Transparency) or more contrast: nothing see-through (plan 530). Until it has said, it counts as asked */
+export function useSolidGrounds(): boolean {
+  const solid = useSyncExternalStore(reduceTransparency.subscribe, () => reduceTransparency.known() ?? true);
+  const contrast = useSyncExternalStore(moreContrast.subscribe, () => moreContrast.known() ?? true);
+  return solid || contrast;
 }

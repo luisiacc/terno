@@ -5172,6 +5172,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.settings.list.note": "How each conversation looks in your lists. It changes as you choose below.",
   "mobile.settings.cards": "Show as cards",
   "mobile.settings.cards.hint": "Each conversation on a card of its own, with room between them.",
+  "mobile.settings.fun": "Fun mode",
+  "mobile.settings.fun.hint": "What matters glows: warm when something is late, calm blue once you’re clear.",
   "mobile.settings.sender": "Sender",
   "mobile.settings.sender.above": "On top",
   "mobile.settings.sender.below": "At the bottom",

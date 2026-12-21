@@ -92,6 +92,18 @@ describe("appearance settings", () => {
     expect((await client.call("settings.update", { phoneSenderLine: "above" })).phoneListCards).toBe(true);
   });
 
+  it("the phone's Fun mode starts off, takes a boolean, and is apart from its cards (plan 530)", async () => {
+    const { client } = await setup();
+    expect((await client.call("app.bootstrap", {})).settings.phoneFunMode).toBe(false);
+    for (const bad of ["true", 1, null]) expect(await errorOf(client.call("settings.update", { phoneFunMode: bad as never }))).toMatchObject({ code: "BAD_REQUEST" });
+    await client.call("settings.update", { phoneListCards: true });
+    await client.call("settings.update", { phoneFunMode: true });
+    const on = (await client.call("app.bootstrap", {})).settings;
+    expect([on.phoneFunMode, on.phoneListCards]).toEqual([true, true]);
+    const off = await client.call("settings.update", { phoneFunMode: false });
+    expect([off.phoneFunMode, off.phoneListCards]).toEqual([false, true]);
+  });
+
   it("the phone's swipes start as read right and archive left, take each act, and are apart from each other (plan 455)", async () => {
     const { client } = await setup();
     const first = (await client.call("app.bootstrap", {})).settings;

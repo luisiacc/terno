@@ -5,7 +5,7 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
 import { useMemo, useState, type ReactNode } from "react";
-import { Platform, StyleSheet, Text, useWindowDimensions, View } from "react-native";
+import { StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import Animated from "react-native-reanimated";
 import { useClient } from "../../../client-context";
 import { useBoot, useChangeSettings } from "../../../lib/boot";
@@ -14,14 +14,15 @@ import { useSpace } from "../../../lib/space";
 import { checkForMail, usePull } from "../../../lib/use-pull";
 import { useRpc } from "../../../lib/use-rpc";
 import { useShown } from "../../../lib/use-shown";
-import { metrics, useField, usePalette } from "../../../theme";
+import { fieldOf, metrics, usePalette } from "../../../theme";
 import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { FailedLine } from "../../../ui/failed-line";
 import { DigestItem, FeedItem } from "../../../ui/feed-row";
-import { LargeBarTitle, seeThroughBar } from "../../../ui/bar-title";
+import { LargeBarTitle, plainBar, seeThroughBar } from "../../../ui/bar-title";
 import { ClearSky } from "../../../ui/clear-sky";
-import { LightField, PanelCell } from "../../../ui/field";
+import { LightField, PanelCell, useFunMode } from "../../../ui/field";
+import { GLASS } from "../../../ui/glass";
 import { HeaderActions } from "../../../ui/header-actions";
 import { LeaveProvider, ROW_IN, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
 import { useReduceMotion } from "../../../ui/reduce-motion";
@@ -42,12 +43,12 @@ const ASK = { held: [], history: { through: null } };
  * Nothing needing you (plan 424): the desktop's clear sky in the lead's place, and with no item drawn under it, it and
  * what's left (the newsletters' row, the pills) sit in the middle of the screen. A pill opening rows there moves the group
  * to the top as one: the sky glides with the rows on their curve (`ROW_MOVE`) and the rows it opened fade in as it lands.
- * The page is a field of soft blue light that warms with what's late, its rows one glass panel (field.tsx).
+ * In Fun mode (plan 530) the page is a field of light that warms with what's late, its rows one glass panel (field.tsx).
  * Going clear while you watch (plan 477 §2), the sun comes up and the lead's sentence fades (`useClearing`).
  */
 export default function WhatMatters() {
   const p = usePalette();
-  const field = useField();
+  const fun = useFunMode();
   const header = useHeaderHeight();
   const { height } = useWindowDimensions();
   // plan 382 §6: a space's What matters
@@ -85,26 +86,27 @@ export default function WhatMatters() {
   // plan 477 §2: asked on every render, the first answer's too (before the early return below)
   const inSight = useShown();
   const rises = useClearing({ space, answer: list ?? null, clear: !!list && todayBadge(list.counts) === 0, shown: inSight });
-  // the page under its bar: with nothing over the middle, the middle is what the bar leaves
-  const middle = Platform.OS === "ios" ? { minHeight: height - header } : styles.grow;
+  // under a see-through bar the page starts at the top: its middle is the middle of what the bar leaves, as without it
+  const middle = fun && GLASS ? { minHeight: height - header } : styles.grow;
+  const listed = !!list;
   const title = useMemo(() => (
     <>
       {/* the title beside you in the bar, no large title's band under it (owner, 2026-12-12) */}
-      <Stack.Screen options={seeThroughBar(t("today.title"), p, field.base)} />
+      <Stack.Screen options={fun ? seeThroughBar(t("today.title"), p, fieldOf(p).base, listed) : plainBar(t("today.title"), p)} />
       <LargeBarTitle title={t("today.title")} />
       <HeaderActions settings />
     </>
-  ), [p, field]);
+  ), [p, fun, listed]);
   if (!list) {
     return (
       <View style={styles.page}>
-        <LightField late={0} />
         {title}
         {error ? (
           <FailedLine where="screen" text={error} onRetry={pull.retry} />
         ) : (
-          <Loading label={t("today.title")} ground="transparent" />
+          <Loading label={t("today.title")} {...(fun ? { ground: "transparent" } : {})} />
         )}
+        {fun && <LightField late={null} space={space} moves={inSight} />}
       </View>
     );
   }
@@ -129,11 +131,11 @@ export default function WhatMatters() {
   );
   return (
     <View style={styles.page}>
-      <LightField late={list.counts.missed + list.counts.overdue} />
       {title}
       <LeaveProvider value={leave}>
         <Animated.FlatList
           contentInsetAdjustmentBehavior="automatic"
+          style={fun ? undefined : { backgroundColor: p.bg }}
           contentContainerStyle={centered ? [styles.content, middle] : styles.content}
           // the space above and below shared: the sky and what follows it in the middle
           ListHeaderComponentStyle={centered ? styles.grow : undefined}
@@ -160,7 +162,7 @@ export default function WhatMatters() {
               ) : (
                 // the sentence fades as the sky takes its place (plan 477 §2)
                 <Animated.View exiting={reduced ? undefined : ROW_OUT}>
-                  <Text accessibilityRole="summary" style={[type.subhead, styles.lead, { color: p.byline }]}>
+                  <Text accessibilityRole="summary" style={[type.subhead, styles.lead, { color: fun ? p.byline : p.sentence }]}>
                     {[lead.due, lead.waiting].filter(Boolean).join(" ")}
                   </Text>
                 </Animated.View>
@@ -169,11 +171,13 @@ export default function WhatMatters() {
           }
           renderItem={({ item, index }) => (
             <Animated.View entering={arrives(item) ? ROW_IN : undefined} exiting={reduced ? undefined : ROW_OUT}>
-              <Entry d={item} now={now} first={!onPanel(items[index - 1])} last={!onPanel(items[index + 1])} digest={list.digest} pills={pills} />
+              <Entry d={item} now={now} first={!onPanel(items[index - 1])} last={!onPanel(items[index + 1])} glass={fun} digest={list.digest} pills={pills} />
             </Animated.View>
           )}
         />
       </LeaveProvider>
+      {/* after the list, drawn behind it: the tab bar and the header look for the page's scroll view in its first view */}
+      {fun && <LightField late={list.counts.missed + list.counts.overdue} space={space} moves={inSight} />}
     </View>
   );
 }
@@ -181,10 +185,10 @@ export default function WhatMatters() {
 /** a row of the glass panel: what breaks a run of them (the pills, the list's ends) rounds it */
 const onPanel = (d: Drawn | undefined): boolean => d?.type === "item" || d?.type === "digest";
 
-function Entry({ d, now, first, last, digest, pills }: { d: Drawn; now: number; first: boolean; last: boolean; digest: DigestRow | null; pills: ReactNode }) {
+function Entry({ d, now, first, last, glass, digest, pills }: { d: Drawn; now: number; first: boolean; last: boolean; glass: boolean; digest: DigestRow | null; pills: ReactNode }) {
   if (d.type === "pills") return pills;
-  const row = d.type === "digest" ? digest && <DigestItem digest={digest} first={first} glass /> : d.type === "item" ? <FeedItem row={d.row} now={now} first={first} leaveKey={d.key} glass /> : null;
-  return row && <PanelCell first={first} last={last}>{row}</PanelCell>;
+  const row = d.type === "digest" ? digest && <DigestItem digest={digest} first={first} glass={glass} /> : d.type === "item" ? <FeedItem row={d.row} now={now} first={first} leaveKey={d.key} glass={glass} /> : null;
+  return glass && row ? <PanelCell first={first} last={last}>{row}</PanelCell> : row;
 }
 
 const styles = StyleSheet.create({

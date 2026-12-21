@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
 import { readyHaptic } from "../lib/haptics";
-import { metrics, useField, usePalette, type Palette } from "../theme";
+import { fieldOf, metrics, usePalette, type Palette } from "../theme";
 import { ripple, showsPressed } from "./kit";
 
 /**
@@ -13,11 +13,10 @@ import { ripple, showsPressed } from "./kit";
  */
 export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, hair = "face", busy = false, card = false, glass = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; hair?: RowHair; busy?: boolean; card?: boolean; glass?: boolean; children: ReactNode }) {
   const p = usePalette();
-  const field = useField();
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
-      {...ripple(p)}
+      {...(glass ? ripple({ hair: fieldOf(p).pressed }, "under") : ripple(p))}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={busy ? { busy } : undefined}
@@ -30,9 +29,9 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
         readyHaptic("open");
       }}
       onPressOut={() => setPressed(false)}
-      style={[style, { backgroundColor: glass ? (showsPressed(pressed) ? field.pressed : "transparent") : showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
+      style={[style, { backgroundColor: glass ? (showsPressed(pressed) ? fieldOf(p).pressed : "transparent") : showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
     >
-      {!first && !card && (glass ? <View style={[styles.hair, styles.hairGlass, { backgroundColor: field.hair }]} /> : hairline(hair, p))}
+      {!first && !card && (glass ? <View style={[styles.hair, styles.hairGlass, { backgroundColor: fieldOf(p).hair }]} /> : hairline(hair, p))}
       {children}
     </Pressable>
   );

@@ -282,6 +282,8 @@ export interface AppSettings {
   phoneSenderLine: PhoneSenderLine;
   /** plan 454: the phone's own too: its lists of conversations as cards on a tinted page, not rows parted by hairlines */
   phoneListCards: boolean;
+  /** plan 530: the phone's own too: What matters on its field of light ("Fun mode") */
+  phoneFunMode: boolean;
   /** plan 455: the phone's own too: what a conversation's swipe to the right does (its leading side), and to the left */
   phoneSwipeRight: PhoneSwipeAct;
   phoneSwipeLeft: PhoneSwipeAct;
@@ -532,8 +534,8 @@ export interface MailboxExport {
   accounts: { id?: number; email: string; kind: Account["kind"]; displayName: string }[];
   categories: Category[];
   filters: Filter[];
-  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
+  /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455, 530: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
+  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneFunMode" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -691,6 +693,7 @@ const settingsPatch = z.object({
   phonePreviewLines: z.union([z.literal(0), z.literal(1), z.literal(2)]).optional(),
   phoneSenderLine: z.enum(PHONE_SENDER_LINES).optional(),
   phoneListCards: z.boolean().optional(),
+  phoneFunMode: z.boolean().optional(),
   phoneSwipeRight: z.enum(PHONE_SWIPE_ACTS).optional(),
   phoneSwipeLeft: z.enum(PHONE_SWIPE_ACTS).optional(),
   remoteImages: z.enum(["ask", "always"]).optional(),

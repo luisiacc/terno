@@ -171,7 +171,7 @@ export interface FieldLight {
 }
 
 /**
- * What matters' field and the glass on it (an exploration, 2026-12-21): the page lit in Terno's own blue, and a warm light
+ * Fun mode (plan 530): What matters' field and the glass on it: the page lit in Terno's own blue, and a warm light
  * that comes up only with what's late. The panel is see-through, its tones held at AA over the brightest of both
  * (theme.test.ts).
  */
@@ -183,6 +183,7 @@ export interface Field {
   /** the panel's rim, and the hairlines between its rows */
   edge: string;
   hair: string;
+  /** a row under a finger: darker in both modes, as a lighter one took Missed's red under AA */
   pressed: string;
 }
 
@@ -197,7 +198,7 @@ export const fields: { light: Field; dark: Field } = {
     panel: "#ffffffa6",
     edge: "#ffffffd9",
     hair: "#1d1c1a14",
-    pressed: "#1d1c1a0d",
+    pressed: "#1d1c1a08",
   },
   dark: {
     base: "#0a0c10",
@@ -209,7 +210,7 @@ export const fields: { light: Field; dark: Field } = {
     panel: "#22252b66",
     edge: "#ffffff1f",
     hair: "#ffffff17",
-    pressed: "#ffffff12",
+    pressed: "#0000004d",
   },
 };
 
@@ -249,9 +250,8 @@ export function usePalette(): Palette {
   return useScheme() === "dark" ? dark : light;
 }
 
-export function useField(): Field {
-  return fields[useScheme()];
-}
+/** the field that goes with this palette, for a component that has the palette already */
+export const fieldOf = (p: Palette): Field => (p === dark ? fields.dark : fields.light);
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
 export const markOf = (p: Palette, color: unknown): string => p.marks[CATEGORY_COLORS.indexOf(categoryColor(color))] ?? p.ink2;

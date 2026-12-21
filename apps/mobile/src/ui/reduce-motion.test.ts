@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 type Listener = (on: boolean) => void;
 const listeners = new Set<Listener>();
 vi.mock("react-native", () => ({
+  Platform: { OS: "ios" },
   AccessibilityInfo: {
     addEventListener: (_event: string, l: Listener) => {
       listeners.add(l);

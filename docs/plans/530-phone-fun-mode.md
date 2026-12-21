@@ -1,0 +1,82 @@
+# Plan 530: Fun mode, a What matters that glows, on the phone
+
+## The request
+
+The owner, with two pictures of Alyx, a caffeine tracker (2026-12-21):
+
+> i'd like to explore a ui like this app for our email client, with that background and similar style, can you show me howit would look? and i mean in the simulator, not an html ripoff
+
+A first trial put pastel lights and glass cards on every tab screen. Judged too strong in light, too opaque, and wrong for a long Inbox. The second kept it to What matters, in Terno's blue, with one glass panel and a warm light that means "late". Then:
+
+> go ahead, write the plan and get the codex review.
+>
+> also this won't be on by dedefault, this will be inside the appearance menu, it will be called the "Fun mode"
+
+## What exists
+
+- What matters (`app/(tabs)/(matters)/index.tsx`): a FlatList on `p.bg` under an opaque bar (`barTitled`), rows from `feed-row.tsx` on `RowSurface`, hairlines between, swipes (`SwipeRow`, plan 399), the clear sky (plans 424, 477).
+- Settings → Appearance (plan 454) and the phone's own settings (`phoneListCards`): `AppSettings`, the patch schema, `DEVICE_ONLY`, out of an export, dropped from an import.
+- Hide AI (plan 505): `aiHidden` leaves Mail alone, with no What matters.
+- The trial on this branch (457976487), always on: `theme.ts`'s `fields`, `ui/field.tsx` (`LightField`, `PanelCell`), `light-falloff.ts`, `glass` on the rows and the swipe, `seeThroughBar`.
+
+## Design
+
+1. **The setting**: `phoneFunMode: boolean`, default `false`, the phone's own exactly as `phoneListCards`: `DEVICE_ONLY`, left out of an export, dropped from an import, `z.boolean().optional()` in the patch. No migration (settings are JSON).
+2. **Settings → Appearance**: a section of its own after List: a switch "Fun mode" (es "Modo divertido"), its hint "What matters glows: warm when something is late, calm blue once you're clear." Not shown while AI is hidden (plan 505), as there is no What matters then; the choice is kept.
+3. **Off is today's screen exactly**: same bar, ground, rows, lead ink and layout. Nothing of the field is mounted. The trial changed some of these for everyone, which this undoes.
+4. **One switch, read in one place**: `useFunMode()` (`ui/field.tsx`), read by What matters' screen. The rows, the swipe and the menu row stay props-only (`glass`), as `card` is.
+5. **On**:
+   - **The field**: a still ground with two soft lights in Terno's blue, and one warm light at the top, drawn as SVG radial gradients. The warm light's opacity follows `counts.missed + counts.overdue`: none at 0, 40 % at 1, full from 4 (`warmthOf`). It moves only when that changes, over 220 ms (the rows' own glide, `ROW_MOVE`), at once under Reduce Motion.
+   - **The panel**: each run of rows (items and the newsletters' row, broken by the pills) is one sheet of glass, drawn a row at a time (`PanelCell`), rounded where the run starts and ends.
+   - **The swipe**: a see-through row can't hide its buttons, so on glass a side draws only what the row has uncovered (`cut`).
+   - **The bar**: see-through on iOS, the page scrolling under it. On Android the flat bar takes the field's ground.
+   - Other screens (the reader, Newsletters, Mail, Ask) are unchanged.
+6. **Colour is never the only sign**: the lead says "3 missed", each late row says when it was due.
+
+## Tests
+
+- Backend: `settings.test.ts` (default, boolean only, leaves the others), `export.test.ts`, `personal.test.ts` (`DEVICE_ONLY`).
+- `appearance-settings.test.tsx`: the switch shows the value and saves `{ phoneFunMode }`; not drawn while AI is hidden.
+- `theme.test.ts`: every tone on the panel, and the title and lead on the field, at 4.5:1 over the field sampled across a phone at full warmth, in both modes.
+- `light-falloff.test.ts`: the falloff and `warmthOf`.
+- Swipe and rows: `glass` draws no opaque ground and cuts the buttons; without it, as before.
+- Visual, Release build in the simulator, light and dark: late, clear, centred and empty, scrolled, a row swiped each way, off beside main; Settings.
+- Android: type-checked and built where possible, looked at in the emulator.
+
+## Performance
+
+Off costs one read of a setting already in memory. On: three static SVG gradients behind the list, one view more per row, no timer and no measuring. Scrolling redraws nothing of the field. Only one opacity ever animates, on the UI thread.
+
+## Out of scope
+
+- The Inbox, the reader and the desktop.
+- More looks, or a choice of colours.
+- The Inbox pill's cut-off shadow (on main already).
+
+## Revisions after the Codex review
+
+Twelve points, all taken; where they change the design above, this holds.
+
+1. **The list stays the page's first view.** The tab bar and the header look for a screen's scroll view down its first views, and the trial's field came before it. The field now goes after the list and is drawn behind it: by depth on iOS (`zIndex` would reorder the native views), by `zIndex` on Android. That also gives the bar its hard edge (`scrollEdgeEffects`), without which rows showed through the title.
+2. **Off is main's page**: its bar, ground, lead's ink, centring and unwrapped rows, on the same list, so switching either way keeps its place.
+3. **Contrast** is held pressed too, under a flat bar as well as a glass one, and at the ripple. The pressed fill darkens in both modes: a lighter one in dark took Missed's red to 4.25. Earlier's faded rows stay below AA on purpose (plan 244).
+4. **Solid grounds**: with Reduce Transparency, Increase Contrast (iOS) or High contrast text (Android) on, What matters draws plain, the choice kept and back when they go (`useSolidGrounds`, on `systemSetting`).
+5. **The setting's places**: the type, the patch, the default, `DEVICE_ONLY`, an export's `Omit` and its strip; not in the import's list, so a file can't set it.
+6. **Nothing for Mail's rows**: the cut is `CutSide`, a component only glass rows mount; the field's colors come from the palette the row already has.
+7. **Before iOS 26's glass, and on Android**, the bar is flat in the field's ground, and the light comes in over the 96 pt under it, so no line shows. One check for it, `ui/glass.ts`, shared with the pills.
+8. The field takes its page's own size. Centred, the middle is what the bar leaves, as without Fun mode.
+9. The warm light eases in 100 ms, only for a change you see: never a first answer, another space, a change out of sight, or under Reduce Motion.
+10. The swipe's cut is tested at rest, part way, open and full, both ways.
+11. A panel cell's rim is drawn over it and takes no room, so a row that becomes first or last never changes size.
+12. The warm light's picture is only as tall as it reaches, about half the page. The newsletters' row may take two lines on glass.
+
+## What Codex's code review changed
+
+1. Android's ripple went over the words, so the darker pressed state dimmed them too (4.10): on glass it goes `under` them.
+2. The bar's hard edge is set once the list is there, as iOS applies it to the scroll view it finds at that moment.
+3. Not taken: switching the mode keeps the list's offset, but sentences wrap at the panel's narrower width, so a page scrolled far down can sit a few lines off. A choice made once, in Settings; a page at the top doesn't move.
+4. Off puts the bar's edge back by name (`plainBar`): a screen's options merge.
+5. Until the system has said whether it wants solid grounds, it counts as asked: no glass that then goes.
+6. The warm light follows Reduce Motion as it is now, not as Reanimated read it at launch.
+7. The mid-fade and swipe tests now test an unfinished fade, More's resting place and the edge each cut is held at.
+8. An Android build's output under `modules/` had been committed: taken out, and ignored.

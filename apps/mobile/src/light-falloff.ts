@@ -12,3 +12,15 @@ export function falloff(d: number): number {
 
 /** how warm the field is for this many late things: none at 0, plain to see at 1, full from 4 */
 export const warmthOf = (late: number): number => (late <= 0 ? 0 : Math.min(1, 0.4 + (late - 1) * 0.2));
+
+/** what the field last showed: how many were late (null: no answer yet), and in which space */
+export interface Lit {
+  late: number | null;
+  space: string;
+}
+
+/** whether the warm light eases to `now`: only a change in one space, between two answers */
+export const warms = (was: Lit | null, now: Lit): boolean => was !== null && was.space === now.space && was.late !== null && now.late !== null && was.late !== now.late;
+
+/** the points under a flat bar the light comes in over (Android, iOS before its glass) */
+export const FLAT_BAR_FADE = 96;

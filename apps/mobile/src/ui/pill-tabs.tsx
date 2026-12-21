@@ -1,10 +1,11 @@
 import { formatNumber } from "@terno/i18n";
-import { GlassView, isLiquidGlassAvailable } from "expo-glass-effect";
+import { GlassView } from "expo-glass-effect";
 import { useRef } from "react";
-import { Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, useAnimatedStyle, useSharedValue, withSequence, withTiming } from "react-native-reanimated";
 import { haptic, readyHaptic } from "../lib/haptics";
 import { metrics, usePalette } from "../theme";
+import { GLASS } from "./glass";
 import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
 
@@ -122,9 +123,6 @@ export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled 
     </Pressable>
   );
 }
-
-/** iOS 26's glass, once: false on Android and on older iOS, where the chosen pill keeps its flat tint */
-const GLASS = Platform.OS === "ios" && isLiquidGlassAvailable();
 
 const styles = StyleSheet.create({
   bar: { paddingBottom: 2 },

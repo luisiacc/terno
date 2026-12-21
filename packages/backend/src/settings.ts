@@ -223,6 +223,8 @@ export const DEFAULT_SETTINGS: General = {
   phoneSenderLine: "above",
   // plan 454: rows, as before (owner 2026-12-14: cards off by default)
   phoneListCards: false,
+  // plan 530: off (owner 2026-12-21)
+  phoneFunMode: false,
   // plan 455: today's swipes (plan 397): right reads or unreads, left archives
   phoneSwipeRight: "read",
   phoneSwipeLeft: "archive",

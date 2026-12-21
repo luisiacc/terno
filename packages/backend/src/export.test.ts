@@ -29,7 +29,7 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   // plan 123: a Google client ID of the user's own, left from before, is neither returned nor exported; plan 258: nor are
   // the Photos from Google switches
   await backend.store.settings.set("app", { ...(await backend.store.settings.get<object>("app", {})), gmailClientId: "client-1.apps.googleusercontent.com", googlePhotos: { "1": { connections: true, otherContacts: true, apiDisabled: false } }, googlePhotosPending: [2] });
-  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "below", phoneListCards: true, phoneSwipeRight: "trash", phoneSwipeLeft: "none", sidebarAccountsFolded: true, sidebarPinnedAccounts: [1] });
+  await client.call("settings.update", { density: "compact", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "below", phoneListCards: true, phoneFunMode: true, phoneSwipeRight: "trash", phoneSwipeLeft: "none", sidebarAccountsFolded: true, sidebarPinnedAccounts: [1] });
   for (const key of ["googlePhotos", "googlePhotosPending"]) expect((await client.call("app.bootstrap", {})).settings).not.toHaveProperty(key);
   const { accounts } = await client.call("app.bootstrap", {});
   const thread = (await client.call("threads.list", { view: "inbox", limit: 1 })).items[0]!;
@@ -48,6 +48,7 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   expect(dump.settings).not.toHaveProperty("phoneSenderLine");
   // plan 454: and its cards
   expect(dump.settings).not.toHaveProperty("phoneListCards");
+  expect(dump.settings).not.toHaveProperty("phoneFunMode");
   // plan 455: and its swipes
   expect(dump.settings).not.toHaveProperty("phoneSwipeRight"); expect(dump.settings).not.toHaveProperty("phoneSwipeLeft");
   // plan 443: nor the sidebar's Accounts collapsed and the accounts kept in view, by this install's ids
@@ -72,8 +73,8 @@ it("plan 123: an older export's Google client ID is ignored on import", async ()
   backend.connect(s, { clientId: "r", origin: "renderer" });
   const client = new RpcClient(c);
   // plan 423: this install's own choice, not the default, so a reset would show (Codex's code review, 3)
-  await client.call("settings.update", { phonePreviewLines: 1, phoneSenderLine: "below", phoneListCards: true, phoneSwipeRight: "star", phoneSwipeLeft: "trash" });
-  await client.call("app.import", { data: { format: "terno-export", version: 1, settings: { gmailClientId: "client-1.apps.googleusercontent.com", density: "compact", previewLines: 2, phonePreviewLines: 0, phoneSenderLine: "above", phoneListCards: false, phoneSwipeRight: "read", phoneSwipeLeft: "archive" } } as never });
+  await client.call("settings.update", { phonePreviewLines: 1, phoneSenderLine: "below", phoneListCards: true, phoneFunMode: true, phoneSwipeRight: "star", phoneSwipeLeft: "trash" });
+  await client.call("app.import", { data: { format: "terno-export", version: 1, settings: { gmailClientId: "client-1.apps.googleusercontent.com", density: "compact", previewLines: 2, phonePreviewLines: 0, phoneSenderLine: "above", phoneListCards: false, phoneFunMode: false, phoneSwipeRight: "read", phoneSwipeLeft: "archive" } } as never });
   const { settings } = await client.call("app.bootstrap", {});
   // plan 423: a file carrying the phone's preview lines neither sets nor resets them here
   expect(settings.phonePreviewLines).toBe(1);
@@ -81,6 +82,7 @@ it("plan 123: an older export's Google client ID is ignored on import", async ()
   expect(settings.phoneSenderLine).toBe("below");
   // plan 454: nor its cards
   expect(settings.phoneListCards).toBe(true);
+  expect(settings.phoneFunMode).toBe(true);
   // plan 455: nor its swipes
   expect([settings.phoneSwipeRight, settings.phoneSwipeLeft]).toEqual(["star", "trash"]);
   expect(settings.density).toBe("compact");

@@ -3,6 +3,7 @@ import type { ReactElement } from "react";
 import { Platform, StyleSheet, Text } from "react-native";
 import type { Palette } from "../theme";
 import { usePalette } from "../theme";
+import { GLASS } from "./glass";
 import { type } from "./type";
 
 /**
@@ -20,9 +21,17 @@ export function barTitled(title: string, p: Palette, bg: string = p.bg) {
 }
 const titledOptions = (title: string, bg: string) => ({ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: bg } }) as const;
 /** by color and title: as many as the mailboxes' names */
-/** a tab root whose page shows under its bar (What matters' field): iOS's glass bar; Android's flat one takes `ground` */
-export const seeThroughBar = (title: string, p: Palette, ground: string) => (Platform.OS === "ios" ? { ...barTitled(title, p), headerTransparent: true, headerStyle: undefined } : barTitled(title, p, ground));
 const titled = new Map<string, ReturnType<typeof titledOptions>>();
+
+/**
+ * Plan 530: a tab root whose page shows under its bar (Fun mode's What matters), where the bar is iOS's glass; elsewhere
+ * nothing would, so it's flat, in the page's own ground. `hard`: the rows end at the bar, never seen through its title;
+ * set once the list is there (`listed`), as iOS applies it to the scroll view it finds then.
+ */
+export const seeThroughBar = (title: string, p: Palette, ground: string, listed: boolean) => (GLASS ? ({ ...barTitled(title, p), headerTransparent: true, headerStyle: undefined, scrollEdgeEffects: { top: listed ? "hard" : "automatic" } } as const) : barTitled(title, p, ground));
+
+/** the plain bar of a page that can have a see-through one: a screen's options merge, so its edge is put back by name */
+export const plainBar = (title: string, p: Palette) => ({ ...barTitled(title, p), scrollEdgeEffects: { top: "automatic" } }) as const;
 
 export function BarTitle({ children }: { children: ReactElement }) {
   if (Platform.OS === "ios")

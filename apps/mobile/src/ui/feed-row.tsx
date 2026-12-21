@@ -177,7 +177,7 @@ export function DigestItem({ digest, first, glass = false }: { digest: DigestRow
         <View style={[styles.mark, { backgroundColor: p.fill }]}>
           <Icon name="newsletters" size={20} color={p.ink2} />
         </View>
-        <Text numberOfLines={1} style={[type.subhead, styles.words, styles.medium, { color: p.sentence }]}>
+        <Text numberOfLines={glass ? 2 : 1} style={[type.subhead, styles.words, styles.medium, { color: p.sentence }]}>
           {label}
         </Text>
         <Icon name="next" size={14} color={p.ink3} />

@@ -101,13 +101,13 @@ async function pair(o: { a?: string[]; b?: string[] } = {}) {
 describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one", () => {
   it("the synced list is DEFAULT_SETTINGS less what stays on each device, and an export's settings are either", () => {
     expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "hideAi", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "peoplePinned", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
-    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phoneMailPush", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
+    for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phoneMailPush", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneFunMode", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
   });
 
   it("a setting changed on one applies on the other through Settings' own command; a device-only one doesn't; both ways, the windows hear it", async () => {
     const { A, B } = await pair();
     // plan 423: B's own choice, not the default, so a reset would show (Codex's code review, 3)
-    await B.client.call("settings.update", { phonePreviewLines: 0, phoneSenderLine: "below", phoneListCards: true, phoneSwipeLeft: "star" });
+    await B.client.call("settings.update", { phonePreviewLines: 0, phoneSenderLine: "below", phoneListCards: true, phoneFunMode: true, phoneSwipeLeft: "star" });
     await A.client.call("settings.update", { theme: "dark", density: "compact", remoteImages: "always", language: "es", previewLines: 0, phonePreviewLines: 1, phoneSenderLine: "above" });
     await A.flush();
     await B.engine.pull();
@@ -120,6 +120,8 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
     expect(b.phoneSenderLine).toBe("below");
     // plan 454: and its cards
     expect(b.phoneListCards).toBe(true);
+    // plan 530: and its Fun mode
+    expect(b.phoneFunMode).toBe(true);
     // plan 455: and its swipes
     expect(b.phoneSwipeLeft).toBe("star");
     await vi.waitFor(() => expect(B.events).toContain("settings"));
@@ -129,6 +131,7 @@ describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one
     expect((await readSettings(A.store)).layout).toBe("list");
     // plan 454: B's cards, on since before its flush, never reached A (Codex's critique, 9)
     expect((await readSettings(A.store)).phoneListCards).toBe(false);
+    expect((await readSettings(A.store)).phoneFunMode).toBe(false);
     // plan 455: nor its swipe left
     expect((await readSettings(A.store)).phoneSwipeLeft).toBe("archive");
     // nothing applied from another device was pushed back

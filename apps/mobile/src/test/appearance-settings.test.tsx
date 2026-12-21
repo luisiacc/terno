@@ -227,3 +227,30 @@ describe("Settings → Appearance → Website icons (plan 445)", () => {
     expect(section()).toBeUndefined();
   });
 });
+
+describe("Settings → Appearance → Fun mode (plan 530)", () => {
+  const boot = (fun: boolean, hidden: object = {}) => {
+    page(2, "above");
+    const b = h.boot as { settings: object };
+    h.boot = { ...b, settings: { ...b.settings, phoneFunMode: fun, ...hidden } };
+  };
+  const row = () => [...elements(Appearance())].find((e) => e.type === "Row" && e.props.label === t("mobile.settings.fun")) as ReactElement<{ accessory: { kind: string; on: boolean; onChange: (on: boolean) => void } }> | undefined;
+
+  it("a switch showing the phone's setting, saving only it, either way", () => {
+    for (const on of [false, true]) {
+      boot(on);
+      expect(row()!.props.accessory).toMatchObject({ kind: "switch", on });
+      row()!.props.accessory.onChange(!on);
+      expect(h.saved.pop()).toEqual({ phoneFunMode: !on });
+    }
+  });
+
+  it("isn't drawn while AI is hidden, by either half of it, and comes back as it was", () => {
+    for (const hidden of [{ hideAi: true }, { ai: { hidden: true } }]) {
+      boot(true, hidden);
+      expect(row()).toBeUndefined();
+    }
+    boot(true);
+    expect(row()!.props.accessory.on).toBe(true);
+  });
+});

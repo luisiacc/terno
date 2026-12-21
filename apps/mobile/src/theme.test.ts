@@ -1,6 +1,6 @@
 import { contrast } from "@terno/core/color";
 import { expect, it, vi } from "vitest";
-import { falloff } from "./light-falloff";
+import { falloff, FLAT_BAR_FADE } from "./light-falloff";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
 const { fields, palettes } = await import("./theme");
@@ -32,26 +32,31 @@ it("plan 455: every swipe's fill, Star's among them, holds its white word at AA 
   for (const p of Object.values(palettes)) for (const fill of Object.values(p.swipe)) expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(4.5);
 });
 
-/** the status and navigation bars' height on an iPhone with a Dynamic Island */
-const BAR = 116;
+/** the status and navigation bars' height on an iPhone with a Dynamic Island: the rows under its glass are blurred away */
+const GLASS_BAR = 116;
 
-it("What matters' glass panel holds its rows' tones at AA over the field at its brightest, the page itself its lead", () => {
-  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
-  const over = (top: string, alpha: number, under: string) => "#" + rgb(top).map((c, i) => Math.round(c * alpha + rgb(under)[i]! * (1 - alpha)).toString(16).padStart(2, "0")).join("");
-  for (const scheme of ["light", "dark"] as const) {
-    const [p, f] = [palettes[scheme], fields[scheme]];
-    // the field as drawn on a phone, every light at its full strength, sampled all over
-    const [w, h] = [402, 874];
-    const at = (x: number, y: number) => [...f.blue, ...f.warm].reduce((g, l) => over(l.color, l.strength * falloff(Math.hypot(x - l.x * w, y - l.y * h) / (l.r * h)), g), f.base);
-    const spots = Array.from({ length: 21 * 41 }, (_, i) => ({ x: ((i % 21) / 20) * w, y: (Math.floor(i / 21) / 40) * h }));
-    for (const { x, y } of spots) {
-      const ground = at(x, y);
-      // the title and the lead, on the field itself
-      for (const ink of [p.ink, p.byline]) expect(contrast(ink, ground), `${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
-      // the rows, once past the bar (under it they're blurred away)
-      if (y < BAR) continue;
-      const panel = over(f.panel.slice(0, 7), parseInt(f.panel.slice(7), 16) / 255, ground);
-      for (const [name, ink] of Object.entries({ ink: p.ink, inkRead: p.inkRead, ink2: p.ink2, sentence: p.sentence, danger: p.danger })) expect(contrast(ink, panel), `${scheme} ${name} on ${panel}`).toBeGreaterThanOrEqual(4.5);
+it.each([["iOS's glass bar", { w: 402, h: 874, from: GLASS_BAR, fade: 0 }], ["a flat bar (Android)", { w: 412, h: 760, from: 0, fade: FLAT_BAR_FADE }]])(
+  "plan 530: the panel holds its rows' tones at AA over the field at its warmest, pressed too, and the page its lead, under %s",
+  (_, { w, h, from, fade }) => {
+    const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+    const over = (top: string, alpha: number, under: string) => "#" + rgb(top).map((c, i) => Math.round(c * alpha + rgb(under)[i]! * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+    const glaze = (top: string, under: string) => over(top.slice(0, 7), parseInt(top.slice(7), 16) / 255, under);
+    for (const scheme of ["light", "dark"] as const) {
+      const [p, f] = [palettes[scheme], fields[scheme]];
+      // the field as drawn on a phone, every light at its full strength, sampled all over
+      const lit = (x: number, y: number) => [...f.blue, ...f.warm].reduce((g, l) => over(l.color, l.strength * falloff(Math.hypot(x - l.x * w, y - l.y * h) / (l.r * h)), g), f.base);
+      const at = (x: number, y: number) => over(f.base, Math.max(0, 1 - y / (fade || 1)) * (fade ? 1 : 0), lit(x, y));
+      const spots = Array.from({ length: 21 * 41 }, (_, i) => ({ x: ((i % 21) / 20) * w, y: (Math.floor(i / 21) / 40) * h }));
+      for (const { x, y } of spots) {
+        const ground = at(x, y);
+        // the title and the lead, on the field itself
+        for (const ink of [p.ink, p.byline]) expect(contrast(ink, ground), `${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+        if (y < from) continue;
+        const panel = glaze(f.panel, ground);
+        // pressed: iOS's fill, Android's ripple
+        for (const surface of [panel, glaze(f.pressed, panel)])
+          for (const [name, ink] of Object.entries({ ink: p.ink, inkRead: p.inkRead, ink2: p.ink2, sentence: p.sentence, danger: p.danger })) expect(contrast(ink, surface), `${scheme} ${name} on ${surface} at ${Math.round(x)},${Math.round(y)}`).toBeGreaterThanOrEqual(4.5);
+      }
     }
-  }
-});
+  },
+);

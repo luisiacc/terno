@@ -6,8 +6,8 @@ const h = vi.hoisted(() => ({ readied: [] as string[], pressed: [] as boolean[],
 vi.mock("react-native", () => ({ Platform: { OS: "ios", Version: "26.1" }, Pressable: "Pressable", View: "View", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 } }));
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useState: (v: unknown) => [v, (n: boolean) => void h.pressed.push(n)] }));
 vi.mock("../lib/haptics", () => ({ readyHaptic: (name: string) => void h.readied.push(name) }));
-vi.mock("../theme", () => ({ useField: () => ({ pressed: "glassPressed", hair: "glassHair" }), usePalette: () => ({ hair: "hair", rowHair: "row-hair", bg: "bg", card: "card", cardShadow: h.lift }), metrics: { hairInset: 16, gutter: 20 } }));
-vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: (p: boolean) => p }));
+vi.mock("../theme", () => ({ fieldOf: () => ({ pressed: "glassPressed", hair: "glassHair" }), usePalette: () => ({ hair: "hair", rowHair: "row-hair", bg: "bg", card: "card", cardShadow: h.lift }), metrics: { hairInset: 16, gutter: 20, cardInset: 16, face: 40 } }));
+vi.mock("./kit", () => ({ ripple: (p: { hair: string }, shape?: string) => ({ android_ripple: [p.hair, shape].join(" ").trim() }), showsPressed: (p: boolean) => p }));
 
 const { RowCard, RowStill, RowSurface } = await import("./row-surface");
 
@@ -71,5 +71,18 @@ describe("plan 454: a card", () => {
     h.lift = "lift";
     expect(style).not.toHaveProperty("boxShadow");
     expect(style).not.toHaveProperty("elevation");
+  });
+});
+
+describe("plan 530: a row on the glass panel", () => {
+  const flat = (style: unknown) => Object.assign({}, ...([style].flat(2).filter(Boolean) as object[]));
+  const drawn = (glass?: boolean) => {
+    const all = [...elements(RowSurface({ label: "Ada", first: false, onPress: () => {}, children: null, ...(glass === undefined ? {} : { glass }) }))];
+    const row = all.find((e) => e.type === "Pressable")!;
+    return { ground: flat(row.props.style).backgroundColor, ripple: row.props.android_ripple, hair: flat(all.find((e) => e.type === "View")!.props.style) };
+  };
+  it("has no ground of its own, and the panel's hairline and ripple; off it, all as before", () => {
+    expect(drawn(true)).toMatchObject({ ground: "transparent", ripple: "glassPressed under", hair: { backgroundColor: "glassHair" } });
+    for (const off of [false, undefined]) expect(drawn(off)).toMatchObject({ ground: "bg", ripple: "hair", hair: { left: 16, backgroundColor: "hair" } });
   });
 });
