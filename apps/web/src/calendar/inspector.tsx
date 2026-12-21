@@ -533,7 +533,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           id={id}
           autoFocus
           testId="calendar-guests-input"
-          inputLabel={t("calendar.field.guestsPlaceholder")}
+          inputLabel={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
           onInvalid={onInvalid}
           label={t(event?.attendees.length ? "calendar.field.guests" : "calendar.field.addGuests")}
           value={text}
