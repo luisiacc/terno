@@ -2207,6 +2207,12 @@ test.describe("Google Calendar demo", () => {
     await expect(projects).not.toBeChecked();
     await expect(projectEvent).toBeVisible();
 
+    // Compact text must keep the same 14px line budget even in designs with larger small type.
+    const times = page.locator("[data-timed-event] > span.tabular-nums:visible");
+    await expect(times.first()).toBeVisible();
+    expect(await times.evaluateAll((els) => els.every((el) =>
+      el.getBoundingClientRect().bottom <= el.parentElement!.getBoundingClientRect().bottom))).toBe(true);
+
     await page.getByTestId("calendar-view-month").click();
     const month = page.getByTestId("calendar-month");
     await expect(month.getByTestId("calendar-month-day")).toHaveCount(35);
@@ -2215,7 +2221,10 @@ test.describe("Google Calendar demo", () => {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
       await expect.poll(() => month.getByTestId("calendar-month-day").evaluateAll((cells) =>
         cells.filter((cell) => cell.scrollHeight > cell.clientHeight + 1).length)).toBe(0);
-      await expect(month.getByTestId("calendar-month-day").getByText(/^[0-9]+:[0-9]+ [AP]M$/).first()).toBeVisible();
+      const starts = month.getByTestId("calendar-month-day").getByText(/^[0-9]+:[0-9]+ [AP]M$/).filter({ visible: true });
+      await expect(starts.first()).toBeVisible();
+      if (width === 1100) expect(await starts.evaluateAll((els) => els.every((el) =>
+        el.getBoundingClientRect().top >= el.previousElementSibling!.getBoundingClientRect().bottom))).toBe(true);
       await shot(page, `busy-month-${width}`);
     }
     await page.getByTestId("calendar-view-list").click();

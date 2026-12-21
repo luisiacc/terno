@@ -25,3 +25,5 @@ Preserve row geometry and gap rules. Give each occupied day its own List anchor 
 ## Verification
 
 The 17 focused unit suites passed (223 tests), as did the Calendar and Ask browser suites (95 tests across the configured designs), lint and the web, UI and i18n type checks. Screenshots inspected in light and dark include Week, Month, List, the inspector and the Mail default preview. All tests used synthetic data and no live messages.
+
+The second run on 56d63432c received all ten reports. Mean overall 7.35/10, 616 scores under 9 including summary scores, gate failed. The narrow Month captures showed a dense day sacrificing titles to full start times. Week cut off the third line when a compact type role supplied a taller line height. Compact Month now stacks starts for the whole day when there is room and prioritizes titles otherwise. Timed blocks keep their measured line height in all designs. All six browser projects passed the targeted geometry checks, and the focused units, lint, web type check and light and dark screenshot inspections were repeated. A separate read-only review of the compact layout diff found no introduced defects.
