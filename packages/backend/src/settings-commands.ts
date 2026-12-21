@@ -7,7 +7,7 @@ import type { BackendCore as Backend } from "./core";
 import { editPeoplePins, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
 
 /** settings a change of which every window shows at once */
-const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi", "calendarWorkHours"] as const satisfies readonly (keyof SettingsPatch)[];
+const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi", "calendarWorkHours", "calendarDefaults"] as const satisfies readonly (keyof SettingsPatch)[];
 
 /**
  * The general settings' writes, one at a time in order, each followed by what it sets off (the workers, the policy, the
@@ -48,7 +48,7 @@ export class SettingsCommands {
         const next = await updateSettings(this.b.store, patch, this.b.now(), this.b.personal.writes);
         await this.reacted(was, next, patch);
         // plan 443: the sidebar's Accounts as one window changes them, every window shows; plan 501: so do click sounds and
-        // the screen Terno opens on (setup is up in every window), and working hours
+        // the screen Terno opens on (setup is up in every window), and the calendar's hours and defaults
         if (TOLD.some((k) => patch[k] !== undefined)) this.tellWindows();
         return next;
       } catch (error) {

@@ -20,7 +20,7 @@ const view = (id: number, o: Partial<CalendarEventView> = {}): CalendarEventView
 });
 const NINE = Date.UTC(2027, 2, 1, 9);
 
-function fixture(handlers: Record<string, (p: never) => unknown>) {
+function fixture(handlers: Record<string, (p: never) => unknown>, defaults?: import("./editing").EditingHost["defaults"]) {
   const calls: [string, unknown][] = [];
   const rpc = {
     call: vi.fn(async (method: string, params: unknown) => {
@@ -37,7 +37,7 @@ function fixture(handlers: Record<string, (p: never) => unknown>) {
   const error = vi.fn();
   const previewDrop = vi.fn(() => ({ finish: vi.fn() }));
   const suspended = cell<EditingState>(NOT_EDITING);
-  const edit = calendarEditing({ updateSuspended(session, change) {
+  const edit = calendarEditing({ defaults, updateSuspended(session, change) {
     const state = suspended.get();
     if (state.editing?.session === session) suspended.set({ ...state, ...change(state) });
   }, rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
@@ -755,4 +755,22 @@ it("does not turn explicitly protected time into free time", async () => {
   const protection = { kind: "away", before: 0, after: 0, departure: false } as const;
   await f.edit.newEvent({ allDay: true, startMs: NINE, endMs: NINE + 86_400_000 }, { protection });
   expect(f.editing.get().editing?.draft).toMatchObject({ busy: true, protection });
+});
+
+it("uses visible defaults but preserves chosen spans, destinations and dates", async () => {
+  const f = fixture({}, () => ({ calendarId: 2, duration: 45, reminder: 10, zone: "America/New_York" }));
+  const calendars = [...STATE.calendars, { ...STATE.calendars[0]!, id: 2, primary: false }];
+  f.shown.set({ ...f.shown.get(), state: { ...STATE, calendars } });
+  await f.edit.newEvent();
+  const draft = f.editing.get().editing!.draft;
+  expect(draft).toMatchObject({ calendarId: 2, alerts: [10], start: { zone: "America/New_York" } });
+  expect(instantOfTime(draft.end, "UTC") - instantOfTime(draft.start, "UTC")).toBe(45 * 60_000);
+  await f.edit.newEvent({ startMs: NINE, endMs: NINE + 900_000 }, {}, undefined, 1);
+  const selected = f.editing.get().editing!.draft;
+  expect(selected.calendarId).toBe(1);
+  expect(instantOfTime(selected.end, "UTC")).toBe(NINE + 900_000);
+  calendars[1]!.visible = false;
+  expect(f.edit.defaultCalendarId()).toBe(1);
+  await f.edit.newEvent({ startMs: NINE, endMs: NINE + 86400000, allDay: true });
+  expect(f.editing.get().editing!.draft.alerts).toBeUndefined();
 });

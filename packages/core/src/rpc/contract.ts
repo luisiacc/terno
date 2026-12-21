@@ -379,6 +379,13 @@ export interface AppSettings {
    * calendar sync or agent tools); on, the Mail · Calendar switch and the Terno calendar. Never synced to other devices.
    */
   calendarEnabled: boolean;
+  calendarDefaults: {
+    calendarId: number | null;
+    duration: number;
+    reminder: number | null;
+    weekStart: 0 | 1 | null;
+    zone: string | null;
+  };
   calendarWorkHours: CalendarWorkHours;
   /** plan 207: the screen the app opens on, and so the one number the sidebar and the Dock show; null: not asked yet (the Inbox) */
   firstScreen: FirstScreen | null;
@@ -576,7 +583,7 @@ export interface MailboxExport {
   categories: Category[];
   filters: Filter[];
   /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455, 530: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneFunMode" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts" | "calendarWorkHours">;
+  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneFunMode" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts" | "calendarWorkHours" | "calendarDefaults">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -779,6 +786,13 @@ const settingsPatch = z.object({
   contactPhotos: z.literal(false).optional(),
   dockBadge: z.boolean().optional(),
   calendarEnabled: z.boolean().optional(),
+  calendarDefaults: z.object({
+    calendarId: id.nullable().optional(),
+    duration: z.number().int().min(15).max(240).multipleOf(15).optional(),
+    reminder: z.number().int().min(0).max(1440).nullable().optional(),
+    weekStart: z.union([z.literal(0), z.literal(1)]).nullable().optional(),
+    zone: z.string().max(100).refine((v) => v === "UTC" || Intl.supportedValuesOf("timeZone").includes(v)).nullable().optional(),
+  }).strict().optional(),
   calendarWorkHours: z.object({
     enabled: z.boolean().optional(),
     day: z.object({

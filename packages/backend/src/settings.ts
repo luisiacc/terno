@@ -273,6 +273,7 @@ export const DEFAULT_SETTINGS: General = {
   dockBadge: true,
   // plan 475 §11: off until turned on (Settings → Calendar), on each device
   calendarEnabled: false,
+  calendarDefaults: { calendarId: null, duration: 60, reminder: null, weekStart: null, zone: null },
   calendarWorkHours: {
     enabled: false,
     days: Array.from({ length: 7 }, (_, i) => ({ enabled: i > 0 && i < 6, start: 540, end: 1080 })),
@@ -877,8 +878,9 @@ export async function writeSyncedFavorites(store: SettingsStore, byAccount: Read
 }
 
 function patchedSettings(s: StoredSettings, patch: SettingsPatch, hasLegacyKey: boolean, now: number): StoredSettings {
-  const { ai: aiPatch, summaries: summariesPatch, ask: askPatch, followups: followupsPatch, dated: datedPatch, replies: repliesPatch, today: todayPatch, agents: agentsPatch, calendarWorkHours, ...rest } = patch;
+  const { ai: aiPatch, summaries: summariesPatch, ask: askPatch, followups: followupsPatch, dated: datedPatch, replies: repliesPatch, today: todayPatch, agents: agentsPatch, calendarWorkHours, calendarDefaults, ...rest } = patch;
   const general: Partial<General> = Object.fromEntries(Object.entries(rest).filter(([, v]) => v !== undefined));
+  if (calendarDefaults) general.calendarDefaults = { ...(s.calendarDefaults ?? DEFAULT_SETTINGS.calendarDefaults), ...calendarDefaults };
   if (calendarWorkHours) {
     // Apply one control to the latest stored week, including changes queued by another window.
     const was = s.calendarWorkHours ?? DEFAULT_SETTINGS.calendarWorkHours;

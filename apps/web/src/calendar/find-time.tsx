@@ -141,9 +141,10 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const writable = calendars.filter((c) => c.writable);
   const included = writable.filter((c) => !request.exclude.includes(c.id));
+  const preferred = useApp((s) => s.settings?.calendarDefaults?.calendarId);
   const destination = writable.find((c) => c.id === chosen) ??
     (addresses.length && account?.writable ? account : undefined) ??
-    included.find((c) => c.visible && c.primary) ?? included.find((c) => c.visible) ?? included[0];
+    included.find((c) => c.visible && c.id === preferred) ?? included.find((c) => c.visible && c.primary) ?? included.find((c) => c.visible) ?? included[0];
   const local = destination?.source === "local" || destination?.simulated;
   const book = async (slot: Stretch) => {
     if (!destination || creating) return;

@@ -81,9 +81,18 @@ it("validates a complete local working week and keeps it only on this device", a
     first.a.call("settings.update", { calendarWorkHours: { day: { index: 0, end: 1440 } } }),
   ]);
   await expect.poll(() => heard.at(-1)).toEqual(hours);
+  await expect(first.a.call("settings.update", { calendarDefaults: { zone: "Bad/Zone" } })).rejects.toBeTruthy();
+  await Promise.all([
+    first.a.call("settings.update", { calendarDefaults: { duration: 45, reminder: 10 } }),
+    first.b.call("settings.update", { calendarDefaults: { weekStart: 1, zone: "Europe/London" } }),
+  ]);
   await first.close();
   const second = open(path);
   cleanups.push(second.close);
   expect((await second.a.call("app.bootstrap", {})).settings.calendarWorkHours).toEqual(hours);
   expect(DEVICE_ONLY).toContain("calendarWorkHours");
+  expect(DEVICE_ONLY).toContain("calendarDefaults");
+  expect((await second.a.call("app.bootstrap", {})).settings.calendarDefaults).toEqual({
+    calendarId: null, duration: 45, reminder: 10, weekStart: 1, zone: "Europe/London",
+  });
 });

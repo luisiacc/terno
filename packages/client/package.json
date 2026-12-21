@@ -80,6 +80,7 @@
     "./today-sentence": "./src/today-sentence.ts",
     "./undo": "./src/undo.ts",
     "./when": "./src/when.ts",
+    "./calendar/import-preview": "./src/calendar/import-preview.ts",
     "./calendar/quick-entry": "./src/calendar/quick-entry.ts",
     "./calendar/colors": "./src/calendar/colors.ts",
     "./calendar/view": "./src/calendar/view.ts",

@@ -14,6 +14,7 @@ import { Repeat } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HOUR_PX, placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
+import { useApp } from "~/state/app";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
@@ -257,7 +258,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
               <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-muted/25")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
                 if (holdOpened.current || e.target !== e.currentTarget) return;
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
-                void newEvent({ startMs: from, endMs: from + 60 * MIN });
+                void newEvent({ startMs: from, endMs: from + (useApp.getState().settings?.calendarDefaults?.duration ?? 60) * MIN });
               }}>
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
                 {/* the now line, under the events (never through their words), a dot where the day begins */}

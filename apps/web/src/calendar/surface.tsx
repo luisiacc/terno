@@ -39,7 +39,7 @@ import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
-import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, weekStart } from "./state";
+import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useScopedCalendars, useWeekStart } from "./state";
 import { TimeGrid } from "./time-grid";
 
 export function CalendarSurface() {
@@ -106,7 +106,7 @@ function CalendarPicker() {
           selected={day}
           month={day}
           onMonthChange={(m) => calendar.goTo(m.getTime())}
-          weekStartsOn={weekStart() as 0 | 1}
+          weekStartsOn={useWeekStart() as 0 | 1}
           locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
           onSelect={(d) => calendar.goTo(d.getTime())}
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
@@ -218,7 +218,8 @@ function CalendarMain() {
   const instances = useCalendar((s) => s.instances);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
-  const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
+  const first = useWeekStart();
+  const range = useMemo(() => viewRange(view, anchor, first), [view, anchor, first]);
   // A shorter all-day band temporarily clamps scrollTop until the destination dates arrive.
   const waiting = useCalendar((s) => !!restore && s.loading);
   useLayoutEffect(() => {

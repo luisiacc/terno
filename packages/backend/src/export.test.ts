@@ -43,6 +43,7 @@ it("exports categories, filters, settings, drafts and unsent ops, and no secret"
   expect(dump.settings).toMatchObject({ density: "compact", previewLines: 0 });
   expect(dump.settings).not.toHaveProperty("gmailClientId");
   // plan 423: the phone's preview lines are the phone's own
+  expect(dump.settings).not.toHaveProperty("calendarDefaults");
   expect(dump.settings).not.toHaveProperty("calendarWorkHours");
   expect(dump.settings).not.toHaveProperty("phonePreviewLines");
   // plan 427: and so is its sender line
