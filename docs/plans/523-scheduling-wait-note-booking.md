@@ -1,0 +1,66 @@
+# Plan 523: say an email is being read, check every time a draft gives, and don't add a booking twice
+
+## The request
+
+> yes go ahead, start with the unclear email wait
+
+Problems 9, 5 and 6 of the test team's fifth round (`/tmp/terno-scratch/511/round5-Nk2K/report.md`; offered to the owner as 7, 5 and 6):
+
+- "Nothing says an unclear first email is being read." Five of eight testers. Most of the recorded misses were them looking 0.5–1.2 s after opening mail that had just arrived.
+- "The note above Send still misses times." "1pm, 2pm or 3pm" is read as 3 PM only. "3:45 works for 15 min" is checked as 30 minutes and warns wrongly. "could we do 5:30pm before?" isn't checked.
+- "A confirmation of something already in the calendar is a clash, with Add." When it is recognised, Add still stands beside Open and makes a second event.
+
+## What exists
+
+**The wait.** The engine (`packages/client/src/scheduling.ts`) publishes `reading: "ai"` for a conversation as soon as its first read says it's unclear, about 50 ms after it opens. `SchedulingLine` draws nothing without a view, so on a first open the 2–4 s pass with nothing on screen. Mail read on arrival (plan 519) has its reading already and never waits.
+
+Of the 107 unclear conversations in the eval corpus, the model finds nothing to arrange in 40 (receipts, opening hours, "thanks for yesterday's 3pm"). A card that comes for the wait would go again in 4 of 10, and the message's text would jump under the reader's eyes.
+
+**The note** (`draftTimes`, plans 511, 514, 517):
+- `spansOf` takes the longest run of words that reads as a time, and "1pm, 2pm or 3pm" reads as one, its last clock. "1, 2 or 3pm" gives the last too. The same reader reads the mail that comes in.
+- An accepted time is checked for `DEFAULT_MEETING_MS`, whatever length the draft or the offer says.
+- A clock with no day ("4pm works") names no day, so it isn't checked. In a reply, the day is the one being talked about, and the line above the message holds it.
+
+**A booking** (plan 516): `sameMeeting` matches an event at the same start by a word it shares with the mail's title, place or sender. "Your reservation at Contramar", for the event "Lunch: Mr. Hale / Dr. Brandt", shares none; the mail does say "Name Brandt". When it matches, the line offers Open, then Add.
+
+## Design
+
+### 1. The wait is said in the message's header
+
+While the AI reads a conversation that shows no line, the message's header says **"Checking for a time…"**, with a spinner, just before its date. Its own component, `SchedulingReading`:
+
+- It takes no height, so nothing in the message moves when it comes or goes. When the reading finds a time, the line comes as it does now. When it finds none, or fails, the words go.
+- It's on the message the line would be on (`scheduling` in the reader): the newest. In the sender-card header (one message), it's before that card's date.
+- In a narrow reader (`@max-[560px]`) only the spinner shows.
+- Only while `reading === "ai"` and there's no line. A conversation that shows one says "Reading the newest reply…" in it, as now.
+- A screen reader hears it once from the status region `SchedulingLine` already keeps outside its card; that region is now there without a line too. The header's words are hidden from it, so they never join the name of the header's button.
+- It is not said during the 50 ms the rules take, nor for a kept reading. It is at once when AI is asked, before the 400 ms dwell, for that wait is a wait too.
+
+No mention of AI: the owner wants no provenance labels, and the words say what's awaited.
+
+### 2. Every time a draft gives, for the length it says, on the day being talked about
+
+- **A list of clocks is each of them.** In `sentences.ts` or `find-times.ts` (one place, for mail and drafts): a run never spans two clocks joined by a comma, a slash or "or". A list whose last clock alone says its half ("1, 2 or 3pm", "10, 12 or 2pm") gives it to the ones before: the same half when they come before it on the clock, else the other one. Only after a day, "at", "a las", or with a half at the end, so "2, 3 or 4 people" stays a count.
+- **The length:** the draft's own (`lengthMs`), else the length of the offer at that very start, else 30 minutes as now.
+- **The day:** `draftTimes` takes `offered`, the times of the line shown for this conversation (its options, or its event). When they're all on one day, a clock with no day is on that day (`near`, which `findTimes` has). Offers on several days, or no line: nothing, as now. The composer reads the line from the state already in the window: no new read.
+
+### 3. A booking is known by the name it's under, and what's there already is only opened
+
+- **`bookedFor(text)`** in core beside `placeIn`: the name a booking is under, from a label ("Name Brandt", "Guest: Mr. Jonathan Hale", "Nombre: …") or "under the name …", "a nombre de …". The view carries it (`SchedulingView.name`), without the words of the user's own names. `sameMeeting` counts its words with the others. Still an exact start and one event only.
+- **No Add beside Open.** When a time is already in the calendar as something else, its button is Open: for one time, and for that row of several. The match is a guess, so Add stays one step away: a quiet plus button, "Add as a new event", opens the time to check (`SchedulingCheck`), whose button is Add to calendar. The pencil isn't there then: it would be a second way to the same panel.
+
+## Tests
+
+- **Client `scheduling.test.ts`:** the first read of an unclear conversation publishes "ai" with no line, and lets go when it finds nothing, fails or is left. `sameMeeting` by `name`; the user's own name doesn't count; the row's and the line's actions; two matches are still a clash.
+- **Core:** `corpus.test.ts` and `draft.test.ts` for the lists (English, Spanish, with and without halves; counts of people stay counts), the lengths, the day from the offers. `bookedFor` beside `placeIn`'s tests.
+- **Backend `scheduling.test.ts`:** the view's `name`, without the user's own.
+- **E2e `scheduling.spec.ts`** (fake AI held on its way): the header says it while the first email is read, the message's text doesn't move when it comes and goes, a screen reader's status says it, axe in light and dark, both header variants, narrow. The Contramar booking: Open, no Add, and the plus adds after the check. The note above Send for "4pm works" in a reply.
+- **Eval:** the free rules run (no worse), and a paid one if the set sent to the AI or the rules' readings change (about $0.10).
+
+## Perf
+
+No new read, no new model call. One more selector per message header that holds the line. The list rule is one regular expression per sentence with a digit; `scheduling.perf.test.ts` covers it.
+
+## Out of scope
+
+The wrong options of the report's item 7 ("before your 4pm"), "Suggest another time" on "No openings" (8), and the details lost on an event (10).
