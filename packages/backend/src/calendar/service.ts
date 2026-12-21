@@ -1208,7 +1208,7 @@ export class CalendarService {
       // exact pre-edit family, and only if that timestamp was the sole change.
       const before = new Map(entry.before.map((row) => [row.id, row]));
       const previous = fingerprint(before);
-      const comparable = new Map([...restored].map(([id, row]) => [id, { ...row, updatedAt: before.get(id)?.updatedAt }]));
+      const comparable = new Map([...restored].map(([id, row]) => [id, { ...row, updatedAt: before.get(id)?.updatedAt ?? row.updatedAt }]));
       if (before.size && fingerprint(comparable) === previous) {
         const after = fingerprint(restored);
         for (const prior of this.undos.values()) {
