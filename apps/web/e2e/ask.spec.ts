@@ -70,6 +70,8 @@ async function question(page: Page, text: string) {
     el.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
   });
   await expect(ask(page)).toHaveValue(text);
+  // The next real key is a distinct interaction after Safari's composition-end guard.
+  await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
   await page.keyboard.press("Enter");
 }
 
@@ -923,6 +925,7 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   const action = page.getByTestId("calendar-default-command");
   await open(page);
   await ask(page).fill("set default duration to 77 minutes");
+  await expect(page.getByTestId("ask-hints")).not.toContainText("Apply");
   await expect(page.getByText(/15-minute steps/)).toBeVisible();
   await ask(page).fill("always set reminders 10 min before my events");
   await expect(action).toContainText("10 minutes before");
@@ -942,7 +945,9 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   await open(page);
   await ask(page).fill("Set my default calendar to " + calendar.name);
   await expect(action).toBeVisible();
-  await action.click();
+  await expect(action).toHaveAttribute("aria-selected", "true");
+  expect(await action.evaluate((el) => el.clientHeight >= el.scrollHeight)).toBe(true);
+  await ask(page).press("Enter");
   await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id });
   await open(page);
   await question(page, "what about Quokka?");
@@ -957,4 +962,14 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   await followUp(page).press("Enter");
   await action.click();
   await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id, zone: "Europe/London" });
+  await open(page);
+  await expect(followUp(page)).toHaveValue("");
+  await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("ControlOrMeta+k");
+  await ask(page).fill(change);
+  await expect(action).toBeVisible();
+  await ask(page).press("Backspace");
+  await expect(ask(page)).toHaveValue(change.slice(0, -1));
 });

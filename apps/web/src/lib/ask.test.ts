@@ -372,6 +372,8 @@ it("intercepts calendar settings before any AI call or conversation reset", () =
   const count = rpc.calls.length;
   expect(askQuestion("set default event duration to 75 minutes")).toBe(false);
   expect(useDefaultReview.getState().request).toEqual({ field: "duration", value: 75 });
+  expect(askQuestion("always remind me 25 hours before all my events")).toBe(false);
+  expect(useDefaultReview.getState().request).toEqual({ invalid: "reminder" });
   expect(startOver("start the week on Friday")).toBe(false);
   expect(useDefaultReview.getState().request).toEqual({ invalid: "weekStart" });
   expect(useAsk.getState()).toBe(before);

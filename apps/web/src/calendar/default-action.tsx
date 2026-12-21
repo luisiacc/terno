@@ -3,7 +3,7 @@ import { alertLabel } from "@terno/client/calendar/draft";
 import { weekdayLong } from "@terno/client/calendar/format";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CommandItem } from "@terno/ui/components/command";
+import { CommandDescription, CommandItem } from "@terno/ui/components/command";
 import { CalendarDays } from "@terno/ui/icons";
 import { handBackKeysNow } from "~/lib/palette-open";
 import { registerUndo, snack } from "~/lib/snack";
@@ -26,16 +26,16 @@ useApp.subscribe((next, prev) => {
   }
 });
 
-async function validDestination(id: number, label?: string) {
+async function validDestination(id: number, label: string) {
   const { calendars } = await client.call("calendar.state", {});
   const scope = windowAccounts();
   const rows = presentCalendars(calendars.filter((c) => inScope(c, scope)), getApp().accounts);
-  return rows.some((c) => c.id === id && c.visible && c.writable && (!label || c.label === label));
+  return rows.some((c) => c.id === id && c.visible && c.writable && c.label === label);
 }
 
 async function apply({ field, value }: DefaultChange, label: string, destination?: string) {
   try {
-    if (field === "calendarId" && value !== null && !await validDestination(value, destination)) return snack(t("calendar.ask.invalid.calendarId"));
+    if (field === "calendarId" && value !== null && (!destination || !await validDestination(value, destination))) return snack(t("calendar.ask.invalid.calendarId"));
     const settings = getApp().settings;
     if (!settings?.calendarEnabled) return snack(t("calendar.ask.disabled"));
     const before = settings.calendarDefaults[field];
@@ -44,7 +44,6 @@ async function apply({ field, value }: DefaultChange, label: string, destination
     await updateSettings({ calendarDefaults: { [field]: value } }, { quiet: true });
     const revision = versions.get(field);
     const undo = registerUndo(async () => {
-      if (field === "calendarId" && typeof before === "number" && !await validDestination(before)) return snack(t("calendar.ask.invalid.calendarId"));
       if (versions.get(field) !== revision || getApp().settings?.calendarDefaults[field] !== value) {
         return snack(t(field === "reminder" ? "calendar.ask.changed" : "calendar.ask.changedDefault"));
       }
@@ -87,7 +86,7 @@ export function DefaultAction({ request, close, review = false }: { request: Def
     </span>;
     const id = "calendar-default-" + change.field + "-" + change.value;
     return review ? <Button key={id} variant="outline" className="h-auto justify-start py-2" onClick={select} data-testid="calendar-default-command">{content}</Button> :
-      <CommandItem key={id} forceMount value={id} data-testid="calendar-default-command" onSelect={select}><CalendarDays />{content}</CommandItem>;
+      <CommandItem key={id} className="h-auto min-h-8 py-1.5" value={id} data-testid="calendar-default-command" onSelect={select}><CalendarDays />{content}<CommandDescription>{t("calendar.ask.apply")}</CommandDescription></CommandItem>;
   };
   const notice = (message: string) => <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{message}</p>;
   if (!enabled) return notice(t("calendar.ask.disabled"));
