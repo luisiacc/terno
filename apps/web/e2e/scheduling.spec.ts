@@ -290,10 +290,47 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await page.reload();
     await selectThread(page, tonight, "subject:Oliva");
     await expect(line.getByTestId("scheduling-status")).toHaveText(/Already in your calendar as Dinner with Ana/);
-    // opened first; Add stays, second, as the match is the words' guess
-    await expect(line.getByTestId("scheduling-open")).toBeVisible();
+    // opened, and nothing beside it that makes a second one by mistake (plan 523)
+    await expect(line.getByRole("button")).toHaveText(["Open", ""]);
     await expect(line.getByTestId("scheduling-suggest")).toHaveCount(0);
     await shot("already");
+  });
+
+  await scenario("plan 523: a booking under a guest's name is the lunch already there: opened, and added again only on purpose", async () => {
+    const save = (title: string, from: number) => rpc.invoke("calendar.save", { draft: { calendarId: mine.id, title, location: null, start: { kind: "zoned", local: local(from), zone: ZONE }, end: { kind: "zoned", local: local(from + HOUR), zone: ZONE }, allDay: false } }, dev);
+    await save("Lunch: Mr. Hale / Dr. Brandt", at(15, 13));
+    const table = `<h2>Reservation confirmed</h2><p>Your table for ${day(at(15, 13))} at 1:00 PM is confirmed.</p><table><tr><td><b>Name</b></td><td>Brandt</td></tr><tr><td><b>Party</b></td><td>2 guests</td></tr></table>`;
+    const booking = await deliver("Your reservation at Contramar is confirmed", table.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), { from: { name: "Renata Soto", email: "renata@example.org" }, bodyHtml: table });
+    await page.reload();
+    await selectThread(page, booking, "subject:Contramar");
+    await expect(line.getByTestId("scheduling-status")).toHaveText(/Already in your calendar as Lunch: Mr\. Hale \/ Dr\. Brandt/);
+    await expect(line.getByRole("button")).toHaveText(["Open", ""]);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("booking");
+    const plus = line.getByRole("button", { name: "Add as a new event" });
+    await plus.click();
+    const check = page.getByTestId("scheduling-check");
+    await expect(check).toBeVisible();
+    await shot("booking-again");
+    await page.keyboard.press("Escape");
+    await expect(check).toHaveCount(0);
+    await expect(line.getByTestId("scheduling-open")).toBeVisible();
+    await plus.click();
+    await check.getByRole("button", { name: "Add to calendar" }).click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    // of several, the one that's there opens and the other is added
+    const either = await deliver("Lunch with Hale?", `Could we do ${day(at(15, 13))} at 1 PM or ${day(at(16, 13))} at 1 PM?`);
+    await page.reload();
+    await selectThread(page, either, "subject:Hale");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(2);
+    await expect(line.getByRole("button", { name: /^Open event: .*1:00/ })).toBeVisible();
+    await expect(line.getByRole("button", { name: /^Add as a new event: .*1:00/ })).toBeVisible();
+    await expect(line.getByTestId("scheduling-add")).toHaveCount(1);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("booking-either");
+    await line.getByRole("button", { name: /^Open event/ }).click();
+    await expect(surface).toBeVisible();
+    await expect(surface.getByText("Lunch: Mr. Hale / Dr. Brandt").first()).toBeVisible();
   });
 
   await scenario("plan 515: a reply that comes while the conversation is open replaces its line, and an old Add saves nothing", async () => {

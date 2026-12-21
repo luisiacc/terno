@@ -69,6 +69,23 @@ describe("what a conversation arranges (plan 511)", () => {
     expect(await t.read(threadId)).toMatchObject({ threadId, messageId, kind: "proposed", options: [{ startMs: at(29, 15), endMs: null }], answered: false, title: "Design review", meetingUrl: "https://meet.google.com/abc-defg-hij", person: ana, event: null });
   });
 
+  it("says the name a booking is under, never the user's own (plan 523)", async () => {
+    // its own words say the time in a table: the AI reads it, the name is the mail's
+    const t = await setup({ ai: true });
+    const time: AiTasks["readScheduling"] = async (input) => ({ about: "agreed", messageId: input.messages.at(-1)!.id, times: [{ startMs: at(28, 13), endMs: null, window: false, zone: null }], eventId: null, answered: false, sure: true, words: "1:00 PM", place: null, title: null });
+    spyOnReading(t.backend, time);
+    // a table's cells, as the restaurant sends it
+    const booking = (name: string) => {
+      const bodyHtml = `<h2>Reservation confirmed</h2><p>Thank you for booking with us.</p><table><tr><td><b>Name</b></td><td>${name}</td></tr><tr><td><b>Party</b></td><td>2 guests</td></tr><tr><td><b>Date</b></td><td>Wednesday, October 28, 2026</td></tr><tr><td><b>Time</b></td><td>1:00 PM</td></tr></table>`;
+      return { from: { name: "Contramar Reservations", email: "reservations@example.org" }, subject: "Your reservation at Contramar is confirmed", bodyHtml, bodyText: bodyHtml.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim() };
+    };
+    const view = async (on: typeof t, mail: Partial<Parameters<typeof msg>[0]>) => (await on.client.call("scheduling.read", { threadId: (await on.deliver("", mail)).threadId, zone: ZONE, ai: true })).view;
+    expect(await view(t, booking("Brandt"))).toMatchObject({ options: [{ startMs: at(28, 13) }], name: "Brandt" });
+    const own = await setup({ ai: true });
+    spyOnReading(own.backend, time);
+    expect(await view(own, { ...booking("Sam Rivers"), to: [{ name: "Sam Rivers", email: sam.email }] })).toMatchObject({ options: [{ startMs: at(28, 13) }], name: null });
+  });
+
   it("reads mail sent as HTML alone by its lines: what it answers isn't what it says, and its button's link is where they'd meet", async () => {
     const t = await setup();
     const html = (body: string) => ({ bodyText: body.replace(/<[^>]+>/g, " ").replace(/\s+/g, " ").trim(), bodyHtml: body });

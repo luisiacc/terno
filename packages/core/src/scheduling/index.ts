@@ -8,5 +8,6 @@ export * from "./view";
 export * from "./draft";
 export * from "./language";
 export * from "./place";
+export * from "./booked";
 export { fold as foldText } from "./fold";
 export { writerZone, zoneBeside, zoneCity, zoneShort, zonesIn } from "./zone-words";

@@ -6,6 +6,7 @@ import {
   addressOnly,
   automatedLevel,
   baseSubject,
+  bookedFor,
   dealtWith,
   FORWARD_LINE,
   isCalendarPart,
@@ -171,6 +172,7 @@ export class Scheduling {
         title: reading?.title ?? baseSubject(sources.subject),
         meetingUrl: link(links),
         place: reading?.place ?? recent.reduceRight<string | null>((place, m) => place ?? placeIn(words.get(m.id)!), null),
+        name: bookedFor(words.get(at.id) ?? "", [...sources.ownEmails.map((e) => e.split("@")[0]!), ...[...at.to, ...at.cc].filter(mine).map((a) => a.name ?? "")]),
         person: person && automatedLevel(addressOnly(person.email)) < 2 ? { name: person.name ?? "", email: person.email } : null,
       },
     };
