@@ -2082,8 +2082,8 @@ test.describe("Google Calendar demo", () => {
       await ask.click();
       await expect(input).toBeFocused();
       await expect(page.getByTestId("palette-page")).toHaveText("Ask your calendar");
-      await expect(input).toHaveAccessibleName("Find an event by name, day or location…");
-      await expect(page.getByRole("dialog", { name: "Ask your calendar" })).toHaveAccessibleDescription("Find an event by name, day or location…");
+      await expect(input).toHaveAccessibleName("Find an event or set a default reminder…");
+      await expect(page.getByRole("dialog", { name: "Ask your calendar" })).toHaveAccessibleDescription("Find an event or set a default reminder…");
       await shot(page, "footer-ask");
       await axeBothModes(page, "[role=dialog]");
       await page.getByTestId("calendar-ask-free").click();
@@ -3172,4 +3172,65 @@ test("working hours in Settings, Find a time and Mail", { tag: "@design" }, asyn
   await page.keyboard.press("c");
   await page.getByTestId("composer").getByTestId("find-time").click();
   await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
+});
+
+test("Calendar reviews dropped files and applies reminder commands only on selection", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-main");
+  await expect(grid).toBeVisible();
+  const destination = page.locator("[data-calendar-id]").last();
+  const id = Number(await destination.getAttribute("data-calendar-id"));
+  const source = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:review@example.org",
+    "DTSTART:20261022T150000Z", "DTEND:20261022T160000Z", "SUMMARY:Project review", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
+  const drop = async (target: Locator, names: string[]) => {
+    const dataTransfer = await page.evaluateHandle(({ names, source }) => {
+      const data = new DataTransfer();
+      for (const name of names) data.items.add(new File([source], name));
+      return data;
+    }, { names, source });
+    await target.dispatchEvent("dragover", { dataTransfer });
+    await target.dispatchEvent("drop", { dataTransfer });
+    await dataTransfer.dispose();
+  };
+  const review = page.getByTestId("calendar-import-review");
+  await drop(grid, ["one.ics", "two.ics"]);
+  await expect(page.getByTestId("snack-message")).toContainText("one .ics");
+  await expect(review).toHaveCount(0);
+  await drop(grid, ["project.ICS"]);
+  await expect(review).toContainText("Project review");
+  await expect(review.getByRole("combobox")).toBeEnabled();
+  await shot(page, "drop-preview");
+  await review.getByText("Cancel").click();
+  await expect(grid.getByTestId("calendar-event")).toHaveCount(0);
+  await drop(destination, ["project.ics"]);
+  await expect(review).toContainText("Project review");
+  await review.getByRole("button", { name: "Import events" }).click();
+  await expect(grid.getByTestId("calendar-event").filter({ hasText: "Project review" })).toBeVisible();
+  const range = () => rpc.invoke("calendar.range", { fromMs: Date.parse("2026-10-22T00:00Z"), toMs: Date.parse("2026-10-23T00:00Z") }, dev);
+  expect((await range()).find((i) => i.title === "Project review")?.calendarId).toBe(id);
+
+  const ask = page.getByRole("button", { name: "Ask your calendar" });
+  const query = page.getByTestId("palette-input");
+  const reminder = async () => (await rpc.invoke("app.bootstrap", {}, dev)).settings.calendarDefaults.reminder;
+  await ask.click();
+  await query.fill("always set reminders 10 min before my events");
+  const command = page.getByTestId("calendar-default-command");
+  await expect(command).toContainText("10 minutes before");
+  await shot(page, "reminder-command");
+  expect(await reminder()).toBeNull();
+  await query.press("Enter");
+  await expect.poll(reminder).toBe(10);
+  await page.getByTestId("snack-action").click();
+  await expect.poll(reminder).toBeNull();
+  await ask.click();
+  await query.fill("always remind me 10 minutes before my events");
+  await command.click();
+  await expect.poll(reminder).toBe(10);
+  await page.getByTestId("calendar-new").click();
+  await page.getByTestId("calendar-options").click();
+  await expect(page.getByTestId("calendar-alert")).toContainText("10 minutes before");
 });

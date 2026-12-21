@@ -6,7 +6,7 @@ import {
   ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
   ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
-import { useCalendarImport } from "./import-review";
+import { canImport, type PickCalendarFile } from "./import-review";
 import { reviewExport } from "./export-review";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
@@ -40,11 +40,11 @@ function moveInPalette(e: KeyboardEvent<HTMLElement>) {
   next?.focus();
 }
 
-export function CalendarMenu({ calendars, accounts, parents, manage, children }: {
+export function CalendarMenu({ calendars, accounts, parents, manage, pick, children }: {
+  pick: PickCalendarFile;
   parents: readonly DisplayCalendar[]; manage: (request: CalendarAction) => void;
   calendars: readonly DisplayCalendar[]; accounts: readonly Account[]; children: ReactNode;
 }) {
-  const { pick, review } = useCalendarImport(calendars);
   const [selection, setSelection] = useState<CalendarSelection>(null);
   const opener = useRef<HTMLElement | null>(null);
   const target = typeof selection === "number" ? calendars.find((c) => c.id === selection) : undefined;
@@ -71,7 +71,6 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
 
   return (
     <>
-    {review}
     <ContextMenu open={open} onOpenChange={(open, details) => {
       if (!open) return setSelection(null);
       const row = rowOf(details.event?.target ?? null);
@@ -112,7 +111,7 @@ export function CalendarMenu({ calendars, accounts, parents, manage, children }:
               <ContextMenuItem className="h-auto min-h-7 py-1" onClick={() => reviewExport({ kind: "calendar", id: target.id, label: target.label, roster: "public" })}>{t("calendar.exportPublic")}</ContextMenuItem>}
           </ContextMenuSubContent>
         </ContextMenuSub>}
-        {target?.writable && (target.source === "local" || target.simulated) && <ContextMenuItem onClick={() => {
+        {target && canImport(target) && <ContextMenuItem onClick={() => {
           const input = document.createElement("input");
           input.type = "file";
           input.accept = ".ics,text/calendar";
