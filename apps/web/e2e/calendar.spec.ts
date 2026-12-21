@@ -701,7 +701,7 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await page.getByTestId("calendar-view-month").click();
-  const today = page.getByTestId("calendar-month").getByRole("button", { name: "22", exact: true });
+  const today = page.getByTestId("calendar-month").getByRole("button", { name: "Thursday, October 22", exact: true });
   const inks = () => today.evaluate((el) => [getComputedStyle(el).backgroundColor, getComputedStyle(el).color]);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
@@ -2221,10 +2221,13 @@ test.describe("Google Calendar demo", () => {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
       await expect.poll(() => month.getByTestId("calendar-month-day").evaluateAll((cells) =>
         cells.filter((cell) => cell.scrollHeight > cell.clientHeight + 1).length)).toBe(0);
-      const starts = month.getByTestId("calendar-month-day").getByText(/^[0-9]+:[0-9]+ [AP]M$/).filter({ visible: true });
-      await expect(starts.first()).toBeVisible();
-      if (width === 1100) expect(await starts.evaluateAll((els) => els.every((el) =>
-        el.getBoundingClientRect().top >= el.previousElementSibling!.getBoundingClientRect().bottom))).toBe(true);
+      const timed = month.getByTestId("calendar-month-day").getByTestId("calendar-event");
+      await expect(timed.first()).toBeVisible();
+      expect(await timed.evaluateAll((rows) => rows.every((row) => {
+        const start = row.querySelector<HTMLElement>("[data-calendar-start]");
+        return start && start.offsetWidth > 0 && start.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
+          /[ap]$/.test(start.textContent ?? "") && start.previousElementSibling!.clientWidth > 0;
+      }))).toBe(true);
       await shot(page, `busy-month-${width}`);
     }
     await page.getByTestId("calendar-view-list").click();
@@ -3220,7 +3223,7 @@ test("working hours in Settings, Find a time and Mail", { tag: "@design" }, asyn
   await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
   await page.keyboard.press("Escape");
   await page.keyboard.press("m");
-  const date = page.getByTestId("calendar-month-day").filter({ has: page.getByRole("button", { name: "23", exact: true }) });
+  const date = page.getByTestId("calendar-month-day").filter({ has: page.getByRole("button", { name: "Friday, October 23", exact: true }) });
   await date.dblclick({ position: { x: 8, y: 8 } });
   await expect(date).toHaveAttribute("data-calendar-draft-day", "2026-10-23");
   await expect.poll(async () => {

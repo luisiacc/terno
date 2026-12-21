@@ -28,6 +28,8 @@ export const hour12 = () => getLocale() === "en";
 /** "9:30 AM" / "9:30" */
 export const timeText = (ms: number) => fmt("time", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(ms);
 /** the grid's hour labels: "9 AM" / "9:00" */
+/** Keep the day period in Month, where there is no hour gutter. */
+export const compactTime = (ms: number) => timeText(ms).replace(/(?::00)?\s+([AP])M$/, (_, period: string) => period.toLowerCase());
 export const hourText = (hour: number) => fmt("hour", hour12() ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(2027, 0, 1, hour));
 export const weekdayShort = (day: number) => fmt("wd", { weekday: "short" }).format(day).replace(/\.$/, "");
 /** a week strip's letter: "M" / "L" */

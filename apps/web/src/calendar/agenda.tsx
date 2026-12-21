@@ -116,7 +116,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           if (row.kind === "day")
             return (
               <li key={v.key} className="pointer-events-none absolute inset-x-px z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
-                <h2 className="pointer-events-auto sticky top-0 flex items-center gap-2 border-b border-hairline bg-background px-6 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
+                <h2 className="pointer-events-auto sticky top-0 flex items-center gap-2 border-t border-hairline bg-background px-6 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
                       <span className="font-medium">{t("calendar.dayList")}</span>
@@ -128,7 +128,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                       <span className="text-muted-foreground">{dayLong(row.day)}</span>
                     </>
                   ) : (
-                    <span className="font-medium">{dayLong(row.day)}</span>
+                    <span className="font-semibold">{dayLong(row.day)}</span>
                   )}
                   {!besideDay && row.day === today && <span className="ml-auto text-xs font-medium text-destructive-ink tabular-nums" data-testid="calendar-list-now">{t("calendar.now")} · {timeText(now)}</span>}
                 </h2>
