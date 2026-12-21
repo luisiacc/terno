@@ -37,12 +37,12 @@ function fixture(handlers: Record<string, (p: never) => unknown>, defaults?: imp
   const error = vi.fn();
   const previewDrop = vi.fn(() => ({ finish: vi.fn() }));
   const suspended = cell<EditingState>(NOT_EDITING);
-  const invitedOccurrenceRemoved = vi.fn();
-  const edit = calendarEditing({ defaults, invitedOccurrenceRemoved, updateSuspended(session, change) {
+  const recheckInvitations = vi.fn();
+  const edit = calendarEditing({ defaults, recheckInvitations, updateSuspended(session, change) {
     const state = suspended.get();
     if (state.editing?.session === session) suspended.set({ ...state, ...change(state) });
   }, rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
-  return { edit, invitedOccurrenceRemoved, editing, suspended, shown, calls, said, error, previewDrop };
+  return { edit, recheckInvitations, editing, suspended, shown, calls, said, error, previewDrop };
 }
 
 describe("the shared editing logic (plan 475)", () => {
@@ -244,6 +244,21 @@ describe("the shared editing logic (plan 475)", () => {
     await undoA();
     expect(f.error).toHaveBeenCalledWith("That change is too old to undo.");
     expect(f.editing.get().editing).toMatchObject({ event: { id: 2 }, draft: { title: "B, typed" } });
+  });
+
+  it("rechecks unsent invitations after undo restores a removed guest with the editor closed", async () => {
+    const pending = view(1, {
+      canInvite: true, attendees: [{ email: "ada@example.org", name: null, answer: "unknown", optional: false }],
+      invites: { state: "unsent", sentTo: [], from: "me@example.org", revision: "1", ops: [], again: false },
+    });
+    const f = fixture({ "calendar.event": () => pending, "calendar.save": () => ({ event: view(1), undo: "u", occurrenceKey: null }), "calendar.undo": () => true });
+    await f.edit.openInstance({ eventId: 1, occurrenceKey: "", recurring: false });
+    f.edit.edit({ guests: [] });
+    await f.edit.leaveEditing();
+    expect(f.editing.get().editing).toBeNull();
+    expect(f.recheckInvitations).not.toHaveBeenCalled();
+    await f.said.at(-1)!.undo!();
+    expect(f.recheckInvitations).toHaveBeenCalledWith(1, 1);
   });
 
   it("Undo refreshes its own opening and keeps notes typed since saving", async () => {
@@ -605,9 +620,9 @@ describe("actions on the occurrence under the pointer", () => {
     const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target], "calendar.delete": () => ({ undo: "d" }) });
     await f.edit.openInstance(target);
     await f.edit.deleteEditing();
-    expect(f.invitedOccurrenceRemoved).not.toHaveBeenCalled();
+    expect(f.recheckInvitations).not.toHaveBeenCalled();
     await f.edit.answerScope("this");
-    expect(f.invitedOccurrenceRemoved).toHaveBeenCalledWith(weekly.id, weekly.calendarId);
+    expect(f.recheckInvitations).toHaveBeenCalledWith(weekly.id, weekly.calendarId);
   });
 
   it("uses the scope and guest questions before deleting a series", async () => {

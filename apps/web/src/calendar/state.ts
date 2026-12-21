@@ -134,12 +134,12 @@ useEditing.subscribe(({ editing }, previous) => {
   });
 });
 
-export const useRemovedOccurrence = create<{ id: number; calendarId: number } | null>(() => null);
+export const useInvitationCheck = create<{ id: number; calendarId: number } | null>(() => null);
 
 const editing = calendarEditing({
   rpc: client,
   openedByKey,
-  invitedOccurrenceRemoved: (id, calendarId) => useRemovedOccurrence.setState({ id, calendarId }),
+  recheckInvitations: (id, calendarId) => useInvitationCheck.setState({ id, calendarId }),
   awaitingDecision: () => !!useEventForm.getState().deciding,
   updateSuspended(session, change) {
     const index = suspended.findIndex((s) => s.editing?.session === session);

@@ -75,7 +75,7 @@ export interface EditingHost {
   zone(): string;
   defaults?(): { calendarId: number | null; duration: number; reminder: number | null; zone: string | null } | undefined;
   now?(): number;
-  invitedOccurrenceRemoved?(seriesId: number, calendarId: number): void;
+  recheckInvitations?(seriesId: number, calendarId: number): void;
   awaitingDecision?(): boolean;
   openedByKey?(): boolean;
 }
@@ -251,12 +251,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   // Refresh only the opening this Undo belongs to, preserving fields typed since the save.
-  type Restored = { id: number; occurrenceKey: string | null };
+  type Restored = { id: number; occurrenceKey: string | null; pending?: { id: number; calendarId: number } };
   const undoOf = (token: string | null, session: number, restored?: Restored) =>
     token
       ? async () => {
           const undone = await host.rpc.call("calendar.undo", { token });
           if (!undone) host.error(t("calendar.undoGone"));
+          else if (restored?.pending) host.recheckInvitations?.(restored.pending.id, restored.pending.calendarId);
           const open = get().editing;
           if (open?.session === session && open.event) await rereadOpen(open, undone ? restored ?? { id: open.event.id, occurrenceKey: open.occurrenceKey } : undefined);
           await host.engine.refresh();
@@ -346,7 +347,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
       });
       const overlap = await check;
-      host.said(t(overlap === "allDay" ? "calendar.overlapDay" : overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey } : undefined));
+      const pending = before?.invites?.state === "unsent" || before?.invites?.state === "changed"
+        ? { id: before.seriesId ?? before.id, calendarId: before.calendarId } : undefined;
+      host.said(t(overlap === "allDay" ? "calendar.overlapDay" : overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey, pending } : undefined));
       await host.engine.refresh();
       const current = get().editing;
       if (current?.session === editing.session && !current.background && current.event?.id === saved.id) {
@@ -568,7 +571,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     try {
       const { undo: token } = await host.rpc.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
-      if (!whole && invited(event)) host.invitedOccurrenceRemoved?.(event.seriesId ?? event.id, event.calendarId);
+      if (!whole && invited(event)) host.recheckInvitations?.(event.seriesId ?? event.id, event.calendarId);
       finishEditing(editing.session);
       host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();

@@ -3,7 +3,7 @@ import { Button } from "@terno/ui/components/button";
 import { Mail } from "@terno/ui/icons";
 import { useEffect, useState } from "react";
 import { client } from "~/rpc/connection";
-import { openInstance, useCalendar, useEditing, useRemovedOccurrence, useScopedCalendars } from "./state";
+import { openInstance, useCalendar, useEditing, useInvitationCheck, useScopedCalendars } from "./state";
 
 // Invitations belong to the whole series. Persist only IDs and recheck the
 // current state in this space before showing any details.
@@ -39,8 +39,8 @@ export function PendingUpdates() {
       if (!event || event === previous.editing?.event) return;
       track({ id: event.seriesId ?? event.id, calendarId: event.calendarId }, needsReview(event.invites?.state));
     });
-    const removed = useRemovedOccurrence.subscribe((item) => { if (item) track(item, true); });
-    return () => { removed(); off(); window.removeEventListener("storage", reload); };
+    const recheck = useInvitationCheck.subscribe((item) => { if (item) track(item, true); });
+    return () => { recheck(); off(); window.removeEventListener("storage", reload); };
   }, []);
   useEffect(() => {
     try {
@@ -61,10 +61,11 @@ export function PendingUpdates() {
   }, [ids, calendars, revision]);
   if (!ids.length) return null;
   return verified.map(({ id, calendarId, title, unsent }) => {
-    if (current === id || !ids.some((v) => v.id === id) || !calendars.some((c) => c.id === calendarId && c.visible)) return null;
+    if (!ids.some((v) => v.id === id) || !calendars.some((c) => c.id === calendarId && c.visible)) return null;
     const event = instances.find((i) => i.eventId === id) ?? { eventId: id, occurrenceKey: "", recurring: false };
-    return <Button key={id} size="sm" variant="ghost" surface="sidebar" data-testid="calendar-pending-update"
-      className="h-auto justify-start px-2 py-1.5 text-start" onClick={(e) => void openInstance(event, { keyboard: !e.detail })}>
+    // Keep the keyboard opener mounted so closing the editor can return focus.
+    return <Button key={id} hidden={current === id} size="sm" variant="ghost" surface="sidebar" data-testid="calendar-pending-update"
+      className="h-auto justify-start px-2 py-1.5 text-start hidden:hidden" onClick={(e) => void openInstance(event, { keyboard: !e.detail })}>
       <Mail aria-hidden className="size-[1.15em] shrink-0 text-sidebar-muted" />
       <span className="min-w-0 truncate">{title || t("calendar.untitled")}
         <span className="block truncate text-xs text-sidebar-muted">{t(unsent ? "calendar.reviewInvitation" : "calendar.reviewUpdate")}</span>

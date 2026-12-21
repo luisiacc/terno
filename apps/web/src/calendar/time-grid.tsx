@@ -251,8 +251,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
                 {ghostOf?.protection && <ReservedTime event={ghostOf} day={d} color={color(ghostOf)} />}
                 {fresh?.protection && <ReservedTime event={fresh} day={d} color={color(fresh)} />}
                 {d === today && (
-                  <div aria-hidden className="pointer-events-none absolute inset-x-0 z-10 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
-                    <span className="absolute -top-1.25 -left-1 size-2 rounded-full bg-destructive" />
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
+                    <span className="absolute -top-1.25 -left-1 z-10 size-2 rounded-full bg-destructive" />
                   </div>
                 )}
                 {perDay[index]!.map((item) => (
