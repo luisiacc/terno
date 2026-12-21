@@ -6,7 +6,7 @@ import { Button } from "@terno/ui/components/button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Time, TimeField } from "@terno/ui/components/time-field";
 import { CalendarDays } from "@terno/ui/icons";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { dayText } from "~/components/when-fields";
 import { useWeekStart } from "./state";
 import { EventDatePicker } from "./event-date-picker";
@@ -15,6 +15,14 @@ import { EventDatePicker } from "./event-date-picker";
 export function When({ id, time, label, testId, disabled, invalid, complete, onCompleteChange, onChange }: { complete: boolean; onCompleteChange: (value: boolean) => void; id: string; time: CalendarTime; label: string; testId: string; disabled: boolean; invalid?: boolean; onChange: (next: CalendarTime) => void }) {
   const [open, setOpen] = useState(false);
   const { date, minutes } = partsOf(time);
+  const field = useRef<HTMLDivElement>(null);
+  const [reset, setReset] = useState(0);
+  const segment = useRef<number | null>(null);
+  useLayoutEffect(() => {
+    if (segment.current === null) return;
+    field.current?.querySelectorAll<HTMLElement>('[role="spinbutton"]')[segment.current]?.focus({ preventScroll: true });
+    segment.current = null;
+  }, [reset]);
   const [typed, setTyped] = useState<number | null>(minutes);
   useEffect(() => setTyped(minutes), [minutes]);
   // React Aria resets a partially typed segment when the controlled Time object changes.
@@ -47,6 +55,7 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
       </Popover>
       {minutes !== null && (
         <div
+          ref={field}
           onKeyDownCapture={(e) => {
             if (e.nativeEvent.isComposing || disabled) return;
             if (e.key === "Enter" && complete && typed !== null) {
@@ -56,8 +65,13 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
             } else if (e.key === "Escape" && (!complete || typed !== minutes)) {
               e.stopPropagation();
               e.preventDefault();
+              // Aria retains the last complete value behind an empty segment.
+              // Remount only for this case, preserving the active segment.
+              if (!complete) {
+                segment.current = Array.from(e.currentTarget.querySelectorAll('[role="spinbutton"]')).indexOf(e.target as Element);
+                setReset((n) => n + 1);
+              }
               setTyped(minutes);
-              onCompleteChange(true);
             }
           }}
           // the time is saved when it's left whole (each segment typed isn't a save of its own)
@@ -67,6 +81,7 @@ export function When({ id, time, label, testId, disabled, invalid, complete, onC
           }}
         >
           <TimeField
+            key={reset}
             data-testid={`${testId}-time`}
             aria-label={label}
             locale={getLocale() === "en" ? "en-US" : getLocale()}

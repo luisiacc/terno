@@ -175,6 +175,7 @@ test.describe("calendar", () => {
       await title.press("Enter");
       await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design review");
       await expect(surface.getByTestId("snack-message")).toHaveText("Added “Design review”");
+      await expect(page.getByTestId("calendar-now")).toHaveCSS("z-index", "auto");
       await expect(surface.getByTestId("snack-action")).toBeVisible();
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
       await expect(events.filter({ hasText: "Design review" })).toHaveAttribute("data-selected", "true");
@@ -356,7 +357,12 @@ test.describe("calendar", () => {
       await expect(invites).toContainText("Not sent yet");
       await page.getByTestId("calendar-inspector-close").click();
       await expect(page.getByTestId("calendar-pending-update")).toContainText("Invitations not sent");
-      await page.getByTestId("calendar-pending-update").click();
+      const pending = page.getByTestId("calendar-pending-update");
+      await pending.press("Enter");
+      await expect(invites).toHaveAttribute("data-state", "unsent");
+      await page.keyboard.press("Escape");
+      await expect(pending).toBeFocused();
+      await pending.click();
       await expect(invites).toHaveAttribute("data-state", "unsent");
       await detail(page, "guests");
       await page.getByTestId("calendar-send-invites").click();
@@ -1080,6 +1086,7 @@ test("a dropped event stays at the preview position on every frame until the ran
 
   await scenario("Day keeps a resized occurrence and its agenda time until the user cancels", async () => {
     await page.keyboard.press("d");
+    await page.setViewportSize({ width: 1260, height: 800 });
     const weekly = grid.getByTestId("calendar-event").filter({ hasText: "Weekly review" });
     const agenda = page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Weekly review" });
     await weekly.hover();
@@ -1098,6 +1105,7 @@ test("a dropped event stays at the preview position on every frame until the ran
     await expect(page.getByTestId("calendar-detail-title")).toHaveText("Weekly review");
     expect(await weekly.boundingBox()).toEqual(resized);
     expect(await agenda.textContent()).not.toBe(previous);
+    await expect(page.getByTestId("calendar-inspector")).toBeInViewport({ ratio: 1 });
     await shot(page, "drop-scope");
     await page.keyboard.press("Escape");
     await expect.poll(() => weekly.boundingBox()).toEqual(box);
@@ -1415,6 +1423,13 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design lunch");
   await page.getByTestId("calendar-section-when").click();
   const minute = page.getByTestId("calendar-start-time").getByRole("spinbutton").nth(1);
+  const initialMinute = await minute.getAttribute("aria-valuenow");
+  await minute.press("Backspace");
+  await expect(minute).toHaveAttribute("data-placeholder", "true");
+  await minute.press("Escape");
+  await expect(minute).not.toHaveAttribute("data-placeholder", "true");
+  await expect(minute).toHaveAttribute("aria-valuenow", initialMinute!);
+  await expect(minute).toBeFocused();
   await minute.press("Backspace");
   await expect(minute).toHaveAttribute("data-placeholder", "true");
   await options.click();

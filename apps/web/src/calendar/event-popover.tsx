@@ -23,6 +23,8 @@ function revealPreview(block: HTMLElement) {
   if (duration) block.animate([{ outline: "3px solid var(--calendar-color)" }, {}], { duration, id: "calendar-opening" });
 }
 
+const CARD_GAP = 12;
+
 function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean) {
   const key = editingKey(editing);
   const captured = key && origin?.key === key ? origin : null;
@@ -36,10 +38,8 @@ function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean
   const element = fallback ? toolbar : target;
   const scroller = element?.closest("[data-testid=calendar-hours], [data-testid=calendar-agenda]");
   let last = fallback ? toolbar?.getBoundingClientRect() ?? new DOMRect(innerWidth / 2, 0) : rect;
-  // A full List row has no room at either side. Stand just below it and let the positioner flip up.
-  const vertical = fallback || last.width > innerWidth / 2;
   return {
-    side: vertical ? "bottom" as const : "right" as const,
+    fallback,
     anchor: {
       contextElement: element ?? undefined,
       getBoundingClientRect() {
@@ -98,6 +98,23 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   useLayoutEffect(() => {
     expansion.setLimit(undefined);
   }, [view, editing.session]);
+  // A Day block can be narrower than half the window yet leave neither side
+  // wide enough. Let the positioner flip upward when we need vertical space.
+  const [below, setBelow] = useState(false);
+  useLayoutEffect(() => {
+    if (!placement || waiting) return;
+    const measure = () => {
+      const rect = placement.anchor.getBoundingClientRect();
+      // Until the portal mounts, use the width of the 25rem card.
+      const width = expansion.popup.current?.offsetWidth || 25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      setBelow(Math.max(rect.left, innerWidth - rect.right) < width + CARD_GAP + FLOAT_INSET);
+    };
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(document.documentElement);
+    if (placement.anchor.contextElement) observer.observe(placement.anchor.contextElement);
+    return () => observer.disconnect();
+  }, [placement, waiting, expansion.popup]);
   const [padding, setPadding] = useState({ top: FLOAT_INSET, bottom: 76 });
   useLayoutEffect(() => {
     const head = document.querySelector<HTMLElement>("[data-testid=calendar-day-head]") ??
@@ -144,7 +161,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       if (target instanceof Element && target.closest("[data-calendar-instance], [data-testid=calendar-new], [data-testid=calendar-event-menu], [data-testid=surface-mail]")) return;
       dismiss(false);
     }}>
-      <PopoverContent {...placement} sideOffset={12} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
+      <PopoverContent anchor={placement.anchor} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
         ref={popup} collisionPadding={{ ...padding, left: FLOAT_INSET, right: FLOAT_INSET }}
         alignOffset={({ side }) => side === "left" || side === "right" ? growth() / 2 : 0}
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
