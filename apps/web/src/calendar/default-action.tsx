@@ -33,13 +33,16 @@ async function validDestination(id: number, label: string) {
   return rows.some((c) => c.id === id && c.visible && c.writable && c.label === label);
 }
 
-async function apply({ field, value }: DefaultChange, label: string, destination?: string) {
+async function apply({ field, value }: DefaultChange, label: string, destination?: string, applied?: () => void) {
   try {
     if (field === "calendarId" && value !== null && (!destination || !await validDestination(value, destination))) return snack(t("calendar.ask.invalid.calendarId"));
     const settings = getApp().settings;
     if (!settings?.calendarEnabled) return snack(t("calendar.ask.disabled"));
     const before = settings.calendarDefaults[field];
-    if (before === value) return snack(label);
+    if (before === value) {
+      applied?.();
+      return snack(label);
+    }
     const previous = versions.get(field);
     await updateSettings({ calendarDefaults: { [field]: value } }, { quiet: true });
     const revision = versions.get(field);
@@ -51,6 +54,7 @@ async function apply({ field, value }: DefaultChange, label: string, destination
       if (previous) versions.set(field, previous);
       else versions.delete(field);
     }, "calendar");
+    applied?.();
     snack(label, { action: { label: t("common.undo"), undo } });
   } catch (error) {
     snack.error(error instanceof Error ? error.message : String(error));
@@ -67,7 +71,7 @@ function description(change: DefaultChange, destination?: string) {
   }
 }
 
-export function DefaultAction({ request, close, review = false }: { request: DefaultRequest; close(): void; review?: boolean }) {
+export function DefaultAction({ request, close, review = false, applied }: { request: DefaultRequest; close(): void; review?: boolean; applied?: (() => void) | undefined }) {
   const enabled = useApp((s) => s.settings?.calendarEnabled);
   const target = "field" in request && request.field === "calendarId" ? request.name : null;
   useCalendarState(!!enabled && target !== null);
@@ -79,7 +83,7 @@ export function DefaultAction({ request, close, review = false }: { request: Def
     const select = () => {
       close();
       handBackKeysNow();
-      void apply(change, label, destination);
+      void apply(change, label, destination, applied);
     };
     const content = <span className="flex min-w-0 flex-col gap-0.5 text-left whitespace-normal wrap-anywhere">
       <span>{label}</span><span className="text-xs font-normal text-muted-foreground">{hint}</span>
