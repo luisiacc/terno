@@ -1,4 +1,4 @@
-// Plan 475: Month, six weeks of days as hairline cells. Each week's all-day and multi-day events are bars across the
+// Plan 475: Month, whole weeks of days as hairline cells. Each week's all-day and multi-day events are bars across the
 // days they cover (Week's band, a row each), its timed events lines under them in each day (right under the bars that
 // day has, not every bar of the week), as many as the cell's height holds, and "N more" that shows the whole day in a
 // popover there. A double-click on a day makes an all-day event there.
@@ -90,7 +90,7 @@ function Week({ draftDate, week, anchor, lines, month, today, instances, color, 
             data-calendar-draft-day={draftDate && draftDate === dayDate(d) ? draftDate : undefined}
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
@@ -102,7 +102,7 @@ function Week({ draftDate, week, anchor, lines, month, today, instances, color, 
               onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
-            {shown.map((i, row) => <Line wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {shown.map((i, row) => <Line muted={outside || d < today} wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
             {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
@@ -113,7 +113,7 @@ function Week({ draftDate, week, anchor, lines, month, today, instances, color, 
 }
 
 /** Use a spare line for the start in compact months. Keep the full label in overflow. */
-function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
+function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { muted?: boolean; wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
       type="button"
@@ -127,14 +127,15 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
       className={cn(
         wrap ? "min-h-4.5 max-h-9 @max-[10rem]:grid @max-[10rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:gap-y-0" : "h-4.5",
         "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        muted && !selected && "text-muted-foreground",
         selected && "bg-muted inset-ring inset-ring-primary",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
       )}
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-anywhere" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[7rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-break-word" : "truncate")}>{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[9rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }

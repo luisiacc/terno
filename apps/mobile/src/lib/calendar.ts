@@ -92,7 +92,7 @@ export function busyDays(days: readonly number[], instances: readonly CalendarIn
 }
 
 /** The Month sheet's six weeks around a day, and the range to read for them */
-export const monthDays = (day: number, weekStart: number) => viewRange("month", day, weekStart);
+export const monthDays = (day: number, weekStart: number) => viewRange("month", day, weekStart, true);
 
 /** A swipe on the strip or the day: a week, or a day, on */
 export const swiped = (view: PhoneView, anchor: number, direction: 1 | -1): number => addDays(dayStart(anchor), (view === "day" ? 1 : 7) * direction);

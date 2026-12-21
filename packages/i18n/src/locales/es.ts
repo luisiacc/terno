@@ -5873,7 +5873,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.busyOnly": "Disponibilidad de Terno de los próximos 90 días. Solo horas ocupadas, sin detalles de eventos.",
   "calendar.noFileDates": "No hay fechas para descargar. Revisa las fechas y la visibilidad.",
   "calendar.includeWhen": "Incluir hora y ubicación",
-  "calendar.scopePending": "Elige qué fechas guardar. Cancelar descarta este cambio.",
+  "calendar.scopePending": "Elige fechas para guardar. Esc permite seguir editando. Cancelar descarta los cambios.",
   "calendar.visibilityExceptions": "Las fechas modificadas antes conservan su propia visibilidad.",
   "calendar.noDemoSchedules": "Las cuentas de demostración solo consultan tus calendarios. Se desconoce la disponibilidad de invitados y salas.",
   "calendar.emptyReplacement": "Descargar un horario vacío para borrar una publicación anterior",
