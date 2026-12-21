@@ -10,7 +10,7 @@ import { fold } from "./fold";
 export const MAX_TEXT = 8_000;
 
 /** it turns something down */
-export const NO = /\b(?:can'?t|cannot|can not|won'?t|will not|doesn'?t|does not|don'?t|isn'?t|is not|not (?:free|available|able|going to|possible|work)|unable|unavailable|unfortunately|no longer|never|neither|rather not|tied up|conflict|busy|packed|(?:is|are|looks?|seems?) (?:a bit |too |pretty |really )?(?:tight|tough|hard|difficult))\b|\bno (?:puedo|podemos|podre|podremos|podria|me (?:va|viene|queda|sirve|es)|es posible|estoy|estare|hay|tengo|llego|alcanzo)\b|\bme (?:va|viene|queda) (?:fatal|muy mal|mal|imposible|complicado|dificil)\b|\b(?:imposible|ocupad[oa]|tampoco|lamentablemente|desafortunadamente)\b/;
+export const NO = /\b(?:can'?t|cannot|can not|won'?t|will not|doesn'?t|does not|don'?t|isn'?t|is not|not (?:free|available|able|going to|possible|work)|unable|unavailable|unfortunately|no longer|never|neither|rather not|tied up|conflict|busy|packed|(?:is|are|looks?|seems?) (?:a bit |too |pretty |really )?(?:tight|tough|hard|difficult))\b|\bno (?:puedo|podemos|podre|podremos|podria|me (?:va|viene|queda|sirve|funcionan?|es)|es posible|estoy|estare|hay|tengo|llego|alcanzo)\b|\bme (?:va|viene|queda) (?:fatal|muy mal|mal|imposible|complicado|dificil)\b|\b(?:imposible|ocupad[oa]|tampoco|lamentablemente|desafortunadamente)\b/;
 
 const NUMBER = ["one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
 const HOUR = `(?:${NUMBER.join("|")})`;

@@ -154,6 +154,14 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
 
   await scenario("writing a time that's taken says so above Send, and another is one press away", async () => {
     const note = page.getByTestId("before-send"), body = page.getByTestId("compose-body");
+    // plan 523: the day is the one the line shows, when the words name none
+    await body.press("ControlOrMeta+a");
+    await body.pressSequentially("Could we do 4pm, or 11am?");
+    await expect(note).toHaveAttribute("data-kind", "clash");
+    await expect(note).toContainText(/11:00\sAM overlaps Dentist/);
+    await body.press("ControlOrMeta+a");
+    await body.pressSequentially("I land at 11am.");
+    await expect(note).toHaveCount(0);
     await body.press("ControlOrMeta+a");
     await body.pressSequentially(`${day(busyAt)} at 11 AM works for me.`);
     await expect(note).toHaveAttribute("data-kind", "clash");

@@ -2,8 +2,9 @@ import { beforeSendFinding, DEFAULT_MEETING_MS, draftTimes, mentionsAttachment, 
 import { getLocale, t } from "@terno/i18n";
 import { CalendarClock, MessageSquareReply, Paperclip, TextQuoted } from "@terno/ui/icons";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { draftClash, optionWhen } from "@terno/client/scheduling";
+import { draftClash, offeredTimes, optionWhen } from "@terno/client/scheduling";
 import { askTimes } from "~/calendar/find-time";
+import { useScheduling } from "~/calendar/mail-scheduling";
 import { weekStart } from "~/calendar/state";
 import { ago } from "~/lib/ago";
 import { useFilesOnTheirWay } from "~/lib/attachments";
@@ -67,23 +68,30 @@ function useOwnText<T extends string | boolean>(d: LocalDraft, asks: boolean, sc
   return c ? live : stored;
 }
 
-/** Plan 511: the times your own text offers or agrees to, as "start-end" words: the same ones are the same value. */
-const timesIn = (text: string): string =>
-  draftTimes(text, { sentAt: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, weekStartsOn: weekStart() === 0 ? 0 : 1 }).map((s) => `${s.startMs}-${s.endMs}${s.window ? "w" : ""}`).join();
+/** Times as "start-end" words, "w" after a window: the same ones are the same value. */
+const written = (times: readonly { startMs: number; endMs: number | null; window?: boolean }[]): string => times.map((s) => `${s.startMs}-${s.endMs ?? ""}${s.window ? "w" : ""}`).join();
+const readBack = (times: string) =>
+  (times ? times.split(",") : []).map((s) => {
+    const [startMs, end] = s.split("-");
+    return { startMs: Number(startMs), endMs: parseInt(end!, 10), window: end!.endsWith("w") };
+  });
 
 /** Plan 511: the ones something in your calendar is in the way of, read again as the calendar changes. */
-function useClash(d: LocalDraft, threadId: number | null, asks: boolean): ClashFinding | null {
+function useClash(d: LocalDraft, threadId: number | null, reply: boolean, asks: boolean): ClashFinding | null {
   const on = useApp((s) => s.settings?.calendarEnabled === true) && asks;
   const space = useApp((s) => (on ? spaceKey(s) : null));
+  // plan 523: what the conversation offers says which day your "4pm works" is, so its text is read again as that changes
+  const offers = useScheduling((s) => (on && reply && threadId !== null ? written(offeredTimes(s, threadId)) : ""));
+  const timesIn = useCallback(
+    (text: string) => written(draftTimes(text, { sentAt: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, weekStartsOn: weekStart() === 0 ? 0 : 1, offered: readBack(offers) })),
+    [offers],
+  );
   const times = useOwnText(d, on, timesIn, "", TIMES_PAUSE_MS);
   const [found, setFound] = useState<{ times: string; clash: ClashFinding | null } | null>(null);
   useEffect(() => {
     if (!times) return;
     let newest = 0;
-    const spans = times.split(",").map((s) => {
-      const [startMs, end] = s.split("-");
-      return { startMs: Number(startMs), endMs: parseInt(end!, 10), ...(end!.endsWith("w") && { window: true as const }) };
-    });
+    const spans = readBack(times).map(({ window, ...s }) => (window ? { ...s, window } : s));
     const look = () => {
       const asked = ++newest;
       void draftClash(client, { now: Date.now(), zone: Intl.DateTimeFormat().resolvedOptions().timeZone, scope: windowAccounts(), spans, threadId })
@@ -140,7 +148,7 @@ export function useBeforeSend(d: LocalDraft, threadId: number | null, o: { reade
   const joining = useForwardFiles((s) => s[d.key]?.status === "fetching");
   const asks = !busy && !checks?.attachment && !files && !coming && !joining && !o.fileOffered;
   const attachment = useOwnText(d, asks, mentionsAttachment, false) && asks;
-  const clash = useClash(d, threadId, !busy);
+  const clash = useClash(d, threadId, reply, !busy);
   if (busy) return null;
   return beforeSendFinding({ replied, quote, attachment, clash });
 }

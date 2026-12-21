@@ -1,7 +1,7 @@
 import type { CalendarEventDraft, CalendarInfo, CalendarInstance, SchedulingView, TimeOption } from "@terno/core";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { Fit } from "./calendar/availability";
-import { calendarFor, draftClash, NO_SCHEDULING, scheduling, schedulingLine, timesText, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
+import { calendarFor, draftClash, NO_SCHEDULING, offeredTimes, scheduling, schedulingLine, timesText, yesText, type NewScheduled, type SchedulingState } from "./scheduling";
 
 const ZONE = Intl.DateTimeFormat().resolvedOptions().timeZone;
 const HOUR = 3_600_000;
@@ -18,6 +18,21 @@ const hit = (startMs: number, endMs: number, over: Partial<CalendarInstance> = {
 const busy = (h: CalendarInstance, count = 1, others: CalendarInstance[] = []): Fit => ({ kind: "busy", conflict: { first: h, count, protectedOnly: false, hits: [h, ...others] } });
 /** (a range's thin spaces read as plain ones here) */
 const line = (v: SchedulingView, fits: [number, Fit][] = []) => JSON.parse(JSON.stringify(schedulingLine({ view: v, fits: new Map(fits) }, NOW)).replace(/[\u2009\u202f]/g, " ")) as ReturnType<typeof schedulingLine>;
+
+describe("the times a reply answers (plan 523)", () => {
+  const state = (v: SchedulingView, over: Partial<SchedulingState> = {}): SchedulingState => ({ ...NO_SCHEDULING, byThread: new Map([[1, { view: v, fits: null }]]), ...over });
+  it("are those the line shows, a change at the length its event has", () => {
+    expect(offeredTimes(state(view({ options: [option(NOW - HOUR), option(THU)] })), 1, NOW)).toEqual([{ startMs: THU, endMs: THU + HOUR / 2, window: false }]);
+    const long = event({ endMs: THU + 2 * HOUR });
+    expect(offeredTimes(state(view({ kind: "moved", options: [option(THU + HOUR)], event: long })), 1, NOW)).toEqual([{ startMs: THU + HOUR, endMs: THU + 3 * HOUR, window: false }]);
+    expect(offeredTimes(state(view()), 2, NOW)).toEqual([]);
+  });
+  it("are none while it's read again, cancelled, or not plain", () => {
+    expect(offeredTimes(state(view(), { reading: new Map([[1, "messages"]]) }), 1, NOW)).toEqual([]);
+    expect(offeredTimes(state(view({ kind: "saved", unsure: true, event: event() })), 1, NOW)).toEqual([]);
+    expect(offeredTimes(state(view({ kind: "cancelled", options: [], event: event() })), 1, NOW)).toEqual([]);
+  });
+});
 
 describe("what the line says (plan 511)", () => {
   it("a free time is added first; a busy one is answered first, and says what's there", () => {

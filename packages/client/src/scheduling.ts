@@ -1,4 +1,4 @@
-import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type ClashFinding, type SchedulingView, type TimeOption, zoneCity, zoneShort } from "@terno/core";
+import { dateStyle, DEFAULT_MEETING_MS, type CalendarEventDraft, type CalendarInfo, type CalendarInstance, type ClashFinding, type SchedulingView, type OfferedTime, type TimeOption, zoneCity, zoneShort } from "@terno/core";
 import { zonedAt } from "@terno/calendar/zoned";
 import { getLocale, LOCALES, t, tIn, type LocaleId } from "@terno/i18n";
 import type { Cell } from "./autosaved-list";
@@ -164,6 +164,16 @@ export function schedulingLine({ view: v, fits }: SchedulingShown, now = Date.no
     actions: rows.length === 1 && rows[0]!.inTheWay && !there ? both.reverse() : both,
     each: rows.length === 1 ? null : v.kind === "moved" && event ? (event.plain ? "update" : null) : "add",
   };
+}
+
+/**
+ * Plan 523: the times a reply here answers, for what its own words mean ("4pm works"): those of the line that shows. None
+ * while it's read again, nor from one that's cancelled or not plain.
+ */
+export function offeredTimes(s: SchedulingState, threadId: number, now = Date.now()): OfferedTime[] {
+  const shown = s.byThread.get(threadId);
+  if (!shown || s.reading.has(threadId) || shown.view.unsure || shown.view.kind === "cancelled") return [];
+  return (schedulingLine(shown, now)?.rows ?? []).map(({ option: o }) => ({ startMs: o.startMs, endMs: o.window ? o.endMs : spanIn(shown.view, o).endMs, window: o.window }));
 }
 
 /** The user's yes, in the email's language and on its clock, for them to edit. */
