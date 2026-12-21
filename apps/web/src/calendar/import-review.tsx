@@ -60,10 +60,11 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
         {preview.cancels && <p className="font-medium text-destructive-ink">{t("calendar.importCancel")}</p>}
         {!preview.events.length && <p>{t("calendar.importEmpty")}</p>}
         {preview.events.map((event, index) => {
-          const when = eventWhen({ start: event.start, end: event.end, allDay: event.start.kind === "date" });
+          const when = "start" in event && eventWhen({ start: event.start, end: event.end, allDay: event.start.kind === "date" });
           return <div key={index} className="border-t border-hairline py-2">
             <p className="truncate font-medium">{event.title || t("calendar.untitled")}</p>
-            <p className="text-xs text-muted-foreground">{when.date} · {when.time}{event.recurrence && " · " + t("calendar.importRepeats")}</p>
+            {when && "recurrence" in event && <p className="text-xs text-muted-foreground">{when.date} · {when.time}{event.recurrence && " · " + t("calendar.importRepeats")}</p>}
+            {"occurrence" in event && event.occurrence && <p className="text-xs text-muted-foreground">{t("calendar.scope.this")}</p>}
             {event.location && <p className="truncate text-xs text-muted-foreground">{event.location}</p>}
           </div>;
         })}

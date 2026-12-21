@@ -23,3 +23,9 @@ it("suggests a slot and an optional place in English and Spanish, without guessi
   expect(parse("Agenda mar 15:00")?.start).toMatchObject({ local: "2027-01-05T15:00" });
   expect(parse("2 hours of planning tomorrow 9am 15 min")?.end).toMatchObject({ local: "2027-01-05T09:15" });
 });
+
+it("uses the chosen time zone's day and duration unless a length was typed", () => {
+  const parse = (text: string) => quickEntry(text, Date.parse("2027-01-04T23:30Z"), "Asia/Tokyo", 30);
+  expect(parse("Lunch today 1pm")).toMatchObject({ start: { zone: "Asia/Tokyo", local: "2027-01-05T13:00" }, end: { local: "2027-01-05T13:30" } });
+  expect(parse("Lunch today 1pm for 45 min")?.end).toMatchObject({ local: "2027-01-05T13:45" });
+});
