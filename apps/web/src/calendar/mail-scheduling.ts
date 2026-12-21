@@ -2,7 +2,7 @@
 // and the replies its presses open: in the conversation, with words ready to edit, never over the user's own and never sent.
 
 import { conversationInvitationKey } from "@terno/client/invitations";
-import { anotherText, NO_SCHEDULING, scheduling, spanIn, yesText, type CheckedTime, type SchedulingState } from "@terno/client/scheduling";
+import { anotherText, NO_SCHEDULING, scheduling, schedulingLine, spanIn, yesText, type CheckedTime, type SchedulingState } from "@terno/client/scheduling";
 import { parseAddressList, type MessageDetail, type SchedulingView, type TimeOption } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect } from "react";
@@ -61,6 +61,17 @@ function schedulingKey(messages: readonly MessageDetail[]): string | null {
   if (conversationInvitationKey(messages) !== null) return null;
   return messages.map((m) => `${m.id}${m.bodyState}${m.isTrash ? "t" : ""}${m.isSpam ? "s" : ""}`).join();
 }
+
+/**
+ * The AI is reading it, which takes a few seconds: "reply" under a line that shows, "first" before there's one (plan 523),
+ * whose place is the message's header, since what's read may find nothing.
+ */
+export const useSchedulingWait = (threadId: number): "reply" | "first" | null =>
+  useScheduling((s) => {
+    if (s.reading.get(threadId) !== "ai") return null;
+    const shown = s.byThread.get(threadId);
+    return shown && schedulingLine(shown) ? "reply" : "first";
+  });
 
 /** A conversation read for what it arranges while it shows; returns the message its line sits on. */
 export function useSchedulingRead(threadId: number, messages: readonly MessageDetail[]): number | null {

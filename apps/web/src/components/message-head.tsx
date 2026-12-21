@@ -54,7 +54,7 @@ export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipients
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="type-sender-name min-w-0 truncate">{name}</span>
-          {from.name && <span className="min-w-0 flex-1 basis-0 truncate text-xs text-muted-foreground">{from.email}</span>}
+          {from.name && <span className="min-w-0 flex-1 basis-0 truncate text-xs has-[+[data-scheduling-wait]]:@max-[420px]:hidden text-muted-foreground">{from.email}</span>}
           {trailing}
         </span>
         <Recipients m={{ to, cc, bcc }} className={cn("mt-px", recipientsClass ?? "pr-8")} />

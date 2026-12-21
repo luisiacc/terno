@@ -135,6 +135,8 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
   const calls: { method: string; params: Record<string, unknown> }[] = [];
   const listeners = new Map<string, () => void>();
   const said: { text: string; undo: () => Promise<void> }[] = [], errors: string[] = [], picked: NewScheduled[] = [];
+  /** what each state published says of conversation 1's reading */
+  const trail: (string | undefined)[] = [];
   let gate: Promise<void> | null = null;
   const gates: Record<string, Promise<unknown> | undefined> = {};
   const answers: Record<string, () => unknown> = {
@@ -156,7 +158,7 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
       },
       on: (name: string, f: () => void) => (listeners.set(name, f), () => listeners.delete(name)),
     } as never,
-    state: { get: () => shown, set: (next) => void (shown = next) },
+    state: { get: () => shown, set: (next) => void ((shown = next), trail.push(next.reading.get(1))) },
     zone: () => ZONE,
     weekStartsOn: () => 1,
     scope: () => undefined,
@@ -167,7 +169,7 @@ function setup(o: { view?: SchedulingView | null; calendars?: CalendarInfo[]; hi
     dwellMs: o.dwellMs ?? 0,
   });
   const settled = (ms = 0) => new Promise((r) => setTimeout(r, ms));
-  return { engine, w, calls, said, errors, picked, listeners, settled, answers, shown: () => shown, hold: (p: Promise<void> | null) => (gate = p), holdOn: (method: string, p: Promise<unknown> | undefined) => (gates[method] = p), count: (m: string) => calls.filter((c) => c.method === m).length, seen: () => shown.byThread.get(1)!.view };
+  return { engine, w, calls, said, errors, picked, listeners, settled, answers, trail, shown: () => shown, hold: (p: Promise<void> | null) => (gate = p), holdOn: (method: string, p: Promise<unknown> | undefined) => (gates[method] = p), count: (m: string) => calls.filter((c) => c.method === m).length, seen: () => shown.byThread.get(1)!.view };
 }
 
 describe("the engine (plan 511)", () => {
@@ -410,6 +412,26 @@ describe("a line whose conversation changed under it (plan 515)", () => {
     release();
     await t.settled(20);
     expect(t.shown().reading.size).toBe(0);
+  });
+
+  it("says so of a first email too, before it has a line, and until it's read, whatever is found (plan 523)", async () => {
+    for (const read of [later, null]) {
+      const t = setup({ ai: true, dwellMs: 10 });
+      t.w.view = null;
+      t.w.unclear = true;
+      t.w.read = read;
+      t.engine.watch(1, "a");
+      await t.settled(2);
+      // at once: the moment before its AI is asked is a wait too
+      expect([t.shown().reading.get(1), t.shown().byThread.has(1)]).toEqual(["ai", false]);
+      // the calendars change meanwhile: it says the same thing all along (Astra's critique)
+      t.trail.length = 0;
+      t.engine.refresh();
+      await t.settled(2);
+      expect(new Set(t.trail)).toEqual(new Set(["ai"]));
+      await t.settled(20);
+      expect([t.shown().reading.size, t.shown().byThread.has(1)]).toEqual([0, read !== null]);
+    }
   });
 
   it("a message that comes while a press is on its way writes nothing (Astra's critique)", async () => {

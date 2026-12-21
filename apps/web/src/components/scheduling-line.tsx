@@ -3,11 +3,12 @@ import type { TimeOption } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
+import { Spinner } from "@terno/ui/components/spinner";
 import { CalendarDays, Pencil } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useRef } from "react";
 import { openEventFromMail } from "~/calendar/from-mail";
-import { addTime, focusLanding, removeTime, replyYes, suggestTimes, updateTime, useScheduling } from "~/calendar/mail-scheduling";
+import { addTime, focusLanding, removeTime, replyYes, suggestTimes, updateTime, useScheduling, useSchedulingWait } from "~/calendar/mail-scheduling";
 import { AI_ACTIONS, CALENDAR_CARD } from "./ai-card";
 import { SchedulingCheck } from "./scheduling-check";
 
@@ -69,44 +70,61 @@ export function SchedulingLine({ threadId }: { threadId: number }) {
   const fixable = !several && !line.quote && line.actions.find((a): a is "add" | "update" => a === "add" || a === "update");
   if (fixable) buttons.push(<span key="change" className="contents">{checked(fixable, first, <IconButton label={t("scheduling.change")} size="icon-sm" disabled={busy} focusableWhenDisabled data-testid="scheduling-change"><Pencil aria-hidden /></IconButton>)}</span>);
   return (
-    <>
-      <section ref={section} aria-label={t("scheduling.label")} aria-busy={reading !== undefined || undefined} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
-        {line.rows.map((row, i) => (
-          // several times share their columns: a long one wraps its words, never its button
-          <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
-            <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
-              <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
-              <span className="min-w-0 wrap-anywhere">
-                {line.lead && <span className="font-medium">{line.lead} · </span>}
-                {row.when}
-                {row.elsewhere && <span className="text-muted-foreground"> · {row.elsewhere}</span>}
-                {line.note && <span className="text-muted-foreground"> · {line.note}</span>}
-                {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
-              </span>
-            </p>
-            {several && line.each && !row.option.window ? (
-              line.quote ? (
-                checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
-              ) : (
-                <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={press(() => change(line.each!, row.option)())}>
-                  {t(LABEL[line.each])}
-                </Button>
-              )
+    <section ref={section} aria-label={t("scheduling.label")} aria-busy={reading !== undefined || undefined} data-testid="scheduling-line" data-kind={line.kind} className={cn(CALENDAR_CARD, "flex flex-col gap-1.5")}>
+      {line.rows.map((row, i) => (
+        // several times share their columns: a long one wraps its words, never its button
+        <div key={row.option.startMs} className={several ? "grid min-h-7 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3" : "flex min-h-7 flex-wrap items-center gap-y-2"} data-testid="scheduling-row">
+          <p className="mr-auto flex min-w-0 items-center gap-2 tabular">
+            <CalendarDays aria-hidden className={cn("size-4 shrink-0 text-muted-foreground", i > 0 && "invisible")} />
+            <span className="min-w-0 wrap-anywhere">
+              {line.lead && <span className="font-medium">{line.lead} · </span>}
+              {row.when}
+              {row.elsewhere && <span className="text-muted-foreground"> · {row.elsewhere}</span>}
+              {line.note && <span className="text-muted-foreground"> · {line.note}</span>}
+              {row.status && <span data-testid="scheduling-status" className={row.inTheWay ? undefined : "text-muted-foreground"}> · {row.status}</span>}
+            </span>
+          </p>
+          {several && line.each && !row.option.window ? (
+            line.quote ? (
+              checked(line.each, row.option, <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`}>{t(LABEL[line.each])}</Button>)
             ) : (
-              !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
-            )}
-          </div>
-        ))}
-        {/* a newer message is being read: it says so where the words to check go, and those may be the older message's (plan 515) */}
-        {reading === "ai" ? (
-          <p data-testid="scheduling-reading" aria-hidden className="pl-6 text-sm text-muted-foreground">{t("scheduling.readingReply")}</p>
-        ) : (
-          line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>
-        )}
-        {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
-      </section>
-      {/* said to a screen reader from a region that stays, outside the busy line, so it isn't held back with it (Astra's review) */}
-      <p role="status" className="sr-only">{reading === "ai" ? t("scheduling.readingReply") : ""}</p>
-    </>
+              <Button size="sm" variant="outline" className="text-foreground" disabled={busy} focusableWhenDisabled aria-label={t(line.each === "add" ? "scheduling.addTime" : "scheduling.updateTo", { when: row.when })} data-testid={`scheduling-${line.each}`} onClick={press(() => change(line.each!, row.option)())}>
+                {t(LABEL[line.each])}
+              </Button>
+            )
+          ) : (
+            !several && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>
+          )}
+        </div>
+      ))}
+      {/* a newer message is being read: it says so where the words to check go, and those may be the older message's (plan 515) */}
+      {reading === "ai" ? (
+        <p data-testid="scheduling-reading" aria-hidden className="pl-6 text-sm text-muted-foreground">{t("scheduling.readingReply")}</p>
+      ) : (
+        line.quote && <p data-testid="scheduling-quote" className="pl-6 text-sm text-muted-foreground wrap-anywhere">“{line.quote}”</p>
+      )}
+      {several && buttons.length > 0 && <div className={cn(AI_ACTIONS, "pl-6")}>{buttons}</div>}
+    </section>
   );
+}
+
+/**
+ * Plan 523: an email its AI is still reading, with no line yet: said in the message's header, before its date. Four in ten of
+ * these reads find nothing, so it takes no height: nothing under it moves as it comes and goes. Where there's no room for its
+ * words they wrap out of its one line, and the spinner is left; in a narrow reader the address beside it (`data-scheduling-wait`)
+ * goes first. For the eyes alone: `SchedulingStatus` says it.
+ */
+export function SchedulingWait() {
+  return (
+    <span aria-hidden data-scheduling-wait data-testid="scheduling-wait" className="ml-auto flex h-4 min-w-3.5 shrink-[9999] flex-wrap items-center justify-end gap-x-1.5 overflow-hidden text-xs/4 text-muted-foreground">
+      <Spinner aria-hidden className="size-3.5" />
+      <span className="self-baseline whitespace-nowrap">{t("scheduling.checking")}</span>
+    </span>
+  );
+}
+
+/** Said to a screen reader from one region that stays, outside the busy line and every message (plan 515; plan 523, Astra's critique). */
+export function SchedulingStatus({ threadId }: { threadId: number }) {
+  const wait = useSchedulingWait(threadId);
+  return <p role="status" data-testid="scheduling-said" className="sr-only">{wait === null ? "" : t(wait === "reply" ? "scheduling.readingReply" : "scheduling.checking")}</p>;
 }
