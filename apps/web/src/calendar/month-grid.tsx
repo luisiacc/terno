@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/po
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
-import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendarColor, compactTime, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { wrappingRows } from "./month-lines";
 import { openDay, newEvent, openInstance, useCalendar, useEditing } from "./state";
 
@@ -92,13 +92,13 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
             data-calendar-draft-day={draftDate && draftDate === dayDate(d) ? draftDate : undefined}
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/20", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/20", d === anchor && "bg-primary/5", d === today && "bg-primary/5")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
             }}
           >
-            <Button variant="ghost" size="icon-xs" aria-description={dayLong(d)} aria-current={d === today ? "date" : undefined}
+            <Button variant="ghost" size="icon-xs" aria-label={dayLong(d)} aria-current={d === today ? "date" : undefined}
               className={cn("ml-auto size-6 shrink-0 rounded-full text-xs tabular-nums", d === today
                 ? "bg-primary font-semibold text-primary-foreground hover:bg-primary hover:text-primary-foreground dark:hover:bg-primary press:bg-primary dark:press:bg-primary" : outside && "text-muted-foreground")}
               onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
@@ -114,7 +114,7 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
   );
 }
 
-/** In compact cells, stack starts only when every row can fit one. Otherwise give the space to titles. */
+/** Stack starts where every row can fit one. A dense day still needs a start time for each event. */
 function Line({ instance: i, color, selected, wide, muted, wrap, stackTime, onOpened }: { stackTime?: boolean; muted?: boolean; wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
@@ -129,7 +129,7 @@ function Line({ instance: i, color, selected, wide, muted, wrap, stackTime, onOp
       className={cn(
         wrap ? "min-h-4.5 max-h-9" : "h-4.5",
         stackTime && "@max-[10rem]:grid @max-[10rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:gap-y-0",
-        "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 @max-[10rem]:px-0.5 @max-[10rem]:text-2xs @max-[10rem]:leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         muted && !selected && "text-muted-foreground",
         selected && "bg-muted inset-ring inset-ring-primary",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
@@ -138,7 +138,9 @@ function Line({ instance: i, color, selected, wide, muted, wrap, stackTime, onOp
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
       <span aria-hidden className={cn("min-w-0 flex-1 truncate", stackTime ? "@min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-break-word" : wrap && "line-clamp-2 whitespace-normal wrap-break-word")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", stackTime && "col-start-2", !stackTime && !wide && "@max-[10rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden data-calendar-start className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", stackTime && "col-start-2")}>
+        {i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : compactTime(i.startMs)}
+      </span>
     </button>
   );
 }

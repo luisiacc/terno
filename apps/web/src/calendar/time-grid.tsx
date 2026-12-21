@@ -353,7 +353,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       data-timed-event={!ghost || undefined}
       data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
-      title={ghost || narrow || short ? undefined : [instanceLabel(i), calendarName].filter(Boolean).join(" · ")}
+      aria-description={ghost ? undefined : calendarName}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
         if ((e.key === "ArrowDown" || e.key === "ArrowUp") && !e.altKey && !e.metaKey && !e.ctrlKey && !e.shiftKey) {
@@ -386,14 +386,14 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       )}
       style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: (item.height / 60) * HOUR_PX - 2, left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", tall && !narrow && "border-l-2 border-(--calendar-color)", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/15")} />}
+      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", "border-l-2 border-(--calendar-color)", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
       {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
-        <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[4rem]/block:line-clamp-2 @min-[4rem]/block:whitespace-normal" : "truncate"}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5 @max-[6.5rem]/block:hidden">{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
+        <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[2.75rem]/block:line-clamp-2 @min-[2.75rem]/block:whitespace-normal @min-[2.75rem]/block:wrap-break-word" : "truncate"}>{i.title || t("calendar.untitled")}</span>
+        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5 @max-[5.25rem]/block:hidden">{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
@@ -411,7 +411,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
   );
   if (ghost) return block;
   return (
-    <Tooltip disabled={dragging || (!narrow && !short)}>
+    <Tooltip disabled={dragging}>
       <TooltipTrigger delay={300} render={block} />
       <TooltipContent className="flex-col items-start gap-0.5">
         <span className="break-words">{i.title || t("calendar.untitled")}</span>
