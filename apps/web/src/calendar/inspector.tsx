@@ -146,13 +146,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className="shrink-0">
       <div className="row-start-1 flex items-center gap-4">
         <CollapsibleTrigger disabled={locked} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
-          className="-mx-2 min-h-9 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1.5 pb-1.25 text-sm hover:bg-muted">
+          className="-mx-2 min-h-8 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1 pb-0.75 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
         {actions}
       </div>
       <CollapsiblePanel className="col-span-full">
-        <div className={cn("pt-1 pb-2", name !== "when" && name !== "options" && "pl-7")}>{children}</div>
+        <div className={cn("pt-0.5 pb-1", name !== "when" && name !== "options" && "pl-7")}>{children}</div>
       </CollapsiblePanel>
     </CalendarDisclosure>
   );
@@ -374,7 +374,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
                 </>,
                 active === "guests" && !!draft.guests?.length && <GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />)}
-              {event?.organizer && <p className="py-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
+              {event?.organizer && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
               {!guestsShown && !!event?.attendees.length && <ul aria-label={t("calendar.invites.answers")} className="pl-7 text-sm">
                 {event.attendees.map((g) => <li key={g.email} className="flex justify-between gap-2 py-1">
                   <span className="truncate">{g.name || g.email}</span>
@@ -387,7 +387,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   onBlur={finish} rows={3} data-testid="calendar-notes" />)}
             </div>
             {hasExtras && <Button variant="ghost" size="sm" data-testid="calendar-add-details" aria-expanded={!!extra}
-              className="-mx-2 h-9 w-[calc(100%+1rem)] justify-start gap-3 px-2 text-muted-foreground"
+              className="-mx-2 h-8 w-[calc(100%+1rem)] justify-start gap-3 px-2 text-muted-foreground"
               disabled={locked || !!guestError || badLink} onClick={() => { expansion.expand(); useEventForm.setState({ extra: !extra }); }}>
               <Plus aria-hidden className={cn(glyph, extra && "rotate-45")} />
               {t(extra ? "calendar.lessDetails" : "calendar.moreDetails")}
@@ -511,7 +511,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="group/guest flex min-h-7 min-w-0 items-center gap-1.5 text-sm">
+              <li key={g.email} className="group/guest flex min-h-6 min-w-0 items-center gap-1.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}{g.optional && " · " + t("calendar.field.optional")}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
                 <CloseButton size="sm" className="pointer-fine:opacity-0 pointer-fine:group-hover/guest:opacity-100 pointer-fine:focus-reveal:opacity-100" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
@@ -528,6 +528,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !useEventForm.getState().deferScope) void saveEditing();
         }}
       >
+        {!!listed.length && <label htmlFor={id} className="max-w-1/2 pr-1 text-xs font-medium text-muted-foreground">{t("calendar.field.guestsMore")}</label>}
         <RecipientInput
           id={id}
           autoFocus
@@ -542,7 +543,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           }}
           accountId={accountId}
           others={listed.map((g) => g.email)}
-          placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
+          placeholder={listed.length ? "" : t("calendar.field.guestsPlaceholder")}
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>

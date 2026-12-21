@@ -30,9 +30,9 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { SidebarTitleBar } from "./surface-switch";
+import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
-import { ChevronLeft, ChevronRight, Columns2, Lock, Plus } from "@terno/ui/icons";
+import { ChevronLeft, ChevronRight, Columns2, Lock, PanelLeft, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
@@ -43,7 +43,7 @@ import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
 import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useMiniMonth, useScopedCalendars, useWeekStart } from "./state";
-import { TimeGrid } from "./time-grid";
+import { TimeGrid, type GridPosition } from "./time-grid";
 
 export function CalendarSurface() {
   useCalendarRunning();
@@ -52,16 +52,17 @@ export function CalendarSurface() {
   const origin = useRef<EventOrigin | null>(null);
   const calendars = useScopedCalendars();
   const drop = useCalendarDrop(calendars);
+  const [sidebar, setSidebar] = useState(true);
   const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
-    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" data-testid="calendar-surface" {...drop.handlers}
+    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", sidebar ? "app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" : "grid-cols-1")} data-testid="calendar-surface" {...drop.handlers}
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
-      <CalendarSidebar pick={drop.pick} />
+      {sidebar && <CalendarSidebar pick={drop.pick} />}
       {drop.overlay}
       {drop.review}
-      <CalendarMain />
+      <CalendarMain sidebar={sidebar} toggleSidebar={() => setSidebar(!sidebar)} />
       <MailDestination />
       <ExportReview />
       {open && <Inspector restored={restored} origin={origin} />}
@@ -192,6 +193,7 @@ function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar
 
 // One thumb, independent of the labels. CSS can reverse the trip from its current position.
 function ViewPicker({ view }: { view: CalendarView }) {
+  const shortcuts = useApp((s) => s.settings?.characterKeys !== false);
   const thumb = useRef<HTMLSpanElement>(null);
   const pointer = useRef(false);
   useLayoutEffect(() => {
@@ -211,16 +213,21 @@ function ViewPicker({ view }: { view: CalendarView }) {
       <span ref={thumb} aria-hidden data-testid="calendar-view-thumb"
         className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-var(--spacing))/4)] rounded-md bg-card shadow-(--depth-segment) duration-base ease-motion dark:bg-field dark:shadow-(--depth-segment-dark)" />
       {CALENDAR_VIEWS.map((v) => (
-        <ToggleGroupItem key={v} value={v} data-testid={`calendar-view-${v}`}
-          className="transition-none aria-pressed:bg-transparent aria-pressed:bg-none aria-pressed:shadow-none dark:aria-pressed:bg-transparent dark:aria-pressed:shadow-none max-[1120px]:px-1.5 max-[1120px]:text-xs">
-          {t(`calendar.view.${v}`)}
-        </ToggleGroupItem>
+        <Tooltip key={v} disabled={view === v}>
+          <TooltipTrigger render={<ToggleGroupItem value={v} data-testid={`calendar-view-${v}`}
+            className="transition-none aria-pressed:bg-transparent aria-pressed:bg-none aria-pressed:shadow-none dark:aria-pressed:bg-transparent dark:aria-pressed:shadow-none max-[1120px]:px-1.5 max-[1120px]:text-xs">
+            {t(`calendar.view.${v}`)}
+          </ToggleGroupItem>} />
+          <TooltipContent>{t(`calendar.view.${v}`)}{shortcuts && <Shortcut keys={v[0]!} />}</TooltipContent>
+        </Tooltip>
       ))}
     </ToggleGroup>
   );
 }
 
-function CalendarMain() {
+function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSidebar(): void }) {
+  const weekPosition = useRef<GridPosition["current"]>(null);
+  const dayPosition = useRef<GridPosition["current"]>(null);
   const { go: goBack, restore } = useDateReturn();
   const space = useApp(spaceKey);
   useLayoutEffect(() => () => useDateReturn.setState({ go: null, restore: undefined }), [space]);
@@ -269,7 +276,11 @@ function CalendarMain() {
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
+          {!sidebar && <div className="shrink-0 in-[.is-mac]:pl-18"><SurfaceSwitch /></div>}
           <div className="no-drag flex items-center gap-1">
+            <IconButton label={t(sidebar ? "calendar.hideSidebar" : "calendar.showSidebar")} onClick={toggleSidebar} aria-expanded={sidebar} data-testid="calendar-toggle-sidebar">
+              <PanelLeft />
+            </IconButton>
             {goBack && <IconButton label={t("calendar.historyBack")} onClick={goBack} data-testid="calendar-history-back"><ChevronLeft /></IconButton>}
             <Button size="sm" variant="outline" onClick={calendarCommands.today} data-calendar-focus data-testid="calendar-today">{t("calendar.today")}</Button>
             <IconButton label={t(view === "list" ? "calendar.list.previous" : "calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
@@ -315,7 +326,7 @@ function CalendarMain() {
           ) : view === "day" ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+                <TimeGrid position={dayPosition} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
               </div>
               <section aria-label={t("calendar.dayList")} className={cn("min-h-0 w-1/3 min-w-72 max-w-96 flex-col border-l border-hairline",
                 agenda === "hidden" ? "hidden" : "flex", agenda === "reveal" && "transition-opacity duration-base ease-motion starting:opacity-0")}
@@ -325,7 +336,7 @@ function CalendarMain() {
               </section>
             </div>
           ) : (
-            <TimeGrid days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+            <TimeGrid position={weekPosition} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
           )}
         </EventMenu>
       </div>

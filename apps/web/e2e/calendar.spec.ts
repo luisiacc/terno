@@ -666,6 +666,17 @@ test("Calendar moves just the active view and date heading on pointer navigation
     expect(Math.abs((await thumb.boundingBox())!.width - box.width)).toBeLessThan(1);
   };
   await aligned("week");
+  const hours = page.getByTestId("calendar-hours");
+  await hours.evaluate((el) => { el.scrollTop = 285; });
+  const sidebar = page.getByTestId("calendar-toggle-sidebar");
+  const width = (await hours.boundingBox())!.width;
+  await sidebar.click();
+  await expect(page.getByTestId("calendar-sidebar")).toBeHidden();
+  await expect(page.getByTestId("calendar-main").getByTestId("surface-mail")).toBeVisible();
+  expect((await hours.boundingBox())!.width).toBeGreaterThan(width);
+  await shot(page, "wide-week");
+  await sidebar.click();
+  await expect(hours).toHaveJSProperty("scrollTop", 285);
   await page.evaluate(() => {
     document.addEventListener("transitionrun", (e) => {
       if (e.propertyName !== "translate" || !(e.target instanceof HTMLElement)) return;
@@ -683,6 +694,7 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await page.keyboard.press("k");
   await page.keyboard.press("w");
   await aligned("week");
+  await expect(hours).toHaveJSProperty("scrollTop", 285);
   await page.emulateMedia({ reducedMotion: "reduce" });
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await page.getByTestId("calendar-view-month").click();
@@ -872,6 +884,11 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
     end: { kind: "zoned", local: `2026-10-22T${hour + 1}:00`, zone: "UTC" },
   } }, dev);
   await add("Site review", 16);
+  await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: "Overnight", allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T23:00", zone: "America/Mexico_City" },
+    end: { kind: "zoned", local: "2026-10-23T12:00", zone: "America/Mexico_City" },
+  } }, dev);
   await rpc.invoke("calendar.save", { draft: { title: "Festival", calendarId, allDay: true, start: { kind: "date", date: "2026-10-22" }, end: { kind: "date", date: "2026-10-25" } } }, dev);
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (value: string) => { document.body.dataset.copied = value; } },
@@ -968,6 +985,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   };
   const festival = event("calendar-agenda", "Festival");
   await expect(festival).toHaveCount(3);
+  await expect(event("calendar-agenda", "Overnight").last()).toContainText("Ends at");
   await expect(festival.nth(1)).toContainText("Continues");
   const row = event("calendar-agenda", "Site review");
   const rowPosition = await row.boundingBox();
@@ -3278,6 +3296,7 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   await query.fill("always set reminders 10 min before my events");
   const command = page.getByTestId("calendar-default-command");
   await expect(command).toContainText("10 minutes before");
+  await expect(page.getByTestId("calendar-history")).toBeVisible();
   await shot(page, "reminder-command");
   expect(await reminder()).toBeNull();
   await query.press("Enter");

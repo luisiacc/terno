@@ -22,6 +22,12 @@ type Row = { kind: "day"; day: number; count: number } | { kind: "event"; day: n
 const DAY_PX = 40;
 const EVENT_PX = 34;
 
+function dayTime(i: CalendarInstance, day: number) {
+  if ((i.allDay ? dateDay(i.startMs) : i.startMs) >= day) return spanText(i);
+  if (!i.allDay && i.endMs <= addDays(day, 1)) return t("calendar.endsAt", { time: timeText(i.endMs) });
+  return t("calendar.continues");
+}
+
 /** `empty`: what it says with nothing to show (List's six weeks by default; Day's list says the day) */
 export function Agenda({ days, instances, calendars, accounts, empty }: { days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[]; empty?: string }) {
   const besideDay = days.length === 1;
@@ -109,7 +115,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           const row = rows[v.index]!;
           if (row.kind === "day")
             return (
-              <li key={v.key} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
+              <li key={v.key} className="pointer-events-none absolute inset-x-px z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
                 <h2 className="pointer-events-auto sticky top-0 flex items-center gap-2 border-b border-hairline bg-background px-6 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
@@ -153,10 +159,10 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 data-testid="calendar-event"
                 title={[instanceLabel(i), byId.get(i.calendarId)?.name].filter(Boolean).join(" · ")}
                 onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
-                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted inset-ring inset-ring-primary", over && "text-muted-foreground", ongoing && "bg-primary/5", i.myAnswer === "declined" && "text-muted-foreground line-through")}
+                className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring", sel && "bg-muted inset-ring inset-ring-primary", over && "text-muted-foreground", ongoing && "bg-primary/5", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
-                {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{(i.allDay ? dateDay(i.startMs) : i.startMs) < row.day ? t("calendar.continues") : spanText(i)}</span>}
+                {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{dayTime(i, row.day)}</span>}
                 <CalendarDot color={calendarColor(byId.get(i.calendarId), accounts)} />
                 <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "flex items-baseline gap-2")}>
                   <span className={cn("min-w-0 shrink truncate", over ? "font-normal" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>

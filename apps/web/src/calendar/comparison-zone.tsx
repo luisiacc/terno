@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { IconButton } from "@terno/ui/components/icon-button";
-import { Clock } from "@terno/ui/icons";
+import { Globe } from "@terno/ui/icons";
 import { Popover, PopoverTrigger, PopoverContent } from "@terno/ui/components/popover";
 import { useMemo, useState } from "react";
 import { ZonePicker } from "./zones";
@@ -43,7 +43,7 @@ export function ComparisonZone({ zone, pick }: Pick<ReturnType<typeof useCompari
   const label = t("calendar.compareZone");
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={zone ? <Button size="xs" className="max-w-full" variant="ghost" aria-label={label + " · " + zone.split("/").at(-1)!.replaceAll("_", " ")} title={zone} /> : <IconButton label={label} />}>
-      {zone ? <span className="truncate">{zone.split("/").at(-1)!.replaceAll("_", " ")}</span> : <Clock />}
+      {zone ? <span className="truncate">{zone.split("/").at(-1)!.replaceAll("_", " ")}</span> : <Globe />}
     </PopoverTrigger>
     <PopoverContent className="flex w-72 flex-col gap-2 p-3 text-sm" align="start" onKeyDownCapture={(e) => {
       if (e.key !== "Escape" || e.nativeEvent.isComposing || (e.target as Element).getAttribute("aria-expanded") === "true") return;

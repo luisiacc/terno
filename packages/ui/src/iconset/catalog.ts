@@ -44,6 +44,7 @@ export const ICONS = {
   Cloud: "CloudIcon",
   // plan 272: a message's Show original
   Code: "SourceCodeIcon",
+  PanelLeft: "SidebarLeftIcon",
   Columns2: "Layout2ColumnIcon",
   Command: "CommandIcon",
   Copy: "Copy01Icon",
@@ -65,6 +66,7 @@ export const ICONS = {
   Forward: "Redo01Icon",
   // terno.app (plan 97): the source link
   Github: "GithubIcon",
+  Globe: "GlobeIcon",
   // plan 259: Add account's way in with Google, beside Microsoft's
   Google: "GoogleIcon",
   HardDrive: "HardDriveIcon",
