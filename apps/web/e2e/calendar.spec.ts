@@ -612,7 +612,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await page.keyboard.press("Escape");
   await expect(checkbox).toBeFocused();
   await page.getByTestId("calendar-open-ask").click();
-  await expect(page.getByRole("dialog", { name: "Consultar agenda" })).toHaveAccessibleDescription("Busca un evento por nombre, día o lugar…");
+  await expect(page.getByRole("dialog", { name: "Consultar agenda" })).toHaveAccessibleDescription("Busca un evento o configura el recordatorio predeterminado…");
   await page.getByTestId("calendar-ask-free").click();
   await expect(page.getByTestId("palette-input")).toHaveAccessibleName("Busca un día o una hora…");
   await page.getByTestId("palette-input").fill("lunes");
