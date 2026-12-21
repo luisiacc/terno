@@ -1,5 +1,6 @@
 import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
+import { clocksListed } from "./clock-list";
 import { fold } from "./fold";
 import { MAX_SENTENCE, MAX_TEXT, sentencesOf } from "./sentences";
 import { daysMeant, wayTo, weekdayOf } from "./weekday";
@@ -48,6 +49,8 @@ export interface FindTimesOptions {
   near?: number;
   /** with nothing being talked about, a clock on its own in a mail that names no day is today's */
   today?: boolean;
+  /** plan 523: the day being talked about, as any moment of it: in words that name no day, a clock on its own is that day's */
+  day?: number;
   /** plan 522: the words change what's at `near`: the week a weekday alone means is worked out from it, by the way they move it */
   change?: boolean;
   /** the writer's own words are read: "Thursday at 5" on a Thursday is one they know, so neither is claimed */
@@ -113,10 +116,12 @@ function oneClockEach(sentence: string): { text: string; ranges: Range[]; back: 
     ranges.push({ at: text.length + m.index - done, minutes: start.minutes, window: start.window });
     swap(m.index, m[0], start.words);
   }
-  // "at 3 or 4", "3 works for me"
+  // "1, 2 or 3pm" is each of them; then "at 3 or 4", "3 works for me"
   if (!ranges.length) {
+    const listed = clocksListed(sentence);
     const missing = [...[...sentence.matchAll(SECOND_CLOCK)].map((m) => m.index + m.groups!.first!.length + m.groups!.join!.length), ...[...sentence.matchAll(BARE_CLOCK)].map((m) => m.index)];
-    for (const at of new Set(missing.sort((a, b) => a - b))) swap(at, "", "at ");
+    const alone = [...new Set(missing)].filter((at) => !listed.some((l) => at >= l.at && at <= l.at + l.was.length)).map((at) => ({ at, was: "", now: "at " }));
+    for (const s of [...listed, ...alone].sort((a, b) => a.at - b.at)) swap(s.at, s.was, s.now);
   }
   text += sentence.slice(done);
   const back = (at: number) => {
@@ -173,6 +178,9 @@ const NEXT_ONE = new RegExp(String.raw`\d[^\n]*[,;/]\s*(?:${WEEKDAY}|tomorrow|to
 /** "need 3 hrs": how long, no clock */
 const A_LENGTH = /^(?:\d|1[0-2]) ?hrs?$/i;
 
+/** how many clocks a run holds, by what says each is one: "1pm, 2pm" is two times (plan 523) */
+const clocksSaid = (run: string): number => [...run.matchAll(/(?:\b(?:at|las?)\s)?\d{1,2}(?::\d{2})?(?:\s?[ap]\.?\s?m\b)?/giu)].filter(([c]) => /\D/.test(c)).length;
+
 /** The longest runs of words that read as a day, a clock or both. */
 function spansOf(text: string): Span[] {
   const words = [...text.matchAll(/[\p{L}\p{N}][\p{L}\p{N}:./’'-]*/gu)].map((m) => ({ from: m.index, to: m.index + m[0].replace(/[./’':-]+$/u, "").length }));
@@ -185,6 +193,8 @@ function spansOf(text: string): Span[] {
     for (let j = Math.min(words.length, i + SPAN_WORDS) - 1; j >= i; j--) {
       // a list's comma splits two times; one inside a date doesn't ("Thursday, October 29")
       const run = text.slice(words[i]!.from, words[j]!.to);
+      // two clocks are two times, and a time never ends in the next one's "at" (plan 523)
+      if (clocksSaid(run) > 1 || /\s(?:at|a|las?)$/i.test(run)) continue;
       const says = phraseSays(run);
       if (!says || (!says.day && !says.clock) || PLAIN_WORD.test(run) || (A_LENGTH.test(run) && !/\b(?:at|a las?)\s+$/i.test(text.slice(0, words[i]!.from))) || NEXT_ONE.test(run)) continue;
       found = { from: words[i]!.from, to: words[j]!.to, ...says };
@@ -224,6 +234,15 @@ function piecesOf(text: string, carried: string | null): { pieces: Piece[]; day:
   // "at 3 to review the designs on Thursday": one of each, in whatever order
   if (spans.length === 2 && clocksOnly.length === 1 && daysOnly.length === 1) {
     return { pieces: [{ day: words(daysOnly[0]!), clock: words(clocksOnly[0]!), start: spans[0]!.from, from: clocksOnly[0]!.from, end: clocksOnly[0]!.to }], day: words(daysOnly[0]!) };
+  }
+  // "10am, 11am or 12pm on Friday": the day at the end is every clock's (plan 523); in "3pm or Friday at 2" it's its own
+  const end = spans.at(-1);
+  if (end?.day && spans.length > 1 && spans.slice(0, -1).every((s, i) => s.clock && !s.day && (i === spans.length - 2 && !end.clock ? /^[^.;:]{0,20}$/ : OR).test(text.slice(s.to, spans[i + 1]!.from)))) {
+    const said = end.clock ? dayWords(words(end)) : words(end);
+    if (said && (!end.clock || words(end).endsWith(said))) {
+      const clocks = end.clock ? spans : spans.slice(0, -1);
+      return { pieces: clocks.map((s) => ({ day: said, clock: s === end ? clockWords(words(s)) : words(s), start: s.from, from: s.from, end: s.to })), day: said };
+    }
   }
   for (const s of spans) {
     const between = last ? text.slice(last.to, s.from) : "";
@@ -294,13 +313,28 @@ export function lengthIn(text: string): number | null {
   return said.size === 1 ? [...said][0]! * MINUTE_MS : null;
 }
 
+/** What one mail's words mean, each worked out once: a table of times says the same ones over and over. */
+function readerOf(o: FindTimesOptions) {
+  const once = <K extends string | number, V>(work: (key: K, zone: string) => V) => {
+    const known = new Map<string, V>();
+    return (key: K, zone: string): V => {
+      const at = `${zone}\n${key}`;
+      if (!known.has(at)) known.set(at, work(key, zone));
+      return known.get(at)!;
+    };
+  };
+  return { when: once((words: string, zone) => parseWhen(words, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn })), twice: once(twice) };
+}
+type Reader = ReturnType<typeof readerOf>;
+
 export function findTimes(text: string, o: FindTimesOptions, sentences: readonly string[] = sentencesOf(text, sameTimeAs(text, o))): MailTime[] {
   const out: MailTime[] = [];
   const seen = new Set<number>();
+  const reader = readerOf(o);
   let carried: string | null = null;
   let carriedAt = -2;
   // a mail that names any day means that one by its clocks, or none
-  const borrowed = o.near !== undefined ? isoDay(o.near, o.zone) : o.today && !sentences.some((s) => DAYISH.test(s)) ? "today" : null;
+  const borrowed = o.near !== undefined ? isoDay(o.near, o.zone) : (o.day === undefined && !o.today) || sentences.some((s) => DAYISH.test(s)) ? null : o.day === undefined ? "today" : isoDay(o.day, o.zone);
   // said once for the whole mail, above its times or below them
   let all: ZoneSaid | undefined;
   for (const [n, sentence] of sentences.entries()) {
@@ -321,7 +355,7 @@ export function findTimes(text: string, o: FindTimesOptions, sentences: readonly
     let previous: { end: number; time: MailTime } | null = null;
     for (const [i, p] of pieces.entries()) {
       if (all === undefined) all = zoneOfAll(sentences, o);
-      const time = placed(p, spoken, ranges, o, zones[i] ?? all, sentences[n - 1]);
+      const time = placed(p, spoken, ranges, o, zones[i] ?? all, reader, sentences[n - 1]);
       if (!time || seen.has(time.startMs)) continue;
       seen.add(time.startMs);
       // "Friday 11 pm to Saturday 7 am": one night, not two times
@@ -407,13 +441,13 @@ function halfMeant(hour: number, text: string, o: FindTimesOptions, unsure: bool
   return half === "am" && am < 6 * 60 ? null : half;
 }
 
-function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid, previous?: string): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "bare" | "or"> | null {
+function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid, reader: Reader, previous?: string): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "bare" | "or"> | null {
   let words = [p.day, p.clock].filter(Boolean).join(" ");
   let says = phraseSays(words);
   if (!says) return null;
   const named = beside !== "reader" ? beside : null;
   let zone = !says.clock || named === "unknown" || !named ? o.zone : named;
-  const read = (w: string) => parseWhen(w, { now: o.sentAt, timeZone: zone, weekStartsOn: o.weekStartsOn });
+  const read = (w: string) => reader.when(w, zone);
   let when = read(words);
   const number = when?.kind === "ambiguous" && when.reason === "conflict" ? DAY_NUMBER.exec(words.trim()) : null;
   if (number && Number(number[2]) >= 1 && Number(number[2]) <= 12) {
@@ -447,7 +481,7 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
   const week = o.near !== undefined && bare ? weekOf(at, o.near, zone) : null;
   const meant = week && o.change && says.clock && named !== "unknown" && o.near! > o.sentAt ? daysMeant(weekdayOf(isoDay(at, zone)), isoDay(o.near!, zone), isoDay(o.sentAt, zone), wayTo(text.slice(0, p.start), previous, DAYISH)) : null;
   if (meant) {
-    const days = meant.map((day) => read([day, p.clock ?? clockWords(words), half].filter(Boolean).join(" "))).filter((d) => d?.kind === "instant" && !twice(d.at, zone)) as { at: number }[];
+    const days = meant.map((day) => read([day, p.clock ?? clockWords(words), half].filter(Boolean).join(" "))).filter((d) => d?.kind === "instant" && !reader.twice(d.at, zone)) as { at: number }[];
     if (days.length === meant.length) return { ...timed(days.at(-1)!.at), sure: days.length === 1, or: days.length === 1 || o.own ? null : days[0]!.at };
   }
   // and within a week of the mail, a weekday is the next one
@@ -459,7 +493,7 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
   // "next Friday", with this one ahead: either one, the same way
   const nearer = when.kind === "ambiguous" && when.reason === "day" && at - 7 * DAY_MS > o.sentAt && NEXT.test(words);
   const today = (weekday || nearer) && says.clock ? (read(`${isoDay(weekday ? o.sentAt : at - 7 * DAY_MS, zone)} ${[p.clock ?? clockWords(words), half].filter(Boolean).join(" ")}`) ?? null) : null;
-  const known = !(says.clock && named === "unknown") && !(says.clock && twice(at, zone));
+  const known = !(says.clock && named === "unknown") && !(says.clock && reader.twice(at, zone));
   if (theirs?.kind === "instant" && says.clock && known) return { ...timed(theirs.at), sure: false, or: o.own ? null : at };
   return {
     ...timed(said ?? at),

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { draftTimes } from "./draft";
+import { draftTimes, type OfferedTime } from "./draft";
 
 const zone = "America/Mexico_City";
 /** Thursday, October 22, 2026, 10:00 there */
@@ -28,6 +28,10 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
     ["Let's meet Tuesday between 2 and 4.", ["10-27 14:00~16:00"]],
     ["Tengo libre el martes entre las 2 y las 4.", ["10-27 14:00~16:00"]],
     ["Tue 10am, Wed 11am, Fri 1pm, Mon 2pm", ["10-23 13:00–13:30", "10-26 14:00–14:30", "10-27 10:00–10:30", "10-28 11:00–11:30"]],
+    // plan 523: each clock of a list, and the length it says
+    ["Tomorrow at 1pm, 2pm or 3pm works for me.", ["10-23 13:00–13:30", "10-23 14:00–14:30", "10-23 15:00–15:30"]],
+    ["fri 10, 12 or 2pm works", ["10-23 10:00–10:30", "10-23 12:00–12:30", "10-23 14:00–14:30"]],
+    ["Tomorrow 3:45 works for 15 min", ["10-23 15:45–16:00"]],
   ])("%s", (text, expected) => expect(read(text)).toEqual(expected));
 
   it.each([
@@ -48,6 +52,36 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
 
   it("says a window is one (plan 517)", () => {
     expect(draftTimes("Tuesday between 2 and 4 works.", { sentAt, zone })).toEqual([{ startMs: Date.UTC(2026, 9, 27, 20), endMs: Date.UTC(2026, 9, 27, 22), window: true }]);
+  });
+
+  describe("in a reply to a time the line shows (plan 523)", () => {
+    /** 3:45 to 4 PM on Wednesday the 28th */
+    const offer = { startMs: Date.UTC(2026, 9, 28, 21, 45), endMs: Date.UTC(2026, 9, 28, 22), window: false };
+    const later = { startMs: Date.UTC(2026, 9, 29, 21), endMs: null, window: false };
+    const reply = (text: string, offered: OfferedTime[] = [offer]) => draftTimes(text, { sentAt, zone, offered }).map((t) => `${at(t.startMs)}–${at(t.endMs).slice(6)}`);
+    it.each([
+      // on its day, and as long as it is
+      ["3:45 works for me.", ["10-28 15:45–16:00"]],
+      ["Wednesday at 3:45pm works.", ["10-28 15:45–16:00"]],
+      ["4pm works for me!", ["10-28 16:00–16:30"]],
+      ["Could we do 5:30pm before?", ["10-28 17:30–18:00"]],
+      ["4pm", ["10-28 16:00–16:30"]],
+      ["¿Te va bien a las 5?", ["10-28 17:00–17:30"]],
+      // the draft's own length counts before the offer's
+      ["3:45 works for 45 min", ["10-28 15:45–16:30"]],
+      // a day it names is the one it means
+      ["Friday at 4pm works.", ["10-23 16:00–16:30"]],
+      ["I leave at 4pm.", []],
+      ["My flight lands at 4pm.", []],
+      ["No, 4pm is too late.", []],
+      ["4pm no me funciona.", []],
+      ["Mañana a las 4 no me funciona.", []],
+      ["4pm doesn't work.", []],
+    ])("%s", (text, expected) => expect(reply(text)).toEqual(expected));
+    it("offers on several days say nothing of a clock's", () => {
+      expect(reply("4pm works for me!", [offer, later])).toEqual([]);
+      expect(reply("4pm works for me!", [])).toEqual([]);
+    });
   });
 
   it("claims neither day of a weekday written on itself", () => {

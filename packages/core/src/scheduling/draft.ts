@@ -1,6 +1,6 @@
 import { fold } from "./fold";
 import { DEFAULT_MEETING_MS, notAMeeting, readScheduling } from "./intent";
-import { findTimes, sameTimeAs, type FindTimesOptions } from "./find-times";
+import { findTimes, sameTimeAs, wallOf, type FindTimesOptions } from "./find-times";
 import { sentencesOf } from "./sentences";
 
 const SHORT = 8;
@@ -9,6 +9,15 @@ const MINE = /\b(?:i|i'?m|we|we'?re|me|us|my|our|let'?s|can do|could do|works?|s
 /** words that turn the times down without the rules reading a no */
 const BAD = /\b(?:bad|no good|not good|(?:don'?t|doesn'?t|won'?t) work|can'?t|cannot|no me (?:va|sirve)|no puedo|no podemos|mal)\b/;
 
+/** a clock and nothing else: "4pm", "Yes, at 4:30!", "a las 4" */
+const ONLY_A_CLOCK = /^\W*(?:(?:yes|yep|ok|okay|sure|perfect|si|vale|claro|perfecto)\b\W*)?(?:(?:at|a las?)\s+\d{1,2}(?::\d{2})?(?:\s?[ap]\.?\s?m\b)?|\d{1,2}(?::\d{2})?\s?[ap]\.?\s?m\b|\d{1,2}:\d{2})\W*$/;
+
+/** A time of the line a reply answers, as `draftTimes` takes it. */
+export interface OfferedTime {
+  startMs: number;
+  endMs: number | null;
+  window: boolean;
+}
 /** A time a draft names, as the note above Send checks it; `window`: any time in it ("between 2 and 4"), plan 517. */
 export interface DraftTime {
   startMs: number;
@@ -19,10 +28,19 @@ export interface DraftTime {
 /**
  * Plan 511: the times a draft offers or says yes to, as the user writes it. Only those that read one way and lie ahead:
  * what it turns down, tells about or calls a deadline is no one's plan. Plan 517: its windows too, and each of a few
- * times in a short one.
+ * times in a short one. Plan 523: `offered` is what the conversation's line offers: on one day, a clock with none is on it,
+ * and a yes to one of them is as long as it, unless the draft says how long.
  */
-export function draftTimes(text: string, o: FindTimesOptions): DraftTime[] {
+export function draftTimes(text: string, { offered = [], ...given }: FindTimesOptions & { offered?: readonly OfferedTime[] }): DraftTime[] {
+  const [first] = offered;
+  const oneDay = first && offered.every((t) => wallOf(t.startMs, given.zone).day === wallOf(first.startMs, given.zone).day);
+  const o: FindTimesOptions = oneDay ? { ...given, day: first.startMs } : given;
   const said = readScheduling(text, { ...o, own: true });
+  /** its own end, the draft's length, the offer's, the usual one */
+  const span = (startMs: number, endMs: number | null = null): DraftTime => {
+    const theirs = offered.find((t) => t.startMs === startMs && !t.window && t.endMs !== null);
+    return { startMs, endMs: endMs ?? startMs + (said.lengthMs ?? (theirs ? theirs.endMs! - startMs : DEFAULT_MEETING_MS)) };
+  };
   const options = [...said.proposes, ...(said.settled ? [said.settled] : []), ...(said.moves ? [said.moves.to] : [])];
   const own = { ...o, own: true };
   const sentences = sentencesOf(text, sameTimeAs(text, own));
@@ -40,19 +58,20 @@ export function draftTimes(text: string, o: FindTimesOptions): DraftTime[] {
     if (spans.has(t.startMs)) continue;
     if (t.window) {
       if (t.endMs !== null && mine(t.startMs)) spans.set(t.startMs, { startMs: t.startMs, endMs: t.endMs, window: true });
-    } else spans.set(t.startMs, { startMs: t.startMs, endMs: t.endMs ?? t.startMs + DEFAULT_MEETING_MS });
+    } else spans.set(t.startMs, span(t.startMs, t.endMs));
   }
   // a yes to a window ("Yes, Tuesday between 2 and 4") is that window, never a meeting at its start (Astra's review)
   for (const t of said.accepts?.times ?? []) {
     if (t.allDay || !t.sure || spans.has(t.startMs)) continue;
     const w = windowAt(t.startMs);
-    spans.set(t.startMs, w ? { startMs: w.startMs, endMs: w.endMs!, window: true } : { startMs: t.startMs, endMs: t.startMs + DEFAULT_MEETING_MS });
+    spans.set(t.startMs, w ? { startMs: w.startMs, endMs: w.endMs!, window: true } : span(t.startMs));
   }
   // a few words and its times, "el jueves a las 10", "Tue 10am, Wed 11am": the times are what it says (plans 514, 517). Never
-  // a window here, nor what it calls bad: "Friday between 2 and 5 is bad", "Tue 10am, Wed 11am are no good" (Astra's critique)
+  // a window here, nor what it calls bad: "Friday between 2 and 5 is bad", "Tue 10am, Wed 11am are no good" (Astra's critique),
+  // nor a clock on the conversation's day, unless it's all it says: "I leave at 4pm" (plan 523)
   const folded = fold(text);
   if (!spans.size && !said.declines && !said.cancels && text.trim().split(/\s+/).length <= SHORT && !notAMeeting(folded) && !BAD.test(folded)) {
-    for (const t of found) if (t.sure && !t.allDay && !t.limit && !t.window) spans.set(t.startMs, { startMs: t.startMs, endMs: t.endMs ?? t.startMs + DEFAULT_MEETING_MS });
+    for (const t of found) if (t.sure && !t.allDay && !t.limit && !t.window && (!t.borrowed || ONLY_A_CLOCK.test(folded))) spans.set(t.startMs, span(t.startMs, t.endMs));
   }
   return [...spans.values()].filter((t) => t.startMs > o.sentAt).sort((a, b) => a.startMs - b.startMs);
 }
