@@ -3,6 +3,7 @@
 // day has, not every bar of the week), as many as the cell's height holds, and "N more" that shows the whole day in a
 // popover there. A double-click on a day makes an all-day event there.
 
+import { useNow } from "./use-now";
 import { addDays, bandLayout, dayDate, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -29,7 +30,8 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
   const selected = useCalendar((s) => s.selected);
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const month = new Date(anchor).getMonth();
-  const today = dayStart(Date.now());
+  const now = useNow();
+  const today = dayStart(now);
   const weeks = useMemo(() => Array.from({ length: Math.ceil(days.length / 7) }, (_, w) => days.slice(w * 7, w * 7 + 7)), [days]);
   // the lines a cell holds, from the weeks' height (read again as the window changes)
   const grid = useRef<HTMLDivElement>(null);
@@ -54,14 +56,14 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
       </div>
       <div ref={grid} className="grid min-h-0 flex-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
         {weeks.map((week) => (
-          <Week draftDate={draftDate} key={week[0]} week={week} anchor={dayStart(anchor)} lines={lines} month={month} today={today} instances={instances} color={color} isSel={isSel} />
+          <Week draftDate={draftDate} key={week[0]} week={week} anchor={dayStart(anchor)} lines={lines} month={month} today={today} now={now} instances={instances} color={color} isSel={isSel} />
         ))}
       </div>
     </div>
   );
 }
 
-function Week({ draftDate, week, anchor, lines, month, today, instances, color, isSel }: { draftDate: string | null; week: readonly number[]; anchor: number; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
+function Week({ draftDate, week, anchor, lines, month, today, now, instances, color, isSel }: { draftDate: string | null; week: readonly number[]; anchor: number; lines: number; month: number; today: number; now: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
   const band = useMemo(() => bandLayout(instances, week), [instances, week]);
   const timed = useMemo(() => week.map((d) => onDay(instances, d).filter((i) => !inBand(i))), [instances, week]);
   // the bars' lines each day has (its lowest bar's), not the week's
@@ -90,7 +92,7 @@ function Week({ draftDate, week, anchor, lines, month, today, instances, color, 
             data-calendar-draft-day={draftDate && draftDate === dayDate(d) ? draftDate : undefined}
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/60", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/20", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
@@ -102,7 +104,7 @@ function Week({ draftDate, week, anchor, lines, month, today, instances, color, 
               onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
-            {shown.map((i, row) => <Line muted={outside || d < today} wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {shown.map((i, row) => <Line muted={outside || i.endMs <= now} wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
             {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
@@ -135,7 +137,7 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
       <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-break-word" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[9rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[7rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }

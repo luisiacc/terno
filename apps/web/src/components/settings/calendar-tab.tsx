@@ -5,6 +5,9 @@
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { workTime, workWeek } from "~/calendar/working-hours";
 import { Choice } from "~/calendar/scheduling";
+import { inScope } from "@terno/client/calendar/engine";
+import { spaceKey, windowAccounts } from "~/lib/spaces";
+import { weekStartFor } from "@terno/client/calendar/view";
 import { ZonePicker } from "~/calendar/zones";
 import { ALERTS, alertLabel } from "@terno/client/calendar/draft";
 import { weekdayLong } from "@terno/client/calendar/format";
@@ -70,7 +73,12 @@ function CalendarDefaults({ value, calendars, update }: {
   const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const [open, show] = useState(false);
   const change = (patch: Partial<typeof value>) => void update({ calendarDefaults: patch });
-  const automatic = { value: "auto", label: t("calendar.auto") };
+  useApp(spaceKey);
+  const scope = windowAccounts();
+  const eligible = choices.filter((c) => inScope(c, scope));
+  const fallback = eligible.find((c) => c.primary) ?? eligible[0] ?? calendars.find((c) => c.writable && inScope(c, scope));
+  const automatic = (name?: string) => ({ value: "auto", label: [t("calendar.auto"), name].filter(Boolean).join(" · ") });
+  const durations = [...new Set([15, 30, 45, 60, 90, 120, 180, 240, value.duration])].sort((a, b) => a - b);
   const calendar = choices.find((c) => c.id === value.calendarId);
   const duration = (count: number) => t("calendar.field.elapsed", { count });
   const reminders = [...new Set([...ALERTS.filter((n) => n >= 0), ...(value.reminder === null ? [] : [value.reminder])])].sort((a, b) => a - b);
@@ -82,16 +90,16 @@ function CalendarDefaults({ value, calendars, update }: {
     <Collapsible open={open} onOpenChange={show}>
       <CollapsibleTrigger className="rounded-md py-3 text-sm">
         <span className="shrink-0 font-medium">{t("calendar.defaults")}</span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? automatic.label} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? fallback?.label ?? t("calendar.auto")} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel className="[&>div]:min-h-10 [&>div]:py-1">
         <p className="pb-2 text-xs text-muted-foreground">{t("calendar.defaultHint")}</p>
         {row(t("calendar.field.calendar"), String(calendar?.id ?? "auto"),
-          [automatic, ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
-        {row(t("calendar.findLength"), String(value.duration), [15, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: duration(n) })), (v) => change({ duration: Number(v) }))}
+          [automatic(fallback?.label), ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
+        {row(t("calendar.findLength"), String(value.duration), durations.map((n) => ({ value: String(n), label: duration(n) })), (v) => change({ duration: Number(v) }))}
         {row(t("calendar.field.alert"), String(value.reminder ?? "off"), [{ value: "off", label: t("calendar.alert.empty") },
           ...reminders.map((n) => ({ value: String(n), label: alertLabel(n) }))], (v) => change({ reminder: v === "off" ? null : Number(v) }))}
-        {row(t("calendar.firstDay"), String(value.weekStart ?? "auto"), [automatic,
+        {row(t("calendar.firstDay"), String(value.weekStart ?? "auto"), [automatic(weekdayLong(+new Date(2023, 0, 1 + weekStartFor(navigator.language)))),
           ...[0, 1].map((n) => ({ value: String(n), label: weekdayLong(+new Date(2023, 0, 1 + n)) }))], (v) => change({ weekStart: v === "auto" ? null : v === "0" ? 0 : 1 }))}
         <SettingsRow find={false} label={t("calendar.newZone")}>
           {() => <div className="w-52 max-w-full">
