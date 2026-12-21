@@ -11,7 +11,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { DESIGNS, RATERS, reportProblems } from "./gate.mjs";
 import { copyRedacted, envFile, guardOutput, PRO_ROUTING, readKeys, writeRedacted } from "./keys.mjs";
-import { aiFlag, briefFor, SETS, screensFlag, shotFiles, usesAi } from "./sets.mjs";
+import { aiFlag, briefFor, ratingWorkers, SETS, screensFlag, shotFiles, usesAi } from "./sets.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const repo = join(here, "../..");
@@ -40,7 +40,7 @@ const secrets = keys?.secrets ?? [];
 if (keys) guardOutput(secrets);
 const designs = flag("designs", DESIGNS.join(",")).split(",");
 const raters = flag("raters", RATERS.join(",")).split(",");
-const parallel = Number(flag("parallel", "6"));
+const parallel = ratingWorkers(set, flag("parallel"));
 const NAMES = { lumen: "Lumen", atelier: "Atelier", macos: "macOS", graphite: "Graphite", relief: "Relief" };
 const HOURS = 3_600_000;
 

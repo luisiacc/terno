@@ -103,7 +103,7 @@ pnpm ui:gate /tmp/terno-scratch/rating/signatures-r01
 
 ## The Calendar set (plan 475)
 
-Calendar gets a set of its own, `--screens calendar`: five screens, eight states, with `brief-calendar.md`. No AI.
+Calendar runs one rater at a time by default. It covers desktop windows only. It gets a set of its own, `--screens calendar`: five screens, eight states, with `brief-calendar.md`. No AI.
 
 | Screen | Shots | State |
 |---|---|---|

@@ -1,6 +1,13 @@
 // The screen sets a round can rate (plans 158 and 161), frozen with the round (round.json): which screens a report
 // scores, which shots the capture writes, and which brief the raters read. Each shot is written -light and -dark.
 
+// Each rater runs its own desktop app and automation. Keep Calendar rounds light by default.
+export function ratingWorkers(set, override) {
+  const count = Number(override ?? (set === "calendar" ? 1 : 6));
+  if (!Number.isSafeInteger(count) || count < 1) throw new Error("--parallel needs a positive integer");
+  return count;
+}
+
 const EVERYDAY_SHOTS = [
   "01-split-inbox", "02-split-conversation", "03-split-draft-open", "04-split-draft-collapsed", "05-new-message-empty", "06-new-message-filled",
   "07-search-results", "08-command-palette", "09-multi-select", "10-row-menu", "11-list-inbox", "12-list-conversation", "13-list-draft-open",

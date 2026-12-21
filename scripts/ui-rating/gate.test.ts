@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { aiProblems, belowBar, DESIGNS, FACETS, missingShots, modelsLine, RATERS, reportProblems, roundSet, SCREENS, verdict } from "./gate.mjs";
 import { runRecord } from "./harness.mjs";
 import { PRO_ROUTING } from "./keys.mjs";
-import { briefFor, SETS, shotFiles, signatureSourcesMatch, usesAi } from "./sets.mjs";
+import { briefFor, ratingWorkers, SETS, shotFiles, signatureSourcesMatch, usesAi } from "./sets.mjs";
 
 function report(score = 9, screens: readonly string[] = SCREENS) {
   return {
@@ -121,6 +121,13 @@ describe("plan 161: a round rates the set it froze", () => {
       const brief = readFileSync(join(import.meta.dirname, set.brief), "utf8");
       expect(set.screens.filter((s) => !brief.includes(`\`${s}\``))).toEqual([]);
     }
+  });
+
+  it("runs Calendar raters one at a time unless explicitly overridden", () => {
+    expect(ratingWorkers("calendar")).toBe(1);
+    expect(ratingWorkers("everyday")).toBe(6);
+    expect(ratingWorkers("calendar", "2")).toBe(2);
+    for (const value of ["0", "-1", "0.5", "bad"]) expect(() => ratingWorkers("calendar", value)).toThrow(/parallel/);
   });
 
   it("plan 475: Calendar's set rates its five screens without AI, its week also in 1100x700", () => {
