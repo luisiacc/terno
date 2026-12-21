@@ -1,0 +1,71 @@
+# Plan 521: a change lands on the event it changes, once
+
+## The request
+
+> yes go ahead, start with the wrong Friday
+
+These are problems 1 to 4 of the test team's fifth round (`/tmp/terno-scratch/511/round5-Nk2K/report.md`), all reproduced:
+
+1. **A moved event can land a week off.** "can we push the recce to fri 9ish?", about a Thursday Oct 29 event, written Thursday Oct 22: Oct 23 in 6 of 17 runs, else Oct 30.
+2. **Confirming a move adds a second event.** The move wasn't pressed yet; "Confirmed for Friday Oct 30 at 10am" then offers Add, and both events stay.
+3. **Add is still offered after the sender calls it off.** "Actually hold on — just saw leadership moved our Monday review, so scratch 1:30pm! Don't put it on the calendar yet, I'll send new times next week."
+4. **After Update the line says "Reading the newest reply…" for 2 to 3 s**, with nothing new to read, and every keyboard shortcut is dead meanwhile.
+
+## What exists, and why each happens
+
+1. `find-times.ts` `placed` reads a bare weekday as the next one after the mail, unless the event is more than 7 days ahead (`far`), where it offers both. The recce is exactly 7 days ahead, so the rules say Oct 23, *surely*. `unclear` sees a time a day or more before an event over 6 days ahead and asks the AI, which answers Oct 23 or Oct 30 from one run to the next. `settle` marks either "Check the time". Nothing decides.
+2. `readConversation` takes a confirmation as a yes only from the other side (`answers`), so the asker's own "Confirmed for…" is a new `agreed`; `withEvents` finds no event at that time and says `event: null`, which is Add. The AI's path has the same hole: `validate` turns an "offer" at another time for a named event into a change, but not an "agreed".
+3. `OFFERS` has `hold(s|ing)?` for "holding Tuesday at 3", and "hold **on**" matches, so the message offers 1:30 again. `scratch` is no word for calling off either.
+4. Update sets the event from the message (`sourceMessageId`) and moves it. Read again, the event's new time makes the rules' reading of the same words differ, `unclear` says yes, and the AI's kept reading isn't found because the key holds the event's times and `updatedMs`. The dead keys are Base UI's: a `focusableWhenDisabled` button calls `preventDefault` on every key but Tab while disabled, and the window's shortcuts skip handled keys.
+
+## Design
+
+### 1. A weekday in a change is worked out from the event (core)
+
+One function in `find-times.ts` says which day a bare weekday ("fri", not "Friday 30", "next Friday", "tomorrow") means in words about an event at `near`. `next` is the first such weekday after the mail (as now), `theirs` the one nearest the event (`weekOf`, as now).
+
+- The words say which way (**later**: push, postpone, delay, put/push back, aplazar, posponer, atrasar, retrasar; **earlier**: bring/move forward, adelantar): the first such weekday after the event, or the last one before it that is still ahead of the mail. One day, sure.
+- The message turns down the event's own day by name ("cant do thurs 3pm, fri 10 ok?") and `theirs` is one or two days after it: `theirs`. One day, sure.
+- `next` and `theirs` are the same day: that one, sure (as now).
+- Else it can be either: both are offered, sooner first, each with its own Update. This is what the `far` rule does today past 7 days; the 7-day limit goes.
+
+"mill shoot moved to Sunday 7–10am" (no question in it) offers both too, instead of only `touches`.
+
+The AI's path uses the same function: for a change of a known event, when the quoted words name the reading's weekday bare, its day is replaced by the rule's one or two. So a model never picks the week. `unclear`'s and `settle`'s "a day before the event it moves" clauses (plan 515) go: they asked the model exactly this.
+
+### 2. A confirmation of a move is the move (core, ai)
+
+- `readConversation`: while a move is open, or was the last word, a settled time that isn't the event's present one is `moved` (answered, from the same `from`), whoever says it.
+- `validate`: "agreed" that names an event and gives another time is a change, as "offer" already is.
+- A confirmation in a conversation with an event and **no** move asked for stays `agreed` with Add: it may be a second meeting. The report's check is met for a proposed move; the wider rule would replace a first meeting with a second.
+
+### 3. Called off before it's saved (core)
+
+- "hold on", "hold off", "hold up" offer nothing.
+- "scratch" + a day, a clock or a meeting's name calls it off; "scratch that", "from scratch" don't.
+- What's left ("Don't put it on the calendar yet") already declines, and takes the offer back.
+
+### 4. A press leaves nothing to read (core, backend, ui)
+
+- `unclear`: when an event was made or last set from the newest message that isn't the user's, the user has dealt with it: false.
+- `withEvents`: what an older message said than the one the event was set from is old news: `saved`. Without it, an older offer could come back in place of the AI's reading.
+- The reading's key holds what the AI is told of an event (title, times, all day), not `updatedMs`: Undo finds the reading it had.
+- `Button`: while disabled and focusable, a key it has no use for is left alone (`preventBaseUIHandler`); Enter and Space stay swallowed. This fixes the shortcuts for every such button, a real newer reply's wait included.
+
+## Tests
+
+- `corpus.test.ts`: the recce at 6, 7, 8 and 14 days ahead; both directions, English and Spanish; the day turned down by name; both offered; dated and "next" weekdays unchanged; the confirmation by the asker, by the other side, at a third time, at the event's own time, and with no move open; "hold on", "scratch 1:30pm", "scratch that", "from scratch", "holding Tuesday at 3".
+- `unclear.test.ts`, `view.test.ts`: the reading's day by the rule; nothing unclear after a press; an older offer doesn't come back.
+- `ai/scheduling.test.ts`: "agreed" at another time for an event.
+- `backend/scheduling.test.ts`: Update of an AI-read change, then read again: no second call; Undo: none either.
+- `ui/button.test.tsx`: ⌘2 on a disabled focusable button isn't prevented; Enter and Space are.
+- `e2e/scheduling.spec.ts`: after Update, the line is "In your calendar" and a shortcut works.
+- The free rules-only eval (218 cases) and one paid run with Luna (about $0.10): no worse than before. The four reproductions, run again.
+
+## Perf
+
+No new model call; fewer than before. One extra pass over a message's few sentences. `scheduling.perf.test.ts` covers it.
+
+## Out of scope
+
+Problems 5 to 13 of the round's report.
