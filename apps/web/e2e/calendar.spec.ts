@@ -1388,6 +1388,7 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await expect(notes).toBeFocused();
     await notes.fill("Crew call at 7");
     await page.getByTestId("calendar-inspector-close").click();
+    await expect(page.getByTestId("calendar-scope")).toContainText("Press Esc to keep editing. Cancel discards your changes.");
     await shot(page, "scope-revision");
     await page.getByTestId("calendar-scope-all").click();
     await expect(page.getByTestId("calendar-scope")).toHaveCount(0);

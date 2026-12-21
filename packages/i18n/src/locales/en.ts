@@ -5946,7 +5946,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.busyOnly": "Terno availability for the next 90 days. Busy times only, without event details.",
   "calendar.noFileDates": "No dates to download. Check the event dates and visibility.",
   "calendar.includeWhen": "Include time and location",
-  "calendar.scopePending": "Choose dates to save. Escape keeps editing. Cancel discards the changes.",
+  "calendar.scopePending": "Press Esc to keep editing. Cancel discards your changes.",
   "calendar.visibilityExceptions": "Previously edited dates keep their own visibility.",
   "calendar.noDemoSchedules": "Demo accounts can only check your own calendars. Guest and room availability is unknown.",
   "calendar.emptyReplacement": "Download an empty schedule to clear a previous publication",
