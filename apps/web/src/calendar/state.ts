@@ -19,7 +19,7 @@ import { useApp } from "~/state/app";
 
 export const useCalendar = create<CalendarShown>(() => NO_CALENDAR);
 
-const weekStart = () => weekStartFor(typeof navigator === "undefined" ? "en-US" : navigator.language);
+const weekStart = () => useApp.getState().settings?.calendarDefaults?.weekStart ?? weekStartFor(typeof navigator === "undefined" ? "en-US" : navigator.language);
 
 export const calendar = calendarEngine({
   rpc: client,
@@ -32,6 +32,7 @@ export const calendar = calendarEngine({
 });
 
 export { weekStart };
+export const useWeekStart = () => useApp(weekStart);
 
 export function openDay(day: number, byKey: boolean) {
   if (byKey) document.querySelector<HTMLElement>("[data-testid=calendar-view-day]")?.focus({ preventScroll: true });
@@ -42,6 +43,9 @@ export function openDay(day: number, byKey: boolean) {
 export function useCalendarRunning(): void {
   useEffect(() => {
     const stop = calendar.start();
+    const offWeek = useApp.subscribe((next, prev) => {
+      if (next.settings?.calendarDefaults?.weekStart !== prev.settings?.calendarDefaults?.weekStart) void calendar.refresh();
+    });
     // plan 475: connected calendars are read now, and kept up to date while this window shows Calendar
     const showing = (on: boolean) => void client.call("calendar.showing", { showing: on }).catch(() => {});
     showing(true);
@@ -51,6 +55,7 @@ export function useCalendarRunning(): void {
     void editing.rereadOpen().catch(() => {});
     return () => {
       offChange();
+      offWeek();
       stop();
       showing(false);
     };
@@ -144,6 +149,7 @@ const editing = calendarEditing({
   // a save or a delete offers its Undo (z too); what has none is only said
   said: (text, run) => (run === undefined ? snack(text) : snack(text, { action: { label: t("common.undo"), undo: run ? registerUndo(run, "calendar") : undefined } })),
   error: (message) => snack.error(message),
+  defaults: () => useApp.getState().settings?.calendarDefaults,
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 

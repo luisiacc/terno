@@ -44,7 +44,7 @@ export class SettingsCommands {
         const next = await updateSettings(this.b.store, patch, this.b.now(), this.b.personal.writes);
         await this.reacted(was, next, patch);
         // Keep sidebar preferences and working hours current in every window.
-        if (patch.sidebarAccountsFolded !== undefined || patch.sidebarPinnedAccounts !== undefined || patch.calendarWorkHours) this.tellWindows();
+        if (patch.sidebarAccountsFolded !== undefined || patch.sidebarPinnedAccounts !== undefined || patch.calendarWorkHours || patch.calendarDefaults) this.tellWindows();
         return next;
       } catch (error) {
         if (error instanceof SettingsError) throw new RpcError("BAD_REQUEST", messageOf(error));

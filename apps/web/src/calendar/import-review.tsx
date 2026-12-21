@@ -1,9 +1,9 @@
-import { importFeedback } from "@terno/client/calendar/format";
+import { importPreview } from "@terno/client/calendar/import-preview";
+import { eventWhen, importFeedback } from "@terno/client/calendar/format";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from "@terno/ui/components/dialog";
-import { Textarea } from "@terno/ui/components/textarea";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
@@ -35,6 +35,7 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
     });
     return () => { active = false; };
   }, [pending, space, target?.id]);
+  const preview = useMemo(() => text ? importPreview(text) : null, [text]);
   const submit = async () => {
     if (busy || !text || !target || pending?.space !== space) return;
     setBusy(true);
@@ -55,10 +56,23 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
     <DialogContent data-testid="calendar-import-review">
       <DialogHeader><DialogTitle>{t("settings.calendar.import")}</DialogTitle></DialogHeader>
       <p className="text-sm wrap-anywhere">{t("calendar.reviewImport", { file: pending.file.name, calendar: target.label })}</p>
-      <Textarea readOnly className="h-44 resize-none text-xs" aria-label={pending.file.name} value={text} />
+      {preview && <div className="max-h-64 overflow-auto text-sm" data-testid="calendar-import-preview">
+        {preview.cancels && <p className="font-medium text-destructive-ink">{t("calendar.importCancel")}</p>}
+        {!preview.events.length && <p>{t("calendar.importEmpty")}</p>}
+        {preview.events.map((event, index) => {
+          const when = eventWhen({ start: event.start, end: event.end, allDay: event.start.kind === "date" });
+          return <div key={index} className="border-t border-hairline py-2">
+            <p className="truncate font-medium">{event.title || t("calendar.untitled")}</p>
+            <p className="text-xs text-muted-foreground">{when.date} · {when.time}{event.recurrence && " · " + t("calendar.importRepeats")}</p>
+            {event.location && <p className="truncate text-xs text-muted-foreground">{event.location}</p>}
+          </div>;
+        })}
+        {preview.more > 0 && <p>{t("calendar.importMore", { count: preview.more })}</p>}
+        {!!preview.skipped && <p>{t("calendar.importSkipped", { count: preview.skipped })}</p>}
+      </div>}
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={() => { setPending(undefined); setText(""); }}>{t("common.cancel")}</Button>
-        <Button disabled={!text} loading={busy} onClick={() => void submit()}>{t("settings.calendar.import")}</Button>
+        <Button disabled={!preview?.events.length && !preview?.cancels} loading={busy} onClick={() => void submit()}>{t("settings.calendar.import")}</Button>
       </DialogFooter>
     </DialogContent>
   </Dialog>;

@@ -12,13 +12,14 @@ import { useDateReturn } from "./date-return";
 import { spaceKey } from "~/lib/spaces";
 import { getApp } from "~/state/app";
 import type { CalendarHistory } from "@terno/core";
-import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, weekStart } from "./state";
+import { calendar, leaveEditing, useEditing, eventKey, openInstance, useCalendar, useScopedCalendars, useWeekStart } from "./state";
 
 // Only mounted on the Calendar page. The grid's range can still belong to the previous view during a read.
 export function CalendarAnswers({ query, onFree, close }: { query: string; onFree(): void; close(): void }) {
   const { view, anchor, instances, fromMs, toMs, loading } = useCalendar();
   const calendars = useScopedCalendars();
-  const range = useMemo(() => viewRange(view, anchor, weekStart()), [view, anchor]);
+  const first = useWeekStart();
+  const range = useMemo(() => viewRange(view, anchor, first), [view, anchor, first]);
   const ready = range.fromMs === fromMs && range.toMs === toMs;
   const today = dayStart(Date.now());
   const visible = useMemo(() => new Map(calendars.filter((c) => c.visible).map((c) => [c.id, c.label])), [calendars]);

@@ -5,6 +5,7 @@ import { getLocale, t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { useState } from "react";
+import { useWeekStart } from "./state";
 import { dayText } from "~/components/when-fields";
 
 export function eventDates(time: CalendarTime, now: number) {
@@ -36,6 +37,7 @@ export function EventDatePicker({ time, selected, onSelect }: { time: CalendarTi
       <Calendar
         mode="single"
         required
+        weekStartsOn={useWeekStart() as 0 | 1}
         today={dates.today}
         selected={selected}
         defaultMonth={selected}

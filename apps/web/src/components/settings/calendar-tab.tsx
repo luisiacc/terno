@@ -4,6 +4,10 @@
  */
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { workTime, workWeek } from "~/calendar/working-hours";
+import { Choice } from "~/calendar/scheduling";
+import { ZonePicker } from "~/calendar/zones";
+import { alertLabel } from "@terno/client/calendar/draft";
+import { weekdayLong } from "@terno/client/calendar/format";
 import { WorkWeek } from "~/calendar/work-hours-editor";
 import type { CalendarWorkHours, Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
@@ -47,6 +51,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
           {state.sync && <HeldRow sync={state.sync} />}
         </SettingsGroup>
       )}
+      {settings.calendarEnabled && <CalendarDefaults value={settings.calendarDefaults} calendars={calendars} update={update} />}
       {settings.calendarEnabled && <WorkingHours hours={settings.calendarWorkHours} update={update} />}
       {settings.calendarEnabled && calendars.some((c) => c.writable && (c.source === "local" || c.simulated)) && (
         <SettingsGroup>
@@ -56,6 +61,47 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
     </div>
   );
+}
+
+function CalendarDefaults({ value, calendars, update }: {
+  value: AppSettings["calendarDefaults"]; calendars: DisplayCalendar[]; update: SettingsUpdate;
+}) {
+  const choices = calendars.filter((c) => c.writable && c.visible);
+  const device = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const [open, show] = useState(false);
+  const change = (patch: Partial<typeof value>) => void update({ calendarDefaults: patch });
+  const automatic = { value: "auto", label: t("calendar.auto") };
+  const calendar = choices.find((c) => c.id === value.calendarId);
+  const duration = (count: number) => t("calendar.field.elapsed", { count });
+  const row = (label: string, selected: string, options: { value: string; label: string }[], pick: (v: string) => void) =>
+    <SettingsRow find={false} label={label}>
+      {() => <div className="w-52 max-w-full"><Choice label={label} value={selected} options={options} onChange={pick} /></div>}
+    </SettingsRow>;
+  return <SettingsGroup find="calendar.defaults" testId="calendar-defaults">
+    <Collapsible open={open} onOpenChange={show}>
+      <CollapsibleTrigger className="rounded-md py-3 text-sm">
+        <span className="shrink-0 font-medium">{t("calendar.defaults")}</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? automatic.label} · {duration(value.duration)}</span>
+      </CollapsibleTrigger>
+      <CollapsiblePanel>
+        <p className="pb-2 text-xs text-muted-foreground">{t("calendar.defaultHint")}</p>
+        {row(t("calendar.field.calendar"), String(calendar?.id ?? "auto"),
+          [automatic, ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
+        {row(t("calendar.findLength"), String(value.duration), [15, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: duration(n) })), (v) => change({ duration: Number(v) }))}
+        {row(t("calendar.field.alert"), String(value.reminder ?? "off"), [{ value: "off", label: t("calendar.alert.empty") },
+          ...[0, 5, 10, 15, 30, 60, 1440].map((n) => ({ value: String(n), label: alertLabel(n) }))], (v) => change({ reminder: v === "off" ? null : Number(v) }))}
+        {row(t("calendar.firstDay"), String(value.weekStart ?? "auto"), [automatic,
+          ...[0, 1].map((n) => ({ value: String(n), label: weekdayLong(+new Date(2023, 0, 1 + n)) }))], (v) => change({ weekStart: v === "auto" ? null : v === "0" ? 0 : 1 }))}
+        <SettingsRow find={false} label={t("calendar.newZone")}>
+          {() => <div className="w-52 max-w-full">
+            {open && <ZonePicker label={t("calendar.newZone")} zones={["UTC", ...Intl.supportedValuesOf("timeZone")]}
+              disabled={false} value={value.zone ?? device} pick={(zone) => change({ zone })} />}
+            {value.zone && <Button variant="link" size="xs" onClick={() => change({ zone: null })}>{t("calendar.zoneDevice")}</Button>}
+          </div>}
+        </SettingsRow>
+      </CollapsiblePanel>
+    </Collapsible>
+  </SettingsGroup>;
 }
 
 function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: SettingsUpdate }) {
@@ -135,7 +181,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
           if (name.trim() !== c.name) await client.call("calendar.updateCalendar", { id: c.id, name: name.trim() });
           done();
         }}
-        onKeyDown={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done())}
+        onKeyDownCapture={(e) => e.key === "Escape" && (e.preventDefault(), e.stopPropagation(), done())}
         className="h-7 w-56 text-sm font-medium"
         data-testid={`calendar-name-${c.id}`}
       />

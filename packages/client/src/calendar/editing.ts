@@ -73,6 +73,7 @@ export interface EditingHost {
   error(text: string): void;
   /** this device's zone (a new event's) */
   zone(): string;
+  defaults?(): { calendarId: number | null; duration: number; reminder: number | null; zone: string | null } | undefined;
   now?(): number;
   openedByKey?(): boolean;
 }
@@ -215,7 +216,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       if (!primary && own.length !== 1) throw new Error(t("calendar.chooseSource"));
       return (primary ?? own[0]!).id;
     }
-    return (calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0])?.id ?? null;
+    const preferred = host.defaults?.()?.calendarId;
+    return (calendars.find((c) => c.visible && c.id === preferred) ?? calendars.find((c) => c.visible && c.primary) ?? calendars.find((c) => c.visible) ?? calendars[0])?.id ?? null;
   };
 
   const closeEditing = () => {
@@ -615,13 +617,14 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
         const anchor = host.shown.get().anchor;
         const base = fields.sourceMessageId ? at : anchor || at;
         const startMs = span?.startMs ?? snapped(dayStart(base), (dayStart(base) === dayStart(at) ? new Date(at).getHours() + 1 : 9) * 60);
-        const endMs = span?.endMs ?? startMs + 3_600_000;
+        const defaults = host.defaults?.();
+        const endMs = span?.endMs ?? startMs + (defaults?.duration ?? 60) * 60_000;
         const allDay = span?.allDay === true;
-        const zone = host.zone();
+        const zone = defaults?.zone ?? host.zone();
         const draft: CalendarEventDraft = allDay
           ? { calendarId, title: "", busy: !!fields.protection, start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) }, allDay: true }
           : // (in the hour the clocks go back, a wall time names two instants: the one given is kept, Astra's review #5)
-            { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false };
+            { calendarId, title: "", start: zonedAt(startMs, zone), end: zonedAt(endMs, zone), allDay: false, ...(defaults?.reminder != null && { alerts: [defaults.reminder] }) };
         host.engine.select(null);
         // (a new event from an email is made with its title and link at once: Astra round 2 #5)
         set({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...draft, ...fields }, fresh: true, automaticBusy: !fields.protection, ...opening }, scopeAsk: null });
