@@ -65,13 +65,12 @@ const CARD_GAP = 8;
  * Plan 454: a row drawn as a card (the phone's setting, Settings → Appearance): rounded, on the page's margins, a gap under it instead of a hairline, and a
  * faint lift in light (a box shadow: iOS and Android alike). The inner frame clips what's inside (a swipe's buttons, the
  * pressed fill) to the card's corners; the lift sits on the outer one, which a clip would cut. `margin`: from the page's
- * edge, the screen's gutter in a list (Settings' picture, already inside its group, takes less). A see-through card
- * (Glow's glass) has a rim of light instead of the lift.
+ * edge, the screen's gutter in a list (Settings' picture, already inside its group, takes less).
  */
 export function RowCard({ margin = metrics.gutter, children }: { margin?: number; children: ReactNode }) {
   const p = usePalette();
   return (
-    <View style={[styles.card, { marginHorizontal: margin, backgroundColor: p.card }, p.cardShadow ? lift(p.cardShadow) : null, p.cardEdge ? { borderWidth: StyleSheet.hairlineWidth, borderColor: p.cardEdge } : null]}>
+    <View style={[styles.card, { marginHorizontal: margin, backgroundColor: p.card }, p.cardShadow ? lift(p.cardShadow) : null]}>
       <View style={styles.cardClip}>{children}</View>
     </View>
   );

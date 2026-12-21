@@ -7,7 +7,7 @@ import { askSlot } from "../../lib/ask-slot";
 import { aiHidden } from "@terno/client/ai-offer";
 import { useBoot } from "../../lib/boot";
 import { tabPressed } from "../../lib/tab-feedback";
-import { GLOW, usePalette } from "../../theme";
+import { usePalette } from "../../theme";
 import { useTabBarHidden } from "../../ui/tab-bar";
 
 /** where Ask stands, by the system's version (read once: it doesn't change while the app runs) */
@@ -35,8 +35,7 @@ export default function Tabs() {
     <NativeTabs
       tintColor={p.tab}
       hidden={covered || noAi}
-      // Glow: iOS's own glass bar over the field, never a fill
-      backgroundColor={GLOW && Platform.OS === "ios" ? undefined : p.bg}
+      backgroundColor={p.bg}
       indicatorColor={p.fill}
       rippleColor={p.hair}
       labelVisibilityMode="labeled"

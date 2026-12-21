@@ -22,7 +22,6 @@ import { barTitled, LargeBarTitle } from "../../../ui/bar-title";
 import { ClearSky } from "../../../ui/clear-sky";
 import { HeaderActions } from "../../../ui/header-actions";
 import { LeaveProvider, ROW_IN, ROW_MOVE, ROW_OUT, useLeaving } from "../../../ui/leaving";
-import { listGround, useListCards } from "../../../ui/list-look";
 import { useReduceMotion } from "../../../ui/reduce-motion";
 import { snack } from "../../../ui/snack-store";
 import { swipeOpen } from "../../../ui/swipe-open";
@@ -45,8 +44,6 @@ const ASK = { held: [], history: { through: null } };
  */
 export default function WhatMatters() {
   const p = usePalette();
-  // the Mail tab's look (plan 454's cards; Glow's glass on its field)
-  const cards = useListCards();
   // plan 382 §6: a space's What matters
   const { reads } = useSpace();
   const client = useClient();
@@ -127,7 +124,7 @@ export default function WhatMatters() {
       <LeaveProvider value={leave}>
         <Animated.FlatList
           contentInsetAdjustmentBehavior="automatic"
-          style={{ backgroundColor: listGround(p, cards) }}
+          style={{ backgroundColor: p.bg }}
           contentContainerStyle={centered ? [styles.content, styles.grow] : styles.content}
           // the space above and below shared: the sky and what follows it in the middle
           ListHeaderComponentStyle={centered ? styles.grow : undefined}
@@ -163,7 +160,7 @@ export default function WhatMatters() {
           }
           renderItem={({ item, index }) => (
             <Animated.View entering={arrives(item) ? ROW_IN : undefined} exiting={reduced ? undefined : ROW_OUT}>
-              <Entry d={item} now={now} first={index === 0 || items[index - 1]?.type === "pills"} digest={list.digest} pills={pills} card={cards} />
+              <Entry d={item} now={now} first={index === 0 || items[index - 1]?.type === "pills"} digest={list.digest} pills={pills} />
             </Animated.View>
           )}
         />
@@ -172,10 +169,10 @@ export default function WhatMatters() {
   );
 }
 
-function Entry({ d, now, first, digest, pills, card }: { d: Drawn; now: number; first: boolean; digest: DigestRow | null; pills: ReactNode; card: boolean }) {
+function Entry({ d, now, first, digest, pills }: { d: Drawn; now: number; first: boolean; digest: DigestRow | null; pills: ReactNode }) {
   if (d.type === "pills") return pills;
-  if (d.type === "digest") return digest ? <DigestItem digest={digest} first={first} card={card} /> : null;
-  if (d.type === "item") return <FeedItem row={d.row} now={now} first={first} leaveKey={d.key} card={card} />;
+  if (d.type === "digest") return digest ? <DigestItem digest={digest} first={first} /> : null;
+  if (d.type === "item") return <FeedItem row={d.row} now={now} first={first} leaveKey={d.key} />;
   return null;
 }
 

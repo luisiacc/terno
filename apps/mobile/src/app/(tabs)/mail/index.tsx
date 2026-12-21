@@ -5,7 +5,7 @@ import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useRouter, type Href } from "expo-router";
 import { useHeaderHeight } from "expo-router/react-navigation";
-import { memo, useCallback, useMemo, useState, useSyncExternalStore, type ReactElement } from "react";
+import { memo, useCallback, useMemo, useState, useSyncExternalStore } from "react";
 import { StyleSheet, View } from "react-native";
 import { useBoot, useCounts } from "../../../lib/boot";
 import { followupsQuestion, followupsShown, lateCount } from "../../../lib/followups";
@@ -19,7 +19,7 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, PEOPLE_ROUTE, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
-import { BAR_SEE_THROUGH, barTitled } from "../../../ui/bar-title";
+import { barTitled } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { InboxTitle } from "../../../ui/inbox-title";
 import { listGround, useListCards } from "../../../ui/list-look";
@@ -58,9 +58,6 @@ export default function Inbox() {
   if (state !== kept) setKept(state);
   const { pill, shown } = state;
   const choose = (next: InboxPill) => setKept(choosePill(state, next));
-  // Glow: the bar is see-through, so the pills ride at the top of the list under it and scroll away with the rows,
-  // which the bar's own edge fades as they pass under it
-  const inList = BAR_SEE_THROUGH && pills.length > 1;
   const [menu, setMenu] = useState(false);
   // a pick in the menu is spoken once it has taken, as the title then says it
   const announcer = useScopeAnnouncer(key, `${t("view.inbox")}, ${scope.label}`, menu);
@@ -79,7 +76,6 @@ export default function Inbox() {
   };
   const arriving = boot && inboxArriving(scope.accounts, scope.accountId) ? t("firstSync.title") : undefined;
   const title = t("view.inbox");
-  const pillTabs = pills.length > 1 ? <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} cards={cards} /> : null;
   // plan 425: the bar's options and buttons are the same objects while what they show is (each new one re-renders the
   // navigator's header), and a list not chosen renders nothing
   const compose = useMemo(() => ({ accountId: scope.accountId }), [scope.accountId]);
@@ -90,10 +86,10 @@ export default function Inbox() {
       <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />
       <HeaderActions search compose={compose} settings />
       <View style={[styles.page, { backgroundColor: ground }]}>
-        {!inList && pillTabs}
+        {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} cards={cards} />}
         {shown.map((x) => (
           <View key={`${key}:${x}`} style={[styles.page, x !== pill && styles.hidden]}>
-            <PillList pill={x} reads={scope.reads} arriving={x === "main" ? arriving : undefined} active={x === pill} lead={inList ? pillTabs : null} />
+            <PillList pill={x} reads={scope.reads} arriving={x === "main" ? arriving : undefined} active={x === pill} />
           </View>
         ))}
       </View>
@@ -133,11 +129,11 @@ function InboxMenu({ open, top, onClose, onRow }: { open: boolean; top: number; 
 }
 
 /** one pill's list: the Inbox's part, or Gmail's Promotions, for the scope; `active`: the pill chosen (else frozen, paused) */
-const PillList = memo(function PillList({ pill, reads, arriving, active, lead }: { pill: InboxPill; reads: { accountId?: number; accounts?: number[] }; arriving: string | undefined; active: boolean; lead: ReactElement | null }) {
+const PillList = memo(function PillList({ pill, reads, arriving, active }: { pill: InboxPill; reads: { accountId?: number; accounts?: number[] }; arriving: string | undefined; active: boolean }) {
   const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...(pill === "promotions" ? { tab: "promotions" as const, part: "main" as const } : { part: pill }) } }), [pill, reads]);
   const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...(pill === "promotions" ? { gmailTab: "promotions" } : { inboxPart: pill }) }), [pill, reads]);
   const label = t(pill === "main" ? "view.inbox" : pill === "newsletters" ? "mobile.mail.newsletters" : pill === "promotions" ? "view.tab.promotions" : "mobile.mail.all");
-  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={lead ? <>{lead}{pill === "main" ? CONNECTION : null}</> : pill === "main" ? CONNECTION : null} active={active} showsNew />;
+  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? CONNECTION : null} active={active} showsNew />;
 });
 
 const CONNECTION = <ConnectionLine />;

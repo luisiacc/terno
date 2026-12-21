@@ -46,12 +46,12 @@ const OFF = { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 /** the act's button taking the side or giving it back, and its glyph's swell */
 const TAKE = { duration: 140, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 
-export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; card?: boolean; children: ReactNode }) {
+export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
   if (!props.leading && !props.trailing) return props.children;
   return <Swiped key={props.id} {...props} />;
 }
 
-function Swiped({ leading, trailing, more, inset = 0, card = false, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; card?: boolean; children: ReactNode }) {
+function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const x = useSharedValue(0);
@@ -197,8 +197,8 @@ function Swiped({ leading, trailing, more, inset = 0, card = false, children }: 
         </Side>
       )}
       <GestureDetector gesture={pan}>
-        {/* opaque under the finger: the buttons show only where the row has moved off them; a card's surface is its own (Glow's is glass) */}
-        <Animated.View style={[moved, !card && { backgroundColor: p.bg }]}>
+        {/* opaque under the finger: the buttons show only where the row has moved off them */}
+        <Animated.View style={[moved, { backgroundColor: p.bg }]}>
           {children}
           {open && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={shut} />}
         </Animated.View>
