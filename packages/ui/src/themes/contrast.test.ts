@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { contrast, parseColor, withAlpha } from "./color";
-import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, SIDEBAR_GROUND_PAIRS, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_KNOB_LIGHT, SWITCH_OFF, SWITCH_ON } from "./contrast";
+import { AI_CARD_FILL_DARK, AI_CARD_FILL_LIGHT, BOUNDARY_STEPS, boundaryStep, composite, contrastFailures, CONTRAST_PAIRS, CONTROL_EDGES, FIELD_WASH, PLACEHOLDER, PLACEHOLDER_FLOOR, RATED_PALETTES, SNACK_PILL, SNACK_TRACK, SNACK_TRACK_FLOOR, SIDEBAR_GROUND_PAIRS, STAR_ON_ROWS, SURFACE_STEPS, surfaceStep, SWITCH_OFF, switchPairs } from "./contrast";
 import { THEME_TOKENS } from "@terno/core";
 import { DESIGNS } from "../designs/index";
 import { AI_MIN_CHROMA, resolveCustomTheme, THEMES } from "./registry";
@@ -33,16 +33,16 @@ describe("WCAG AA in every built-in theme", () => {
     if (contrastFailures(theme, ["background", "card", "popover", "accent", "menu-highlight"].map((bg) => ({ fg: "control-edge" as const, bg: bg as "card", min: 3 }))).length === 0) expect(theme.tokens["switch-off"]).toBe(theme.tokens["control-edge"]);
   });
 
-  it.each(THEMES.map((t) => [t.id, t] as const))("%s draws an on switch's track at 3:1 where it sits, and in light its knob on it (plan 435, rating round 2; dark's knob is the owner's ~2:1 grey)", (_id, theme) => {
-    expect(contrastFailures(theme, theme.mode === "light" ? [...SWITCH_ON, ...SWITCH_KNOB_LIGHT] : SWITCH_ON)).toEqual([]);
+  it.each(THEMES.map((t) => [t.id, t] as const))("%s holds 3:1 between the switch thumb, track and surrounding surfaces", (_id, theme) => {
+    expect(contrastFailures(theme, switchPairs(theme.mode))).toEqual([]);
   });
 
-  it("an off switch's knob is the card, which its track holds 3:1 on (rating round 2)", () => {
+  it("paints the switch thumb with the tested fills in both modes", () => {
     expect(SWITCH_OFF).toContainEqual(expect.objectContaining({ fg: "switch-off", bg: "card" }));
     const src = readFileSync(join(import.meta.dirname, "../components/switch.tsx"), "utf8");
-    // the knob's fills: the card off; on in dark, the owner's grey (the primary with 30 % of its ink); no design's own knob colour
     expect(src).toMatch(/className="[^"]*\bbg-card\b/);
-    expect(src).toMatch(/dark:data-checked:bg-\[color-mix\(in_oklab,var\(--primary\)_70%,var\(--primary-foreground\)\)\]/);
+    expect(src).toContain("dark:data-checked:bg-none");
+    expect(src).toContain("dark:data-checked:bg-[color-mix(in_srgb,var(--primary)_32%,var(--primary-foreground))]");
     expect(src).not.toMatch(/depth-thumb-dark|depth-track/);
     expect(src).toMatch(/data-unchecked:bg-\(--switch-off\)/);
     // the on track is the primary alone: no lit gradient over it, which the pairs above can't see (Codex's code review)

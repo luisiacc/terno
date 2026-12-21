@@ -186,16 +186,14 @@ export const SWITCH_OFF: readonly ContrastPair[] = [
   // the off knob's own fill, the card lit down to the muted (a palette's file may set either; Codex's code review)
   { fg: "muted", bg: "switch-off", min: 3 },
 ];
-/**
- * …and on (rating round 2): the primary track at 3:1 on the same surfaces. Its knob is BoardUI's white in light, held
- * here as the primary's own text on it; in dark it's the owner's light grey (the track with 30 % of its ink), about
- * 2:1 on purpose and held by switch.test's own regression, so dark palettes skip the knob pair.
- */
+/** On, the primary track holds 3:1 on the same surfaces. */
 export const SWITCH_ON: readonly ContrastPair[] = [...ui("primary", ["background", "card", "popover", "accent", "menu-highlight", "tint"]), foundRow("primary")];
-/** the light knob on its track */
-export const SWITCH_KNOB_LIGHT: readonly ContrastPair[] = [{ fg: "primary-foreground", bg: "primary", min: 3 }];
-/** both states, as a palette in `mode` is checked (a custom palette's file) */
-export const switchPairs = (mode: "light" | "dark"): readonly ContrastPair[] => [...SWITCH_OFF, ...SWITCH_ON, ...(mode === "light" ? SWITCH_KNOB_LIGHT : [])];
+// Dark mode's grey thumb mixes the track with its ink in sRGB, equivalent to primary at 32% over the ink.
+const SWITCH_KNOB: Record<Theme["mode"], ContrastPair> = {
+  light: { fg: "primary-foreground", bg: "primary", min: 3 },
+  dark: { fg: "primary", bg: "primary", alpha: 0.32, overToken: "primary-foreground", min: 3 },
+};
+export const switchPairs = (mode: Theme["mode"]): readonly ContrastPair[] => [...SWITCH_OFF, ...SWITCH_ON, SWITCH_KNOB[mode]];
 
 /**
  * Plan 158: states that have to be told apart at a glance, in the palettes the UI rating covers. WCAG has no number for
