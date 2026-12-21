@@ -311,6 +311,12 @@ const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
+// In the tightest overlaps the hour gutter already supplies the day period.
+function BlockStart({ ms }: { ms: number }) {
+  const [clock, period] = timeText(ms).split(/\s+/);
+  return <>{clock}{period && <span className="@max-[4rem]/block:hidden"> {period}</span>}</>;
+}
+
 function Block({ item, wide, past, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 100;
@@ -355,17 +361,17 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
+      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[4rem]/block:text-2xs">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
-        <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere" : "truncate"}>{i.title || t("calendar.untitled")}</span>
+        <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[4rem]/block:line-clamp-2 @min-[4rem]/block:whitespace-normal" : "truncate"}>{i.title || t("calendar.untitled")}</span>
         {!tall && <span className="shrink-0 font-normal tabular-nums @max-[11rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
         {spanText(i)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
       </span>}
-      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[4rem]/block:hidden">
-        {wide ? spanText(i) : timeText(i.startMs)}
+      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[4rem]/block:tracking-tight @max-[2.75rem]/block:hidden">
+        {wide ? spanText(i) : <BlockStart ms={i.startMs} />}
         {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
       </span>}
       {writable && !ghost && !item.continuedAfter && (

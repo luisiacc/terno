@@ -1145,6 +1145,11 @@ test("Calendar switches events in place, with motion only for pointer input", { 
     return [box.top - 0.5, box.bottom + 0.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
   await expect(short).toContainText("12:00");
+  const start = block("Design session").locator("span.tabular-nums");
+  await expect(start).toBeVisible();
+  await expect(start).toContainText("10:00");
+  expect(await start.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await shot(page, "week-overlap");
   await rpc.invoke("calendar.save", { id: standup.event.id, draft: {
     calendarId, title: "Stand-up", allDay: false,
     start: { kind: "zoned", local: "2026-10-22T18:00", zone: "UTC" },
