@@ -366,4 +366,33 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await expect(line).toHaveAttribute("data-kind", "saved");
     expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.startMs === at(6, 14))).toMatchObject([{ endMs: at(6, 15) }]);
   });
+
+  await scenario("plan 522: a weekday alone offers either week it may be; confirmed, it's the event's one Update", async () => {
+    const recce = await deliver("Quarry recce", `Can we do the recce on ${day(at(7, 14))} at 2 PM?`);
+    const saved = async () => (await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Quarry recce");
+    await selectThread(page, recce, "subject:Quarry");
+    await line.getByTestId("scheduling-add").first().click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await deliver("Quarry recce", "Can we move the recce to Friday at 9 AM?");
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(2);
+    const short = (ms: number) => say(ms, { weekday: "short", month: "short", day: "numeric" });
+    await expect(line.getByTestId("scheduling-row").nth(0)).toContainText(short(at(1, 9)));
+    await expect(line.getByTestId("scheduling-row").nth(1)).toContainText(short(at(8, 9)));
+    await expect(line.getByTestId("scheduling-update")).toHaveCount(2);
+    await axeBothModes(page, "[data-testid=scheduling-line]");
+    await shot("either-week");
+    await deliver("Quarry recce", `Confirmed for ${say(at(8, 9), { weekday: "long", month: "long", day: "numeric" })} at 9 AM. See you there!`);
+    await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
+    await expect(line.getByTestId("scheduling-add")).toHaveCount(0);
+    await shot("confirmed-move");
+    await line.getByTestId("scheduling-update").click();
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await expect(line.getByTestId("scheduling-reading")).toHaveCount(0);
+    // the keyboard is the window's again
+    await page.keyboard.press("Meta+2");
+    await expect(surface).toBeVisible();
+    await page.keyboard.press("Meta+1");
+    await expect(surface).toHaveCount(0);
+    expect(await saved()).toMatchObject([{ startMs: at(8, 9), endMs: at(8, 9) + HOUR / 2 }]);
+  });
 });
