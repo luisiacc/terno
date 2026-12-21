@@ -35,7 +35,6 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
     void client.call("calendar.history", { ids: [...visible.keys()], query, continuation: cursor }).then((data) => finish({ key, data }), () => finish({ key, failed: true }));
   };
   const preference = defaultCommand(query);
-  if (preference) return <DefaultAction request={preference} close={close} />;
   const question = normalizeText(t("calendar.ask.free"));
   const free = normalizeText(query).split(/\s+/).every((word) => question.includes(word));
   const empty = !ready ? t(loading ? "palette.freeTimes.reading" : "palette.freeTimes.failed")
@@ -43,6 +42,7 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
 
   return (
     <>
+      {preference && <DefaultAction request={preference} close={close} />}
       {free && (
         <CommandItem value="calendar-free" data-testid="calendar-ask-free" onSelect={onFree}>
           <Clock /> {t("calendar.ask.free")}
@@ -96,7 +96,7 @@ export function CalendarAnswers({ query, onFree, close }: { query: string; onFre
             <CommandDescription>{dayLong(i.allDay ? dateDay(i.startMs) : i.startMs)} · {spanText(i)}</CommandDescription>
           </CommandItem>
         ))}
-        {!results.length && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
+        {!results.length && !preference && <div role="status" className="px-3 py-4 text-center text-sm text-muted-foreground">{empty}</div>}
       </CommandGroup>}
       {ready && query.trim() && query.length <= 256 && !!visible.size && !found?.data && (
         <CommandItem value="calendar-history" data-testid="calendar-history" onSelect={() => search()} disabled={!!found && !found.failed}>

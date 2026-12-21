@@ -10,11 +10,11 @@ export type DefaultRequest = Exclude<DefaultChange, { field: "calendarId" }> | {
 // Both Ask surfaces keep explicit preference requests on device, including unsupported values.
 export function defaultCommand(query: string): DefaultRequest | undefined {
   const reminder = reminderCommand(query);
+  if (reminder === "invalid") return { invalid: "reminder" };
   if (reminder !== undefined) return { field: "reminder", value: reminder };
   const text = normalizeText(query.trim().replace(/\s+/g, " ")).replace(/^(?:please|por favor) /, "").replace(/[.!]$/, "");
   if (!text || text.endsWith("?")) return;
-  if (/^(?:(?:set|change) (?:my |the )?default (?:event )?reminders?|(?:pon|configura) (?:el |mi )?recordatorio predeterminado) /.test(text) ||
-      /^(?:always (?:set (?:a )?reminders?|remind me)|recuerdame siempre|siempre recuerdame) \d+ *\w+ (?:before|antes)(?: (?:my events|each event|every event|de mis eventos))?$/.test(text)) return { invalid: "reminder" };
+  if (/^(?:(?:set|change) (?:my |the )?default (?:event )?reminders?|(?:pon|configura) (?:el |mi )?recordatorio predeterminado) /.test(text)) return { invalid: "reminder" };
 
   const duration = /^(?:(?:set|change) (?:my |the )?default (?:event |meeting )?(?:duration|length)(?: to)?|(?:pon|configura|cambia) (?:la |mi )?duracion predeterminada(?: de (?:los )?eventos)?(?: a| en)?) (.+)$/.exec(text);
   if (duration) {

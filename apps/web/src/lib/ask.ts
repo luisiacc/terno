@@ -336,19 +336,19 @@ export function answerChoice(selection: { optionId: string } | { email: string }
 const viewsOf = async (sources: readonly AskSourceRef[]): Promise<Record<number, AskSourceView>> => (sources.length ? client.call("ai.askSources", { messageIds: sources.map((s) => s.messageId) }) : {});
 
 // Follow-ups, retries and edited questions must also stay local without resetting the conversation.
-export const useDefaultReview = create<{ request: DefaultRequest | null }>(() => ({ request: null }));
+export const useDefaultReview = create<{ request: DefaultRequest | null; confirmed: (() => void) | undefined }>(() => ({ request: null, confirmed: undefined }));
 
-function reviewDefault(question: string) {
+function reviewDefault(question: string, confirmed?: () => void) {
   const request = defaultCommand(question);
-  if (request) useDefaultReview.setState({ request });
+  if (request) useDefaultReview.setState({ request, confirmed });
   return !!request;
 }
 
 /** A question, or a follow-up on the conversation showing. */
-export function askQuestion(question: string): boolean {
+export function askQuestion(question: string, confirmed?: () => void): boolean {
   const text = question.trim();
   const s = useAsk.getState();
-  if (!text || s.running || reviewDefault(text)) return false;
+  if (!text || s.running || reviewDefault(text, confirmed)) return false;
   const requestId = globalThis.crypto.randomUUID();
   useAsk.setState({ running: { requestId, question: text, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, choice: null, readyDraft: null, noProvider: false, olderFound: null, olderPartial: false, usedAt: Date.now() });
   // plan 446: this window shows tasks; plan 382: a space's Ask is only its accounts
@@ -389,8 +389,8 @@ export function newQuestion(): void {
 }
 
 /** Plan 270: the header's question changed and sent: a new conversation with it, as New question and asking would be. */
-export function startOver(question: string): boolean {
-  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX || reviewDefault(question)) return false;
+export function startOver(question: string, confirmed?: () => void): boolean {
+  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX || reviewDefault(question, confirmed)) return false;
   newQuestion();
   return askQuestion(question);
 }

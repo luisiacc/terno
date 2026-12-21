@@ -12,7 +12,8 @@ it("recognizes explicit reminder defaults in English and Spanish", () => {
 });
 
 it("leaves searches, ambiguity, questions and exceptions alone", () => {
-  for (const text of ["remind me 10 min before", "always remind me 30 min before my interview", "always remind me 10 minutes before my event", "always remind me 2 days before",
+  expect(reminderCommand("always remind me 2 days before")).toBe("invalid");
+  for (const text of ["remind me 10 min before", "always remind me 30 min before my interview", "always remind me 10 minutes before my event",
     "don't always remind me 10 min before", "always remind me 15 min before?", "always remind me 5 or 10 min before",
     "set default reminder 10 months before", "recuérdame siempre 1 hora antes de la cena", "a".repeat(500)])
     expect(reminderCommand(text)).toBeUndefined();

@@ -877,7 +877,7 @@ function AskTitle({ title, draft, setDraft, onFocusChange, focused, peek, readOn
           if (!changed || readOnly) return;
           // sent: the words are no longer this conversation's. The page starts again under it (`started`), its follow-up
           // box with the keys, empty
-          if (startOver(draft)) setDraft(null);
+          if (startOver(draft, () => setDraft(null))) setDraft(null);
         }}
         className="h-7 min-w-24 flex-1 truncate bg-transparent text-sm outline-none read-only:cursor-default"
       />
@@ -1043,7 +1043,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
           e.stopPropagation();
           e.preventDefault();
           if (!value.trim() || running) return;
-          if (askQuestion(value)) setValue("");
+          if (askQuestion(value, () => setValue(""))) setValue("");
         }}
         className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
       />
@@ -1411,7 +1411,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           )}
         </CommandList>
       )}
-      <AskHints where="empty" sources={0} enter={preference ? "invalid" in preference ? null : t("calendar.ask.apply") : undefined} end={query && !busy && !preference ? <HistoryLink esc={false} /> : undefined} />
+      <AskHints where="empty" sources={0} enter={preference ? null : t("ask.keys.ask")} end={query && !busy && !preference ? <HistoryLink esc={false} /> : undefined} />
     </>
   );
 }
@@ -1441,7 +1441,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   const notice = useAsk((s) => s.notice);
   const announcedAtOpen = useRef(announced);
   const review = useDefaultReview((s) => s.request);
-  const cancelReview = () => useDefaultReview.setState({ request: null });
+  const cancelReview = () => useDefaultReview.setState({ request: null, confirmed: undefined });
   useEffect(() => cancelReview, []);
   // what the palette's last row asked, and where ⌘⇧K returns
   useEffect(() => {
@@ -1480,7 +1480,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
       {review && <Dialog open onOpenChange={(open) => { if (!open) cancelReview(); }}>
         <DialogContent onKeyDown={stopKeys}>
           <DialogHeader><DialogTitle>{t("calendar.defaults")}</DialogTitle></DialogHeader>
-          <DefaultAction request={review} review close={() => { cancelReview(); onClose(); }} />
+          <DefaultAction request={review} review close={() => { useDefaultReview.getState().confirmed?.(); cancelReview(); onClose(); }} />
           <Button variant="ghost" onClick={cancelReview}>{t("common.cancel")}</Button>
         </DialogContent>
       </Dialog>}

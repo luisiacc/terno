@@ -51,6 +51,8 @@ import { handTo, othersOfTask, seenOfReaderItem, seenOfTask } from "~/lib/hand-t
 import { draftCommands, type DraftCommands } from "~/lib/draft-commands";
 import { isInstruction } from "~/lib/imperative";
 import { retireTip, showTipsAgain } from "~/lib/tips";
+import { DefaultAction } from "~/calendar/default-action";
+import { defaultCommand } from "~/calendar/default-command";
 import { askFrom, NEW_QUESTION_KEYS, paletteBack, handBackKeysNow, paletteFrom, paletteKeys, paletteReturn, returnPaletteFocus, setPalettePage, useAskRow, usePalettePage } from "~/lib/palette-open";
 import { askChosen } from "~/lib/ask";
 import { loadSnippets, newSnippetId, useSnippets } from "~/lib/snippets";
@@ -839,7 +841,8 @@ export function CommandPalette() {
   const aboutMail = page === "root" && query !== "" && !namesCommand(groups, value);
   // plan 161, pass 3: a sentence that's plainly an instruction ("Archive shipping notices older than a month") is AI's
   // first, and says what it does; any other text keeps the search first, as before
-  const instruction = aboutMail && canAsk && isInstruction(query);
+  const preference = page === "root" && canAsk && defaultCommand(query);
+  const instruction = !!preference || (aboutMail && canAsk && isInstruction(query));
   // the search that found it, whatever's typed by now: the row opens among its own results, and is what acts on next
   const openFound = (id: number, query: string) => {
     close();
@@ -897,7 +900,7 @@ export function CommandPalette() {
     else void addToCategory(id, target.ids, { source: "picker" });
   };
 
-  const askRow = (
+  const askRow = preference ? <DefaultAction request={preference} close={close} /> : (
     <CommandGroup value="ask" forceMount>
       <CommandItem forceMount value={`ask\u0000${value}`} data-testid="palette-ask-row" data-instruction={instruction || undefined} onSelect={() => { askFrom.question = value; goTo("ask"); }}>
         <AiMark /> {t(instruction ? "palette.doRow" : "palette.askRow", { query: value })}
