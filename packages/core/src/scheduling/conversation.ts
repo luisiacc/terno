@@ -1,7 +1,8 @@
-import { DAYISH } from "./find-times";
+import { DAYISH, wallOf } from "./find-times";
 import { fold } from "./fold";
 import { asksToJoin, forwardedTime } from "./forward";
 import { readScheduling, type MailScheduling, type TimeOption } from "./intent";
+import { weekdayOf } from "./weekday";
 
 /**
  * Plan 511: what a conversation is arranging, from its messages in order: what's offered and still open, what was agreed, and
@@ -54,8 +55,8 @@ interface Open {
   from: string;
   options: TimeOption[];
   others: number;
-  /** it asks to change what was arranged, and says from when */
-  move: { from: { startMs: number; allDay: boolean } | null } | null;
+  /** it asks to change what was arranged, and says from when; `was`: what had been settled, should the ask be taken back */
+  move: { from: { startMs: number; allDay: boolean } | null; was: ConversationScheduling | null } | null;
 }
 
 /** the newest messages read: a long conversation's beginning arranges nothing any more */
@@ -68,6 +69,8 @@ export interface ReadConversation {
   said: ConversationScheduling | null;
   /** every time its messages were read to offer, settle or move to: what `unclear` checks their clocks against */
   named: TimeOption[];
+  /** the last message that took back a time still open, and nothing more: its words are read (plan 522) */
+  withdrawn: number | null;
 }
 export interface ConversationOptions {
   zone: string;
@@ -78,6 +81,7 @@ export const conversationScheduling = (messages: readonly ScheduledMessage[], o:
 
 export function readConversation(messages: readonly ScheduledMessage[], o: ConversationOptions): ReadConversation {
   const named: TimeOption[] = [];
+  let withdrawn: number | null = null;
   let open: Open | null = null;
   let last: ConversationScheduling | null = null;
   // how long it takes is said once, often before its time is
@@ -116,17 +120,35 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       continue;
     }
     if (r.cancels && !one(r.proposes) && !r.moves) {
-      // "scratch the 2pm", of 2 or 4 still offered: the other one stands; of the time something would move to, it stays
-      // where it is (plan 522)
-      const off = r.cancels.at;
-      // a clock alone is of the day it would move to, when that has it
-      const its = open?.move && days.length === 1 && off && !open.options.some((p) => isAt(p, off)) ? (on(open.options[0]!.startMs, true).cancels?.at ?? off) : off;
-      const left: TimeOption[] = open && !m.mine && its ? open.options.filter((p) => !isAt(p, its)) : [];
-      const dropped = open !== null && !m.mine && off !== null && left.length < open.options.length && !(saved && isAt({ ...open.options[0]!, startMs: saved.startMs }, off));
-      if (open && dropped && (left.length || open.move)) {
-        const kept: Open | null = left.length ? { ...open, messageId: m.id, from: m.from, options: left, others: m.others } : null;
-        last = !kept || kept.mine ? null : kept.move ? { kind: "moved", messageId: m.id, options: left, from: kept.move.from, answered: false } : { kind: "proposed", messageId: m.id, options: left.map(lasting) };
-        open = kept;
+      // "scratch the 2pm", of 2 or 4 still offered: the other one stands; the time something would move to: it stays where
+      // it is (plan 522). A clock alone is of the days still open
+      const r2: MailScheduling = open && (!r.cancels.at || r.loose.get(r.cancels.at.startMs) === "day") ? on(open.options[0]!.startMs, true) : r;
+      const off = r2.cancels?.at ?? null;
+      // what's arranged already isn't open, nor any offer it was last set from, wherever the user put it: taking that back
+      // cancels it
+      const was: ConversationScheduling | null = open?.move?.was ?? null;
+      const stands: number | null = saved?.startMs ?? (was?.kind === "agreed" ? was.option.startMs : was?.kind === "moved" ? was.options[0]!.startMs : null);
+      const asked: TimeOption[] = open && (!saved || earlier(messages, saved.messageId, open.messageId)) ? open.options.filter((p) => p.startMs !== stands) : [];
+      const theirs: TimeOption[] = !m.mine && off ? matching(asked, off, r2, o.zone) : [];
+      const said = fold(m.text);
+      const both: boolean = theirs.length > 0 && stands !== null && !KEEPS.test(said) && ((open!.move !== null && !TAKES_BACK.test(said)) || matching([{ ...theirs[0]!, startMs: stands, window: false }], off!, r2, o.zone).length > 0);
+      if (open && theirs.length && !(both && !saved)) {
+        if (both) {
+          // "cancel our 3pm", with one saved at 3 and another asked for; "she must cancel Friday's meeting", of the one that
+          // was to move there: it may be all of it
+          open = null;
+          last = { kind: "unsure", messageId: m.id };
+          continue;
+        }
+        const left: TimeOption[] = asked.filter((p) => !theirs.includes(p));
+        if (left.length) {
+          open = { ...open, messageId: m.id, from: m.from, options: left, others: m.others };
+          last = open.mine ? null : open.move ? { kind: "moved", messageId: m.id, options: left, from: open.move.from, answered: false } : { kind: "proposed", messageId: m.id, options: left.map(lasting) };
+        } else {
+          last = was;
+          open = null;
+        }
+        withdrawn = m.id;
         continue;
       }
       open = null;
@@ -135,12 +157,12 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
     }
     // "Confirmed for Friday at 10", of the time it was asked to move to, by whoever asked: that move, never a second event
     // (plan 522); any other time may be another meeting's
-    const move: { options: TimeOption[]; from: { startMs: number; allDay: boolean } | null } | null = open ? (open.move ? { options: open.options, from: open.move.from } : null) : last?.kind === "moved" ? last : null;
-    const confirmed: TimeOption[] = move && r.settled && !m.list && r.settled.startMs !== saved?.startMs ? sameClock(move.options, r.settled, m.text) : [];
+    const move: { options: TimeOption[]; from: { startMs: number; allDay: boolean } | null; was?: ConversationScheduling | null } | null = open ? (open.move ? { options: open.options, ...open.move } : null) : last?.kind === "moved" ? last : null;
+    const confirmed: TimeOption[] = move && r.settled && !m.list && r.settled.startMs !== saved?.startMs ? matching(move.options, { ...r.settled, allDay: false }, r, o.zone) : [];
     if (move && confirmed.length) {
       const options = confirmed.map((p) => ({ ...p, endMs: p.endMs ?? (r.settled!.endMs && p.startMs + r.settled!.endMs - r.settled!.startMs) }));
       last = { kind: "moved", messageId: m.id, options, from: move.from, answered: options.length === 1 };
-      open = options.length === 1 ? null : { messageId: m.id, mine: false, from: m.from, options, others: m.others, move: { from: move.from } };
+      open = options.length === 1 ? null : { messageId: m.id, mine: false, from: m.from, options, others: m.others, move: { from: move.from, was: move.was ?? null } };
       continue;
     }
     const answers: boolean = open !== null && open.from !== m.from && (m.mine || open.others === 0);
@@ -151,7 +173,7 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       if (new Set(each.map((p) => p.startMs)).size === 1) taken = each[0]!;
     }
     // "Friday works", of this week's or that one's: which isn't said (plan 522)
-    if (open?.move && taken && sameClock(open.options, taken, m.text).length > 1) continue;
+    if (open?.move && taken && undated(r) && matching(open.options, { startMs: taken.startMs, allDay: false }, "week", o.zone).length > 1) continue;
     if (open && taken) {
       const answered: boolean = open.mine || m.mine;
       // a move agreed to is still the same event's new time
@@ -174,7 +196,8 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
     const choices: TimeOption[] | null = before.length ? changed : (changed?.map(lasting) ?? null);
     if (choices) {
       const from = r.moves ? r.moves.from : (r.cancels?.at ?? null);
-      open = { messageId: m.id, mine: m.mine, from: m.from, options: choices, others: m.others, move: { from } };
+      const was: ConversationScheduling | null = last?.kind === "agreed" || (last?.kind === "moved" && last.answered) ? last : (open?.move?.was ?? null);
+      open = { messageId: m.id, mine: m.mine, from: m.from, options: choices, others: m.others, move: { from, was } };
       // the user's own ask waits on the other side, as an offer of theirs does
       last = m.mine || m.copied ? null : { kind: "moved", messageId: m.id, options: choices, from, answered: false };
       continue;
@@ -202,7 +225,7 @@ export function readConversation(messages: readonly ScheduledMessage[], o: Conve
       if (last?.kind === "proposed" || (last?.kind === "moved" && r.declines)) last = null;
     }
   }
-  return { said: last, named };
+  return { said: last, named, withdrawn };
 }
 
 /** whether a message came before another; one no longer read did */
@@ -219,15 +242,30 @@ const quiet = (r: MailScheduling) => !r.proposes.length && !r.settled && !r.stat
 
 const one = (proposes: readonly TimeOption[]): TimeOption | null => (proposes.length === 1 && !proposes[0]!.window ? proposes[0]! : null);
 
-/** Which of a move's times words name: theirs to the week when they give a date, else each one on that weekday at that clock. */
-function sameClock(options: readonly TimeOption[], t: TimeOption, text: string): TimeOption[] {
-  const exact = options.filter((p) => p.startMs === t.startMs);
-  return DATED.test(fold(text)) ? exact : options.filter((p) => !p.window && (p.startMs - t.startMs) % (7 * DAY_MS) === 0);
+/** what's arranged stays: "scratch 3pm, keep Thursday" */
+const KEEPS = /\b(?:keep(?:ing)?|leave|leaving|stick(?:ing)?|still on|as (?:planned|it (?:was|is))|original|mant\w+|dej(?:a|amos|emos)\w*|seguimos|como estaba)\b/;
+
+/** words that take back what was asked, rather than call a meeting off */
+const TAKES_BACK = /\b(?:scratch|scrap|forget|ignore|disregard|never ?mind|olvid\w+|ignor\w+|descart\w+)\b/;
+
+/**
+ * Which of the times still open a message names (plan 522): by a weekday alone, each one on that weekday; by a clock alone,
+ * each one at that clock; else the one on its date. Clocks and weekdays are the zone's own, whatever its offset did between.
+ */
+function matching(options: readonly TimeOption[], at: { startMs: number; allDay: boolean }, how: Pick<MailScheduling, "loose"> | "week", zone: string): TimeOption[] {
+  const loose = how === "week" ? how : how.loose.get(at.startMs);
+  const wall = wallOf(at.startMs, zone);
+  return options.filter((p) => {
+    if (!loose) return at.allDay ? p.startMs >= at.startMs && p.startMs < at.startMs + DAY_MS : p.startMs === at.startMs;
+    const its = wallOf(p.startMs, zone);
+    return (at.allDay || (!p.window && its.minutes === wall.minutes)) && (loose === "day" || weekdayOf(its.day) === weekdayOf(wall.day));
+  });
 }
-/** it says which day: a date, tomorrow, this week's */
-const DATED = /\b\d{1,2}(?:st|nd|rd|th)\b|\b\d{1,2}[/-]\d{1,2}\b|\b(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)[a-z]*\.? \d|\b\d{1,2} (?:of |de )?(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|dic)|\b(?:the|el|(?:mon|tues|wednes|thurs|fri|satur|sun)day|lunes|martes|miercoles|jueves|viernes|sabado|domingo) \d{1,2}\b(?!\s?(?:[:.]\d|[ap]\.?m))|\b(?:today|tonight|tomorrow|tmrw|hoy|manana|this|este)\b/;
-/** the time a mail names, or one on the day it names */
-const isAt = (p: TimeOption, at: { startMs: number; allDay: boolean }) => (at.allDay ? p.startMs >= at.startMs && p.startMs < at.startMs + DAY_MS : p.startMs === at.startMs);
+/** it answers with times, none of them dated: "Friday works" */
+const undated = (r: MailScheduling): boolean => {
+  const said = [...(r.accepts?.times ?? []), ...r.proposes, ...(r.settled ? [r.settled] : []), ...(r.moves ? [r.moves.to] : [])];
+  return said.length > 0 && said.every((t) => r.loose.has(t.startMs));
+};
 
 /** an instant's day in a zone, as `parseWhen` reads one back */
 const dayOf = (ms: number, zone: string) => new Intl.DateTimeFormat("en-CA", { timeZone: zone, year: "numeric", month: "2-digit", day: "2-digit" }).format(ms);

@@ -27,6 +27,8 @@ export interface MailTime {
   limit: boolean;
   /** its day isn't said beside it: the one being talked about, or today */
   borrowed: boolean;
+  /** its day is a weekday and nothing more: another week's may be meant (plan 522) */
+  bare: boolean;
   /** the other day its words may mean, when they're two: "Thursday at 5", on a Thursday morning */
   or: number | null;
   /** which of the text's sentences says it, and where in it: its first word, its clock, its end */
@@ -350,7 +352,7 @@ function zoneOfAll(sentences: readonly string[], o: FindTimesOptions): ZoneSaid 
 
 const formats = new Map<string, Intl.DateTimeFormat>();
 /** a moment's day and clock in a zone: "2026-10-29", 15:00 in minutes */
-function wallOf(ms: number, zone: string): { day: string; minutes: number } {
+export function wallOf(ms: number, zone: string): { day: string; minutes: number } {
   let f = formats.get(zone);
   if (!f) {
     if (formats.size >= 16) formats.clear();
@@ -405,7 +407,7 @@ function halfMeant(hour: number, text: string, o: FindTimesOptions, unsure: bool
   return half === "am" && am < 6 * 60 ? null : half;
 }
 
-function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid, previous?: string): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "or"> | null {
+function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid, previous?: string): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "bare" | "or"> | null {
   let words = [p.day, p.clock].filter(Boolean).join(" ");
   let says = phraseSays(words);
   if (!says) return null;
@@ -431,6 +433,7 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
   const said = o.near !== undefined && when.kind === "ambiguous" && when.reason === "day" ? [0, 7].map((n) => at - n * DAY_MS).find((ms) => isoDay(ms, o.zone) === isoDay(o.near!, o.zone)) : undefined;
   if (said !== undefined) when = { kind: "instant", at: said, allDay: !says.clock };
   const limit = says.clock && !range && (LIMIT_BEFORE.test(fold(text.slice(0, p.from))) || LIMIT_BEFORE.test(fold(text.slice(0, p.start))) || LIMIT_WITHIN.test(fold(text.slice(p.start, p.end))) || LIMIT_AFTER.test(fold(text.slice(p.end))));
+  const bare = bareWeekday(dayWords(words) ?? words);
   const timed = (ms: number) => ({
     startMs: says!.clock ? ms : midnight(ms, zone),
     endMs: range ? ms + range.minutes * MINUTE_MS : null,
@@ -438,9 +441,9 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
     window: range?.window === true,
     zone: says!.clock && named && named !== "unknown" && named !== o.zone ? named : null,
     limit,
+    bare,
   });
   // "Friday's walk", of one on a Friday two weeks ahead, is that Friday; another weekday may be that week's or this one's
-  const bare = bareWeekday(dayWords(words) ?? words);
   const week = o.near !== undefined && bare ? weekOf(at, o.near, zone) : null;
   const meant = week && o.change && says.clock && named !== "unknown" && o.near! > o.sentAt ? daysMeant(weekdayOf(isoDay(at, zone)), isoDay(o.near!, zone), isoDay(o.sentAt, zone), wayTo(text.slice(0, p.start), previous, DAYISH)) : null;
   if (meant) {

@@ -36,6 +36,8 @@ export interface MailScheduling {
   cancels: { at: { startMs: number; allDay: boolean } | null } | null;
   /** how long it says they'd take */
   lengthMs: number | null;
+  /** of the times it names, by their start, those it doesn't date: by a weekday alone ("week"), or a clock alone ("day") */
+  loose: ReadonlyMap<number, "week" | "day">;
 }
 
 export interface ReadOptions extends FindTimesOptions {
@@ -225,7 +227,7 @@ const NTH: readonly (readonly [RegExp, number])[] = [
 ];
 const LAST = /\b(?:the )?(?:latter|last|later) (?:one |option |slot |time )?(?:works?|is|suits|would)\b|\b(?:el|la) ultim[oa]\b/;
 
-const NONE: MailScheduling = { proposes: [], settled: null, states: null, accepts: null, declines: false, moves: null, shiftMs: null, touches: false, cancels: null, lengthMs: null };
+const NONE: MailScheduling = { proposes: [], settled: null, states: null, accepts: null, declines: false, moves: null, shiftMs: null, touches: false, cancels: null, lengthMs: null, loose: new Map() };
 
 interface Sentence {
   /** folded */
@@ -269,7 +271,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
   const length = lengthIn(text);
   const option = (t: MailTime): TimeOption => ({ startMs: t.startMs, endMs: t.endMs ?? (length ? t.startMs + length : null), window: t.window, zone: t.zone });
   const options = (t: MailTime): TimeOption[] => (t.or === null ? [option(t)] : [{ ...option(t), startMs: t.or, endMs: t.endMs !== null ? t.or + t.endMs - t.startMs : length && t.or + length }, option(t)]);
-  const out: MailScheduling = { ...NONE, proposes: [], lengthMs: length };
+  const out: MailScheduling = { ...NONE, proposes: [], lengthMs: length, loose: new Map(found.flatMap((t) => (t.borrowed || t.bare ? [[t.startMs, t.borrowed ? "day" : "week"] as const] : []))) };
   const exact = (t: MailTime) => !t.allDay && t.sure && !t.limit;
   // "Thursday at 5" on a Thursday may be either one: both are offered, neither is ever the new time of something
   const open = (t: MailTime) => exact(t) || (!t.allDay && !t.limit && t.or !== null);
@@ -304,17 +306,18 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       continue;
     }
     if ((moves || now) && timed.length && !s.blocked) {
-      const moved = movedIn(s, timed.filter(exact), option) ?? (now && timed.length === 1 && exact(timed[0]!) ? { to: option(timed[0]!), from: null } : null);
-      if (moved) {
+      // the new time first, then which day it is: "moved to Sunday 7–10am" is this week's or that one's, for the user to pick
+      // (plan 522). Of nothing arranged, only one it says for sure
+      const said = timed.filter(about ? open : exact);
+      const moved = movedIn(s, said.map((t) => ({ ...t, sure: true })), option) ?? (now && timed.length === 1 && said.length === 1 ? { to: option(said[0]!), from: null } : null);
+      const to = moved && said.find((t) => t.startMs === moved.to.startMs);
+      if (moved && to?.sure) {
         out.moves ??= moved;
         continue;
       }
-      // "moved to Sunday 7–10am": this week's or that one's, for the user to pick (plan 522)
-      const either = about ? (movedIn(s, timed.filter(open).map((t) => ({ ...t, sure: true })), option)?.to ?? (now && timed.length === 1 ? timed[0] : undefined)) : undefined;
-      const two = either && timed.find((t) => open(t) && t.or !== null && t.startMs === either.startMs);
-      if (two) {
+      if (to) {
         out.touches = true;
-        out.proposes.push(...options(two));
+        out.proposes.push(...options(to));
         continue;
       }
     }

@@ -28,6 +28,8 @@ export function unclear(messages: readonly ScheduledMessage[], read: ReadConvers
     }
   }
   if (people.some((m) => clocksIn(m.text).some((minutes) => !known.has(minutes)))) return true;
+  // it took back what was asked, and that's read
+  if (read.withdrawn === last.id) return false;
   // the newest word is another message's, and nothing was made of it
   if (last.mine || said?.messageId === last.id || !(said || o.events.some((e) => e.messageId !== last.id))) return false;
   if (unreadAnswer(messages, read, o)) return true;
