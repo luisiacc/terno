@@ -1478,3 +1478,23 @@ it("keeps public tentative all-day shifts through the organizer’s local evenin
   clock.now = new Date(2027, 0, 5, 0, 15).getTime();
   expect((await t.client.call("calendar.exportCalendar", { id, roster: "public" })).ics).not.toContain("Late shift");
 });
+
+it("undo steps through consecutive edits made at different times without accepting intervening writes", async () => {
+  const clock = { now: NOW };
+  const t = await setup({ clock });
+  const draft = await t.draft();
+  const { id } = await t.save({ draft });
+  const change = async (title: string) => {
+    clock.now += 1000;
+    return (await t.client.call("calendar.save", { id, draft: { ...draft, title } })).undo;
+  };
+  const earlier = await change("First");
+  const later = await change("Second");
+  clock.now += 1000;
+  expect(await t.client.call("calendar.undo", { token: later })).toBe(true);
+  expect(await t.client.call("calendar.undo", { token: earlier })).toBe(true);
+  expect((await t.client.call("calendar.event", { id }))?.title).toBe(draft.title);
+  const stale = await change("Third");
+  await change("Fourth");
+  expect(await t.client.call("calendar.undo", { token: stale })).toBe(false);
+});

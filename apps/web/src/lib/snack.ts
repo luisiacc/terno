@@ -341,8 +341,15 @@ export function resume(reason: PauseReason): void {
 }
 
 /** z's undo from now on (an action, a filing, a discarded draft, a compose conversion). */
-export function registerUndo(run: () => unknown): Undo {
+const calendarHistory: Undo[] = [];
+
+export function registerUndo(run: () => unknown, group?: "calendar"): Undo {
   const undo = createUndo(run);
+  if (!group || useSnack.getState().undo !== calendarHistory.at(-1)) calendarHistory.length = 0;
+  if (group === "calendar") {
+    calendarHistory.push(undo);
+    if (calendarHistory.length > 50) calendarHistory.shift();
+  }
   useSnack.setState({ undo });
   return undo;
 }
@@ -361,6 +368,10 @@ export async function runUndo(undo: Undo): Promise<void> {
   useSnack.setState((s) => ({ undoing: s.undoing + 1 }));
   try {
     await runClaimed(undo);
+    if (calendarHistory.at(-1) === undo && !useSnack.getState().undo) {
+      while (calendarHistory.at(-1)?.state === "done") calendarHistory.pop();
+      useSnack.setState({ undo: calendarHistory.at(-1) ?? null });
+    }
   } catch (error) {
     if (useSnack.getState().undo === null) useSnack.setState({ undo });
     throw error;
