@@ -17,6 +17,7 @@ import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 
 
+export const useMiniMonth = create<{ anchor?: number; month?: Date }>(() => ({}));
 export const useCalendar = create<CalendarShown>(() => NO_CALENDAR);
 
 const weekStart = () => useApp.getState().settings?.calendarDefaults?.weekStart ?? weekStartFor(typeof navigator === "undefined" ? "en-US" : navigator.language);
@@ -133,9 +134,13 @@ useEditing.subscribe(({ editing }, previous) => {
   });
 });
 
+export const useRemovedOccurrence = create<{ id: number; calendarId: number } | null>(() => null);
+
 const editing = calendarEditing({
   rpc: client,
   openedByKey,
+  invitedOccurrenceRemoved: (id, calendarId) => useRemovedOccurrence.setState({ id, calendarId }),
+  awaitingDecision: () => !!useEventForm.getState().deciding,
   updateSuspended(session, change) {
     const index = suspended.findIndex((s) => s.editing?.session === session);
     if (index < 0) return;
@@ -264,6 +269,7 @@ export function escapeEditor() {
 
 export const calendarCommands = {
   today: () => {
+    useMiniMonth.setState({}, true);
     if (useCalendar.getState().view === "list") {
       listPosition.offset = 0;
       listPosition.current?.scrollTo(0, 0);

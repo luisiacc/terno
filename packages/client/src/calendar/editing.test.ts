@@ -37,11 +37,12 @@ function fixture(handlers: Record<string, (p: never) => unknown>, defaults?: imp
   const error = vi.fn();
   const previewDrop = vi.fn(() => ({ finish: vi.fn() }));
   const suspended = cell<EditingState>(NOT_EDITING);
-  const edit = calendarEditing({ defaults, updateSuspended(session, change) {
+  const invitedOccurrenceRemoved = vi.fn();
+  const edit = calendarEditing({ defaults, invitedOccurrenceRemoved, updateSuspended(session, change) {
     const state = suspended.get();
     if (state.editing?.session === session) suspended.set({ ...state, ...change(state) });
   }, rpc: rpc as never, cell: editing, shown, engine: { previewDrop, select: (selected) => shown.set({ ...shown.get(), selected }), refresh: async () => {} }, said: (text, undo) => void said.push({ text, undo }), error, zone: () => "UTC" });
-  return { edit, editing, suspended, shown, calls, said, error, previewDrop };
+  return { edit, invitedOccurrenceRemoved, editing, suspended, shown, calls, said, error, previewDrop };
 }
 
 describe("the shared editing logic (plan 475)", () => {
@@ -598,6 +599,15 @@ describe("actions on the occurrence under the pointer", () => {
     const f = fixture({ "calendar.event": () => ({ ...weekly, protection }), "calendar.range": () => [target] });
     await f.edit.actOnInstance(target, "duplicate");
     expect(f.editing.get().editing?.draft.protection).toEqual(protection);
+  });
+
+  it("checks the series for a guest update after removing an invited occurrence", async () => {
+    const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target], "calendar.delete": () => ({ undo: "d" }) });
+    await f.edit.openInstance(target);
+    await f.edit.deleteEditing();
+    expect(f.invitedOccurrenceRemoved).not.toHaveBeenCalled();
+    await f.edit.answerScope("this");
+    expect(f.invitedOccurrenceRemoved).toHaveBeenCalledWith(weekly.id, weekly.calendarId);
   });
 
   it("uses the scope and guest questions before deleting a series", async () => {

@@ -15,6 +15,7 @@ import { axeBothModes, expect, focusList, fresh, openRow, scenario, selectedId, 
 
 async function detail(page: Page, name: string) {
   const row = page.getByTestId("calendar-section-" + name);
+  await expect(row.or(page.getByTestId("calendar-add-details")).first()).toBeVisible();
   if (!await row.isVisible()) await page.getByTestId("calendar-add-details").click();
   await row.click();
 }
@@ -257,9 +258,10 @@ test.describe("calendar", () => {
           await expect(page.getByTestId("calendar-inspector")).toBeVisible();
           await page.setViewportSize({ width: 1100, height: 800 });
           await expect.poll(() => review.evaluate((el) => {
-            const title = el.querySelector("span[aria-hidden=true].truncate")!;
+            const title = el.querySelector<HTMLElement>("span[aria-hidden=true].line-clamp-2")!;
             const time = el.lastElementChild!;
-            return title.scrollWidth <= title.clientWidth && time.getBoundingClientRect().top >= title.getBoundingClientRect().bottom;
+            return title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight
+              && time.getBoundingClientRect().width === 0;
           })).toBe(true);
           await shot(page, "month-compact");
           await page.keyboard.press("Escape");
@@ -375,7 +377,10 @@ test.describe("calendar", () => {
       await expect(invites).toHaveAttribute("data-state", "changed");
       await expect(page.getByTestId("calendar-send-invites")).toHaveText("Send update");
       await page.getByTestId("calendar-inspector-close").click();
+      await expect(page.getByTestId("calendar-pending-update")).toBeVisible();
+      await shot(page, "pending");
       await page.getByTestId("calendar-pending-update").click();
+      await shot(page, "send-update");
       await expect(invites).toHaveAttribute("data-state", "changed");
       await page.getByTestId("calendar-delete").click();
       await expect(page.getByTestId("calendar-tell")).toBeVisible();
@@ -1843,6 +1848,11 @@ test.describe("Google Calendar demo", () => {
     await fresh(page);
     await page.keyboard.press("Meta+2");
     const sidebar = page.getByTestId("calendar-sidebar");
+    await sidebar.getByRole("button", { name: /next month/i }).click();
+    await expect(sidebar).toContainText("November 2026");
+    await expect(page.getByTestId("calendar-range")).toContainText("Oct 18");
+    await page.getByTestId("calendar-today").click();
+    await expect(sidebar).toContainText("October 2026");
     const studio = sidebar.getByTestId("calendar-account").filter({ hasText: "Acme Studio" });
     const heading = studio.getByRole("button", { name: /Acme Studio/ });
     const projects = studio.getByRole("checkbox", { name: /Projects/ });
@@ -2354,6 +2364,10 @@ test("a compact event keeps the room and optional video link separate", async ({
   await titleInput.press("Escape");
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
   await shot(page, "discard");
+  await page.getByTestId("calendar-time-grid").click({ position: { x: 50, y: 40 } });
+  await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
+  await page.getByTestId("calendar-new").click();
+  await expect(titleInput).toHaveValue("Uncommitted");
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(page.getByText("Uncommitted")).toHaveCount(0);

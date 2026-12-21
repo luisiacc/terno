@@ -75,6 +75,8 @@ export interface EditingHost {
   zone(): string;
   defaults?(): { calendarId: number | null; duration: number; reminder: number | null; zone: string | null } | undefined;
   now?(): number;
+  invitedOccurrenceRemoved?(seriesId: number, calendarId: number): void;
+  awaitingDecision?(): boolean;
   openedByKey?(): boolean;
 }
 
@@ -276,6 +278,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
    * of that opening made.
    */
   const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
+    if (host.awaitingDecision?.()) return Promise.resolve(false);
     const asked = get().editing;
     // Dismissal and blur can also request a save while the form is waiting for a valid end.
     if (!asked || (asked.draft.meetingUrl?.trim() && !meetingLink(asked.draft.meetingUrl)) || (!asked.drop && endBeforeStart(asked.draft) && unsavedIn(asked))) return Promise.resolve(false);
@@ -366,6 +369,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
   // Saving and closing are separate. While a replacement loads the current opening still owns the pane.
   const readyToLeave = async (at: Editing): Promise<boolean> => {
+    if (host.awaitingDecision?.()) return false;
     // What's typed while a save is out is saved too. An unnamed new event can be let go.
     for (let round = 0; round < 5; round++) {
       const saved = await saveEditing();
@@ -559,6 +563,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
     try {
       const { undo: token } = await host.rpc.call("calendar.delete", { id: event.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined });
+      if (!whole && invited(event)) host.invitedOccurrenceRemoved?.(event.seriesId ?? event.id, event.calendarId);
       finishEditing(editing.session);
       host.said(t("calendar.deleted", { title: event.title || t("calendar.untitled") }), undoOf(token, editing.session));
       await host.engine.refresh();
