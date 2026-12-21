@@ -42,6 +42,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const editing = useEditing((s) => s.editing);
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
+  const durationMinutes = useApp((s) => s.settings?.calendarDefaults?.duration);
   const accounts = useApp((s) => s.accounts);
   const invited = editing?.event?.invites && editing.event.invites.state !== "unsent" ? editing.event.calendarId : undefined;
   const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft, invited);
@@ -110,7 +111,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const tooLong = (calendarDescription(draft)?.length ?? 0) > CALENDAR_NOTES_MAX;
   const when = eventWhen(draft);
   const suggestion = !event && !draft.sourceMessageId && !draft.location && !draft.repeat && draft.title.length < 300
-    ? quickEntry(draft.title, Date.now(), deviceZone()) : null;
+    ? quickEntry(draft.title, Date.now(), draft.start.kind === "zoned" ? draft.start.zone : deviceZone(), durationMinutes) : null;
   const suggested = suggestion && eventWhen(suggestion);
   const duration = draft.allDay ? null : durationLabel(elapsed(draft.start, draft.end, deviceZone()));
   const active = badLink ? "meeting" : section;
@@ -206,7 +207,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {deciding && !event && <div className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2" data-testid="calendar-draft-decision">
           <span className="font-medium">{t("calendar.saveNew")}</span>
           <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={() => void leaveEditing()}>{t("common.save")}</Button>
+            <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={() => { useEventForm.setState({ deciding: false }); void leaveEditing(); }}>{t("common.save")}</Button>
             <Button size="sm" variant="ghost" onClick={() => { useEventForm.setState({ deciding: false }); titleRef.current?.focus(); }}>{t("calendar.editNew")}</Button>
             <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
           </div>

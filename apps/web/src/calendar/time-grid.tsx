@@ -3,7 +3,8 @@
 
 import { sameOccurrence } from "@terno/client/calendar/engine";
 import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
-import type { Account, CalendarInfo, CalendarInstance, CalendarTime } from "@terno/core";
+import { instantOfTime } from "@terno/client/calendar/draft";
+import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -40,17 +41,14 @@ const minutesOf = (ms: number) => {
   return d.getHours() * 60 + d.getMinutes();
 };
 
-/** A wall time on this device's clock as a moment (null: another zone's, or a date) */
-const deviceWallMs = (time: CalendarTime): number | null =>
-  time.kind === "floating" || (time.kind === "zoned" && time.zone === Intl.DateTimeFormat().resolvedOptions().timeZone) ? new Date(time.local).getTime() : null;
-
 /** The new event being named in the inspector, as a block where it will be (it isn't kept until it has a title). */
 function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | null {
   const draft = useEditing((s) => (s.editing && !s.editing.event && !s.editing.draft.allDay ? s.editing.draft : null));
   return useMemo(() => {
     if (!draft || !calendars.some((c) => c.id === draft.calendarId)) return null;
-    const startMs = deviceWallMs(draft.start), endMs = deviceWallMs(draft.end);
-    if (startMs === null || endMs === null || Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    const startMs = instantOfTime(draft.start, zone), endMs = instantOfTime(draft.end, zone);
+    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
     return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: draft.busy !== false, protection: draft.protection ?? undefined, recurring: false };
   }, [draft, calendars]);
 }
