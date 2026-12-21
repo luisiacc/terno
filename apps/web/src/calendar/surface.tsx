@@ -59,7 +59,7 @@ export function CalendarSurface() {
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
-      {sidebar && <CalendarSidebar pick={drop.pick} />}
+      <CalendarSidebar shown={sidebar} pick={drop.pick} />
       {drop.overlay}
       {drop.review}
       <CalendarMain sidebar={sidebar} toggleSidebar={() => setSidebar(!sidebar)} />
@@ -70,10 +70,10 @@ export function CalendarSurface() {
   );
 }
 
-function CalendarSidebar({ pick }: { pick: PickCalendarFile }) {
+function CalendarSidebar({ pick, shown }: { pick: PickCalendarFile; shown: boolean }) {
   return (
-    <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
-      <SidebarTitleBar />
+    <aside className={cn("sidebar-ground h-full min-h-0 w-full flex-col text-sidebar-foreground select-none", shown ? "flex" : "hidden")} data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
+      {shown && <SidebarTitleBar />}
       <CalendarPicker pick={pick} />
       <SidebarFooter calendar>
         <SidebarAsk calendar label={t("calendar.ask")} onClick={toggleCalendarAsk} />

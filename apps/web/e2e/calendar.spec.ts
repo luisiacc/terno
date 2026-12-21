@@ -346,6 +346,7 @@ test.describe("calendar", () => {
     });
 
     await scenario("guests are saved without being told; Send invitations; a change asks for an update; deleting asks whether to tell them (stage 6)", async () => {
+      await page.getByTestId("calendar-toggle-sidebar").click();
       await events.filter({ hasText: "Design review" }).click();
       await detail(page, "guests");
       await page.getByTestId("calendar-guests-input").click();
@@ -356,6 +357,7 @@ test.describe("calendar", () => {
       await expect(invites).toHaveAttribute("data-state", "unsent");
       await expect(invites).toContainText("Not sent yet");
       await page.getByTestId("calendar-inspector-close").click();
+      await page.getByTestId("calendar-toggle-sidebar").click();
       await expect(page.getByTestId("calendar-pending-update")).toContainText("Invitations not sent");
       const pending = page.getByTestId("calendar-pending-update");
       await pending.press("Enter");
@@ -375,6 +377,7 @@ test.describe("calendar", () => {
       await expect(page.getByText(/Its guests were invited/)).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("No answer yet");
+      await expect(page.getByTestId("calendar-guests-input")).toHaveAccessibleName("Add more people");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("bob@example.org,");
       await page.getByTestId("calendar-section-guests").focus();
@@ -749,6 +752,24 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await page.getByTestId("calendar-view-month").click();
   await aligned("month");
   await expect(thumb).toHaveCSS("transition-duration", "0s");
+
+  // The all-day band is taller in Week than in Day. Restore the bottom once the range loads.
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  for (let n = 1; n <= 4; n++) {
+    await rpc.invoke("calendar.save", { draft: { title: "Friday " + n, calendarId, allDay: true,
+      start: { kind: "date", date: "2026-10-23" }, end: { kind: "date", date: "2026-10-24" } } }, dev);
+  }
+  const friday = page.getByTestId("calendar-band").getByText("Friday 1", { exact: true });
+  await page.getByTestId("calendar-view-week").click();
+  await expect(friday).toBeVisible();
+  const bottom = await hours.evaluate((el) => { el.scrollTop = el.scrollHeight; return el.scrollTop; });
+  await page.getByTestId("calendar-view-day").click();
+  await expect(friday).toHaveCount(0);
+  await page.getByTestId("calendar-view-week").click();
+  await expect(friday).toBeVisible();
+  await expect(hours).toHaveJSProperty("scrollTop", bottom);
 });
 
 test("the surface pill slides between Mail and Calendar only on pointer activation", { tag: "@design" }, async ({ app: page, server }) => {
@@ -1965,6 +1986,9 @@ test.describe("Google Calendar demo", () => {
       await shot(page, "see-all");
       await axeBothModes(page, "[data-testid=calendar-sidebar]");
       await heading.click();
+      await expect(projects).toBeHidden();
+      await page.getByTestId("calendar-toggle-sidebar").click();
+      await page.getByTestId("calendar-toggle-sidebar").click();
       await expect(projects).toBeHidden();
       await expect(heading).toHaveAccessibleName(/Acme Studio \(3\)/);
       await shot(page, "collapsed-account");

@@ -75,6 +75,9 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
   const protectedEvents = useMemo(() => instances.filter((i) => i.protection && !i.allDay && i.busy && i.myAnswer !== "declined" && i.status !== "cancelled"), [instances]);
   const today = dayStart(now);
 
+  const pendingTop = useRef<{ at: number; target: number } | null>(null);
+  const rangeEnd = addDays(days[0]!, days.length);
+  const ready = useCalendar((s) => s.fromMs === days[0] && s.toMs === rangeEnd);
   // first shown: the hour before now on a stretch with today, else 8 in the morning
   useLayoutEffect(() => {
     setDrag(null);
@@ -83,10 +86,21 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
     const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
     // Keep the first label off the clip edge, even on an exact hour.
     const first = days[0]!;
-    el.scrollTop = position.current?.start === first ? position.current.top : Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
+    const saved = position.current?.start === first ? position.current.top : undefined;
+    el.scrollTop = saved ?? Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
+    pendingTop.current = saved !== undefined && el.scrollTop < saved ? { at: el.scrollTop, target: saved } : null;
     return () => { position.current = { start: first, top: el.scrollTop }; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0], days.length, position]);
+
+  // The old range may have fewer all-day rows. Retry a clamped restore once unless the user scrolled.
+  useLayoutEffect(() => {
+    if (!ready) return;
+    const pending = pendingTop.current;
+    pendingTop.current = null;
+    const el = scroller.current;
+    if (pending && el?.scrollTop === pending.at) el.scrollTop = pending.target;
+  }, [ready, days[0], days.length]);
 
   // Jitter keeps the original press and deadline. A drag never rearms the hold.
   const holdOpened = useRef(false);
