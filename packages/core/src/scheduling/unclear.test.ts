@@ -53,6 +53,12 @@ describe("an email the rules can't settle", () => {
     expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", call), saved(2))).toBe(false);
   });
 
+  it("isn't one that only takes back what it asked (Astra's review of plan 522)", () => {
+    const saved = [{ messageId: 1, startMs: at(29, 15), endMs: at(29, 16) }];
+    for (const off of ["Scratch 10am! Keep Thursday.", "Scratch Friday."])
+      expect(isUnclear(messages("ana: Can we meet Thursday, October 29 at 3 PM?", "ana: Can we move it to Friday Oct 30 at 10am?", `ana: ${off}`), saved)).toBe(false);
+  });
+
   it("is never a list's", () => {
     expect(isUnclear(messages("news: call time 6:30am sat, wrap by 5").map((m) => ({ ...m, list: true })))).toBe(false);
   });
@@ -85,9 +91,12 @@ describe("a model's reading, in the place of the rules'", () => {
     for (const day of [23, 30]) {
       expect(said("can we push it to fri 9ish? for an hr", day)).toEqual([[f30], null]);
       // the way is said before the words it quotes (Astra's critique)
-      expect(said("we need to postpone the recce, sorry! fri 9ish for an hr?", day)).toEqual([[f30], null]);
+      expect(said("we need to postpone the recce, sorry! fri 9ish for an hr?", day, { words: "fri 9ish for an hr" })).toEqual([[f30], null]);
       expect(said("could it be fri 9ish for an hr?", day)).toEqual([[f23, f30], null]);
     }
+    // a weekday that's something else's, beside a day it does name (Astra's review)
+    const other = "We had to push the Friday deadline. Can we do tomorrow at 9am instead?";
+    expect(said(other, 23, { words: "Can we do tomorrow at 9am instead" })).toEqual([[f23], "Can we do tomorrow at 9am instead"]);
     // a date is the model's to read
     expect(said("can we push it to fri 23rd 9ish?", 23)[0]).toEqual([f23]);
     expect(said("can we push it to fri 30 oct 9ish?", 30)[0]).toEqual([f30]);

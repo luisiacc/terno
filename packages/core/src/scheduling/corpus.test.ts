@@ -437,5 +437,36 @@ describe("a move confirmed before it's pressed (plan 522)", () => {
   it("taken back, the event stays where it is (Astra's critique)", () => {
     expect(said("them: Can we move it to Friday Oct 30 at 1:30pm?", "them: Scratch 1:30pm! Keep Thursday as planned.")).toBe("saved #1");
     expect(said("them: Can we move it to Friday Oct 30 at 1:30pm?", "them: Scratch Thursday, sorry.")).toBe("cancelled #3");
+    // by its clock, its weekday or both, of either week (Astra's review)
+    for (const off of ["Scratch 10am! Keep Thursday.", "Scratch Friday! Keep Thursday.", "Scratch Friday at 10am, sorry."]) {
+      expect(said("them: Can we move it to Friday at 10am?", `them: ${off}`)).toBe("saved #1");
+      // and nothing saved: what they'd settled on stands
+      expect(line(["them: Confirmed for Thursday Oct 29 at 3pm.", "them: Can we move it to Friday at 10am?", `them: ${off}`])).toBe("agreed 10-29 15:00 #1");
+    }
+    // "cancel" may be all of it: the event isn't left standing in silence, nor taken away
+    expect(said("them: Can we move it to Friday at 10am?", "them: Regrettably Ana must cancel Friday's meeting altogether.")).toBe("unsure #3");
+    expect(line(["them: Confirmed for Thursday Oct 29 at 3pm.", "them: Can we move it to Friday at 10am?", "them: Regrettably Ana must cancel Friday's meeting altogether."])).toBe("");
+    // both are at 3
+    expect(said("them: Can we move it to Friday Oct 30 at 3pm?", "them: Scratch 3pm! Keep Thursday.")).toBe("saved #1");
+    expect(said("them: Can we move it to Friday Oct 30 at 3pm?", "them: Please cancel our 3pm.")).toBe("unsure #3");
+    // another meeting asked for and taken back leaves the first
+    expect(said("them: Can we also meet Friday Oct 30 at 5pm?", "them: Scratch Friday, sorry.")).toBe("saved #1");
+  });
+  it("is told by its weekday and clock, whatever else the mail says and however far its clocks changed (Astra's review)", () => {
+    expect(said("them: Can we move it to Friday Oct 30 at 10am?", "them: Confirmed for Friday at 10am. Thanks for this!")).toBe("moved 10-30 10:00 #3");
+    const ny = (...texts: string[]) => {
+      const messages = ["Can we meet Thursday Nov 5 at 3pm?", ...texts].map((text, i) => ({ id: i + 1, from: "them@example.org", mine: text.startsWith("me: "), others: 0, sentAt: start + i * 3_600_000, text: text.replace(/^me: /, "") }));
+      const read = conversationScheduling(messages, { zone: "America/New_York", events: [{ messageId: 1, startMs: Date.UTC(2026, 10, 5, 20), updatedMs: start }] });
+      return read?.kind === "moved" ? read.options.map((p) => new Date(p.startMs).toISOString().slice(5, 16)) : read?.kind;
+    };
+    expect(ny("Can we move it to Friday Nov 6 at 10am?", "Confirmed for Friday at 10am.")).toEqual(["11-06T15:00"]);
+    expect(ny("Can we move it to Friday at 10am?", "me: Friday works")).toEqual(["10-23T14:00", "11-06T15:00"]);
+  });
+  it("the time turned down is never the new one (Astra's review)", () => {
+    for (const clock of ["4pm", "3pm"]) expect(said(`them: Can we move it to Friday at 10am instead of Thursday at ${clock}?`)).toBe("moved 10-23 10:00, 10-30 10:00 #2");
+    expect(said("them: Can we push it to Friday at 10am instead of Thursday at 3pm?")).toBe("moved 10-30 10:00 #2");
+  });
+  it("the second of two weeks is a pick", () => {
+    expect(said("them: Can we move it to Friday at 10am?", "me: The second one works")).toBe("moved 10-30 10:00 #3");
   });
 });

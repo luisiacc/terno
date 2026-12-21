@@ -3,7 +3,6 @@ import { instantsAt, regionClock } from "../zone-clock";
 import { DAYISH } from "./find-times";
 import { fold } from "./fold";
 import type { TimeOption } from "./intent";
-import { sentencesOf } from "./sentences";
 import { daysMeant, wayTo, weekdayOf } from "./weekday";
 
 /**
@@ -42,19 +41,28 @@ const MONTH = "(?:jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec|ene|abr|ago|di
  * Plan 522: a change's time on the day, or the two, its weekday means, worked out from the event as the rules do: a model
  * says one week or the other for the same words. Null: the message names no such weekday alone (a date, "next Friday").
  */
-function onItsDays(t: TimeOption, text: string, event: number, sentAt: number, zone: string): TimeOption[] | null {
+function onItsDays(t: TimeOption, said: { text: string; quote: string }, event: number, sentAt: number, zone: string): TimeOption[] | null {
   const there = regionClock(t.zone ?? zone);
   if (!there || event <= sentAt) return null;
   const day = (ms: number) => new Date(there(ms)).toISOString().slice(0, 10);
-  const [at, sentences] = [day(t.startMs), sentencesOf(text)];
-  const words = sentences.map(fold);
+  const at = day(t.startMs);
+  // the sentence it was read from, and the one before it: a weekday further off is something else's (Astra's review)
+  const [text, quote] = [squeezed(said.text), squeezed(said.quote)];
+  const from = text.indexOf(quote);
+  if (from < 0 || !quote) return null;
+  const start = Math.max(...[...".?!"].map((c) => text.lastIndexOf(c, from - 1))) + 1;
+  const end = text.slice(from + quote.length).search(/[.?!]/);
+  const own = text.slice(start, end < 0 ? undefined : from + quote.length + end);
+  const before = text.slice(0, start).split(/[.?!]/).findLast((x) => x.trim());
+  // "tomorrow" says which
+  if (/\b(?:today|tonight|tomorrow|tmrw|hoy|(?<!\bla )manana)\b/.test(own)) return null;
   const date = Number(at.slice(8));
   // the day it gives is said some other way too: that's the model's to read
-  if (new RegExp(String.raw`(?<![\d:.])0?${date}(?:st|nd|rd|th)\b|\b${MONTH}\.? 0?${date}\b|(?<![\d:.])0?${date} (?:of |de )?${MONTH}|(?<![\d:.])0?${date}[/-]\d|[/-]0?${date}\b|\b(?:${NAMES[weekdayOf(at)]}),? (?:the )?0?${date}\b(?!\s?(?:[:.]\d|[ap]\.?m))`).test(words.join("\n"))) return null;
+  if (new RegExp(String.raw`(?<![\d:.])0?${date}(?:st|nd|rd|th)\b|\b${MONTH}\.? 0?${date}\b|(?<![\d:.])0?${date} (?:of |de )?${MONTH}|(?<![\d:.])0?${date}[/-]\d|[/-]0?${date}\b|\b(?:${NAMES[weekdayOf(at)]}),? (?:the )?0?${date}\b(?!\s?(?:[:.]\d|[ap]\.?m))`).test(text)) return null;
   const name = new RegExp(String.raw`(?<!\b(?:next|this|last|coming|following|proxim[oa]|este|siguiente) )\b(?:${NAMES[weekdayOf(at)]})\b(?! (?:next|week|que viene|proximo))`);
-  const n = words.findIndex((w) => name.test(w));
-  if (n < 0) return null;
-  const days = daysMeant(weekdayOf(at), day(event), day(sentAt), wayTo(words[n]!.slice(0, name.exec(words[n]!)!.index), words[n - 1], DAYISH));
+  const named = name.exec(own);
+  if (!named) return null;
+  const days = daysMeant(weekdayOf(at), day(event), day(sentAt), wayTo(own.slice(0, named.index), before, DAYISH));
   if (!days) return null;
   const starts = days.map((d) => instantsAt(there(t.startMs) + Date.parse(d) - Date.parse(at), there));
   return starts.every((s) => s.length === 1) ? starts.map(([startMs]) => ({ ...t, startMs: startMs!, endMs: t.endMs === null ? null : startMs! + t.endMs - t.startMs })) : null;
@@ -75,7 +83,7 @@ export function settle(
   const event = o.events.find((e) => e.id === r.eventId);
   const changes = r.about === "changed" || r.about === "cancelled";
   // the week is the event's to say, not the model's
-  const placed = r.about === "changed" && event && !event.allDay ? r.times.map((t) => onItsDays(t, o.written(messageId), event.startMs, o.sentAt(messageId), o.zone)) : [];
+  const placed = r.about === "changed" && event && !event.allDay ? r.times.map((t) => onItsDays(t, { text: o.written(messageId), quote: r.words }, event.startMs, o.sentAt(messageId), o.zone)) : [];
   const times = r.times.flatMap((t, i) => placed[i] ?? [t]).filter((t, i, all) => all.findIndex((x) => x.startMs === t.startMs) === i).sort((a, b) => a.startMs - b.startMs);
   const sure =
     r.sure &&
