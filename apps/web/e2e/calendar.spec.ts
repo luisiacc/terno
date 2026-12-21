@@ -614,7 +614,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   await page.keyboard.press("Escape");
   await expect(checkbox).toBeFocused();
   await page.getByTestId("calendar-open-ask").click();
-  await expect(page.getByRole("dialog", { name: "Consultar agenda" })).toHaveAccessibleDescription("Busca un evento o configura el recordatorio predeterminado…");
+  await expect(page.getByRole("dialog", { name: "Consultar agenda" })).toHaveAccessibleDescription("Busca un evento o cambia las preferencias de Calendario…");
   await page.getByTestId("calendar-ask-free").click();
   await expect(page.getByTestId("palette-input")).toHaveAccessibleName("Busca un día o una hora…");
   await page.getByTestId("palette-input").fill("lunes");
@@ -872,7 +872,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
     end: { kind: "zoned", local: `2026-10-22T${hour + 1}:00`, zone: "UTC" },
   } }, dev);
   await add("Site review", 16);
-  await rpc.invoke("calendar.save", { draft: { title: "Festival", calendarId, allDay: true, start: { kind: "date", date: "2026-10-22" }, end: { kind: "date", date: "2026-10-23" } } }, dev);
+  await rpc.invoke("calendar.save", { draft: { title: "Festival", calendarId, allDay: true, start: { kind: "date", date: "2026-10-22" }, end: { kind: "date", date: "2026-10-25" } } }, dev);
   await page.addInitScript(() => Object.defineProperty(navigator, "clipboard", {
     value: { writeText: async (value: string) => { document.body.dataset.copied = value; } },
   }));
@@ -966,6 +966,9 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/${view}-divider-${colorScheme}.png` });
     }
   };
+  const festival = event("calendar-agenda", "Festival");
+  await expect(festival).toHaveCount(3);
+  await expect(festival.nth(1)).toContainText("Continues");
   const row = event("calendar-agenda", "Site review");
   const rowPosition = await row.boundingBox();
   await row.click();
@@ -994,7 +997,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await page.keyboard.press("m");
   await event("calendar-month", "Festival").click({ button: "right" });
   await item("Copy details").click();
-  await expect(page.locator("body")).toHaveAttribute("data-copied", /Festival\n.*October 22, 2026, All day/);
+  await expect(page.locator("body")).toHaveAttribute("data-copied", /Festival\n.*October 22 – Saturday, October 24, 2026, All day/);
   for (let hour = 10; hour < 16; hour++) await add(`Meeting ${hour}`, hour);
   await page.getByTestId("calendar-more").first().click();
   await event("calendar-more-day", "Site review").click({ button: "right" });
@@ -1929,6 +1932,11 @@ test.describe("Google Calendar demo", () => {
     const positions = (id: string) => grid.getByTestId(id).evaluateAll((nodes) => nodes.map((n) => Math.round(n.getBoundingClientRect().left)));
     expect(await positions("calendar-day-head")).toEqual(await positions("calendar-day-column"));
     await expect(sharedEvent).toBeVisible();
+    const blocks = grid.locator("[data-timed-event]");
+    await blocks.first().press("ArrowDown");
+    await expect(blocks.nth(1)).toBeFocused();
+    await blocks.nth(1).press("ArrowUp");
+    await expect(blocks.first()).toBeFocused();
     await shot(page, "accounts");
     const seeAll = sidebar.getByRole("button", { name: "See all", exact: true });
     await scenario("See all restores hidden calendars inside a collapsed account", async () => {
@@ -2091,8 +2099,8 @@ test.describe("Google Calendar demo", () => {
       await ask.click();
       await expect(input).toBeFocused();
       await expect(page.getByTestId("palette-page")).toHaveText("Ask your calendar");
-      await expect(input).toHaveAccessibleName("Find an event or set a default reminder…");
-      await expect(page.getByRole("dialog", { name: "Ask your calendar" })).toHaveAccessibleDescription("Find an event or set a default reminder…");
+      await expect(input).toHaveAccessibleName("Find an event or change Calendar defaults…");
+      await expect(page.getByRole("dialog", { name: "Ask your calendar" })).toHaveAccessibleDescription("Find an event or change Calendar defaults…");
       await shot(page, "footer-ask");
       await axeBothModes(page, "[role=dialog]");
       await page.getByTestId("calendar-ask-free").click();
@@ -3259,6 +3267,13 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   const ask = page.getByRole("button", { name: "Ask your calendar" });
   const query = page.getByTestId("palette-input");
   const reminder = async () => (await rpc.invoke("app.bootstrap", {}, dev)).settings.calendarDefaults.reminder;
+  await ask.click();
+  await query.fill("Start my week on Monday");
+  await expect(page.getByTestId("calendar-default-command")).toContainText("Monday");
+  await query.press("Enter");
+  await expect(grid.getByTestId("calendar-range")).toContainText("Oct 19");
+  await page.getByTestId("snack-action").click();
+  await expect(grid.getByTestId("calendar-range")).toContainText("Oct 18");
   await ask.click();
   await query.fill("always set reminders 10 min before my events");
   const command = page.getByTestId("calendar-default-command");
