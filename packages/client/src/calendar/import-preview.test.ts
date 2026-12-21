@@ -8,6 +8,8 @@ it("caps the review without expanding repeated events", () => {
   const preview = importPreview(["BEGIN:VCALENDAR", "VERSION:2.0", ...events, "END:VCALENDAR"].join("\r\n"));
   expect(preview).toMatchObject({ cancels: false, more: 4, skipped: 0 });
   expect(preview.events).toHaveLength(8);
+  const lateCancel = ["BEGIN:VCALENDAR", "VERSION:2.0", ...events, "END:VCALENDAR"].join("\r\n").replace("UID:11", "UID:11\r\nSTATUS:CANCELLED");
+  expect(importPreview(lateCancel).cancels).toBe(true);
   expect(importPreview("invalid").events).toEqual([]);
 });
 

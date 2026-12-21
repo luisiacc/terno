@@ -22,6 +22,8 @@ import { ExportReview } from "./export-review";
 import { spaceKey } from "~/lib/spaces";
 import { WorkHoursButton } from "./work-hours-editor";
 import { FindTime } from "./find-time";
+import { useCalendarDrop } from "./calendar-drop";
+import type { PickCalendarFile } from "./import-review";
 import { CalendarMenu } from "./calendar-menu";
 import { Checkbox } from "@terno/ui/components/checkbox";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -49,13 +51,16 @@ export function CalendarSurface() {
   const [restored] = useState(() => useEditing.getState().editing?.session);
   const origin = useRef<EventOrigin | null>(null);
   const calendars = useScopedCalendars();
+  const drop = useCalendarDrop(calendars);
   const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
-    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" data-testid="calendar-surface"
+    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" data-testid="calendar-surface" {...drop.handlers}
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
-      <CalendarSidebar />
+      <CalendarSidebar pick={drop.pick} />
+      {drop.overlay}
+      {drop.review}
       <CalendarMain />
       <MailDestination />
       <ExportReview />
@@ -64,11 +69,11 @@ export function CalendarSurface() {
   );
 }
 
-function CalendarSidebar() {
+function CalendarSidebar({ pick }: { pick: PickCalendarFile }) {
   return (
     <aside className="sidebar-ground flex h-full min-h-0 w-full flex-col text-sidebar-foreground select-none" data-testid="calendar-sidebar" aria-label={t("calendar.sidebar")}>
       <SidebarTitleBar />
-      <CalendarPicker />
+      <CalendarPicker pick={pick} />
       <SidebarFooter calendar>
         <SidebarAsk calendar label={t("calendar.ask")} onClick={toggleCalendarAsk} />
       </SidebarFooter>
@@ -76,7 +81,7 @@ function CalendarSidebar() {
   );
 }
 
-function CalendarPicker() {
+function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   const anchor = useCalendar((s) => s.anchor);
   const calendars = useScopedCalendars();
   const accounts = useApp((s) => s.accounts);
@@ -118,7 +123,7 @@ function CalendarPicker() {
         />
       </div>
       <PendingUpdates />
-      <CalendarMenu calendars={calendars} accounts={accounts} parents={parents} manage={setRequest}>
+      <CalendarMenu pick={pick} calendars={calendars} accounts={accounts} parents={parents} manage={setRequest}>
         <div className="flex items-center gap-1 px-2 pb-1">
           <h2 id="calendar-list-heading" className="me-auto text-xs font-medium text-sidebar-muted">{t("calendar.calendars")}</h2>
           <Button ref={seeAll} variant="link" surface="sidebar" size="xs"

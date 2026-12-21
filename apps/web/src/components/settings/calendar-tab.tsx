@@ -6,7 +6,7 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/com
 import { workTime, workWeek } from "~/calendar/working-hours";
 import { Choice } from "~/calendar/scheduling";
 import { ZonePicker } from "~/calendar/zones";
-import { alertLabel } from "@terno/client/calendar/draft";
+import { ALERTS, alertLabel } from "@terno/client/calendar/draft";
 import { weekdayLong } from "@terno/client/calendar/format";
 import { WorkWeek } from "~/calendar/work-hours-editor";
 import type { CalendarWorkHours, Account, CalendarConnection, CalendarSyncInfo } from "@terno/core";
@@ -20,7 +20,7 @@ import { Switch } from "@terno/ui/components/switch";
 import { Upload } from "@terno/ui/icons";
 import { presentCalendars, type DisplayCalendar } from "~/calendar/calendar-groups";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { useCalendarImport } from "~/calendar/import-review";
+import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
@@ -53,9 +53,9 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
       )}
       {settings.calendarEnabled && <CalendarDefaults value={settings.calendarDefaults} calendars={calendars} update={update} />}
       {settings.calendarEnabled && <WorkingHours hours={settings.calendarWorkHours} update={update} />}
-      {settings.calendarEnabled && calendars.some((c) => c.writable && (c.source === "local" || c.simulated)) && (
+      {settings.calendarEnabled && calendars.some(canImport) && (
         <SettingsGroup>
-          <ImportRow calendars={calendars.filter((c) => c.writable && (c.source === "local" || c.simulated))} />
+          <ImportRow calendars={calendars.filter(canImport)} />
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
@@ -73,6 +73,7 @@ function CalendarDefaults({ value, calendars, update }: {
   const automatic = { value: "auto", label: t("calendar.auto") };
   const calendar = choices.find((c) => c.id === value.calendarId);
   const duration = (count: number) => t("calendar.field.elapsed", { count });
+  const reminders = [...new Set([...ALERTS.filter((n) => n >= 0), ...(value.reminder === null ? [] : [value.reminder])])].sort((a, b) => a - b);
   const row = (label: string, selected: string, options: { value: string; label: string }[], pick: (v: string) => void) =>
     <SettingsRow find={false} label={label}>
       {() => <div className="w-52 max-w-full"><Choice label={label} value={selected} options={options} onChange={pick} /></div>}
@@ -81,15 +82,15 @@ function CalendarDefaults({ value, calendars, update }: {
     <Collapsible open={open} onOpenChange={show}>
       <CollapsibleTrigger className="rounded-md py-3 text-sm">
         <span className="shrink-0 font-medium">{t("calendar.defaults")}</span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? automatic.label} · {duration(value.duration)}</span>
+        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? automatic.label} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
       </CollapsibleTrigger>
-      <CollapsiblePanel>
+      <CollapsiblePanel className="[&>div]:min-h-10 [&>div]:py-1">
         <p className="pb-2 text-xs text-muted-foreground">{t("calendar.defaultHint")}</p>
         {row(t("calendar.field.calendar"), String(calendar?.id ?? "auto"),
           [automatic, ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
         {row(t("calendar.findLength"), String(value.duration), [15, 30, 45, 60, 90, 120, 180, 240].map((n) => ({ value: String(n), label: duration(n) })), (v) => change({ duration: Number(v) }))}
         {row(t("calendar.field.alert"), String(value.reminder ?? "off"), [{ value: "off", label: t("calendar.alert.empty") },
-          ...[0, 5, 10, 15, 30, 60, 1440].map((n) => ({ value: String(n), label: alertLabel(n) }))], (v) => change({ reminder: v === "off" ? null : Number(v) }))}
+          ...reminders.map((n) => ({ value: String(n), label: alertLabel(n) }))], (v) => change({ reminder: v === "off" ? null : Number(v) }))}
         {row(t("calendar.firstDay"), String(value.weekStart ?? "auto"), [automatic,
           ...[0, 1].map((n) => ({ value: String(n), label: weekdayLong(+new Date(2023, 0, 1 + n)) }))], (v) => change({ weekStart: v === "auto" ? null : v === "0" ? 0 : 1 }))}
         <SettingsRow find={false} label={t("calendar.newZone")}>

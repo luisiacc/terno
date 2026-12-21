@@ -1,4 +1,7 @@
-import { importPreview } from "@terno/client/calendar/import-preview";
+import { ICS_MAX_BYTES } from "@terno/core";
+import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { CalendarOptions } from "./calendar-options";
+import { ICAL_MAX_BYTES, importPreview } from "@terno/client/calendar/import-preview";
 import { eventWhen, importFeedback } from "@terno/client/calendar/format";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -10,31 +13,43 @@ import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import type { DisplayCalendar } from "./calendar-groups";
 
-export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
+export const canImport = (c: DisplayCalendar) => c.writable && (c.source === "local" || c.simulated === true);
+export type PickCalendarFile = (file: File | undefined, id: number) => void;
+
+export function useCalendarImport(calendars: readonly DisplayCalendar[], chooseDestination = false) {
   const space = useApp(spaceKey);
   const [pending, setPending] = useState<{ file: File; id: number; space: string }>();
   const [busy, setBusy] = useState(false);
-  const target = calendars.find((c) => c.id === pending?.id && c.writable && (c.source === "local" || c.simulated));
+  const eligible = calendars.filter(canImport);
+  const target = eligible.find((c) => c.id === pending?.id);
+  const file = pending?.file;
   const [text, setText] = useState("");
   const pick = (file: File | undefined, id: number) => {
-    if (!file || busy) return;
-    if (file.size > 5 * 1024 * 1024) return void snack.error(t("settings.calendar.importTooBig"));
+    if (!file || busy || pending || !eligible.some((c) => c.id === id)) return;
+    if (file.size > ICAL_MAX_BYTES) return void snack.error(t("settings.calendar.importTooBig"));
     setText("");
     setPending({ file, id, space });
   };
   useEffect(() => {
-    if (!pending) return;
-    if (!target || pending.space !== space) return setPending(undefined);
+    if (!file) return;
+    if (!target || pending?.space !== space) {
+      setText("");
+      setPending(undefined);
+      return;
+    }
     let active = true;
-    void pending.file.text().then((ics) => {
+    void file.text().then((ics) => {
       if (!active) return;
-      if (ics.trim()) setText(ics);
+      if (file.size > ICS_MAX_BYTES && /^METHOD:CANCEL\s*$/im.test(ics)) {
+        snack.error(t("calendar.cancelTooBig"));
+        setPending(undefined);
+      } else if (ics.trim()) setText(ics);
       else { snack.error(t("calendar.import.unreadable")); setPending(undefined); }
     }, () => {
       if (active) { snack.error(t("calendar.import.unreadable")); setPending(undefined); }
     });
     return () => { active = false; };
-  }, [pending, space, target?.id]);
+  }, [file, space, pending?.space, !!target]);
   const preview = useMemo(() => text ? importPreview(text) : null, [text]);
   const submit = async () => {
     if (busy || !text || !target || pending?.space !== space) return;
@@ -56,6 +71,15 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[]) {
     <DialogContent data-testid="calendar-import-review">
       <DialogHeader><DialogTitle>{t("settings.calendar.import")}</DialogTitle></DialogHeader>
       <p className="text-sm wrap-anywhere">{t("calendar.reviewImport", { file: pending.file.name, calendar: target.label })}</p>
+      {chooseDestination && eligible.length > 1 && (
+        <Select disabled={busy} value={target.id} items={eligible.map((c) => ({ value: c.id, label: c.label }))}
+          onValueChange={(id) => { if (id != null) setPending({ ...pending, id }); }}>
+          <SelectTrigger aria-label={t("settings.calendar.importInto")} className="w-full min-w-0">
+            <SelectValue className="truncate" />
+          </SelectTrigger>
+          <CalendarOptions calendars={eligible} />
+        </Select>
+      )}
       {preview && <div className="max-h-64 overflow-auto text-sm" data-testid="calendar-import-preview">
         {preview.cancels && <p className="font-medium text-destructive-ink">{t("calendar.importCancel")}</p>}
         {!preview.events.length && <p>{t("calendar.importEmpty")}</p>}
