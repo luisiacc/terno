@@ -27,6 +27,7 @@ vi.mock("~/rpc/connection", () => ({
 }));
 
 const { calendarCommands, deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useEventForm, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
+const { useSnack } = await import("~/lib/snack");
 const { useApp } = await import("~/state/app");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
@@ -60,6 +61,16 @@ beforeEach(() => {
 });
 
 describe("the inspector's saves (plan 475)", () => {
+  it("does not offer an inert Undo when a save has no token", async () => {
+    fake.handlers["calendar.save"] = async () => ({ event: view(7, "Draft"), undo: null, occurrenceKey: null });
+    await newEvent();
+    typed("Draft");
+    expect(await saveEditing()).toBe(true);
+    expect(useSnack.getState().current).toBeTruthy();
+    expect(useSnack.getState().current?.action).toBeUndefined();
+    await leaveEditing();
+  });
+
   it("reports edited calendars again on reconnect and releases the listener after closing", async () => {
     expect(fake.reconnect.size).toBe(0);
     const report = vi.fn(async () => {});

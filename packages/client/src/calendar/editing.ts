@@ -11,6 +11,7 @@ import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { inScope, sameOccurrence, type CalendarDrop, type CalendarEngine, type CalendarShown, type Occurrence } from "./engine";
 import { overlapsBusy } from "./availability";
+import { freeTimeText } from "./format";
 import { endBeforeStart } from "./draft";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
 
@@ -337,7 +338,19 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const accounts = host.scope?.();
       const calendars = host.shown.get().state.calendars.filter((c) => inScope(c, accounts));
       const check = timingChanged && overlapsBusy(host.rpc, calendars, host.zone(), draft, before?.id, editing.occurrenceKey).catch(() => false);
-      const { event: saved, undo: token, occurrenceKey } = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
+      const result = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
+      let { event: saved, occurrenceKey } = result;
+      // A distant series can return its master before the range has been expanded.
+      // Keep the editor and notice on the requested occurrence, never a neighbouring day.
+      if (before && timingChanged && saved.rrule && !occurrenceKey) {
+        const zone = host.zone();
+        const requested = instantOfTime(draft.start, zone);
+        const match = await placed(saved, null, requested);
+        if (match.occurrenceKey && instantOfTime(match.event.start, zone) === requested) {
+          saved = match.event;
+          occurrenceKey = match.occurrenceKey;
+        }
+      }
       editing.drop?.finish(true);
       // the same opening: what was saved is the event now (its id, its occurrence in its new times); what was typed meanwhile stays
       const after = { event: saved, occurrenceKey: saved.recurrenceId !== "" ? null : occurrenceKey, recurring: inSeries(saved) };
@@ -351,7 +364,20 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const overlap = await check;
       const pending = before?.invites?.state === "unsent" || before?.invites?.state === "changed"
         ? { id: before.seriesId ?? before.id, calendarId: before.calendarId } : undefined;
-      host.said(t(overlap === "allDay" ? "calendar.overlapDay" : overlap ? "calendar.overlap" : before ? "calendar.saved" : "calendar.added", { title: saved.title || t("calendar.untitled") }), undoOf(token, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey, pending } : undefined));
+      const title = saved.title || t("calendar.untitled");
+      const warning = overlap ? t(overlap === "allDay" ? "calendar.overlapDay" : "calendar.overlap") : "";
+      let change: string | undefined;
+      if (before && !before.allDay && !saved.allDay && timingChanged && (!saved.rrule || occurrenceKey)) {
+        const zone = host.zone();
+        const startMs = instantOfTime(saved.start, zone), endMs = instantOfTime(saved.end, zone);
+        const moved = startMs !== instantOfTime(before.start, zone);
+        if (moved || endMs !== instantOfTime(before.end, zone)) {
+          change = t(moved ? "calendar.moved" : "calendar.resized", { when: freeTimeText({ startMs, endMs }) });
+        }
+      }
+      const notice = change ? [change, warning, title].filter(Boolean).join(" · ") :
+        [t(before ? "calendar.saved" : "calendar.added", { title }), warning].filter(Boolean).join(" · ");
+      host.said(notice, undoOf(result.undo, editing.session, before ? { id: before.id, occurrenceKey: editing.occurrenceKey, pending } : undefined));
       await host.engine.refresh();
       const current = get().editing;
       if (current?.session === editing.session && !current.background && current.event?.id === saved.id) {

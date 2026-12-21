@@ -59,6 +59,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   useEffect(() => {
     if (deciding) decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [deciding]);
+  const returnShortcut = useRef<EventSection | null>(null);
   const optionsRef = useRef<HTMLButtonElement>(null);
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
@@ -142,6 +143,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const stage = (patch: Partial<CalendarEventDraft>) => {
     if (useEditing.getState().editing?.session === editing.session) edit(patch);
   };
+  const organizerInFooter = inviteState === "sent" && event?.invites?.from?.toLowerCase() === event?.organizer?.toLowerCase();
   const participants = draft.guests ?? event?.attendees ?? [];
   const available = {
     meeting: !native && !manual && !legacy,
@@ -150,12 +152,25 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     notes: !draft.notes,
   };
   const hasExtras = Object.values(available).some(Boolean);
+  const detailsDisabled = locked || !!guestError || badLink;
+  const shortcutFor = (name: keyof typeof available, label: string, icon: ReactNode) =>
+    available[name] && active !== name && <IconButton size="icon-sm" label={label} disabled={detailsDisabled || incomplete || invalid}
+      ref={(button) => {
+        if (button && returnShortcut.current === name) {
+          returnShortcut.current = null;
+          button.focus({ preventScroll: true });
+        }
+      }}
+      onClick={() => change(name)}>{icon}</IconButton>;
   const show = (key: keyof typeof available) => extra || !available[key] || active === key;
   const group = (name: EventSection, icon: ReactNode, summary: ReactNode, children: ReactNode, actions?: ReactNode) => (
-    <CalendarDisclosure open={active === name} onOpenChange={(open) => change(open ? name : null)} className="shrink-0">
+    <CalendarDisclosure open={active === name} onOpenChange={(open) => {
+      change(open ? name : null);
+      if (!open && !extra && name !== "when" && name !== "options" && available[name] && !useEventForm.getState().section) returnShortcut.current = name;
+    }} className="shrink-0">
       <div className="row-start-1 flex items-center gap-4">
         <CollapsibleTrigger ref={name === "options" ? optionsRef : undefined} disabled={locked} data-testid={name === "options" ? "calendar-options" : `calendar-section-${name}`}
-          className="-mx-2 min-h-8 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1 pb-0.75 text-sm hover:bg-muted">
+          className="-mx-2 min-h-8 [@media(max-height:760px)]:min-h-7 min-w-0 flex-1 rounded-md border-b border-transparent bg-clip-padding px-2 pt-1 pb-0.75 text-sm hover:bg-muted">
           {icon}<span className="min-w-0 flex-1 wrap-anywhere">{summary}</span>
         </CollapsibleTrigger>
         {actions}
@@ -396,7 +411,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
                 </>,
                 active === "guests" && !!draft.guests?.length && <GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />)}
-              {event?.organizer && (!guestsShown || !sender || !participants.length || active === "guests") && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
+              {event?.organizer && !organizerInFooter && (!guestsShown || !sender || !participants.length || active === "guests") && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
               {!guestsShown && !!event?.attendees.length && <ul aria-label={t("calendar.invites.answers")} className="pl-7 text-sm">
                 {event.attendees.map((g) => <li key={g.email} className="flex justify-between gap-2 py-1">
                   <span className="truncate">{g.name || g.email}</span>
@@ -408,16 +423,20 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 <Textarea readOnly={!writable} autoFocus aria-label={t("calendar.field.notes")} value={draft.notes ?? ""} onChange={(e) => set({ notes: e.target.value }, false)}
                   onBlur={finish} rows={3} data-testid="calendar-notes" />)}
             </div>
-            {hasExtras && <Button variant="ghost" size="sm" data-testid="calendar-add-details" aria-expanded={!!extra}
-              className="-mx-2 h-8 w-[calc(100%+1rem)] justify-start gap-3 px-2 text-muted-foreground"
-              disabled={locked || !!guestError || badLink} onClick={() => { expansion.expand(); useEventForm.setState({ extra: !extra }); }}>
-              <Plus aria-hidden className={cn(glyph, extra && "rotate-45")} />
-              {t(extra ? "calendar.lessDetails" : "calendar.moreDetails")}
-              {!extra && <span aria-hidden className="ml-auto flex items-center gap-3">
-                {available.meeting && <MeetingMark link={null} />}{available.place && <Pin className={glyph} />}
-                {available.guests && <Users className={glyph} />}{available.notes && <NotepadText className={glyph} />}
-              </span>}
-            </Button>}
+            {hasExtras && <div className="-mx-2 flex items-center gap-px">
+              <Button variant="ghost" size="sm" data-testid="calendar-add-details" aria-expanded={!!extra}
+                className="h-8 min-w-0 flex-1 justify-start gap-3 px-2 text-muted-foreground [@media(max-height:760px)]:h-7"
+                disabled={detailsDisabled} onClick={() => { expansion.expand(); useEventForm.setState({ extra: !extra }); }}>
+                <Plus aria-hidden className={cn(glyph, extra && "rotate-45")} />
+                {t(extra ? "calendar.lessDetails" : "calendar.moreDetails")}
+              </Button>
+              {!extra && <>
+                {shortcutFor("meeting", t("calendar.link.add"), <MeetingMark link={null} />)}
+                {shortcutFor("place", t("calendar.field.addLocation"), <Pin aria-hidden />)}
+                {shortcutFor("guests", t("calendar.field.addGuests"), <Users aria-hidden />)}
+                {shortcutFor("notes", t("calendar.field.addNotes"), <NotepadText aria-hidden />)}
+              </>}
+            </div>}
           </div>
           {tooLong && <p className="text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}
           {group("options", <AlarmClock aria-hidden className={glyph} />,
@@ -481,7 +500,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         )}
       </div>
       {inviteState && (
-        <div className="flex max-h-[30dvh] shrink-0 items-center justify-between gap-3 overflow-auto border-t border-hairline px-4 py-2.5">
+        <div className="flex max-h-[30dvh] shrink-0 items-center justify-between gap-3 overflow-auto border-t border-hairline px-4 py-2">
           <p className="min-w-0 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
             {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event?.invites?.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
           </p>
@@ -529,11 +548,11 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5" data-testid="calendar-guests">
       {listed.length > 0 && (
-        <ul className="flex flex-col gap-px" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
+        <ul className="flex max-h-28 flex-col gap-px overflow-y-auto" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="group/guest flex min-h-6 min-w-0 items-center gap-1.5 text-sm">
+              <li key={g.email} className="group/guest flex min-h-6 min-w-0 shrink-0 items-center gap-1.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}{g.optional && " · " + t("calendar.field.optional")}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
                 <CloseButton size="sm" className="pointer-fine:opacity-0 pointer-fine:group-hover/guest:opacity-100 pointer-fine:focus-reveal:opacity-100" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
@@ -544,13 +563,12 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       )}
       <div
         // the filled field its neighbours are (Input's look), the chips and the caret inside it
-        className="flex min-h-8 min-w-0 items-center rounded-lg border border-input bg-background px-2.5 shadow-(--depth-field) transition-colors hover:border-ring focus-within:border-ring focus-within:ring-2 focus-within:ring-ring"
+        className="flex min-h-8 min-w-0 items-center rounded-lg border border-input bg-background px-2.5 transition-colors hover:border-ring focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
         // the guests are saved when the field is left (each chip isn't a save of its own)
         onBlur={(e) => {
           if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !useEventForm.getState().deferScope) void saveEditing();
         }}
       >
-        {!!listed.length && <label htmlFor={id} className="max-w-1/2 pr-1 text-xs font-medium text-muted-foreground">{t("calendar.field.guestsMore")}</label>}
         <RecipientInput
           id={id}
           autoFocus
@@ -565,7 +583,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           }}
           accountId={accountId}
           others={listed.map((g) => g.email)}
-          placeholder={listed.length ? "" : t("calendar.field.guestsPlaceholder")}
+          placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
           className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
         />
       </div>

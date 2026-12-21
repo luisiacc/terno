@@ -21,3 +21,11 @@ Exercise geometry, keyboard and pointer behavior, guest entry and replies, undo,
 ## Revisions after the Codex review
 
 Keep each button and its calendar rail on the exact time interval. Use the vacant area for the label only, with no pointer interception. Keep the Month slot count and a full accessible name. Change the Calendar guest call site alone and bound response lists without hiding the editing field or moving Send during a press. Put the saved time before any overlap warning, distinguish time changes from buffer edits, and preserve the existing undo registration. Apply token edges directly to the Calendar scheduling portals. Validate worker counts and keep all ten independent reports.
+
+## Implementation and code review
+
+An isolated 15-minute label can use a 20 px fill around its 12 px time rail. The button, resize edge and gesture boundaries stay on scale, and adjacent events keep the original bounds. Past fills are clearer. The Month clock floats on the first line of rows with spare room, leaving the full second line for the title. Single-line rows keep a fixed clock and ellipsis. The initial browser run caught an overlap check failing in all six configurations with a shared layout. The split layout passed all six.
+
+The guest entry uses its own placeholder, hides the hint when chips appear and keeps an accessible name. Replies have a bounded list, the invitation footer identifies the sender without repeating a matching organizer, and the compact details icons open their fields directly. Repeat and reminder menus have distinct dark edges. Timed changes use the saved interval before any conflict and title. A save without an undo token has no Undo button.
+
+The read-only code review caught four issues. Guest entry keeps keyboard focus with existing invitees, closing an empty shortcut section returns focus to its icon, and time notices compare saved instants so an inspector edit is covered and a subsequent buffer-only save gets ordinary feedback. For a distant recurrence returned as a series master, the editor uses the exact occurrence when it can be resolved and suppresses an unverified time claim otherwise. Regression coverage includes a series beyond the expansion horizon, Undo, a Spanish resize, a buffer edit and keyboard entry.

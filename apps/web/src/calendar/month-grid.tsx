@@ -128,7 +128,7 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
       }}
       className={cn(
         wrap ? "min-h-4.5 max-h-9" : "h-4.5",
-        "flex min-w-0 shrink-0 items-start gap-1 rounded-sm px-1 pt-px text-left text-xs leading-4 @max-[10rem]:px-0.5 @max-[10rem]:text-2xs @max-[10rem]:leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        "flex min-w-0 shrink-0 items-start gap-1 rounded-sm px-1 pt-px text-left text-xs leading-4 @max-[10rem]:px-0.5 @max-[10rem]:gap-0.5 @max-[10rem]:tracking-tight @max-[10rem]:text-2xs @max-[10rem]:leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         muted && !selected && "text-muted-foreground",
         selected && "bg-muted inset-ring inset-ring-primary",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
@@ -136,9 +136,11 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <span className="flex h-4 shrink-0 items-center"><CalendarDot color={color} /></span>
-      <span aria-hidden className={cn("min-w-0 flex-1 truncate", wrap && "line-clamp-2 whitespace-normal wrap-break-word")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden data-calendar-start className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs")}>
-        {i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : compactTime(i.startMs)}
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 wrap-break-word" : "flex flex-row-reverse items-start")}>
+        <span data-calendar-start className={cn("ml-1 shrink-0 text-muted-foreground tabular-nums", wrap && "float-right", !wide && "text-2xs leading-4")}>
+          {i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : compactTime(i.startMs)}
+        </span>
+        <span data-calendar-name className={wrap ? undefined : "min-w-0 flex-1 truncate"}>{i.title || t("calendar.untitled")}</span>
       </span>
     </button>
   );

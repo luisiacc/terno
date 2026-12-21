@@ -234,7 +234,7 @@ test.describe("calendar", () => {
       await expect(ghost).toBeInViewport();
       const target = (await ghost.boundingBox())!;
       await page.mouse.up();
-      await expect(surface.getByTestId("snack-message")).toHaveText("Saved “Design review”");
+      await expect(surface.getByTestId("snack-message")).toHaveText(/^Moved to .*10:30.*11:30.*Design review/);
       await expect.poll(async () => (await block.boundingBox())?.y).toBe(target.y);
       await page.keyboard.press("Meta+z");
       await expect.poll(async () => (await block.boundingBox())?.y).toBe(box.y);
@@ -410,10 +410,16 @@ test.describe("calendar", () => {
       await expect(invites).toBeInViewport({ ratio: 1 });
       await shot(page, "options-with-guests");
       await page.setViewportSize({ width: 1440, height: 900 });
-      await detail(page, "guests");
-      await expect(page.getByTestId("calendar-guests-input")).toHaveAccessibleName("Add more people");
-      await page.getByTestId("calendar-guests-input").click();
+      await page.getByTestId("calendar-section-guests").press("Enter");
+      await expect(field).toBeFocused();
+      await expect(field).toHaveAccessibleName("Add more people");
+      await expect(field).toHaveAttribute("placeholder", "Add more people");
+      await expect(page.getByTestId("calendar-guests").getByText("Add more people", { exact: true })).toHaveCount(0);
       await page.keyboard.type("bob@example.org,");
+      await expect(page.getByTestId("calendar-time-grid")).toBeVisible();
+      await expect(field).toHaveAccessibleName("Add more people");
+      await expect(field).not.toHaveAttribute("placeholder");
+      await shot(page, "guest-chip");
       await expect(send).toHaveText("Send update");
       await expect(page.getByTestId("calendar-guests-input")).toBeFocused();
       await expect(invites).toHaveAttribute("data-state", "changed");
@@ -1152,7 +1158,8 @@ test("a dropped event stays at the preview position on every frame until the ran
       if (gate === gates[1]) await shot(page, "drop-saving");
       gate.release();
     }
-    await expect(page.getByTestId("snack-message")).toContainText("Drop test");
+    await expect(page.getByTestId("snack-message")).toHaveText(/^Moved to .*Fri.*11:00.*12:00.*Drop test/);
+    await shot(page, "moved-time");
     // A second write supersedes any pending range read. Wait for its result to reach the actual grid.
     await rpc.invoke("calendar.save", { draft: {
       calendarId, title: "Weekly review", allDay: false, repeat: { freq: "weekly", interval: 1 },
@@ -1184,6 +1191,7 @@ test("a dropped event stays at the preview position on every frame until the ran
     const ping = grid.getByRole("button", { name: /^Ping,/ });
     await expect(ping).toBeVisible();
     await call.scrollIntoViewIfNeeded();
+    await expect(call.locator("[data-event-fill]")).toHaveCSS("height", "12px");
     const rect = (await call.boundingBox())!;
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height - 2;
@@ -1197,6 +1205,7 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.mouse.move(x, y + 12, { steps: 3 });
     await page.mouse.up();
     await expect(call).toHaveAccessibleName(/12:00.*12:30/);
+    await expect(page.getByTestId("snack-message")).toHaveText(/^Time changed to .*12:00.*12:30.*Overlaps another event.*Call/);
     await expect(ping).toHaveAccessibleName(/12:15.*12:16/);
   });
 
@@ -1256,6 +1265,9 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await short.scrollIntoViewIfNeeded();
   const edge = (await short.boundingBox())!;
   expect(edge.height).toBeCloseTo(12);
+  const fill = short.locator("[data-event-fill]");
+  await expect(fill).toHaveCSS("height", "20px");
+  await expect(fill.locator("span")).toHaveCSS("height", "12px");
   expect(await short.evaluate((el) => {
     const box = el.getBoundingClientRect();
     return [box.top - 5.5, box.bottom + 5.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
@@ -1452,8 +1464,11 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.getByTestId("calendar-view-month").click();
   const word = page.getByTestId("calendar-month").getByText("Retrospectives", { exact: true });
   await expect(word).toBeVisible();
-  expect(await word.evaluate((el) => el.clientHeight > 18 && el.scrollWidth <= el.clientWidth &&
-    el.getBoundingClientRect().top === el.nextElementSibling!.getBoundingClientRect().top)).toBe(true);
+  expect(await word.evaluate((el) => {
+    const lines = el.getClientRects();
+    const clock = el.previousElementSibling!.getBoundingClientRect();
+    return lines.length === 2 && lines[0]!.right <= clock.left && lines[1]!.right <= el.parentElement!.getBoundingClientRect().right + 1;
+  })).toBe(true);
 });
 
 test("event date shortcuts choose dates from today in Starts and Ends", { tag: "@design" }, async ({ app: page, server }) => {
@@ -2353,8 +2368,12 @@ test.describe("Google Calendar demo", () => {
       await expect(timed.first()).toBeVisible();
       expect(await timed.evaluateAll((rows) => rows.every((row) => {
         const start = row.querySelector<HTMLElement>("[data-calendar-start]");
-        return start && start.offsetWidth > 0 && start.getBoundingClientRect().top === start.previousElementSibling!.getBoundingClientRect().top && start.getBoundingClientRect().right <= row.getBoundingClientRect().right + 1 &&
-          /[ap]$/.test(start.textContent ?? "") && start.previousElementSibling!.clientWidth > 0;
+        const name = row.querySelector<HTMLElement>("[data-calendar-name]");
+        const line = name?.getClientRects()[0];
+        if (!start || !line) return false;
+        const clock = start.getBoundingClientRect();
+        return clock.width > 0 && line.width > 0 && Math.abs(clock.top - line.top) < 4 &&
+          line.right <= clock.left + 1 && clock.right <= row.getBoundingClientRect().right + 1 && /[ap]$/.test(start.textContent ?? "");
       }))).toBe(true);
       await shot(page, `busy-month-${width}`);
     }
@@ -2616,8 +2635,20 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.keyboard.press("c");
   const card = page.getByTestId("calendar-inspector");
   const titleInput = page.getByTestId("calendar-title");
+  for (const [action, field, section] of [
+    ["Add meeting link", "meeting", "meeting"], ["Add location", "location", "place"],
+    ["Add notes", "notes", "notes"], ["Add guests", "guests-input", "guests"],
+  ] as const) {
+    const shortcut = card.getByRole("button", { name: action, exact: true });
+    await shortcut.press("Enter");
+    await expect(page.getByTestId("calendar-" + field)).toBeFocused();
+    await expect(page.getByTestId("calendar-add-details")).toHaveAttribute("aria-expanded", "false");
+    await card.getByTestId("calendar-section-" + section).press("Enter");
+    await expect(shortcut).toBeFocused();
+  }
   await titleInput.fill("Uncommitted");
-  await detail(page, "guests");
+  await card.getByRole("button", { name: "Add guests", exact: true }).press("Enter");
+  await expect(page.getByTestId("calendar-guests-input")).toBeFocused();
   await page.getByTestId("calendar-guests-input").pressSequentially("guest@example.org,");
   await expect(card.getByText(/Not sent yet/)).toBeVisible();
   await expect(card.getByTestId("calendar-send-invites")).toBeEnabled();

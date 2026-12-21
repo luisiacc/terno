@@ -24,7 +24,7 @@ export function Choice<V extends string>({ id, label, value, options, onChange, 
   return (
     <Select value={value} disabled={disabled} items={options} onValueChange={(v) => { if (v !== null) onChange(v); }}>
       <SelectTrigger id={id} aria-label={label} size="sm" look={inline ? "inline" : "field"} className={inline ? "min-w-0 max-w-full" : "w-full"} data-testid={testId}><SelectValue /></SelectTrigger>
-      <SelectContent>{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
+      <SelectContent className="dark:ring-1 dark:ring-foreground/20">{options.map((o) => <SelectItem key={o.value} value={o.value}>{o.label}</SelectItem>)}</SelectContent>
     </Select>
   );
 }
@@ -51,7 +51,7 @@ function Picker({ id, label, summary, testId, children, wide, compact, anchor, o
           e.stopPropagation();
           toggle(false);
         }}
-        className={`flex max-h-(--available-height) max-w-(--available-width) flex-col gap-3 overflow-y-auto p-3 text-sm ${wide ? "w-96" : "w-84"}`}>
+        className={`flex dark:ring-1 dark:ring-foreground/20 max-h-(--available-height) max-w-(--available-width) flex-col gap-3 overflow-y-auto p-3 text-sm ${wide ? "w-96" : "w-84"}`}>
         <h3 className="font-medium">{label}</h3>
         {children()}
       </PopoverContent>

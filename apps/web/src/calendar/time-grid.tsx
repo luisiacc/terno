@@ -58,7 +58,7 @@ export type GridPosition = { current: { start: number; top: number } | null };
 export function TimeGrid({ days, instances, calendars, accounts, position }: { position: GridPosition; days: readonly number[]; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
   const now = useNow();
   const comparison = useComparison(days);
-  const gutter = comparison.labels ? (comparison.labels.some((v) => v.includes("/")) ? "w-36" : "w-28") : "w-14";
+  const gutter = comparison.labels ? (comparison.labels.some((v) => v.includes("/")) ? "w-36" : "w-28") : "w-14 max-[1200px]:w-12";
   const fresh = useFreshBlock(calendars);
   const selected = useCalendar((s) => s.selected);
   const scroller = useRef<HTMLDivElement>(null);
@@ -358,6 +358,8 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
   const labelFits = pixels >= 12;
   const above = item.hitAbove ?? 0;
   const below = item.hitBelow ?? 0;
+  // Let the label breathe in vacant space. The rail and drag bounds still mark the exact interval.
+  const labelPad = compact && labelFits && !ghost ? Math.min(4, above, below) : 0;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
   const block = (
     <button
@@ -404,11 +406,14 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -above - gap, bottom: -below - gap }} />}
-      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] border-l-2 border-(--calendar-color)", (!compact || !above || !below) && "inset-ring inset-ring-(--calendar-color)/35", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
+      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 rounded-[inherit]", !labelPad && "inset-ring inset-ring-(--calendar-color)/35", past && !selected ? "bg-(--calendar-color)/10" : "bg-(--calendar-color)/20")}
+        style={{ top: -labelPad, bottom: -labelPad }} data-event-fill="">
+        <span className="absolute left-0 w-0.5 rounded-full bg-(--calendar-color)" style={{ top: labelPad, bottom: labelPad }} />
+      </span>}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium", compact ? "text-2xs leading-3" : "@max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5")}>
+      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium @max-[6rem]/block:tracking-tight", compact ? "text-2xs leading-3" : "@max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
         <BlockTitle title={i.title || t("calendar.untitled")} wrap={lines >= 3 && !wide} />
         {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact ? "leading-3" : "@max-[8rem]/block:leading-3.5", wide ? "@max-[10rem]/block:hidden" : "@max-[7rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}

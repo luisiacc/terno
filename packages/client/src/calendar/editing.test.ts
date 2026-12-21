@@ -1,8 +1,10 @@
 import type { CalendarEventView, CalendarInstance, CalendarState } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import { instantOfTime } from "@terno/calendar/zoned";
+import es from "@terno/i18n/locales/es";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it, vi } from "vitest";
+import { freeTimeText } from "./format";
 import { cell } from "../autosaved-list";
 import { calendarEditing, draftOf, NOT_EDITING, strandedIn, unsavedIn, type EditingState } from "./editing";
 import { NO_CALENDAR, type CalendarShown } from "./engine";
@@ -323,6 +325,66 @@ describe("actions on the occurrence under the pointer", () => {
   });
 
   const first = { ...target, eventId: 1, recurring: false, occurrenceKey: "" };
+  it("puts the saved time and all-day conflict ahead of a long title, with the original undo", async () => {
+    const saved = view(1, {
+      title: "A".repeat(180),
+      start: { kind: "zoned", local: "2027-03-01T23:45", zone: "UTC" },
+      end: { kind: "zoned", local: "2027-03-02T00:45", zone: "UTC" },
+    });
+    const f = fixture({
+      "calendar.event": () => view(1),
+      "calendar.range": () => [{ ...target, recurring: false, allDay: true, startMs: Date.UTC(2027, 2, 1), endMs: Date.UTC(2027, 2, 3) }],
+      "calendar.save": () => ({ event: saved, undo: "move", occurrenceKey: null }),
+      "calendar.undo": () => true,
+    });
+    const startMs = Date.UTC(2027, 2, 1, 23, 45), endMs = startMs + 3_600_000;
+    await f.edit.retime(first, startMs - 900_000, endMs - 900_000);
+    expect(f.said[0]?.text).toBe(`Moved to ${freeTimeText({ startMs, endMs })} · All-day conflict · ${saved.title}`);
+    await f.said[0]!.undo!();
+    expect(f.calls).toContainEqual(["calendar.undo", { token: "move" }]);
+  });
+
+  it("confirms the moved occurrence when a series beyond the expansion horizon returns its master", async () => {
+    const startMs = Date.UTC(2030, 2, 4, 10), endMs = startMs + 3_600_000;
+    const oldKey = "20300304T090000Z", key = "20300304T100000Z";
+    const occurrence = (hour: number) => view(7, { ...weekly,
+      start: { kind: "zoned", zone: "UTC", local: `2030-03-04T${hour === 9 ? "09" : hour}:00` },
+      end: { kind: "zoned", zone: "UTC", local: `2030-03-04T${hour + 1}:00` },
+    });
+    let saved = false;
+    const f = fixture({
+      "calendar.event": ({ occurrenceKey }: { occurrenceKey: string }) => occurrence(occurrenceKey === key ? 10 : 9),
+      "calendar.range": () => saved ? [{ ...target, startMs, endMs, occurrenceKey: key }] : [],
+      "calendar.save": () => { saved = true; return { event: weekly, undo: "series", occurrenceKey: null }; },
+      "calendar.undo": () => { saved = false; return true; },
+    });
+    await f.edit.retime({ ...target, occurrenceKey: oldKey, startMs: startMs - 3_600_000, endMs: startMs }, startMs, endMs);
+    await f.edit.answerScope("all");
+    expect(f.said[0]?.text).toContain(freeTimeText({ startMs, endMs }));
+    expect(f.editing.get().editing?.event?.start).toEqual(occurrence(10).start);
+    await f.said[0]!.undo!();
+    expect(f.editing.get().editing?.event?.start).toEqual(occurrence(9).start);
+  });
+
+  it("confirms an inspector resize in Spanish and treats a subsequent buffer edit as a plain save", async () => {
+    setLocale("es", es);
+    try {
+      const f = fixture({
+        "calendar.event": () => view(1),
+        "calendar.save": ({ draft }: { draft: Partial<CalendarEventView> }) => ({ event: view(1, draft), undo: null, occurrenceKey: null }),
+      });
+      await f.edit.openInstance(first);
+      f.edit.edit({ end: { kind: "zoned", local: "2027-03-01T11:00", zone: "UTC" } });
+      await f.edit.saveEditing();
+      expect(f.said[0]?.text).toContain("Nuevo horario: " + freeTimeText({ startMs: NINE, endMs: NINE + 7_200_000 }));
+      f.edit.edit({ protection: { kind: "busy", before: 10, after: 0, departure: false } });
+      await f.edit.saveEditing();
+      expect(f.said[1]?.text).toBe("Se guardó «E1»");
+    } finally {
+      setLocale("en", en);
+    }
+  });
+
   function delayed(extra: Record<string, (p: never) => unknown> = {}) {
     let release!: (value: CalendarEventView | null) => void;
     let started!: () => void;
