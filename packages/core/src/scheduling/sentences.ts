@@ -22,6 +22,8 @@ const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
     const h = Number(digits(hour!));
     return side!.toLowerCase() === "past" ? `${h}:${half ? "30" : "15"}` : half ? _! : `${h === 1 ? 12 : h - 1}:45`;
   }],
+  // "mon 9ish" is a clock, never the 9th (plan 522)
+  [/\b((?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)(?:day)?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo) (?=\d{1,2}(?::\d{2})?\s?-?ish\b)/giu, (_, day) => `${day} at `],
   // "9ish", "3-ish", "around 9"
   [/\b(\d{1,2}(?::\d{2})?(?:\s?[ap]m)?)\s?-?ish\b/giu, (_, clock) => clock!],
   // "from two to four", "2:30 till four"
@@ -54,6 +56,8 @@ const ENDS = /\n+|(?<=[!?])\s+|(?<=[^\s.]{2}(?<!\b(?:[ap]\.m|jan|feb|mar|apr|jun
 const JOINT = /\s*[—;]\s*|\s+(?:–|--?)\s+|,\s+/gu;
 /** what starts an offer of its own */
 const ASKS_ALONE = /^(?:how about|what about|can (?:we|you)|could (?:we|you)|would|shall we|que tal|podemos|podriamos)\b/;
+/** or calls one off, for another: "scratch Monday, can we do Tuesday at 1?" (plan 522) */
+const DROPS = /\bscra(?:p|tch)\b/;
 const COUNTERS = /^(?:(?:so|but|and|sorry|maybe|perhaps|pero|y)[, ]+)*(?:how about|what about|can|could|would|shall|does|do|is|are|let'?s|i can|i could|i'?m free|we can|we could|que tal|podemos|podriamos|puedes?|te|le|mejor|nos)\b|^[^,]*\d[^,]*(?:\?|\b(?:ok|okay|instead|better|works?|fine|good|sirve|mejor|va bien)\W*$)/;
 
 /** a sentence no one reads for a time, and the joints one worth reading has at most */
@@ -70,7 +74,8 @@ function clauses(sentence: string): string[] {
   for (const m of joints) {
     const left = folded.slice(from, m.index);
     const right = folded.slice(m.index + m[0].length);
-    if (!left.trim() || !(m[0].includes(",") ? NO.test(left) && COUNTERS.test(right) : ASKS_ALONE.test(right) || (NO.test(left) && COUNTERS.test(right)))) continue;
+    const counters = (NO.test(left) || DROPS.test(left)) && COUNTERS.test(right);
+    if (!left.trim() || !(counters || (!m[0].includes(",") && ASKS_ALONE.test(right)))) continue;
     out.push(sentence.slice(from, m.index));
     from = m.index + m[0].length;
   }

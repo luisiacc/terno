@@ -223,7 +223,7 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     const words = "can we do midnight saturday instead";
     reading = { about: "changed", messageId: 0, times: [{ startMs: at(31, 0), endMs: null, window: false, zone: null }], eventId: event.id, answered: false, sure: false, words, place: null, title: null };
     await t.deliver(`ok so ${words}? at 10 maybe`);
-    expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "moved", options: [{ startMs: at(31, 0) }], doubt: words, event: { id: event.id } });
+    expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "moved", options: [{ startMs: at(24, 0) }, { startMs: at(31, 0) }], doubt: words, event: { id: event.id } });
     reading = { ...reading, about: "cancelled", times: [], words: "we may have to cancel" };
     await t.deliver("we may have to cancel, at 10 I'll know");
     expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "saved", unsure: true, event: { id: event.id } });
@@ -263,6 +263,27 @@ describe("what the user's AI reads of an unclear email (plan 514)", () => {
     const three = await read.deliver("Could you do Tuesday, October 27 at 8 PM or Wednesday, October 28 at 8 PM?");
     await read.deliver(half);
     expect((await read.client.call("scheduling.read", { threadId: three.threadId, zone: ZONE, ai: true })).view).toMatchObject({ kind: "agreed", options: [{ startMs: at(28, 20, 30) }], doubt: null });
+  });
+
+  it("a change that's been pressed leaves nothing to read, and its Undo finds the reading it had (plan 522)", async () => {
+    const t = await setup({ ai: true });
+    const first = await t.deliver("Can we meet Thursday, October 29 at 3 PM?");
+    const event = await t.save(first.messageId, 29, 15);
+    const words = "how's fri the 30th looking, 11 sharp";
+    const seen = spyOnReading(t.backend, async (input) => ({ about: "changed", messageId: input.messages.at(-1)!.id, times: [{ startMs: at(30, 11), endMs: null, window: false, zone: null }], eventId: event.id, answered: false, sure: true, words, place: null, title: null }));
+    const change = await t.deliver(`${words}? cant thurs`);
+    const read = async () => (await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE, ai: true }));
+    expect((await read()).view).toMatchObject({ kind: "moved", options: [{ startMs: at(30, 11) }] });
+    expect(seen).toHaveLength(1);
+    // what Update writes
+    const draft = { calendarId: event.calendarId, title: "Design review", start: { kind: "zoned" as const, local: "2026-10-30T11:00", zone: ZONE }, end: { kind: "zoned" as const, local: "2026-10-30T12:00", zone: ZONE }, allDay: false, sourceMessageId: change.messageId };
+    const { undo } = await t.client.call("calendar.save", { id: event.id, draft });
+    expect(await read()).toMatchObject({ unclear: false, view: { kind: "saved", unsure: false, event: { id: event.id, startMs: at(30, 11) } } });
+    // nor when no AI is asked: the older offer isn't back in its place
+    expect((await t.client.call("scheduling.read", { threadId: first.threadId, zone: ZONE })).view).toMatchObject({ kind: "saved" });
+    await t.client.call("calendar.undo", { token: undo });
+    expect((await read()).view).toMatchObject({ kind: "moved", options: [{ startMs: at(30, 11) }], event: { startMs: at(29, 15) } });
+    expect(seen).toHaveLength(1);
   });
 
   it("tells it of the events made from the conversation", async () => {

@@ -237,7 +237,9 @@ export function schedulingTask(input: SchedulingInput): StructuredTask<Schedulin
       }
       if (!times.length && w.about !== "cancelled" && w.about !== "changed") return { ok: false, error: `"${w.about}" needs at least one time` };
       // another time for what's in the calendar is a change, whatever it's called
-      const about = event && w.about === "offer" && times.every((x) => x.startMs !== event.startMs) ? "changed" : w.about;
+      const about = event && (w.about === "offer" || (w.about === "agreed" && !event.allDay)) && times.every((x) => x.startMs !== event.startMs) ? "changed" : w.about;
+      // one said to be settled may be another meeting's: checked before it moves this one (plan 522)
+      if (about !== w.about && w.about === "agreed") sure = false;
       // theirs to say, not the model's
       const inMail = (s: string | null, max: number) => (s?.trim() && s.trim().length <= max && everything.includes(squeezed(s)) ? s.trim() : null);
       return {

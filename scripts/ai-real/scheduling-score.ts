@@ -52,7 +52,7 @@ export function settled(c: LabelledCase, reading: SchedulingReading | null): Set
   const e = eventOf(c);
   const messages = messagesOf(c);
   const message = (id: number) => messages.find((m) => m.id === id)!;
-  return settle(rulesOf(c).said, reading, { mine: (id) => message(id).mine, written: (id) => scheduledWords(message(id).text, { sentAt: message(id).sentAt, zone: ZONE }).words, sentAt: (id) => message(id).sentAt, events: e ? [e] : [] });
+  return settle(rulesOf(c).said, reading, { zone: ZONE, mine: (id) => message(id).mine, written: (id) => scheduledWords(message(id).text, { sentAt: message(id).sentAt, zone: ZONE }).words, sentAt: (id) => message(id).sentAt, events: e ? [e] : [] });
 }
 
 export type Mark = "right" | "asked" | "missed" | "wrong";

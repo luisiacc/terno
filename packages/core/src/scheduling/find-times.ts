@@ -2,6 +2,7 @@ import { phraseSays, parseWhen } from "../time-phrase";
 import { instantsAt, regionClock } from "../zone-clock";
 import { fold } from "./fold";
 import { MAX_SENTENCE, MAX_TEXT, sentencesOf } from "./sentences";
+import { daysMeant, wayTo, weekdayOf } from "./weekday";
 import { writerZone, zoneBeside, zoneLine, zonesIn, type ZoneSaid } from "./zone-words";
 
 /**
@@ -45,6 +46,8 @@ export interface FindTimesOptions {
   near?: number;
   /** with nothing being talked about, a clock on its own in a mail that names no day is today's */
   today?: boolean;
+  /** plan 522: the words change what's at `near`: the week a weekday alone means is worked out from it, by the way they move it */
+  change?: boolean;
   /** the writer's own words are read: "Thursday at 5" on a Thursday is one they know, so neither is claimed */
   own?: boolean;
 }
@@ -316,7 +319,7 @@ export function findTimes(text: string, o: FindTimesOptions, sentences: readonly
     let previous: { end: number; time: MailTime } | null = null;
     for (const [i, p] of pieces.entries()) {
       if (all === undefined) all = zoneOfAll(sentences, o);
-      const time = placed(p, spoken, ranges, o, zones[i] ?? all);
+      const time = placed(p, spoken, ranges, o, zones[i] ?? all, sentences[n - 1]);
       if (!time || seen.has(time.startMs)) continue;
       seen.add(time.startMs);
       // "Friday 11 pm to Saturday 7 am": one night, not two times
@@ -402,7 +405,7 @@ function halfMeant(hour: number, text: string, o: FindTimesOptions, unsure: bool
   return half === "am" && am < 6 * 60 ? null : half;
 }
 
-function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "or"> | null {
+function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOptions, beside: ZoneSaid, previous?: string): Pick<MailTime, "startMs" | "endMs" | "allDay" | "window" | "sure" | "zone" | "limit" | "or"> | null {
   let words = [p.day, p.clock].filter(Boolean).join(" ");
   let says = phraseSays(words);
   if (!says) return null;
@@ -437,7 +440,13 @@ function placed(p: Piece, text: string, ranges: readonly Range[], o: FindTimesOp
     limit,
   });
   // "Friday's walk", of one on a Friday two weeks ahead, is that Friday; another weekday may be that week's or this one's
-  const week = o.near !== undefined && bareWeekday(dayWords(words) ?? words) ? weekOf(at, o.near, zone) : null;
+  const bare = bareWeekday(dayWords(words) ?? words);
+  const week = o.near !== undefined && bare ? weekOf(at, o.near, zone) : null;
+  const meant = week && o.change && says.clock && named !== "unknown" && o.near! > o.sentAt ? daysMeant(weekdayOf(isoDay(at, zone)), isoDay(o.near!, zone), isoDay(o.sentAt, zone), wayTo(text.slice(0, p.start), previous, DAYISH)) : null;
+  if (meant) {
+    const days = meant.map((day) => read([day, p.clock ?? clockWords(words), half].filter(Boolean).join(" "))).filter((d) => d?.kind === "instant" && !twice(d.at, zone)) as { at: number }[];
+    if (days.length === meant.length) return { ...timed(days.at(-1)!.at), sure: days.length === 1, or: days.length === 1 || o.own ? null : days[0]!.at };
+  }
   // and within a week of the mail, a weekday is the next one
   const far = o.near !== undefined && isoDay(o.near, zone) > isoDay(o.sentAt + 7 * DAY_MS, zone);
   const theirs = week && far && week.day > isoDay(at, zone) ? (read([week.day, says.clock ? (p.clock ?? clockWords(words)) : null, half].filter(Boolean).join(" ")) ?? null) : null;

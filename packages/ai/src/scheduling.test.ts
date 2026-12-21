@@ -90,7 +90,12 @@ describe("what the model says an email arranges", () => {
 
   it("another time for an event in the calendar is a change, whatever the model calls it", () => {
     const events = [{ id: 9, title: "Shoot", startMs: at(23, 7), endMs: at(23, 17), allDay: false }];
-    expect(value("call time 6:30am sat", wire({ about: "offer", event: 1 }), { events })).toMatchObject({ about: "changed", eventId: 9 });
+    expect(value("call time 6:30am sat", wire({ about: "offer", event: 1 }), { events })).toMatchObject({ about: "changed", eventId: 9, sure: true });
+    // one it calls settled may be another meeting's: the user checks it (plan 522); at its own time it's just that
+    expect(value("call time 6:30am sat", wire({ about: "agreed", event: 1 }), { events })).toMatchObject({ about: "changed", eventId: 9, sure: false });
+    expect(value("call time 6:30am sat", wire({ about: "agreed", event: 1 }), { events: [{ ...events[0]!, startMs: at(24, 6, 30) }] })).toMatchObject({ about: "agreed", sure: true });
+    // a time on a day that's all of it an event doesn't move the day
+    expect(value("call time 6:30am sat", wire({ about: "agreed", event: 1 }), { events: [{ ...events[0]!, allDay: true }] })).toMatchObject({ about: "agreed" });
   });
 
   it("the prompt holds the mail as data, the days to count from and what's in the calendar", async () => {
