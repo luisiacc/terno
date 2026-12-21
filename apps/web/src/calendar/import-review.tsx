@@ -1,4 +1,4 @@
-import { ICS_MAX_BYTES } from "@terno/core";
+import { isCancellationFile, ICS_MAX_BYTES } from "@terno/core";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { CalendarOptions } from "./calendar-options";
 import { ICAL_MAX_BYTES, importPreview } from "@terno/client/calendar/import-preview";
@@ -40,7 +40,7 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[], chooseD
     let active = true;
     void file.text().then((ics) => {
       if (!active) return;
-      if (file.size > ICS_MAX_BYTES && /^METHOD:CANCEL\s*$/im.test(ics)) {
+      if (file.size > ICS_MAX_BYTES && isCancellationFile(ics)) {
         snack.error(t("calendar.cancelTooBig"));
         setPending(undefined);
       } else if (ics.trim()) setText(ics);
@@ -68,33 +68,35 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[], chooseD
   const review = pending?.space === space && pending && target && <Dialog open onOpenChange={(open) => {
     if (!open && !busy) { setPending(undefined); setText(""); }
   }}>
-    <DialogContent data-testid="calendar-import-review">
+    <DialogContent data-testid="calendar-import-review" className="flex max-h-[90dvh] flex-col">
       <DialogHeader><DialogTitle>{t("settings.calendar.import")}</DialogTitle></DialogHeader>
-      <p className="text-sm wrap-anywhere">{t("calendar.reviewImport", { file: pending.file.name, calendar: target.label })}</p>
-      {chooseDestination && eligible.length > 1 && (
-        <Select disabled={busy} value={target.id} items={eligible.map((c) => ({ value: c.id, label: c.label }))}
-          onValueChange={(id) => { if (id != null) setPending({ ...pending, id }); }}>
-          <SelectTrigger aria-label={t("settings.calendar.importInto")} className="w-full min-w-0">
-            <SelectValue className="truncate" />
-          </SelectTrigger>
-          <CalendarOptions calendars={eligible} />
-        </Select>
-      )}
-      {preview && <div className="max-h-64 overflow-auto text-sm" data-testid="calendar-import-preview">
-        {preview.cancels && <p className="font-medium text-destructive-ink">{t("calendar.importCancel")}</p>}
-        {!preview.events.length && <p>{t("calendar.importEmpty")}</p>}
-        {preview.events.map((event, index) => {
-          const when = "start" in event && eventWhen({ start: event.start, end: event.end, allDay: event.start.kind === "date" });
-          return <div key={index} className="border-t border-hairline py-2">
-            <p className="truncate font-medium">{event.title || t("calendar.untitled")}</p>
-            {when && "recurrence" in event && <p className="text-xs text-muted-foreground">{when.date} · {when.time}{event.recurrence && " · " + t("calendar.importRepeats")}</p>}
-            {"occurrence" in event && event.occurrence && <p className="text-xs text-muted-foreground">{t("calendar.scope.this")}</p>}
-            {event.location && <p className="truncate text-xs text-muted-foreground">{event.location}</p>}
-          </div>;
-        })}
-        {preview.more > 0 && <p>{t("calendar.importMore", { count: preview.more })}</p>}
-        {!!preview.skipped && <p>{t("calendar.importSkipped", { count: preview.skipped })}</p>}
-      </div>}
+      <div className="flex min-h-0 flex-col gap-3 overflow-y-auto">
+        <p className="text-sm wrap-anywhere">{t("calendar.reviewImport", { file: pending.file.name, calendar: target.label })}</p>
+        {chooseDestination && eligible.length > 1 && (
+          <Select disabled={busy} value={target.id} items={eligible.map((c) => ({ value: c.id, label: c.label }))}
+            onValueChange={(id) => { if (id != null) setPending({ ...pending, id }); }}>
+            <SelectTrigger aria-label={t("settings.calendar.importInto")} className="w-full min-w-0">
+              <SelectValue className="truncate" />
+            </SelectTrigger>
+            <CalendarOptions calendars={eligible} />
+          </Select>
+        )}
+        {preview && <div className="text-sm" data-testid="calendar-import-preview">
+          {preview.cancels && <p className="font-medium text-destructive-ink">{t("calendar.importCancel")}</p>}
+          {!preview.events.length && <p>{t("calendar.importEmpty")}</p>}
+          {preview.events.map((event, index) => {
+            const when = "start" in event && eventWhen({ start: event.start, end: event.end, allDay: event.start.kind === "date" });
+            return <div key={index} className="border-t border-hairline py-2">
+              <p className="truncate font-medium">{event.title || t("calendar.untitled")}</p>
+              {when && "recurrence" in event && <p className="text-xs text-muted-foreground">{when.date} · {when.time}{event.recurrence && " · " + t("calendar.importRepeats")}</p>}
+              {"occurrence" in event && event.occurrence && <p className="text-xs text-muted-foreground">{t("calendar.scope.this")}</p>}
+              {event.location && <p className="truncate text-xs text-muted-foreground">{event.location}</p>}
+            </div>;
+          })}
+          {preview.more > 0 && <p>{t("calendar.importMore", { count: preview.more })}</p>}
+          {!!preview.skipped && <p>{t("calendar.importSkipped", { count: preview.skipped })}</p>}
+        </div>}
+      </div>
       <DialogFooter>
         <Button variant="ghost" disabled={busy} onClick={() => { setPending(undefined); setText(""); }}>{t("common.cancel")}</Button>
         <Button disabled={!preview?.events.length && !preview?.cancels} loading={busy} onClick={() => void submit()}>{t("settings.calendar.import")}</Button>

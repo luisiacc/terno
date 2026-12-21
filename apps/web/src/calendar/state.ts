@@ -227,7 +227,10 @@ async function rescopeEditor() {
   resumeEditing();
 }
 
+let reminderRevision = 0;
+export const currentReminderRevision = () => reminderRevision;
 useApp.subscribe((s, prev) => {
+  if (s.settings?.calendarDefaults?.reminder !== prev.settings?.calendarDefaults?.reminder) reminderRevision++;
   if (spaceKey(s) === spaceKey(prev)) return;
   void calendar.rescoped();
   void rescopeEditor();

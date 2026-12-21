@@ -9,14 +9,16 @@ import { canImport, useCalendarImport } from "./import-review";
 import { defaultCalendarId } from "./state";
 
 function external(e: DragEvent) {
-  return !e.defaultPrevented && e.currentTarget.contains(e.target as Node) && dragFiles(e.dataTransfer);
+  if (e.defaultPrevented || !e.currentTarget.contains(e.target as Node) || !dragFiles(e.dataTransfer)) return false;
+  // Finder may withhold both names and MIME types until drop.
+  return !Array.from(e.dataTransfer.items).some((item) => item.kind === "file" && /^(?:image\/|audio\/|video\/|application\/pdf$)/i.test(item.type));
 }
 
 export function useCalendarDrop(calendars: readonly DisplayCalendar[]) {
   const { pick, review, busy } = useCalendarImport(calendars, true);
   const [hint, show] = useState<string>();
   const destination = (e: DragEvent) => {
-    const row = (e.target as Element).closest<HTMLElement>("[data-calendar-id], [data-calendar-group]");
+    const row = (e.target as Element).closest<HTMLElement>("[data-calendar-id], [data-testid=calendar-account]");
     const eligible = calendars.filter(canImport);
     if (row) return eligible.find((c) => c.id === Number(row.dataset.calendarId));
     const preferred = defaultCalendarId();

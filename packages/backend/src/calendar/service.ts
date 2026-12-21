@@ -5,7 +5,7 @@
 import { busyStretches, paddedRange } from "@terno/calendar/free";
 import { calendarProtection, normalizeText, type CalendarHistory, calendarDescription, CALENDAR_NOTES_MAX, meetingLink } from "@terno/core";
 import { eventVisibility, meetingOf, outlookConference, providerGuests } from "./event-options";
-import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
+import { ATTACHMENT_CHUNK, CALENDAR_ALERTS_MAX, base64Bytes, eventNotice, isCancellationFile, parseInvitation, stampMs, type CalendarDeviceConflict, type CalendarEventDraft, type CalendarEventView, type CalendarSyncInfo, type CalendarInfo, type CalendarInstance, type CalendarRepeat, type CalendarScope, type CalendarState, type InvitationAnswer, type MailNotice } from "@terno/core";
 import { RpcError, type ParamsOf } from "@terno/core/rpc";
 import { parseDate } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
@@ -1674,7 +1674,7 @@ export class CalendarService {
     const result = await this.serial(async () => {
       const cal = await this.writableCalendar(calendarId, true);
       // a cancellation's file (METHOD:CANCEL) cancels what it names here, never adds it (Astra round 3 #9)
-      if (/^METHOD:CANCEL\s*$/im.test(ics)) {
+      if (isCancellationFile(ics)) {
         const changed = await this.applyCancel(cal, ics, null, null, () => true);
         return { added: changed, skipped: 0 };
       }
