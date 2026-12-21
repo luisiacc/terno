@@ -1498,3 +1498,18 @@ it("undo steps through consecutive edits made at different times without accepti
   await change("Fourth");
   expect(await t.client.call("calendar.undo", { token: stale })).toBe(false);
 });
+
+it("undo follows the original event through a deletion and two earlier edits", async () => {
+  const clock = { now: NOW };
+  const t = await setup({ clock });
+  const draft = await t.draft();
+  const { id } = await t.save({ draft });
+  const edit = (title: string) => t.client.call("calendar.save", { id, draft: { ...draft, title } });
+  const first = await edit("Morning");
+  const second = await edit("Afternoon");
+  const deleted = await t.client.call("calendar.delete", { id });
+  for (const token of [deleted.undo!, second.undo, first.undo]) {
+    clock.now += 1000;
+    expect(await t.client.call("calendar.undo", { token })).toBe(true);
+  }
+});
