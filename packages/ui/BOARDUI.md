@@ -55,7 +55,7 @@ Terno's shared controls (`src/components/`) are BoardUI's free **Base** componen
 | Notification | port on first use | |
 | Number Field | `number-field.tsx` | |
 | Pagination | `pagination.tsx` | the simple Previous / range / Next form |
-| Popover | `popover.tsx` | |
+| Popover | `popover.tsx` | Calendar uses the optional Base UI sticky positioning to keep side editors inside the viewport. |
 | Progress | `progress.tsx` | plain markup |
 | Radio | `radio-group.tsx` | with `RadioCard` |
 | Search Field | `search-field.tsx` | |

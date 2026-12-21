@@ -38,12 +38,13 @@ function PopoverContent({
   sideOffset = 8,
   anchor,
   collisionPadding = FLOAT_INSET,
+  sticky = false,
   still: stillProp,
   ...props
 }: PopoverPrimitive.Popup.Props &
   Pick<
     PopoverPrimitive.Positioner.Props,
-    "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionPadding"
+    "align" | "alignOffset" | "side" | "sideOffset" | "anchor" | "collisionPadding" | "sticky"
   > & {
     /** plan 460: opened by a key, it's there at once and goes at once. By default as its root heard it open; one the app
      * opens itself (a shortcut setting `open`) says so here */
@@ -62,6 +63,7 @@ function PopoverContent({
         // plan 160: what floats keeps --float-inset from the window's edges (a popover that stands on a card nearer
         // an edge may keep the card's line there instead)
         collisionPadding={collisionPadding}
+        sticky={sticky}
         className="isolate z-50"
       >
         <PopoverPrimitive.Popup

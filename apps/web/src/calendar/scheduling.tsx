@@ -28,7 +28,8 @@ export function Choice<V extends string>({ id, label, value, options, onChange, 
   );
 }
 
-function Picker({ id, label, summary, testId, children, wide, anchor, onOpenChange }: {
+function Picker({ id, label, summary, testId, children, wide, compact, anchor, onOpenChange }: {
+  compact?: boolean;
   id: string; label: string; summary: string; testId: string; wide?: boolean; anchor?: RefObject<HTMLDivElement | null>; onOpenChange?: (open: boolean) => void; children: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
@@ -38,7 +39,7 @@ function Picker({ id, label, summary, testId, children, wide, anchor, onOpenChan
   };
   return (
     <Popover open={open} onOpenChange={toggle}>
-      <PopoverTrigger render={<Button id={id} size="sm" variant="outline" data-testid={testId} className="w-full min-w-0 shrink justify-between font-normal" title={summary} />}>
+      <PopoverTrigger render={<Button id={id} size="sm" variant={compact ? "secondary" : "outline"} data-testid={testId} className="w-full min-w-0 shrink justify-between font-normal" title={summary} />}>
         <span className="truncate">{summary}</span><ChevronDown aria-hidden className="text-muted-foreground" />
       </PopoverTrigger>
       <PopoverContent anchor={anchor} align="end" aria-label={label}
@@ -191,7 +192,7 @@ export function reminderSummary(draft: CalendarEventDraft) {
 const reminderKey = ({ alerts, emailAlerts }: Pick<CalendarEventDraft, "alerts" | "emailAlerts">) =>
   JSON.stringify([alerts ?? [], emailAlerts ?? []]);
 
-export function Reminders({ id, draft, writable, save, google, graph, finish }: Props & { google: boolean; graph: boolean; finish: () => void }) {
+export function Reminders({ id, draft, writable, save, google, graph, finish, compact = false, onToggle }: Props & { compact?: boolean; onToggle?: (open: boolean) => void; google: boolean; graph: boolean; finish: () => void }) {
   const max = graph ? 1 : CALENDAR_ALERTS_MAX;
   // Keep the user's units and row order while open, even when a save returns the two delivery methods separately.
   const [local, setLocal] = useState<{ rows: Reminder[]; basis: string; pending: boolean } | null>(null);
@@ -228,6 +229,7 @@ export function Reminders({ id, draft, writable, save, google, graph, finish }: 
     update([...rows, reminder(minutes, false, nextKey.current++)]);
   };
   const toggle = (open: boolean) => {
+    onToggle?.(open);
     if (open) setLocal(null);
     else if (local && writable) {
       // Escape or an outside press can dismiss the number field before its blur commits.
@@ -241,8 +243,8 @@ export function Reminders({ id, draft, writable, save, google, graph, finish }: 
     save({ alerts: [10] });
     finish();
   };
-  return <div ref={anchor} className="flex w-full min-w-0 items-center gap-1">
-    <Picker wide={google} anchor={anchor} id={id} testId="calendar-alert" summary={reminderSummary(draft)}
+  return <div ref={anchor} className={compact ? "flex min-w-0 max-w-1/2" : "flex w-full min-w-0 items-center gap-1"}>
+    <Picker wide={google} compact={compact} anchor={anchor} id={id} testId={compact ? "calendar-reminder-shortcut" : "calendar-alert"} summary={reminderSummary(draft)}
       label={rows.length ? t("calendar.field.alert") : t("calendar.alert.time")} onOpenChange={toggle}>
       {() => !rows.length ? <ReminderPresets choose={first} /> : <>
         <div key={revision} className="flex flex-col gap-2" ref={(node) => {
@@ -272,7 +274,7 @@ export function Reminders({ id, draft, writable, save, google, graph, finish }: 
         </Button>}
       </>}
     </Picker>
-    {empty && <Button variant="ghost" size="sm" data-testid="calendar-alert-quick" title={alertLabel(10)} onClick={quickAdd}>
+    {empty && !compact && <Button variant="ghost" size="sm" data-testid="calendar-alert-quick" title={alertLabel(10)} onClick={quickAdd}>
       <Plus aria-hidden />{t("calendar.alert.quick")}
     </Button>}
   </div>;

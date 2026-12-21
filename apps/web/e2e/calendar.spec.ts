@@ -83,8 +83,11 @@ test.describe("calendar", () => {
       await page.getByTestId("open-settings").click();
       await page.getByTestId("tab-calendar").click();
       await expect(page.getByTestId("calendar-use")).not.toBeChecked();
+      await expect(page.getByTestId("calendar-use-row")).toContainText("Off");
       await expect(page.getByTestId("calendar-list")).toHaveCount(0);
       await page.getByTestId("calendar-use").click();
+      await expect(page.getByTestId("calendar-use-row")).toContainText("On");
+      await expect(page.getByTestId("calendar-defaults")).toContainText("Week starts on");
       // the Terno calendar made for it
       await expect(page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").first()).toBeVisible();
       const target = page.getByTestId("calendar-import-target");
@@ -351,11 +354,19 @@ test.describe("calendar", () => {
       await detail(page, "guests");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("ana@example.org,");
+      const send = page.getByTestId("calendar-send-invites");
+      await expect(send).toBeEnabled();
+      await expect(page.getByTestId("calendar-guests-input")).toBeFocused();
+      await page.keyboard.type("unfinished");
+      await expect(send).toBeDisabled();
+      await page.getByTestId("calendar-guests-input").fill("");
+      await expect(send).toBeEnabled();
       // left, the guests are saved: nobody is told yet
       await page.getByTestId("calendar-section-guests").focus();
       const invites = page.getByTestId("calendar-invites");
       await expect(invites).toHaveAttribute("data-state", "unsent");
       await expect(invites).toContainText("Not sent yet");
+      await expect(invites).toHaveRole("status");
       await page.getByTestId("calendar-inspector-close").click();
       await page.getByTestId("calendar-toggle-sidebar").click();
       await expect(page.getByTestId("calendar-pending-update")).toContainText("Invitations not sent");
@@ -369,7 +380,16 @@ test.describe("calendar", () => {
       await pending.click();
       await expect(invites).toHaveAttribute("data-state", "unsent");
       await detail(page, "guests");
-      await page.getByTestId("calendar-send-invites").click();
+      const field = page.getByTestId("calendar-guests-input");
+      await field.press("Backspace");
+      await page.keyboard.press("Backspace");
+      await expect(send).toHaveCount(0);
+      const home = (await server.backend.server.invoke("calendar.state", {}, { clientId: "setup", origin: "dev" })).calendars.find((c) => c.name === "Work");
+      const organizer = (await server.backend.store.accounts.list()).find((a) => a.id === home?.accountId);
+      await field.fill(organizer!.email);
+      await expect(send, "only the organizer").toHaveCount(0);
+      await field.fill("ana@example.org");
+      await send.click();
       await expect(page.getByTestId("snack-message")).toHaveText("Sending the invitation to 1 guest");
       await expect(invites).toHaveAttribute("data-state", "sent");
       await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
@@ -380,11 +400,21 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("calendar-guests-input")).toHaveAccessibleName("Add more people");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("bob@example.org,");
-      await page.getByTestId("calendar-section-guests").focus();
+      await expect(send).toHaveText("Send update");
+      await expect(page.getByTestId("calendar-guests-input")).toBeFocused();
       await expect(invites).toHaveAttribute("data-state", "changed");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("ana@example.org");
       await expect(page.getByTestId("calendar-guest-answers")).not.toContainText("bob@example.org");
       await expect(page.getByTestId("calendar-guests")).toContainText("bob@example.org");
+      for (let n = 0; n < 5; n++) await page.keyboard.type(`another.long.attendee.${n}@example.org,`);
+      await expect(page.getByTestId("calendar-guests").getByTestId("recipient-chip")).toHaveCount(6);
+      const position = (await send.boundingBox())!;
+      await page.mouse.move(position.x + 8, position.y + 8);
+      await page.mouse.down();
+      await expect(field).toBeFocused();
+      await page.mouse.move(0, 0);
+      await page.mouse.up();
+      await expect(invites).toHaveAttribute("data-state", "changed");
       await page.getByTestId("calendar-send-invites").click();
       await expect(invites).toHaveAttribute("data-state", "sent");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("bob@example.org");
@@ -1337,6 +1367,17 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.keyboard.press("Meta+z");
   await expect(inspector).toContainText("10:01");
   await page.keyboard.press("Escape");
+
+  // A full Day range crossing noon must yield to the title in a crowded column.
+  const count = Math.round((await grid.getByTestId("calendar-day-column").boundingBox())!.width / 110);
+  for (let n = 0; n < count; n++) await rpc.invoke("calendar.save", { draft: {
+    calendarId, title: `Huddle ${n}`, allDay: false,
+    start: { kind: "zoned", local: "2026-10-22T17:50", zone: "UTC" },
+    end: { kind: "zoned", local: "2026-10-22T18:10", zone: "UTC" },
+  } }, dev);
+  await expect(block("Huddle")).toHaveCount(count);
+  await expect(block("Huddle 0").locator("span.tabular-nums")).toBeHidden();
+  expect((await block("Huddle 0").getByText("Huddle 0", { exact: true }).boundingBox())!.width).toBeGreaterThan(40);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await rpc.invoke("settings.update", { motionMs: 0 }, dev);
   await fresh(page);
@@ -1567,6 +1608,9 @@ test("scheduling options grow below the trigger without moving the editor", { ta
     await expect(options).toHaveAttribute("aria-expanded", "true");
     await settle();
     await expect(page.getByTestId("calendar-inspector-close")).toBeInViewport();
+    await expect(card).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("calendar-repeat")).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("calendar-alert")).toBeInViewport({ ratio: 1 });
     const last = page.getByTestId("calendar-visibility");
     if (layout === "roomy") await expect(last).toBeInViewport({ ratio: 1 });
     expect((await last.boundingBox())!.x).toBe((await page.getByTestId("calendar-busy").boundingBox())!.x);
@@ -1697,8 +1741,14 @@ test("reminders autosave complete values and stay with their event", async ({ ap
   await expect(alert).toHaveText("10 minutes before");
   await expect(quick).toHaveCount(0);
   await expect.poll(() => alerts()).toEqual([10]);
+  const options = page.getByTestId("calendar-options");
+  await options.click();
+  await page.getByTestId("calendar-reminder-shortcut").press("Enter");
+  await page.getByRole("button", { name: "Remove reminder 1" }).press("Enter");
+  await page.keyboard.press("Escape");
+  await expect(options).toBeFocused();
+  await options.press("Enter");
   await alert.click();
-  await page.getByRole("button", { name: "Remove reminder 1" }).click();
   await expect.poll(() => alerts()).toEqual([]);
   await shot(page, "reminder-presets");
   await axeBothModes(page, '[data-slot=popover-content][aria-label="Before the event"]');
@@ -2372,8 +2422,8 @@ test.describe("Google Calendar demo", () => {
     await detail(page, "guests");
     await expect(page.getByTestId("calendar-guest-answers")).toContainText("Theo Kim · Optional");
     await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
-    await expect(page.getByTestId("calendar-options")).toContainText("Repeat, reminders and availability");
-    await expect(page.getByTestId("calendar-options")).toContainText("3 reminders");
+    await expect(page.getByTestId("calendar-options")).toContainText("Repeat and availability");
+    await expect(page.getByTestId("calendar-reminder-shortcut")).toContainText("3 reminders");
     await expect(page.getByTestId("calendar-title")).toHaveCount(0);
     await shot(page, "google-demo");
     await axeBothModes(page, "[data-testid=calendar-inspector]");
@@ -2393,9 +2443,8 @@ test.describe("Google Calendar demo", () => {
     await expect(card).toHaveCount(0);
     await page.keyboard.press("Meta+2");
     await expect(location).toHaveValue("Studio 3");
-    await expect(page.getByTestId("calendar-options")).toContainText("3 reminders");
-    await page.getByTestId("calendar-options").click();
-    await page.getByTestId("calendar-alert").click();
+    await expect(page.getByTestId("calendar-reminder-shortcut")).toContainText("3 reminders");
+    await page.getByTestId("calendar-reminder-shortcut").click();
     await expect(page.getByLabel("Reminder type").last()).toHaveText("Email");
     await expect(page.getByLabel("Reminder unit").last()).toHaveText("day");
     await page.getByLabel("Reminder unit").last().click();
@@ -2403,11 +2452,11 @@ test.describe("Google Calendar demo", () => {
     await shot(page, "google-reminders");
     await page.getByRole("button", { name: "Add reminder" }).click();
     await expect(page.getByTestId("calendar-apply")).toHaveCount(0);
-    await expect(page.getByTestId("calendar-alert")).toHaveText("4 reminders");
+    await expect(page.getByTestId("calendar-reminder-shortcut")).toHaveText("4 reminders");
     await page.keyboard.press("Escape");
     await page.getByTestId("calendar-inspector-close").click();
     await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Product workshop/ }).click();
-    await expect(page.getByTestId("calendar-options")).toContainText("4 reminders");
+    await expect(page.getByTestId("calendar-reminder-shortcut")).toContainText("4 reminders");
 
     await page.getByTestId("calendar-options").click();
     await page.getByTestId("calendar-alert").click();
@@ -2493,6 +2542,7 @@ test("a compact event keeps the room and optional video link separate", async ({
   await detail(page, "guests");
   await page.getByTestId("calendar-guests-input").pressSequentially("guest@example.org,");
   await expect(card.getByText(/Not sent yet/)).toBeVisible();
+  await expect(card.getByTestId("calendar-send-invites")).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
   await expect(card.getByText("Enter or close to save")).toBeHidden();

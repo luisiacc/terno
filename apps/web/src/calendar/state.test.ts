@@ -26,7 +26,7 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 
-const { calendarCommands, deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
+const { calendarCommands, deleteEditing, leaveEditing, newEvent, openInstance, saveEditing, sendInvites, useEventForm, useCalendar, useCalendarRunning, useEditing, watchInvites } = await import("./state");
 const { useApp } = await import("~/state/app");
 
 const state = (writable = true): CalendarState => ({ enabled: true, revision: 1, connections: [], calendars: [{ id: 1, accountId: null, source: "local", name: "Mine", color: null, visible: true, primary: true, writable }] });
@@ -168,10 +168,25 @@ describe("plan 475 stage 6: Astra's review, in the inspector", () => {
     fake.handlers["calendar.tellGuests"] = async (p) => (told.push(p), { sent: 1 });
     useEditing.setState({ editing: { event: invited(7, "A", [{ email: "ana@example.org", name: null }]), occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(7, "A"))), title: "A, renamed", guests: [{ email: "ana@example.org", name: null }] }, fresh: false, session: 7e6 }, scopeAsk: null });
     const sending = sendInvites();
+    expect(useEventForm.getState().sending).toBe(true);
     useEditing.setState({ editing: { event: invited(8, "B", [{ email: "bo@example.org", name: null }]), occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(8, "B"))), guests: [{ email: "bo@example.org", name: null }] }, fresh: false, session: 8e6 }, scopeAsk: null });
+    expect(useEventForm.getState().sending).toBeFalsy();
     await held.answer();
     await sending;
     expect(told).toEqual([]);
+  });
+
+  it("refuses recipients added elsewhere during the first save", async () => {
+    const ana = { email: "ana@example.org", name: null };
+    const saved = invited(7, "A", [ana, { email: "bo@example.org", name: null }]);
+    fake.handlers["calendar.save"] = async () => ({ event: saved, undo: "u", occurrenceKey: null });
+    fake.handlers["calendar.event"] = async () => saved;
+    const told = vi.fn(async () => ({ sent: 2 }));
+    fake.handlers["calendar.tellGuests"] = told;
+    useEditing.setState({ editing: { event: null, occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(7, "A"))), guests: [ana] }, fresh: true, session: 91e6 }, scopeAsk: null });
+    await sendInvites();
+    expect(useEditing.getState().editing?.event?.attendees).toHaveLength(2);
+    expect(told).not.toHaveBeenCalled();
   });
 
   it("#3: a save sends the guests only when they were changed here, and Send names the revision it showed", async () => {

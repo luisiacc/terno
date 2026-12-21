@@ -103,7 +103,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; revealOpening?: boolean }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; editingReminder?: boolean; sending?: boolean; revealOpening?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -170,7 +170,18 @@ const editing = calendarEditing({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, cancelSwitch, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, sendInvites, watchInvites, resolveConflict } = editing;
+export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, cancelSwitch, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, watchInvites, resolveConflict } = editing;
+
+export async function sendInvites() {
+  const session = useEditing.getState().editing?.session;
+  if (!session || useEventForm.getState().sending) return;
+  useEventForm.setState({ sending: true });
+  try {
+    await editing.sendInvites();
+  } finally {
+    if (useEditing.getState().editing?.session === session) useEventForm.setState({ sending: false });
+  }
+}
 
 // Keep a question or unsaved draft for its own space. Other spaces can open their own events meanwhile.
 const suspended: EditingState[] = [];

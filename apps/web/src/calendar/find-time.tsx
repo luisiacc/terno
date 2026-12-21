@@ -62,7 +62,7 @@ export function FindTime({ draftKey, disabled, range }: { draftKey?: string; dis
   const label = t(draftKey ? "palette.insertFreeTimes" : "calendar.find");
   return <Popover open={open} onOpenChange={setOpen}>
     <PopoverTrigger render={draftKey ? <IconButton label={label} disabled={disabled} data-testid="find-time"><CalendarClock /></IconButton> :
-      <Button size="sm" variant="ghost" aria-label={label} title={label} className="gap-1.5 max-[1350px]:size-8 max-[1350px]:p-0" disabled={disabled} data-testid="find-time"><CalendarClock aria-hidden className="size-[1.15em] max-[1350px]:size-4" /><span className="max-[1350px]:hidden">{label}</span></Button>} />
+      <Button size="sm" variant="ghost" aria-label={label} title={label} className="gap-1.5 max-[1099px]:size-8 max-[1099px]:p-0" disabled={disabled} data-testid="find-time"><CalendarClock aria-hidden className="size-[1.15em] max-[1099px]:size-4" /><span className="max-[1099px]:hidden">{label}</span></Button>} />
     <PopoverContent align={draftKey ? "start" : "end"} aria-label={label} className="max-h-(--available-height) w-96 max-w-(--available-width) overflow-y-auto p-4 text-sm"
       onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
       {open && <Finder key={JSON.stringify([space, range?.fromMs, range?.toMs])} range={range} draftKey={draftKey} asked={asked} close={() => setOpen(false)} />}
