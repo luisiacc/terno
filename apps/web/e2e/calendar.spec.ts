@@ -1448,7 +1448,15 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   await page.keyboard.type("incomplete-address");
   await options.click();
   await expect(page.getByTestId("calendar-guests")).toContainText("incomplete-address");
+  await page.getByTestId("calendar-inspector-close").click();
+  const invalid = page.getByTestId("calendar-guests").getByTestId("recipient-chip");
+  await expect(invalid).toBeFocused();
+  await expect(invalid).toHaveText(/incomplete-address/);
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design lunch");
+  await page.keyboard.press("Backspace");
+  await expect(invalid).toHaveCount(0);
+  await page.getByTestId("calendar-inspector-close").click();
+  await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
 });
 
 test("scheduling options grow below the trigger without moving the editor", { tag: "@design" }, async ({ app: page, server }) => {

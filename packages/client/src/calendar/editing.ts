@@ -77,6 +77,8 @@ export interface EditingHost {
   now?(): number;
   recheckInvitations?(seriesId: number, calendarId: number): void;
   awaitingDecision?(): boolean;
+  /** Validate transient input that has no representation in the saved draft. */
+  canLeave?(): boolean;
   openedByKey?(): boolean;
 }
 
@@ -377,7 +379,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
 
   // Saving and closing are separate. While a replacement loads the current opening still owns the pane.
   const readyToLeave = async (at: Editing): Promise<boolean> => {
-    if (host.awaitingDecision?.()) return false;
+    if (host.awaitingDecision?.() || host.canLeave?.() === false) return false;
     // What's typed while a save is out is saved too. An unnamed new event can be let go.
     for (let round = 0; round < 5; round++) {
       const saved = await saveEditing();
