@@ -54,19 +54,17 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const headingId = useId();
   const editRef = useRef<HTMLButtonElement>(null);
   const decisionRef = useRef<HTMLDivElement>(null);
-  const { title, section, extra, deciding } = useEventForm();
+  const { title, section, extra, deciding, invalidGuest } = useEventForm();
   useEffect(() => {
     if (deciding) decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
   }, [deciding]);
   const [startComplete, setStartComplete] = useState(true);
   const [endComplete, setEndComplete] = useState(true);
-  const [invalidGuest, setInvalidGuest] = useState<string | null>(null);
   const ops = editing?.event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
   useEffect(() => {
     setStartComplete(true);
     setEndComplete(true);
-    setInvalidGuest(null);
     if (editing?.keyboard && !editing.fresh) (editRef.current ?? closeRef.current)?.focus({ preventScroll: true });
   }, [editing?.session]);
   // a question asked here (which occurrences, tell the guests) takes the focus to its first answer
@@ -368,7 +366,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               {show("guests") && guestsShown && sender !== null && group("guests", <Users aria-hidden className={glyph} />,
                 active === "guests" ? t("calendar.field.guests") : guestNames ? <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
                 <>
-                  <Guests id={`${headingId}-guests`} onInvalid={setInvalidGuest} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />
+                  <Guests id={`${headingId}-guests`} onInvalid={(entry) => useEventForm.setState({ invalidGuest: entry })} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
                 </>)}
               {event?.organizer && <p className="py-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}

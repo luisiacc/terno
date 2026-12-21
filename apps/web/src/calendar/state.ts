@@ -10,6 +10,7 @@ import { t } from "@terno/i18n";
 import { useEffect, useMemo } from "react";
 import { create } from "zustand";
 import { presentCalendars, type DisplayCalendar } from "./calendar-groups";
+import { firstInvalid, SELECT_INVALID } from "~/lib/recipient-field";
 import { openedByKey } from "~/lib/input-way";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
@@ -102,7 +103,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; revealOpening?: boolean }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; invalidGuest?: string | null; revealOpening?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -141,6 +142,16 @@ const editing = calendarEditing({
   openedByKey,
   recheckInvitations: (id, calendarId) => useInvitationCheck.setState({ id, calendarId }),
   awaitingDecision: () => !!useEventForm.getState().deciding,
+  canLeave() {
+    // A pointer outside the popover can arrive before blur commits the typed address.
+    const field = document.querySelector<HTMLElement>('[data-recipient-field="calendar-guests-input"]');
+    if (!field) return true;
+    const input = field.querySelector("input");
+    if (!useEventForm.getState().invalidGuest && !firstInvalid(input?.value ?? "")) return true;
+    input?.blur();
+    requestAnimationFrame(() => field.dispatchEvent(new CustomEvent(SELECT_INVALID)));
+    return false;
+  },
   updateSuspended(session, change) {
     const index = suspended.findIndex((s) => s.editing?.session === session);
     if (index < 0) return;
