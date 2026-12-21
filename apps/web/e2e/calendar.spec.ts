@@ -1107,20 +1107,12 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   const block = (name: string) => grid.getByRole("button", { name: new RegExp(name) });
   const short = block("Stand-up");
   await short.scrollIntoViewIfNeeded();
+  const edge = (await short.boundingBox())!;
+  expect(edge.height).toBeGreaterThanOrEqual(22);
   expect(await short.evaluate((el) => {
     const box = el.getBoundingClientRect();
-    return [box.top - 4, box.bottom + 4].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    return [box.top - 0.5, box.bottom + 0.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
-  const edge = (await short.boundingBox())!;
-  const x = edge.x + edge.width / 2;
-  await page.mouse.move(x, edge.y + edge.height + 3);
-  await page.mouse.down();
-  await page.mouse.move(x, edge.y + 34, { steps: 3 });
-  await page.mouse.up();
-  await expect(page.getByTestId("calendar-title")).toHaveValue("");
-  await expect(page.getByTestId("calendar-ghost")).toContainText("12:15");
-  await page.keyboard.press("Escape");
-  await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
   await expect(short).toContainText("12:00");
   await rpc.invoke("calendar.save", { id: standup.event.id, draft: {
     calendarId, title: "Stand-up", allDay: false,
@@ -2097,7 +2089,14 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-view-list").click();
     const places = page.getByTestId("calendar-agenda").getByTestId("calendar-event").locator("[data-calendar-location]");
     await expect(places.nth(1)).toBeVisible();
-    expect((await places.first().boundingBox())!.x).toBe((await places.nth(1).boundingBox())!.x);
+    expect(await places.evaluateAll((els) => els.every((el) =>
+      el.getBoundingClientRect().left - el.previousElementSibling!.getBoundingClientRect().right <= 10))).toBe(true);
+    const buttons = page.getByTestId("calendar-agenda").getByRole("button");
+    await buttons.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(buttons.nth(1)).toBeFocused();
+    await page.keyboard.press("ArrowUp");
+    await expect(buttons.first()).toBeFocused();
     await shot(page, "busy-list");
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");

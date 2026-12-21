@@ -2,17 +2,15 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterAll, describe, expect, it } from "vitest";
-import { freeTimeText, openingTime, eventDetails, eventWhen, gridTime, monthTime, weekdayNarrow } from "./format";
+import { freeTimeText, openingTime, eventDetails, eventWhen, timeText, weekdayNarrow } from "./format";
 
-it("lets the hour gutter carry AM/PM in narrow Week columns", () => {
+it("keeps day periods consistent on event labels", () => {
   const at = +new Date(2027, 2, 3, 15, 5);
   setLocale("en", en);
-  expect(gridTime(at)).toBe("3:05");
-  expect(monthTime(at)).toBe("3:05pm");
-  expect(monthTime(at - 5 * 60_000)).toBe("3pm");
+  expect(timeText(at)).toBe("3:05 PM");
+  expect(timeText(at - 5 * 60_000)).toBe("3:00 PM");
   setLocale("es", es);
-  expect(gridTime(at)).toBe("15:05");
-  expect(monthTime(at)).toBe("15:05");
+  expect(timeText(at)).toBe("15:05");
   setLocale("en", en);
 });
 

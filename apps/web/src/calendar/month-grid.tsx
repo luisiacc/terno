@@ -12,7 +12,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/po
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
-import { calendarColor, dayLong, dayNumber, instanceLabel, monthTime, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { wrappingRows } from "./month-lines";
 import { openDay, newEvent, openInstance, useCalendar } from "./state";
 
@@ -85,7 +85,7 @@ function Week({ week, anchor, lines, month, today, instances, color, isSel }: { 
             data-testid="calendar-month-day"
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
@@ -120,7 +120,7 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        wrap ? "min-h-4.5 @max-[9rem]:grid @max-[9rem]:grid-cols-[auto_minmax(0,1fr)] @max-[9rem]:gap-y-0" : "h-4.5",
+        wrap ? "min-h-4.5 max-h-9" : "h-4.5",
         "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         selected && "bg-muted",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
@@ -128,8 +128,8 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[9rem]:whitespace-normal @min-[9rem]:line-clamp-2" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "@max-[9rem]:col-start-2")}>{i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : monthTime(i.startMs)}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 wrap-anywhere" : "truncate")}>{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs @max-[10rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }
@@ -142,7 +142,7 @@ function More({ day, count, instances, color, isSel }: { day: number; count: num
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <button type="button" data-testid="calendar-more" className="h-4.5 shrink-0 rounded-sm px-1 text-left text-xs font-medium text-muted-foreground outline-none transition-colors pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <button type="button" data-testid="calendar-more" className="h-4.5 shrink-0 truncate rounded-sm bg-muted/60 px-1 text-left text-xs font-medium text-foreground outline-none transition-colors pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             {t("calendar.more", { count })}
           </button>
         }

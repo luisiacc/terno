@@ -11,16 +11,17 @@ import { calendarPaint, calendarTint } from "./calendar-colors";
 import { cn } from "@terno/ui/lib/utils";
 import { useComparison, ComparisonZone } from "./comparison-zone";
 import { Repeat } from "@terno/ui/icons";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
+import { useNow } from "./use-now";
+import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
 import { HOUR_PX, placeBlocks, type Placed } from "./placement";
 import { eventMenuProps } from "./event-menu";
 import { useApp } from "~/state/app";
 import { isMac } from "~/lib/select";
-import { calendarColor, dayLong, dayNumber, gridTime, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
 // A whole line and the gap to its neighbour must fit within the collision bounds.
-const minMinutes = (16 / HOUR_PX) * 60;
+const minMinutes = (24 / HOUR_PX) * 60;
 const BAND_ROW_PX = 22;
 
 /** a press that moves less than this is a click */
@@ -33,21 +34,6 @@ type Drag = { pointerId: number; y: number; moved: boolean } & (
   | { kind: "move"; instance: CalendarInstance; x: number; dayDelta: number; minutes: number }
   | { kind: "resize"; instance: CalendarInstance; minutes: number }
 );
-
-/** The clock, a minute at a time, while the grid shows (its one timer). */
-function useNow(): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout>;
-    const tick = () => {
-      setNow(Date.now());
-      timer = setTimeout(tick, MIN - (Date.now() % MIN) + 50);
-    };
-    timer = setTimeout(tick, MIN - (Date.now() % MIN) + 50);
-    return () => clearTimeout(timer);
-  }, []);
-  return now;
-}
 
 const minutesOf = (ms: number) => {
   const d = new Date(ms);
@@ -212,8 +198,8 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
         <div className="grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }}>
           {days.map((d) => {
             const date = <>
-              <span className="text-muted-foreground">{weekdayShort(d)}</span>
-              <span className={cn("inline-flex size-6 items-center justify-center rounded-full font-medium tabular-nums", d === today ? "bg-primary text-primary-foreground" : "text-foreground")}>{dayNumber(d)}</span>
+              <span className={d === today ? "font-semibold" : "text-muted-foreground"}>{weekdayShort(d)}</span>
+              <span aria-current={d === today ? "date" : undefined} className={cn("inline-flex size-6 items-center justify-center rounded-full font-medium tabular-nums", d === today ? "bg-primary text-primary-foreground" : "text-foreground")}>{dayNumber(d)}</span>
             </>;
             return (
               <div key={d} className="flex h-10 items-center justify-center gap-1.5 text-sm" data-testid="calendar-day-head">
@@ -255,7 +241,7 @@ export function TimeGrid({ days, instances, calendars, accounts }: { days: reado
           </div>
           <div ref={columns} className="relative grid min-w-0 flex-1" style={{ gridTemplateColumns: `repeat(${days.length}, minmax(0, 1fr))` }} onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onCancel}>
             {days.map((d, index) => (
-              <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-muted/25")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
+              <div key={d} className={cn("relative border-l border-hairline", !wide && d === today && "bg-primary/5")} data-testid="calendar-day-column" onPointerDown={onColumnDown} onDoubleClick={(e) => {
                 if (holdOpened.current || e.target !== e.currentTarget) return;
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
                 void newEvent({ startMs: from, endMs: from + (useApp.getState().settings?.calendarDefaults?.duration ?? 60) * MIN });
@@ -333,8 +319,7 @@ function Block({ item, wide, calendarName, color, selected, dragging, ghost, res
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
   const lines = Math.floor(((item.height / 60) * HOUR_PX - 6) / 14);
   const tall = lines >= 2;
-  // a quarter of an hour (12 px): one line, centred in the block, so nothing of it is cut off
-  const short = item.height < 30;
+  const short = i.endMs - i.startMs < 30 * MIN;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
   const block = (
     <button
@@ -354,7 +339,7 @@ function Block({ item, wide, calendarName, color, selected, dragging, ghost, res
       }}
       className={cn(
         "group/block @container/block absolute flex flex-col rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        item.extraHit && !ghost ? "before:absolute before:inset-x-0 before:-inset-y-1.25" : "overflow-hidden",
+        short && !ghost ? "before:absolute before:inset-x-0 before:-inset-y-px" : "overflow-hidden",
         short ? "justify-center py-0" : "py-px",
         outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
         "border-(color:--calendar-color)",
@@ -366,7 +351,7 @@ function Block({ item, wide, calendarName, color, selected, dragging, ghost, res
         ghost && "pointer-events-none z-20 shadow-menu",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
-      style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: Math.max(14, (item.height / 60) * HOUR_PX - 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
+      style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: (item.height / 60) * HOUR_PX - 2, left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {!outlined && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-(--calendar-color)/15" />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
@@ -375,14 +360,14 @@ function Block({ item, wide, calendarName, color, selected, dragging, ghost, res
       {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[8rem]/block:hidden" />}
         <span className={lines >= 3 && !wide ? "line-clamp-2 wrap-anywhere @max-[4rem]/block:block @max-[4rem]/block:truncate" : "truncate"}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[6rem]/block:hidden">{wide ? spanText(i) : gridTime(i.startMs)}</span>}
+        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[11rem]/block:hidden">{wide ? spanText(i) : timeText(i.startMs)}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
         {timeText(i.endMs)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
       </span>}
-      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs">
-        {wide ? spanText(i) : narrow ? gridTime(i.startMs) : timeText(i.startMs)}
+      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[4rem]/block:hidden">
+        {wide ? spanText(i) : timeText(i.startMs)}
         {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
       </span>}
       {writable && !ghost && !item.continuedAfter && (

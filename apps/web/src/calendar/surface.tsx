@@ -50,7 +50,7 @@ export function CalendarSurface() {
   const calendars = useScopedCalendars();
   const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
-    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar" data-testid="calendar-surface"
+    <div className="relative grid h-screen overflow-hidden app-panes-carded app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" data-testid="calendar-surface"
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
@@ -93,6 +93,8 @@ function CalendarPicker() {
     }
   }, [hidden]);
   const day = new Date(anchor);
+  const [browse, setBrowse] = useState<{ anchor: number; month: Date }>();
+  if (browse && browse.anchor !== anchor) setBrowse(undefined);
   const row = (c: DisplayCalendar, nested: boolean) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
   return (
@@ -104,11 +106,11 @@ function CalendarPicker() {
           mode="single"
           required
           selected={day}
-          month={day}
-          onMonthChange={(m) => calendar.goTo(m.getTime())}
+          month={browse?.month ?? day}
+          onMonthChange={(month) => setBrowse({ anchor, month })}
           weekStartsOn={useWeekStart() as 0 | 1}
           locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
-          onSelect={(d) => calendar.goTo(d.getTime())}
+          onSelect={(d) => { setBrowse(undefined); calendar.goTo(d.getTime()); }}
           className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>
@@ -157,7 +159,7 @@ function CalendarPicker() {
 }
 
 function DemoLabel() {
-  return <span className="ml-auto shrink-0 text-xs font-normal text-sidebar-muted" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>;
+  return <span className="ml-auto shrink-0 text-xs font-normal text-sidebar-muted max-[1200px]:sr-only" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>;
 }
 
 function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar; nested: boolean; color: ReturnType<typeof calendarColor> }) {

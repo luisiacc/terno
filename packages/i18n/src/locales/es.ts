@@ -5664,6 +5664,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.importCancel": "Este archivo cancela los eventos correspondientes.",
   "calendar.importRepeats": "Evento periódico",
   "calendar.importEmpty": "No hay eventos para mostrar",
+  "calendar.now": "Ahora",
+  "calendar.leftToday": "Quedan {count}",
   "calendar.reviewImport": "¿Importar {file} en {calendar}?",
   "calendar.historyBack": "Volver a las fechas anteriores",
   "calendar.suggestWhen": "Usar estos datos",

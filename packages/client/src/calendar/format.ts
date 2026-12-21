@@ -27,10 +27,6 @@ export const hour12 = () => getLocale() === "en";
 
 /** "9:30 AM" / "9:30" */
 export const timeText = (ms: number) => fmt("time", { hour: "numeric", minute: "2-digit", hour12: hour12() }).format(ms);
-/** In a narrow column the hour gutter already supplies the day period. */
-export const gridTime = (ms: number) => hour12() ? timeText(ms).replace(/\s[AP]M$/, "") : timeText(ms);
-/** Month keeps the period, even in the smallest cells. */
-export const monthTime = (ms: number) => hour12() ? timeText(ms).replace(/(:00)?\s([AP]M)$/, "$2").toLowerCase() : timeText(ms);
 /** the grid's hour labels: "9 AM" / "9:00" */
 export const hourText = (hour: number) => fmt("hour", hour12() ? { hour: "numeric", hour12: true } : { hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(2027, 0, 1, hour));
 export const weekdayShort = (day: number) => fmt("wd", { weekday: "short" }).format(day).replace(/\.$/, "");

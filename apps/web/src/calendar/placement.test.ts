@@ -14,10 +14,10 @@ describe("Week and Day collision columns", () => {
     expect(placeBlocks(items).map((p) => [p.left, p.width, p.height])).toEqual([[0, 50, 60], [50, 50, 60]]);
   });
 
-  it("enlarges isolated short targets without intercepting the next meeting", () => {
+  it("gives every short target 24 pixels of clearance without intercepting its neighbor", () => {
     const events = [event(1, at(8), at(8, 15)), event(2, at(9), at(9, 15)), event(3, at(9, 15), at(9, 30))];
-    const blocks = placeBlocks(dayLayout(events, DAY, 20));
-    expect(blocks.map((b) => b.extraHit)).toEqual([true, false, false]);
+    const blocks = placeBlocks(dayLayout(events, DAY, 30));
+    expect(blocks.map((b) => b.height)).toEqual([30, 30, 30]);
     expect(blocks.map((b) => b.width)).toEqual([100, 50, 50]);
   });
 
