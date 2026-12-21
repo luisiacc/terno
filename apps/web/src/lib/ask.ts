@@ -339,17 +339,23 @@ const viewsOf = async (sources: readonly AskSourceRef[]): Promise<Record<number,
 // Follow-ups, retries and edited questions must also stay local without resetting the conversation.
 export const useDefaultReview = create<{ request: DefaultRequest | null; confirmed: (() => void) | undefined }>(() => ({ request: null, confirmed: undefined }));
 
-function reviewDefault(question: string, confirmed?: () => void) {
+function reviewDefault(question: string, field: "followUp" | "title", confirmed?: () => void) {
   const request = defaultCommand(question);
-  if (request) useDefaultReview.setState({ request, confirmed });
-  return !!request;
+  if (!request) return false;
+  // A shortcut can leave Ask mid-save. Clear only the original words, even if Ask has closed.
+  const id = useAsk.getState().conversationId;
+  const words = askPlace(id)?.[field];
+  useDefaultReview.setState({ request, confirmed: () => {
+    if (askPlace(id)?.[field] === words) confirmed?.();
+  } });
+  return true;
 }
 
 /** A question, or a follow-up on the conversation showing. */
 export function askQuestion(question: string, confirmed?: () => void): boolean {
   const text = question.trim();
   const s = useAsk.getState();
-  if (!text || s.running || reviewDefault(text, confirmed)) return false;
+  if (!text || s.running || reviewDefault(text, "followUp", confirmed)) return false;
   const requestId = globalThis.crypto.randomUUID();
   useAsk.setState({ running: { requestId, question: text, text: "", chunks: [], older: null, searchingOlder: false }, error: null, notice: null, choice: null, readyDraft: null, noProvider: false, olderFound: null, olderPartial: false, usedAt: Date.now() });
   // plan 446: this window shows tasks; plan 382: a space's Ask is only its accounts
@@ -391,7 +397,7 @@ export function newQuestion(): void {
 
 /** Plan 270: the header's question changed and sent: a new conversation with it, as New question and asking would be. */
 export function startOver(question: string, confirmed?: () => void): boolean {
-  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX || reviewDefault(question, confirmed)) return false;
+  if (!question.trim() || question.trim().length > ASK_QUESTION_MAX || reviewDefault(question, "title", confirmed)) return false;
   newQuestion();
   return askQuestion(question);
 }

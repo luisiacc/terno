@@ -968,25 +968,61 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   await expect(page.getByTestId("ask-turn")).toHaveCount(1);
   const service = (server.backend as unknown as { settingsCommands: { update(patch: SettingsPatch): Promise<unknown> } }).settingsCommands;
   const original = service.update;
+  let release!: () => void;
+  const waitForSave = new Promise<void>((resolve) => { release = resolve; });
   service.update = async (patch) => {
-    if (patch.calendarDefaults) throw new Error("Could not save test preference");
+    if (patch.calendarDefaults) {
+      await waitForSave;
+      throw new Error("Could not save test preference");
+    }
     return original.call(service, patch);
   };
   try {
     await followUp(page).press("Enter");
     await action.click();
+    await expect(action).toBeDisabled();
+    await expect(page.getByRole("button", { name: "Cancel", exact: true })).toBeDisabled();
+    await expect(followUp(page)).toHaveValue(change);
+    release();
     await expect(page.getByTestId("snack-message")).toContainText("Could not save test preference");
     await open(page);
     await expect(followUp(page)).toHaveValue(change);
   } finally {
+    release();
     service.update = original;
   }
   await followUp(page).press("Enter");
   await action.click();
+  await expect(action).toHaveCount(0);
   await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id, zone: "Europe/London" });
   await open(page);
   await expect(followUp(page)).toHaveValue("");
   await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+  const delayed = new Promise<void>((resolve) => { release = resolve; });
+  service.update = async (patch) => {
+    if (patch.calendarDefaults) await delayed;
+    return original.call(service, patch);
+  };
+  try {
+    await followUp(page).fill("Start my week on Monday");
+    await followUp(page).press("Enter");
+    await action.click();
+    await expect(action).toBeDisabled();
+    await page.keyboard.press("ControlOrMeta+;");
+    await expect(page.getByTestId("palette-page")).toContainText("Snippets");
+    await expect(ask(page)).toBeFocused();
+    release();
+    await expect.poll(async () => (await defaults()).weekStart).toBe(1);
+    await expect(page.getByTestId("snack-action")).toBeVisible();
+    await expect(ask(page)).toBeFocused();
+  } finally {
+    release();
+    service.update = original;
+  }
+  await page.keyboard.press("Escape");
+  await page.keyboard.press("Escape");
+  await open(page);
+  await expect(followUp(page)).toHaveValue("");
   await page.keyboard.press("Escape");
   await page.keyboard.press("Escape");
   await page.keyboard.press("ControlOrMeta+k");

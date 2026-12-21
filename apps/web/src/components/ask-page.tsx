@@ -29,7 +29,7 @@ import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { calendarDay, listDate, messageDate } from "~/lib/format";
 import { getLocale } from "@terno/i18n";
 import { boundaryDay } from "~/lib/when";
-import { askFrom, chooseAskRow, NEW_QUESTION_KEYS, paletteBack, paletteKeys, setPalettePage, usePalettePage } from "~/lib/palette-open";
+import { askFrom, chooseAskRow, handBackKeysNow, NEW_QUESTION_KEYS, paletteBack, paletteKeys, setPalettePage, usePalettePage } from "~/lib/palette-open";
 import { isMac } from "~/lib/select";
 import { chordLabel, keyLabel } from "@terno/ui/components/shortcut";
 import { useApp } from "~/state/app";
@@ -1457,7 +1457,11 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   const notice = useAsk((s) => s.notice);
   const announcedAtOpen = useRef(announced);
   const { request: review, confirmed } = useDefaultReview();
-  const cancelReview = () => useDefaultReview.setState({ request: null, confirmed: undefined });
+  const [saving, setSaving] = useState(false);
+  const cancelReview = () => {
+    setSaving(false);
+    useDefaultReview.setState({ request: null, confirmed: undefined });
+  };
   useEffect(() => cancelReview, []);
   // what the palette's last row asked, and where ⌘⇧K returns
   useEffect(() => {
@@ -1493,11 +1497,22 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   return (
     <>
       {content}
-      {review && <Dialog open onOpenChange={(open) => { if (!open) cancelReview(); }}>
-        <DialogContent onKeyDown={stopKeys}>
+      {review && <Dialog open onOpenChange={(open) => { if (!open && !saving) cancelReview(); }}>
+        <DialogContent onKeyDown={stopKeys} showCloseButton={!saving} aria-busy={saving}>
           <DialogHeader><DialogTitle>{t("calendar.defaults")}</DialogTitle></DialogHeader>
-          <DefaultAction request={review} review applied={confirmed} close={() => { cancelReview(); onClose(); }} />
-          <Button variant="ghost" onClick={cancelReview}>{t("common.cancel")}</Button>
+          <DefaultAction request={review}
+            review={{
+              saving,
+              start: () => setSaving(true),
+              applied: confirmed,
+            }}
+            close={() => {
+              if (useDefaultReview.getState().request !== review) return;
+              cancelReview();
+              onClose();
+              handBackKeysNow();
+            }} />
+          <Button variant="ghost" disabled={saving} onClick={cancelReview}>{t("common.cancel")}</Button>
         </DialogContent>
       </Dialog>}
       {/* never the deltas: what's underway, and that it's done */}
