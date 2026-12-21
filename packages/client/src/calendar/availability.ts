@@ -23,7 +23,7 @@ export interface AvailabilityDay extends Stretch {
 export const AVAILABILITY = { days: 7, minutes: 30, dayStart: 9 * HOUR_MS, dayEnd: 18 * HOUR_MS, max: 12 } as const;
 
 /** Why nothing is offered: Calendar is off, or no calendar is available (so nothing says when the user is busy). */
-export type FreeTimes = { kind: "free"; slots: Stretch[]; blockers?: CalendarInstance[]; days?: AvailabilityDay[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete"; outsideWindow?: boolean };
+export type FreeTimes = { kind: "free"; slots: Stretch[]; days?: AvailabilityDay[] } | { kind: "off" } | { kind: "noCalendars" } | { kind: "incomplete"; outsideWindow?: boolean };
 
 export interface SlotRequest {
   startHour: number;
@@ -106,10 +106,6 @@ async function readTimes(rpc: RpcLike, o: Parameters<typeof freeTimes>[1], later
   }
   const result: FreeTimes = { kind: "free", slots };
   if (o.explain) result.days = days;
-  if (!slots.length) {
-    const blockers = [...new Set(days.flatMap((day) => day.blocks.map((b) => b.event).filter((event) => event.allDay)))].slice(0, 3);
-    if (blockers.length) result.blockers = blockers;
-  }
   return result;
 }
 
@@ -124,10 +120,21 @@ export interface Conflict {
   hits: readonly CalendarInstance[];
 }
 
+/**
+ * Whether something that lasts the day keeps the user from meeting. A birthday, a deadline or a trip says what day it is,
+ * so it clashes with nothing by itself: only Out of office does (plan 529).
+ */
+const daysAway = (i: { allDay: boolean; protection?: { kind: string } | null }) => !i.allDay || i.protection?.kind === "away";
+
+/** The working days of a search that offer no opening, each with what fills it. */
+export function closedDays(days: readonly AvailabilityDay[], slots: readonly Stretch[]): AvailabilityDay[] {
+  return days.filter((d) => !d.off && d.startMs < d.endMs && d.blocks.length > 0 && !slots.some((s) => s.startMs >= d.startMs && s.startMs < d.endMs));
+}
+
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
 export async function conflictingEvent(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
   draft: Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection"> | CalendarEventDraft, eventId?: number, key?: string | null): Promise<Conflict | undefined> {
-  if (draft.busy === false || !calendars.length) return undefined;
+  if (draft.busy === false || !calendars.length || !daysAway({ allDay: !!draft.allDay, protection: draft.protection })) return undefined;
   const actualStart = instantOfTime(draft.start, zone);
   const actualEnd = instantOfTime(draft.end, zone);
   const start = actualStart - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
@@ -136,7 +143,7 @@ export async function conflictingEvent(rpc: RpcLike, calendars: readonly Calenda
   const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return undefined;
   const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
-  return conflictIn(hits.filter((hit) => !(hit.eventId === eventId && (key == null || hit.occurrenceKey === key))), zone, { startMs: start, endMs: end }, { startMs: actualStart, endMs: actualEnd });
+  return conflictIn(hits.filter((hit) => daysAway(hit) && !(hit.eventId === eventId && (key == null || hit.occurrenceKey === key))), zone, { startMs: start, endMs: end }, { startMs: actualStart, endMs: actualEnd });
 }
 
 /** The event most in the way of a stretch, and how many are. `actual`: the meeting alone, without the time kept around it. */
@@ -190,11 +197,6 @@ export async function fitsOf(rpc: RpcLike, o: { now: number; zone: string; scope
     const allDay = conflictIn(hits.filter((hit) => hit.allDay), o.zone, s);
     return allDay ? { kind: "allDay", event: allDay.first } : covered && calendars.every((c) => reaches(c, s.endMs)) ? { kind: "free" } : { kind: "unknown" };
   });
-}
-
-export async function overlapsBusy(...args: Parameters<typeof conflictingEvent>): Promise<boolean | "allDay"> {
-  const hit = await conflictingEvent(...args);
-  return hit?.first.allDay ? "allDay" : !!hit;
 }
 
 /** Intersect the offered times with explicit address lookups. No provider contact on opening a picker. */

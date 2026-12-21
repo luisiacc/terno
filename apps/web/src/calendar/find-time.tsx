@@ -3,9 +3,9 @@ import { CalendarDisclosure } from "./disclosure";
 import { isValidEmail } from "@terno/core";
 import { Input } from "@terno/ui/components/input";
 import { client } from "~/rpc/connection";
-import { commonTimes, DEFAULT_SLOTS, rememberedSearch, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
+import { closedDays, commonTimes, DEFAULT_SLOTS, rememberedSearch, type SlotRequest, type Stretch } from "@terno/client/calendar/availability";
 import { addDays, dayStart, weekOf, type ViewRange } from "@terno/client/calendar/view";
-import { freeTimeText, hourText, openingTime } from "@terno/client/calendar/format";
+import { dayShort, freeTimeText, hourText, openingTime } from "@terno/client/calendar/format";
 import { comparisonZone } from "./comparison-zone";
 import { getLocale, t, type LocaleId } from "@terno/i18n";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
@@ -127,6 +127,8 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
   const key = JSON.stringify([account?.id, addresses, request, schedule, personal]);
   const team = checked?.key === key ? checked : null;
   const slots = addresses.length ? team?.slots ?? [] : personal;
+  // why a day isn't among the times: the user's own events, never what a guest's calendar removed (plan 529)
+  const closed = result?.kind === "free" && !result.refreshing && result.days ? closedDays(result.days, personal) : [];
   const check = async () => {
     if (!account || checking) return;
     wait(true);
@@ -302,15 +304,22 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
       {!slots.length && (!addresses.length || !personal.length || (team && !team.unknown.length)) && <p className="text-muted-foreground">{t(!result || (result.kind === "free" && result.refreshing) ? "palette.freeTimes.reading" :
         result.kind === "free" ? empty : result.kind === "incomplete" ? result.outsideWindow ? "calendar.findBeyondSync" : "palette.freeTimes.incomplete" : result.kind === "noCalendars" ? "palette.freeTimes.noCalendars" : "palette.freeTimes.failed")}</p>}
       {weekendOnly && result?.kind === "free" && <Button size="sm" variant="secondary" onClick={() => update({ weekends: true })}>{t("calendar.findWeekends")}</Button>}
-      {result?.kind === "free" && !result.refreshing && !!result.blockers?.length && <>
-        <p className="text-xs wrap-anywhere">
-          {t("calendar.allDayBlocks")} {result.blockers.map((i) => [i.title, calendars.find((c) => c.id === i.calendarId)?.label].filter(Boolean).join(" · ")).join(", ")}
-        </p>
-        {/* plan 514: what lasts the day often says where the user is, not that they can't: theirs to say */}
-        <Button size="sm" variant="secondary" data-testid="find-all-day-free" onClick={() => update({ allDayFree: true })}>{t("calendar.findAllDayFree")}</Button>
-      </>}
       {!!current.length && <Openings slots={current} picked={draftKey ? picked : undefined}
         disabled={!draftKey && (!destination || creating)} compared={compared} choose={choose} />}
+      {!!closed.length && <div className="flex flex-col gap-1 text-xs" data-testid="find-closed-days">
+        <h3 className="font-medium">{t("calendar.findClosed")}</h3>
+        <ul className="flex flex-col gap-0.5 text-muted-foreground">
+          {closed.slice(0, 4).map((day) => <li key={day.dayMs} className="flex gap-2">
+            <span className="w-24 shrink-0">{dayShort(day.dayMs)}</span>
+            <span className="min-w-0 truncate">{(day.blocks.find((b) => b.event.allDay) ?? day.blocks[0]!).event.title || t("calendar.untitled")}
+              {day.blocks.length > 1 && " " + t("calendar.moreConflicts", { count: day.blocks.length - 1 })}</span>
+          </li>)}
+        </ul>
+        {closed.length > 4 && <span className="text-muted-foreground">{t("calendar.findClosedMore", { count: closed.length - 4 })}</span>}
+        {/* plan 514: what lasts the day often says where the user is, not that they can't: theirs to say */}
+        {closed.some((day) => day.blocks.some((b) => b.event.allDay)) &&
+          <Button size="sm" variant="secondary" className="mt-1 self-start" data-testid="find-all-day-free" onClick={() => update({ allDayFree: true })}>{t("calendar.findAllDayFree")}</Button>}
+      </div>}
     </div>
     {result?.kind === "free" && !!result.days?.length &&
       <AvailabilityDays refreshing={result.refreshing} days={result.days} calendars={calendars} />}

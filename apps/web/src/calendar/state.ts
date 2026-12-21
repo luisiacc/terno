@@ -285,8 +285,10 @@ export function dismissCalendarQuestion() {
   cancelScope();
 }
 
+/** Esc and × both: a new event worth keeping asks first, and the same again goes back to its fields (plan 529). */
 export function escapeEditor() {
   const { editing } = useEditing.getState();
+  if (useEventForm.getState().deciding) return keepEditing();
   if (editing && !editing.event) {
     const d = editing.draft;
     if (d.title.trim() || d.notes || d.location || d.meetingUrl || d.guests?.length) {
@@ -295,6 +297,11 @@ export function escapeEditor() {
     }
   }
   void leaveEditing();
+}
+
+export function keepEditing() {
+  useEventForm.setState({ deciding: false });
+  document.querySelector<HTMLElement>("[data-testid=calendar-title]")?.focus({ preventScroll: true });
 }
 
 function pageFromKeyboard(direction: 1 | -1) {

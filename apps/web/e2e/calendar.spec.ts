@@ -172,8 +172,7 @@ test.describe("calendar", () => {
       expect.soft(await focusedOnMount.evaluate((read) => read())).toBe(true);
       await expect(title).toBeFocused();
       await expect(title).toHaveValue("Design review");
-      await expect(title).toHaveAccessibleDescription("Enter or close to save");
-      await expect(page.getByText("Enter or close to save")).toBeVisible();
+      await expect(page.getByTestId("calendar-keep")).toHaveText("Add event");
       await shot(page, "new-event");
       await title.press("Enter");
       await expect(page.getByTestId("calendar-detail-title")).toHaveText("Design review");
@@ -1004,7 +1003,9 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   expect((await file).suggestedFilename()).toBe("schedule.ics");
   await expect(review).toHaveCount(0);
   await week.press("Enter");
-  await expect(page.getByTestId("calendar-conflict")).toContainText("Festival");
+  // a day-long festival isn't a clash with an hour's meeting (plan 529)
+  await expect(page.getByTestId("calendar-edit")).toBeFocused();
+  await expect(page.getByTestId("calendar-conflict")).toHaveCount(0);
   await page.getByTestId("calendar-edit").press("Backspace");
   await expect(week).toHaveCount(0);
   await page.keyboard.press("z");
@@ -1205,7 +1206,7 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.mouse.move(x, y + 12, { steps: 3 });
     await page.mouse.up();
     await expect(call).toHaveAccessibleName(/12:00.*12:30/);
-    await expect(page.getByTestId("snack-message")).toHaveText(/^Time changed to .*12:00.*12:30.*Overlaps another event.*Call/);
+    await expect(page.getByTestId("snack-message")).toHaveText(/^Time changed to .*12:00.*12:30.*Overlaps “Ping”.*Call/);
     await expect(ping).toHaveAccessibleName(/12:15.*12:16/);
   });
 
@@ -2596,12 +2597,12 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("calendar-inspector-close").click();
     await page.getByRole("button", { name: /^Focus time, Thursday, October 22/ }).first().click();
     const warning = page.getByTestId("calendar-conflict");
-    await expect(warning).toContainText(/\+\d+ more/);
+    await expect(warning).toContainText("Overlaps Reading hour");
     await detail(page, "notes");
     await page.getByTestId("calendar-notes").fill("Reserving this slot");
     await page.getByTestId("calendar-notes").press("Tab");
     await expect(page.getByTestId("calendar-scope")).toBeVisible();
-    await expect(warning).toContainText(/\+\d+ more/);
+    await expect(warning).toContainText("Overlaps Reading hour");
     await page.getByTestId("calendar-scope").getByRole("button", { name: "Cancel" }).click();
     await page.getByTestId("calendar-inspector-close").click();
     await page.getByTestId("calendar-next").click();
@@ -2661,7 +2662,7 @@ test("a compact event keeps the room and optional video link separate", async ({
   await expect(card.getByTestId("calendar-send-invites")).toBeEnabled();
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
-  await expect(card.getByText("Enter or close to save")).toBeHidden();
+  await expect(page.getByTestId("calendar-keep")).toBeHidden();
   await shot(page, "discard");
   await page.getByTestId("calendar-day-column").first().click({ position: { x: 15, y: 670 } });
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();

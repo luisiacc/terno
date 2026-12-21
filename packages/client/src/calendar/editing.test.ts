@@ -353,7 +353,7 @@ describe("actions on the occurrence under the pointer", () => {
   });
 
   const first = { ...target, eventId: 1, recurring: false, occurrenceKey: "" };
-  it("puts the saved time and all-day conflict ahead of a long title, with the original undo", async () => {
+  it("puts the saved time and the clash ahead of a long title, with the original undo", async () => {
     const saved = view(1, {
       title: "A".repeat(180),
       start: { kind: "zoned", local: "2027-03-01T23:45", zone: "UTC" },
@@ -361,13 +361,13 @@ describe("actions on the occurrence under the pointer", () => {
     });
     const f = fixture({
       "calendar.event": () => view(1),
-      "calendar.range": () => [{ ...target, recurring: false, allDay: true, startMs: Date.UTC(2027, 2, 1), endMs: Date.UTC(2027, 2, 3) }],
+      "calendar.range": () => [{ ...target, recurring: false, title: "Night train to Porto, coach four, window seat", startMs: Date.UTC(2027, 2, 1, 22), endMs: Date.UTC(2027, 2, 2, 7) }],
       "calendar.save": () => ({ event: saved, undo: "move", occurrenceKey: null }),
       "calendar.undo": () => true,
     });
     const startMs = Date.UTC(2027, 2, 1, 23, 45), endMs = startMs + 3_600_000;
     await f.edit.retime(first, startMs - 900_000, endMs - 900_000);
-    expect(f.said[0]?.text).toBe(`Moved to ${freeTimeText({ startMs, endMs })} · All-day conflict · ${saved.title}`);
+    expect(f.said[0]?.text).toBe(`Moved to ${freeTimeText({ startMs, endMs })} · Overlaps “Night train to Porto, coach four, windo…” · ${saved.title}`);
     await f.said[0]!.undo!();
     expect(f.calls).toContainEqual(["calendar.undo", { token: "move" }]);
   });

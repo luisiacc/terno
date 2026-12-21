@@ -10,7 +10,7 @@ import { t } from "@terno/i18n";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { inScope, sameOccurrence, type CalendarDrop, type CalendarEngine, type CalendarShown, type Occurrence } from "./engine";
-import { overlapsBusy } from "./availability";
+import { conflictingEvent } from "./availability";
 import { freeTimeText } from "./format";
 import { endBeforeStart } from "./draft";
 import { dayStart, snapped, wallOf, zonedAt } from "./view";
@@ -338,7 +338,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const timingChanged = !before || JSON.stringify([before.start, before.end, before.protection]) !== JSON.stringify([draft.start, draft.end, draft.protection]);
       const accounts = host.scope?.();
       const calendars = host.shown.get().state.calendars.filter((c) => inScope(c, accounts));
-      const check = timingChanged && overlapsBusy(host.rpc, calendars, host.zone(), draft, before?.id, editing.occurrenceKey).catch(() => false);
+      const check = timingChanged && conflictingEvent(host.rpc, calendars, host.zone(), draft, before?.id, editing.occurrenceKey).catch(() => undefined);
       const result = await host.rpc.call("calendar.save", { id: before?.id, occurrenceKey: editing.occurrenceKey ?? undefined, scope: editing.recurring ? scope : undefined, draft });
       let { event: saved, occurrenceKey } = result;
       // A distant series can return its master before the range has been expanded.
@@ -366,7 +366,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       const pending = before?.invites?.state === "unsent" || before?.invites?.state === "changed"
         ? { id: before.seriesId ?? before.id, calendarId: before.calendarId } : undefined;
       const title = saved.title || t("calendar.untitled");
-      const warning = overlap ? t(overlap === "allDay" ? "calendar.overlapDay" : "calendar.overlap") : "";
+      const clash = overlap && (overlap.first.title || t("calendar.untitled"));
+      const warning = clash ? t("calendar.overlap", { title: clash.length > 40 ? clash.slice(0, 39).trimEnd() + "…" : clash }) : "";
       let change: string | undefined;
       if (before && !before.allDay && !saved.allDay && timingChanged && (!saved.rrule || occurrenceKey)) {
         const zone = host.zone();

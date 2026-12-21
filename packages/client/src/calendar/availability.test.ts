@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, conflictingEvent, fitsOf, freeTimes, overlapsBusy } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, fitsOf, freeTimes } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -83,14 +83,34 @@ it("warns about a hidden sibling, ignoring the moved instance, adjacent and decl
   const draft = { calendarId: 1, title: "Review", allDay: false, start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID }, end: { kind: "zoned", local: "2027-03-02T11:00", zone: MADRID } } as const;
   const own = inst(at(2, 10), at(2, 11), { recurring: true, occurrenceKey: "one" });
   const rows = [own, inst(at(2, 9), at(2, 10)), inst(at(2, 11), at(2, 12)), inst(at(2, 10), at(2, 11), { myAnswer: "declined" })];
-  const check = () => overlapsBusy(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one");
-  expect(await check()).toBe(false);
-  rows.push(inst(Date.UTC(2027, 2, 2), Date.UTC(2027, 2, 3), { allDay: true }));
-  expect(await check()).toBe("allDay");
+  const check = async () => (await conflictingEvent(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one"))?.first;
+  expect(await check()).toBeUndefined();
   rows.push({ ...own, occurrenceKey: "two" });
-  expect(await check()).toBe(true);
   expect(await conflictingEvent(rpc(state, rows).rpc, calendars, MADRID, draft, own.eventId, "one"))
-    .toMatchObject({ first: { occurrenceKey: "two" }, count: 2, protectedOnly: false });
+    .toMatchObject({ first: { occurrenceKey: "two" }, count: 1, protectedOnly: false });
+});
+
+it("an all-day event clashes only when it says Out of office, whichever of the two it is (plan 529)", async () => {
+  const calendars = [cal(1, 7)];
+  const state = { enabled: true, revision: 1, connections: [], calendars };
+  const away = { before: 0, after: 0, kind: "away", departure: false } as const;
+  const day = (o: object) => inst(Date.UTC(2027, 2, 2), Date.UTC(2027, 2, 3), { allDay: true, ...o });
+  const timed = { allDay: false, start: { kind: "zoned", local: "2027-03-02T10:00", zone: MADRID }, end: { kind: "zoned", local: "2027-03-02T11:00", zone: MADRID } } as const;
+  const allDay = { allDay: true, start: { kind: "date", date: "2027-03-02" }, end: { kind: "date", date: "2027-03-03" } } as const;
+  const clash = async (row: ReturnType<typeof inst>, draft: Parameters<typeof conflictingEvent>[3]) => !!(await conflictingEvent(rpc(state, [row]).rpc, calendars, MADRID, draft));
+  expect(await clash(day({}), timed)).toBe(false);
+  expect(await clash(day({ protection: away }), timed)).toBe(true);
+  expect(await clash(inst(at(2, 10), at(2, 11)), allDay)).toBe(false);
+  expect(await clash(inst(at(2, 10), at(2, 11)), { ...allDay, protection: away })).toBe(true);
+  expect(await clash(day({}), allDay)).toBe(false);
+});
+
+it("names the working days a search leaves out, with what fills them (plan 529)", async () => {
+  const state = { enabled: true, revision: 1, connections: [], calendars: [cal(1, 7)] };
+  const full = inst(Date.UTC(2027, 2, 2), Date.UTC(2027, 2, 3), { allDay: true, title: "Contract due" });
+  const found = await freeTimes(rpc(state, [full, inst(at(3, 10), at(3, 11))]).rpc, { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 3 }, explain: true });
+  if (found.kind !== "free") throw new Error(found.kind);
+  expect(closedDays(found.days!, found.slots)).toMatchObject([{ dayMs: at(2, 0), blocks: [{ event: { title: "Contract due" } }] }]);
 });
 
 it("distinguishes a clash involving only reserved time on either or both events", async () => {
@@ -152,13 +172,13 @@ it("includes both private margins in conflict checks, with a half-open end", asy
   const provider = rpc({ enabled: true, revision: 1, calendars, connections: [] }, [
     inst(from, from + 3600000, { protection: { before: 30, after: 15, kind: "busy", departure: false } }),
   ]);
-  const busy = (start: string, end: string) => overlapsBusy(provider.rpc, calendars, "UTC", {
+  const busy = (start: string, end: string) => conflictingEvent(provider.rpc, calendars, "UTC", {
     title: "Review", calendarId: 1, allDay: false, start: { kind: "zoned", zone: "UTC", local: "2027-01-05T" + start },
     end: { kind: "zoned", zone: "UTC", local: "2027-01-05T" + end },
   });
-  expect(await busy("08:15", "08:31")).toBe(true);
-  expect(await busy("10:00", "10:15")).toBe(true);
-  expect(await busy("10:15", "10:30")).toBe(false);
+  expect(await busy("08:15", "08:31")).toBeDefined();
+  expect(await busy("10:00", "10:15")).toBeDefined();
+  expect(await busy("10:15", "10:30")).toBeUndefined();
 });
 
 it("intersects guest and room availability across week boundaries without treating missing replies as free", async () => {
@@ -177,11 +197,11 @@ it("intersects guest and room availability across week boundaries without treati
   expect(await commonTimes(provider, 1, [...addresses, unknown], slots)).toEqual({ slots: [], unknown: [unknown] });
 });
 
-it("explains all-day blockers and counts an existing feedback buffer only once", async () => {
+it("lets all-day events count as free and counts an existing feedback buffer only once", async () => {
   const state = { enabled: true, calendars: [cal(1, 7)], connections: [], revision: 1 };
   const query = { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 1, buffer: 15 } };
   const blocker = inst(Date.UTC(2027, 2, 1), Date.UTC(2027, 2, 2), { allDay: true, title: "Trip" });
-  expect(await freeTimes(rpc(state, [blocker]).rpc, query)).toEqual({ kind: "free", slots: [], blockers: [blocker] });
+  expect(await freeTimes(rpc(state, [blocker]).rpc, query)).toEqual({ kind: "free", slots: [] });
   // plan 514: the user's word that what lasts the day doesn't take it
   const counted = await freeTimes(rpc(state, [blocker]).rpc, { ...query, request: { ...query.request, allDayFree: true } });
   expect(counted.kind === "free" && counted.slots.length).toBeGreaterThan(0);

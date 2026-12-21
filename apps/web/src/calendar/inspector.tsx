@@ -31,7 +31,7 @@ import { RecipientInput } from "~/components/recipient-input";
 import { useApp } from "~/state/app";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
-import { answerScope, answerTell, cancelScope, closeEditing, dismissCalendarQuestion, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
+import { answerScope, answerTell, cancelScope, closeEditing, dismissCalendarQuestion, escapeEditor, keepEditing, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { ProtectTime, TeamTime } from "./team-time";
 import { AttendeeMail, DocumentLinks, SenderGuest } from "./event-actions";
 import { firstInvalid } from "~/lib/recipient-field";
@@ -78,8 +78,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   if (!editing) return null;
   const { draft, event } = editing;
   const writable = event ? event.writable : true;
+  // A new event is kept by Return, Add event or a click away, never by a field losing focus (plan 529)
   const autosave = () => {
-    if (!useEventForm.getState().deferScope) void saveEditing();
+    if (event && !useEventForm.getState().deferScope) void saveEditing();
   };
   const set = (patch: Partial<CalendarEventDraft>, commit = true) => {
     edit(patch);
@@ -131,6 +132,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const active = badLink ? "meeting" : section;
   const submitting = scopeAsk?.action === "save" && scopeAsk.saving;
   const invalidChange = incomplete || invalid || !!guestError || badLink || tooLong;
+  const keep = () => {
+    useEventForm.setState({ deciding: false });
+    void leaveEditing();
+  };
   const locked = !!scopeAsk && (scopeAsk.action !== "save" || !!editing.drop || submitting);
   const change = (next: EventSection | null) => {
     if (incomplete || invalid || guestError || badLink || locked) return;
@@ -231,18 +236,13 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           <CalendarDot color={calendarColor(home, accounts)} /><span className="truncate" title={home?.label}>{home?.label}</span>
         </span>}
         <div className="ml-auto flex shrink-0 items-center gap-2">
-          {!event && <span id={`${headingId}-save`} className={cn("text-xs text-muted-foreground", (!draft.title.trim() || deciding) && "invisible")}>{t("calendar.inspector.autosave")}</span>}
           {event && writable && <IconButton label={t("calendar.delete")} className={GHOST_DANGER_PRESS} disabled={!!scopeAsk}
             onClick={() => { expansion.expand(); void deleteEditing(); }} data-testid="calendar-delete"><Trash2 aria-hidden /></IconButton>}
           <CloseButton size="sm" ref={closeRef} label={t("common.close")} data-testid="calendar-inspector-close"
             onPointerDown={() => { scopeAtPress.current = scopeAsk; }}
             onClick={(e) => {
               // A picker closing on this press can ask which occurrences to save before the click arrives.
-              if (deciding && !event) {
-                decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
-                return;
-              }
-              if (!scopeAsk) void leaveEditing();
+              if (!scopeAsk) escapeEditor();
               else if (e.detail === 0 || scopeAtPress.current === scopeAsk) dismissCalendarQuestion();
             }} />
         </div>
@@ -260,9 +260,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {deciding && !event && <div ref={decisionRef} className="mb-2 flex flex-col gap-2 border-b border-hairline pb-2" data-testid="calendar-draft-decision">
           <span className="font-medium">{t("calendar.saveNew")}</span>
           <div className="flex flex-wrap items-center gap-1">
-            <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={() => { useEventForm.setState({ deciding: false }); void leaveEditing(); }}>{t("common.save")}</Button>
-            <Button size="sm" variant="ghost" onClick={() => { useEventForm.setState({ deciding: false }); titleRef.current?.focus(); }}>{t("calendar.editNew")}</Button>
-            <Button size="sm" variant="ghost" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
+            <Button size="sm" disabled={invalidChange || !draft.title.trim()} onClick={keep}>{t("calendar.addEvent")}</Button>
+            <Button size="sm" variant="outline" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
+            <Button size="sm" variant="ghost" onClick={keepEditing}>{t("calendar.editNew")}</Button>
           </div>
         </div>}
         {scopeAsk?.action === "tell" && (
@@ -317,7 +317,6 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         {!writable && event && !strandedIn(editing) ? <EventDetails event={event} draft={draft} headingId={headingId} simulated={home?.simulated} /> : <>
           {title || !event ? <Input
             ref={titleRef} id={headingId} autoFocus aria-label={t("calendar.field.title")}
-            aria-describedby={!event && !deciding && draft.title.trim() ? `${headingId}-save` : undefined}
             placeholder={t(event ? "calendar.field.titlePlaceholder" : "calendar.field.createTitle")}
             data-testid="calendar-title" value={draft.title}
             onChange={(e) => set({ title: e.target.value }, false)}
@@ -499,17 +498,19 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </button>
         )}
       </div>
-      {inviteState && (
-        <div className="flex max-h-[30dvh] shrink-0 items-center justify-between gap-3 overflow-auto border-t border-hairline px-4 py-2">
-          <p className="min-w-0 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
+      {writable && !deciding && !scopeAsk && (
+        <div className="flex max-h-[30dvh] shrink-0 items-center gap-2 overflow-auto border-t border-hairline px-4 py-2">
+          {inviteState ? <p className="mr-auto min-w-0 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
             {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event?.invites?.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
-          </p>
+          </p> : <p className="mr-auto min-w-0 text-xs text-muted-foreground">{event && t("calendar.autosaves")}</p>}
           {sendable && (
           <Button size="sm" disabled={invalidChange || incompleteGuest || !!scopeAsk || deciding || sending || (!event && !draft.title.trim())}
             // Keep the chip field expanded until click. Send saves it, a cancelled press leaves it focused.
             data-testid="calendar-send-invites" onMouseDown={(e) => e.preventDefault()} onClick={() => void sendInvites()}>
             {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
           </Button>)}
+          <Button size="sm" variant={event || sendable ? "outline" : "default"} disabled={invalidChange || sending || (!event && !draft.title.trim())}
+            data-testid="calendar-keep" onMouseDown={(e) => e.preventDefault()} onClick={keep}>{event ? t("calendar.done") : t("calendar.addEvent")}</Button>
         </div>
       )}
     </EventPopover>
