@@ -71,7 +71,11 @@ function description(change: DefaultChange, destination?: string) {
   }
 }
 
-export function DefaultAction({ request, close, review = false, applied }: { request: DefaultRequest; close(): void; review?: boolean; applied?: (() => void) | undefined }) {
+export function DefaultAction({ request, close, review }: {
+  request: DefaultRequest;
+  close(): void;
+  review?: { saving: boolean; start(): void; applied: (() => void) | undefined };
+}) {
   const enabled = useApp((s) => s.settings?.calendarEnabled);
   const target = "field" in request && request.field === "calendarId" ? request.name : null;
   useCalendarState(!!enabled && target !== null);
@@ -81,15 +85,21 @@ export function DefaultAction({ request, close, review = false, applied }: { req
     const hint = t(change.field === "weekStart" ? "calendar.ask.weekScope" : change.field === "calendarId" ? "calendar.ask.calendarScope" :
       change.field === "zone" ? "calendar.defaultHint" : "calendar.ask.scope");
     const select = () => {
+      if (review) {
+        // Keep the originating input mounted until its saved text has been updated.
+        review.start();
+        void apply(change, label, destination, review.applied).finally(close);
+        return;
+      }
       close();
       handBackKeysNow();
-      void apply(change, label, destination, applied);
+      void apply(change, label, destination);
     };
     const content = <span className="flex min-w-0 flex-col gap-0.5 text-left whitespace-normal wrap-anywhere">
       <span>{label}</span><span className="text-xs font-normal text-muted-foreground">{hint}</span>
     </span>;
     const id = "calendar-default-" + change.field + "-" + change.value;
-    return review ? <Button key={id} variant="outline" className="h-auto justify-start py-2" onClick={select} data-testid="calendar-default-command">{content}</Button> :
+    return review ? <Button key={id} disabled={review.saving} variant="outline" className="h-auto justify-start py-2" onClick={select} data-testid="calendar-default-command">{content}</Button> :
       <CommandItem key={id} className="h-auto min-h-8 py-1.5" value={id} data-testid="calendar-default-command" onSelect={select}><CalendarDays />{content}<CommandDescription>{t("calendar.ask.apply")}</CommandDescription></CommandItem>;
   };
   const notice = (message: string) => <p role="status" className="px-3 py-2 text-sm text-muted-foreground">{message}</p>;

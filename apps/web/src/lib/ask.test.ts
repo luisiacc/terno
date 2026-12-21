@@ -24,7 +24,7 @@ vi.mock("~/rpc/connection", () => ({
 const opened = vi.hoisted(() => ({ threads: [] as number[] }));
 vi.mock("~/lib/page", () => ({ openThread: (id: number) => opened.threads.push(id), readerShown: () => true, listLayout: () => false }));
 
-const { answerChoice, askConfigChanged, askQuestion, installAsk, newQuestion, openConversation, openSource, returning, searchOlder, startOver, useAsk, useDefaultReview } = await import("./ask");
+const { answerChoice, askConfigChanged, askQuestion, installAsk, keepAskPlace, newQuestion, openConversation, openSource, returning, searchOlder, startOver, useAsk, useDefaultReview } = await import("./ask");
 const { askReady } = await import("./ai");
 installAsk();
 
@@ -379,4 +379,17 @@ it("intercepts calendar settings before any AI call or conversation reset", () =
   expect(useAsk.getState()).toBe(before);
   expect(rpc.calls).toHaveLength(count);
   useDefaultReview.setState({ request: null });
+});
+
+it("a late preference save cannot erase a new follow-up in the same conversation", () => {
+  showing();
+  const command = "Start my week on Monday";
+  const clear = vi.fn();
+  keepAskPlace(7, { followUp: command });
+  expect(askQuestion(command, clear)).toBe(false);
+  const saved = useDefaultReview.getState().confirmed!;
+  useDefaultReview.setState({ request: null, confirmed: undefined });
+  keepAskPlace(7, { followUp: "What else is due?" });
+  saved();
+  expect(clear).not.toHaveBeenCalled();
 });
