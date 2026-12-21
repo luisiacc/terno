@@ -3276,14 +3276,20 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   await expect(page.getByTestId("calendar-alert")).toContainText("10 minutes before");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+  await page.keyboard.press("Meta+,");
+  await page.getByTestId("tab-calendar").click();
+  const defaults = page.getByTestId("calendar-defaults");
+  await defaults.getByRole("button", { name: /Calendar defaults/ }).click();
+  const alert = defaults.getByRole("combobox", { name: "Alert" });
   for (const minutes of [15, 10]) {
-    await rpc.invoke("settings.update", { calendarDefaults: { reminder: minutes } }, dev);
-    await page.getByTestId("calendar-new").click();
-    await page.getByTestId("calendar-options").click();
-    await expect(page.getByTestId("calendar-alert")).toContainText(minutes + " minutes before");
-    await page.keyboard.press("Escape");
-    await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+    await alert.click();
+    const label = minutes + " minutes before";
+    await page.getByRole("option", { name: label }).click();
+    await expect(alert).toContainText(label);
+    await expect.poll(reminder).toBe(minutes);
   }
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("settings-dialog")).toHaveCount(0);
   await page.keyboard.press("z");
   await expect(page.getByTestId("snack-message")).toContainText("reminder has changed");
   expect(await reminder()).toBe(10);
