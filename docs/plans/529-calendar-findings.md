@@ -90,7 +90,8 @@ Phone screens, new providers, and any change to app-wide placeholder color.
 5. The two tests that expect the old conflict are replaced.
 6. Find a time reuses the daily availability it has, and only adds the reason per day.
 7. A 15-minute event keeps its exact drag and resize bounds. Its label box may grow only into vacant space, as now. With
-   no vacant space it is drawn at 12 px as one plain shape.
+   no vacant space it is drawn at 12 px as one plain shape. (Changed while building: what's drawn is what's pressed, so
+   the grown part belongs to the event too. A drag moves by its distance, so the times never jump.)
 8. The first scroll waits for the range, and never moves a restored or user-scrolled grid.
 9. Horizontal arrows are taken only by a focused event. j and k still page.
 10. List's visible day is its own small store, not the engine's anchor.
@@ -107,3 +108,23 @@ Phone screens, new providers, and any change to app-wide placeholder color.
   parts (`calendar-palette.tsx`, `calendar-management.tsx`).
 - `keep-focus.ts` holds the focus rule once: when the control that had it is gone, the focus goes to the open card, the
   same event drawn again, or the title of the dates.
+
+## Revisions after the Codex code review
+
+Twelve findings. Eleven are fixed, with a regression test where a test can catch it:
+
+1. Add event, Done and Send invitations keep a time still being typed.
+2. A new event is never saved by its guests' field losing focus, so what's discarded was never kept.
+3. However a new event is left, the time its card shows is the one kept. A time set by hand wins over the title's.
+4. Not changed: a short event's grown box also takes the drags that start on it (see revision 7 above).
+5. Day offers free time only once that day has been read.
+6. Free time counts what hidden calendars hold, and isn't offered while a calendar can't be read.
+7. When a new event can't be added yet, the question's focus is on Keep editing, never on Discard.
+8. The hours outside work are placed as the events are, also on the day the clocks change.
+9. Find a time names the working days with too few hours left.
+10. An event past midnight reads "Now" only under today.
+11. Left and right go one event at a time across events side by side.
+12. Day's panel does nothing while it's hidden, and an older reply never replaces a newer one.
+
+Testing found three more: the card moved a pixel as its options opened (its top fell on a half pixel), List's card opened over
+the sidebar in the styles with a wider one, and the free time buttons' names didn't hold their visible text.

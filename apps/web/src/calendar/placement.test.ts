@@ -1,7 +1,7 @@
 import { dayLayout } from "@terno/client/calendar/view";
 import type { CalendarInstance } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { grown, openingMinute, placeBlocks } from "./placement";
+import { grown, openingMinute, placeBlocks, offHours } from "./placement";
 
 const DAY = new Date(2026, 9, 20).getTime();
 const at = (h: number, m = 0) => DAY + (h * 60 + m) * 60_000;
@@ -112,5 +112,28 @@ describe("where the hours open (plan 529)", () => {
     expect(openingMinute({ now: h(5), room: h(12) })).toBe(h(4));
     expect(openingMinute({ now: h(21), room: h(8) })).toBe(h(14.5));
     expect(openingMinute({ now: h(23.5), room: h(8) })).toBe(h(16));
+  });
+});
+
+describe("the hours outside work (plan 529)", () => {
+  const work = { enabled: true, start: 540, end: 1080 };
+  it("are either side of the day's work, or all of a day off", () => {
+    const day = new Date(2026, 9, 22).getTime();
+    expect(offHours(work, day)).toEqual([[0, 540], [1080, 1440]]);
+    expect(offHours({ ...work, enabled: false }, day)).toEqual([[0, 1440]]);
+    expect(offHours(undefined, day)).toEqual([]);
+  });
+  it("meet the events on the day the clocks change", () => {
+    const before = process.env.TZ;
+    try {
+      process.env.TZ = "America/New_York";
+      const day = new Date(2027, 2, 14).getTime();
+      const startMs = new Date(2027, 2, 14, 9).getTime();
+      const event = { eventId: 1, occurrenceKey: "", calendarId: 1, startMs, endMs: startMs + 1_800_000, allDay: false } as unknown as CalendarInstance;
+      expect(offHours(work, day)[0]![1]).toBeCloseTo(dayLayout([event], day)[0]!.top);
+    } finally {
+      if (before === undefined) delete process.env.TZ;
+      else process.env.TZ = before;
+    }
   });
 });

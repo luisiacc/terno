@@ -15,7 +15,7 @@ import { Repeat } from "@terno/ui/icons";
 import { useNow } from "./use-now";
 import { useSuggestion } from "./suggested";
 import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
-import { grown, HOUR_PX, openingMinute, placeBlocks, type Placed } from "./placement";
+import { grown, HOUR_PX, offHours, openingMinute, placeBlocks, type Placed } from "./placement";
 import { useWorkingDays } from "./free-times";
 import { useDateReturn } from "./date-return";
 import { eventMenuProps } from "./event-menu";
@@ -284,7 +284,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
                 void newEvent({ startMs: from, endMs: from + (useApp.getState().settings?.calendarDefaults?.duration ?? 60) * MIN });
               }}>
-                {offHours(workDays, d).map(([from, to]) => <div key={from} aria-hidden data-testid="calendar-off-hours" className="pointer-events-none absolute inset-x-0 bg-muted/60" style={{ top: from / 60 * HOUR_PX, height: (to - from) / 60 * HOUR_PX }} />)}
+                {offHours(workDays?.[new Date(d).getDay()], d).map(([from, to]) => <div key={from} aria-hidden data-testid="calendar-off-hours" className="pointer-events-none absolute inset-x-0 bg-muted/60" style={{ top: from / 60 * HOUR_PX, height: (to - from) / 60 * HOUR_PX }} />)}
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
                 {/* the now line, under the events (never through their words), a dot where the day begins */}
                 {protectedEvents.map((i) => ghostOf && sameOccurrence(i, ghostOf) ? null :
@@ -354,13 +354,6 @@ function ReservedTime({ event, day, color }: { event: CalendarInstance; day: num
 const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100, hitBelow: Math.max(0, 1440 - item.top - item.height) * HOUR_PX / 60 });
 
 const bandPast = (i: CalendarInstance, now: number) => (i.allDay ? dateDay(i.endMs) : i.endMs) <= now;
-
-/** The stretches of a day outside working hours, in minutes: none until hours are set, the whole of a day off. */
-function offHours(work: ReturnType<typeof useWorkingDays>, day: number): [number, number][] {
-  const w = work?.[new Date(day).getDay()];
-  if (!w) return [];
-  return w.enabled ? ([[0, w.start], [w.end, 1440]] as [number, number][]).filter(([from, to]) => to > from) : [[0, 1440]];
-}
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 

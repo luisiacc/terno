@@ -57,7 +57,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const decisionRef = useRef<HTMLDivElement>(null);
   const { title, section, extra, deciding, invalidGuest, incompleteGuest, editingReminder, sending } = useEventForm();
   useEffect(() => {
-    if (deciding) decisionRef.current?.querySelector<HTMLButtonElement>("button:not(:disabled)")?.focus();
+    if (!deciding) return;
+    // Add event, or back to the fields when it can't be added yet: Return never discards by itself
+    const [add, , back] = decisionRef.current?.querySelectorAll("button") ?? [];
+    (add?.disabled ? back : add)?.focus();
   }, [deciding]);
   const returnShortcut = useRef<EventSection | null>(null);
   const optionsRef = useRef<HTMLButtonElement>(null);
@@ -87,13 +90,17 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     if (commit && !deciding) autosave();
   };
   // a start moved keeps the length; an end before the start isn't saved (it says so)
-  const setStart = (next: CalendarTime) => set(movedStart(draft, next));
+  const setTime = (patch: Partial<CalendarEventDraft>, commit?: boolean) => {
+    useEventForm.setState({ timed: true });
+    set(patch, commit);
+  };
+  const setStart = (next: CalendarTime) => setTime(movedStart(draft, next));
   const invalid = endBeforeStart(draft);
   const setEnd = (next: CalendarTime) => {
     const bad = endBeforeStart({ ...draft, end: next });
-    set({ end: next }, !bad);
+    setTime({ end: next }, !bad);
   };
-  const toggleAllDay = (on: boolean) => set(allDayToggled(draft, on, deviceZone()));
+  const toggleAllDay = (on: boolean) => setTime(allDayToggled(draft, on, deviceZone()));
   const question = scopeAsk?.action === "delete" ? "calendar.scope.deleteQuestion" : "calendar.scope.question";
   const recipientsChanged = !!event && (event.invites?.state === "sent" || scopeAsk?.action === "save") &&
     JSON.stringify(draft.guests ?? []) !== JSON.stringify(draftOf(event).guests ?? []);
@@ -575,9 +582,9 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       <div
         // the filled field its neighbours are (Input's look), the chips and the caret inside it
         className="flex min-h-8 min-w-0 items-center rounded-lg border border-input bg-background px-2.5 transition-colors hover:border-ring focus-within:border-ring focus-within:ring-1 focus-within:ring-ring"
-        // the guests are saved when the field is left (each chip isn't a save of its own)
+        // a saved event's guests are saved when the field is left (each chip isn't a save of its own)
         onBlur={(e) => {
-          if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !useEventForm.getState().deferScope) void saveEditing();
+          if (!e.currentTarget.contains(e.relatedTarget as Node | null) && !useEventForm.getState().deferScope && event) void saveEditing();
         }}
       >
         <RecipientInput

@@ -129,7 +129,7 @@ export function Agenda({ days, instances, calendars, accounts }: { days: readonl
           const home = byId.get(i.calendarId);
           const sel = selected?.eventId === i.eventId && selected.occurrenceKey === i.occurrenceKey;
           const over = (i.allDay ? dateDay(i.endMs) : i.endMs) <= now;
-          const ongoing = !i.allDay && i.startMs <= now && !over;
+          const ongoing = row.day === today && !i.allDay && i.startMs <= now && !over;
           return (
             <li key={v.key} className="absolute inset-x-0 ps-44 pe-3 max-[1200px]:ps-36" style={{ top: v.start, height: v.size }}>
               {v.index === next && <div aria-hidden className="pointer-events-none absolute start-47 end-6 top-0 border-t border-destructive max-[1200px]:start-39" data-testid="calendar-list-now" />}

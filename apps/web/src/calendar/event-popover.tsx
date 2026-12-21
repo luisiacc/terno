@@ -112,14 +112,15 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       const width = expansion.popup.current?.offsetWidth || 25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
       // Keep short, concurrent Day blocks clickable whichever one opens first.
       const overlap = placement.anchor.contextElement?.hasAttribute("data-day-overlap") && rect.height < innerHeight / 3;
-      setBelow(!!overlap || Math.max(rect.left, innerWidth - rect.right) < width + CARD_GAP + FLOAT_INSET);
+      // a List row runs the width of the page: beside it is the sidebar
+      setBelow(view === "list" || !!overlap || Math.max(rect.left, innerWidth - rect.right) < width + CARD_GAP + FLOAT_INSET);
     };
     measure();
     const observer = new ResizeObserver(measure);
     observer.observe(document.documentElement);
     if (placement.anchor.contextElement) observer.observe(placement.anchor.contextElement);
     return () => observer.disconnect();
-  }, [placement, waiting, expansion.popup]);
+  }, [placement, waiting, expansion.popup, view]);
   const [padding, setPadding] = useState({ top: FLOAT_INSET, bottom: 76 });
   useLayoutEffect(() => {
     const head = document.querySelector<HTMLElement>("[data-testid=calendar-day-head]") ??

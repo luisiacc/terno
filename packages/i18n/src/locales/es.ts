@@ -5890,6 +5890,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.importRepeats": "Evento periódico",
   "calendar.importEmpty": "No hay eventos para mostrar",
   "calendar.now": "Ahora",
+  "calendar.findShort": "Quedan muy pocas horas de trabajo",
   "calendar.dayDetails": "Detalles del día",
   "settings.calendar.more": "Más opciones de {name}",
   "calendar.list.through": "Todo hasta el {date}",

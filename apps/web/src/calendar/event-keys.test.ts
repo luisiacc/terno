@@ -15,6 +15,11 @@ describe("the arrows on an event", () => {
     expect(neighbor(week, 3, "ArrowRight")).toBe(4);
     expect(neighbor(week, 4, "ArrowLeft")).toBe(3);
   });
+  it("go one at a time across events side by side", () => {
+    const three = [spot(0, 100, 0), spot(0, 100, 30), spot(0, 100, 60)];
+    expect(neighbor(three, 2, "ArrowLeft")).toBe(1);
+    expect(neighbor(three, 0, "ArrowRight")).toBe(1);
+  });
   it("stay where nothing is that way", () => {
     expect(neighbor(week, 0, "ArrowLeft")).toBe(-1);
     expect(neighbor(week, 4, "ArrowRight")).toBe(-1);

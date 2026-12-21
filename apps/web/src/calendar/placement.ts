@@ -1,5 +1,6 @@
 // Plans 488, 529. Where each block of Day and Week goes, and where the hours first open.
-import type { HourItem } from "@terno/client/calendar/view";
+import { addDays, type HourItem } from "@terno/client/calendar/view";
+import type { WorkDay } from "@terno/core";
 
 export const HOUR_PX = 48;
 
@@ -115,4 +116,17 @@ export function openingMinute({ work, first, last, now, room }: OpeningHours): n
     else if (now > start + room - 60) start = now - room + 90;
   }
   return Math.max(0, Math.min(24 * 60 - room, Math.round(start / 30) * 30));
+}
+
+/** The stretches of a day outside its working hours, in the grid's minutes: none until hours are set, the whole of a day
+ * off. Placed as the events are, so on the day the clocks change they still meet. */
+export function offHours(work: WorkDay | undefined, day: number): [number, number][] {
+  if (!work) return [];
+  if (!work.enabled) return [[0, 1440]];
+  const length = addDays(day, 1) - day;
+  const at = (minute: number) => {
+    const d = new Date(day);
+    return minute === 1440 ? 1440 : (new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute).getTime() - day) * 1440 / length;
+  };
+  return ([[0, at(work.start)], [at(work.end), 1440]] as [number, number][]).filter(([from, to]) => to > from);
 }

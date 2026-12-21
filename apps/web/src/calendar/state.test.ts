@@ -71,6 +71,27 @@ describe("the inspector's saves (plan 475)", () => {
     await leaveEditing();
   });
 
+  it("keeps the time a new event's card shows, however it's left, and the one set by hand over the title's (plan 529)", async () => {
+    const kept: { title: string; start: { local: string } }[] = [];
+    fake.handlers["calendar.save"] = async (p) => {
+      const { draft } = p as { draft: (typeof kept)[number] };
+      kept.push(draft);
+      return { event: view(7, draft.title), undo: null, occurrenceKey: null };
+    };
+    const slot = { startMs: new Date(2027, 2, 1, 9).getTime(), endMs: new Date(2027, 2, 1, 10).getTime() };
+    await newEvent(slot);
+    typed("Lunch tomorrow at 3pm");
+    await leaveEditing();
+    expect(kept[0]).toMatchObject({ title: "Lunch" });
+    expect(kept[0]!.start.local).toMatch(/T15:00/);
+    await newEvent(slot);
+    typed("Lunch tomorrow at 3pm");
+    useEventForm.setState({ timed: true });
+    await leaveEditing();
+    expect(kept[1]).toMatchObject({ title: "Lunch tomorrow at 3pm" });
+    expect(kept[1]!.start.local).toMatch(/^2027-03-01T09:00/);
+  });
+
   it("reports edited calendars again on reconnect and releases the listener after closing", async () => {
     expect(fake.reconnect.size).toBe(0);
     const report = vi.fn(async () => {});

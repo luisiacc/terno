@@ -20,6 +20,7 @@ export function neighbor(spots: readonly EventSpot[], from: number, key: string)
       if (sideways) {
         const beside = (spot.left - at.left) * forward > 1 && spot.top < at.top + at.height && at.top < spot.top + spot.height;
         if (!beside) return;
+        gap = Math.abs(spot.left - at.left);
       } else {
         const ahead = spot.top - at.top || index - from;
         if (ahead * forward <= 0) return;

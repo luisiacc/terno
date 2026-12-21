@@ -311,7 +311,7 @@ function Finder({ draftKey, range, asked, close }: { draftKey?: string; range?: 
         <ul className="flex flex-col gap-0.5 text-muted-foreground">
           {closed.slice(0, 4).map((day) => <li key={day.dayMs} className="flex gap-2">
             <span className="w-24 shrink-0">{dayShort(day.dayMs)}</span>
-            <span className="min-w-0 truncate">{(day.blocks.find((b) => b.event.allDay) ?? day.blocks[0]!).event.title || t("calendar.untitled")}
+            <span className="min-w-0 truncate">{!day.blocks.length ? t("calendar.findShort") : (day.blocks.find((b) => b.event.allDay) ?? day.blocks[0]!).event.title || t("calendar.untitled")}
               {day.blocks.length > 1 && " " + t("calendar.moreConflicts", { count: day.blocks.length - 1 })}</span>
           </li>)}
         </ul>

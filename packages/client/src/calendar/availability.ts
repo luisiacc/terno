@@ -2,7 +2,7 @@
 // calendars in their Space (never another person's), for the composer to insert as text. Nothing is read until it's asked
 // for, and nothing is sent by itself: what's inserted is the user's to edit or delete.
 
-import { CALENDAR_RANGE_MAX_MS, type WorkDay, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
+import { CALENDAR_RANGE_MAX_MS, type CalendarState, type WorkDay, type CalendarInfo, type CalendarInstance, type CalendarEventDraft } from "@terno/core";
 import { instantOfTime } from "@terno/calendar/zoned";
 import { hasCoverage, busyStretches, localDays, freeSlots, paddedRange, type Stretch } from "@terno/calendar/free";
 
@@ -127,9 +127,9 @@ export interface Conflict {
  */
 const daysAway = (i: { allDay: boolean; protection?: { kind: string } | null }) => !i.allDay || i.protection?.kind === "away";
 
-/** The working days of a search that offer no opening, each with what fills it. */
+/** The working days of a search that offer no opening, each with what fills it: nothing, when too little of it is left. */
 export function closedDays(days: readonly AvailabilityDay[], slots: readonly Stretch[]): AvailabilityDay[] {
-  return days.filter((d) => !d.off && d.startMs < d.endMs && d.blocks.length > 0 && !slots.some((s) => s.startMs >= d.startMs && s.startMs < d.endMs));
+  return days.filter((d) => !d.off && !slots.some((s) => s.startMs >= d.startMs && s.startMs < d.endMs));
 }
 
 /** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
@@ -248,6 +248,16 @@ export async function laterOpening(rpc: RpcLike, o: {
     if (start + duration <= slot.endMs) return start;
   }
   return null;
+}
+
+/**
+ * What the calendars not shown have on a stretch: an hour they fill isn't free. Null when some calendar, shown or not,
+ * can't be read that far, so nothing says what's free.
+ */
+export async function hiddenEvents(rpc: RpcLike, state: CalendarState, calendars: readonly CalendarInfo[], span: Stretch, now: number): Promise<readonly CalendarInstance[] | null> {
+  if (!calendars.every((c) => hasCoverage(state, c, now) && reaches(c, span.endMs))) return null;
+  const calendarIds = calendars.filter((c) => !c.visible).map((c) => c.id);
+  return calendarIds.length ? rpc.call("calendar.range", { fromMs: span.startMs, toMs: span.endMs, calendarIds }) : [];
 }
 
 /** What's left free of a day from `now`, half an hour or more, in its working hours (nine to six until they're set). An

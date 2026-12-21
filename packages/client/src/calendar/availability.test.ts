@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, dayOpenings, fitsOf, freeTimes } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, dayOpenings, fitsOf, freeTimes, hiddenEvents } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -111,6 +111,22 @@ it("names the working days a search leaves out, with what fills them (plan 529)"
   const found = await freeTimes(rpc(state, [full, inst(at(3, 10), at(3, 11))]).rpc, { now: at(1, 8), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 3 }, explain: true });
   if (found.kind !== "free") throw new Error(found.kind);
   expect(closedDays(found.days!, found.slots)).toMatchObject([{ dayMs: at(2, 0), blocks: [{ event: { title: "Contract due" } }] }]);
+  // a working day with too little left of it is named as well, with nothing in the way
+  const late = await freeTimes(rpc(state, []).rpc, { now: at(1, 17, 50), zone: MADRID, request: { ...DEFAULT_SLOTS, days: 2 }, explain: true });
+  if (late.kind !== "free") throw new Error(late.kind);
+  expect(closedDays(late.days!, late.slots)).toMatchObject([{ dayMs: at(1, 0), blocks: [] }]);
+});
+
+it("a day's free time counts what a hidden calendar holds, and says nothing while one can't be read (plan 529)", async () => {
+  const calendars = [cal(1, 7), cal(2, 7, false)];
+  const state = { enabled: true, revision: 1, connections: [], calendars };
+  const meeting = inst(at(2, 10), at(2, 11), { calendarId: 2 });
+  const r = rpc(state, [meeting]);
+  const span = { startMs: at(2, 0), endMs: at(3, 0) };
+  expect(await hiddenEvents(r.rpc, state, calendars, span, at(1, 8))).toEqual([meeting]);
+  expect(r.asked.map((a) => a.params.calendarIds)).toEqual([[2]]);
+  expect(await hiddenEvents(rpc(state, []).rpc, state, [cal(1, 7)], span, at(1, 8))).toEqual([]);
+  expect(await hiddenEvents(r.rpc, state, [cal(1, 7), { ...cal(3, 9, false), source: "google" }], span, at(1, 8))).toBeNull();
 });
 
 it("distinguishes a clash involving only reserved time on either or both events", async () => {

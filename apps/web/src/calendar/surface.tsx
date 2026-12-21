@@ -339,7 +339,7 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
                 agenda === "hidden" ? "hidden" : "flex", agenda === "reveal" && "transition-opacity duration-base ease-motion starting:opacity-0")}
                 onTransitionEnd={(e) => { if (e.target === e.currentTarget && agenda === "reveal") setAgenda("show"); }}
                 data-testid="calendar-day-list">
-                <DayPanel day={range.days[0]!} instances={instances} calendars={calendars} accounts={accounts} />
+                {agenda !== "hidden" && <DayPanel day={range.days[0]!} instances={instances} calendars={calendars} accounts={accounts} />}
               </section>
             </div>
           ) : (

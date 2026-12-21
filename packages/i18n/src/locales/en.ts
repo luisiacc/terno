@@ -5963,6 +5963,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.importRepeats": "Repeating event",
   "calendar.importEmpty": "No events to preview",
   "calendar.now": "Now",
+  "calendar.findShort": "Too few working hours left",
   "calendar.dayDetails": "Day details",
   "settings.calendar.more": "More for {name}",
   "calendar.list.through": "Everything through {date}",

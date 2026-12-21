@@ -4,6 +4,7 @@
 
 import { calendarEditing, NOT_EDITING, type Editing, type EditingState } from "@terno/client/calendar/editing";
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
+import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { dayStart, viewRange, weekStartFor, type CalendarView } from "@terno/client/calendar/view";
 import type { CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -105,7 +106,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; editingReminder?: boolean; sending?: boolean; revealOpening?: boolean }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; editingReminder?: boolean; sending?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -114,6 +115,22 @@ export function editingKey(editing: Editing) {
     && (editing.occurrenceKey === null || editing.occurrenceKey === i.occurrenceKey);
   const instance = editing.event && (instances.find(matches) ?? (selected && matches(selected) ? selected : null));
   return instance && eventKey(instance);
+}
+
+/** The date and time a new event's title says. None once the time was set by hand: what's in the fields is what the user means. */
+export function suggestionFor(editing: Editing | null, minutes: number | undefined, timed: boolean | undefined) {
+  const draft = editing?.event ? null : editing?.draft;
+  if (!draft || timed || draft.sourceMessageId || draft.location || draft.repeat || draft.title.length >= 300) return null;
+  return quickEntry(draft.title, Date.now(), draft.start.kind === "zoned" ? draft.start.zone : Intl.DateTimeFormat().resolvedOptions().timeZone, minutes);
+}
+
+/** What the card shows is what's kept: a time still being typed, and the date a new event's title says. */
+function takeShown() {
+  const field = document.activeElement;
+  if (field instanceof HTMLElement && field.closest("[data-slot=time-field]")) field.blur();
+  const { section, timed } = useEventForm.getState();
+  const suggestion = section === "when" ? null : suggestionFor(useEditing.getState().editing, useApp.getState().settings?.calendarDefaults?.duration, timed);
+  if (suggestion) edit(suggestion);
 }
 
 // A keyboard opener can hide before the inspector takes focus. Never steal focus from another control.
@@ -146,6 +163,7 @@ const editing = calendarEditing({
   recheckInvitations: (id, calendarId) => useInvitationCheck.setState({ id, calendarId }),
   awaitingDecision: () => !!useEventForm.getState().deciding,
   canLeave() {
+    takeShown();
     // A pointer outside the popover can arrive before blur commits the typed address.
     const field = document.querySelector<HTMLElement>('[data-recipient-field="calendar-guests-input"]');
     if (!field) return true;
@@ -179,6 +197,7 @@ export async function sendInvites() {
   if (!session || useEventForm.getState().sending) return;
   useEventForm.setState({ sending: true });
   try {
+    takeShown();
     await editing.sendInvites();
   } finally {
     if (useEditing.getState().editing?.session === session) useEventForm.setState({ sending: false });

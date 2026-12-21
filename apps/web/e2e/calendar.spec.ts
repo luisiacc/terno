@@ -2733,6 +2733,34 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(card).toHaveCount(0);
   await expect(page.getByText("Uncommitted")).toHaveCount(0);
+  const titles = async () => (await rpc.invoke("calendar.range", { fromMs: Date.parse("2026-10-20T00:00Z"), toMs: Date.parse("2026-10-27T00:00Z") }, dev)).map((e) => e.title);
+  // × with the guests' field in use asks as well, and what's discarded was never saved
+  await page.getByTestId("calendar-new").click();
+  await titleInput.fill("Never kept");
+  await card.getByRole("button", { name: "Add guests", exact: true }).click();
+  await page.getByTestId("calendar-guests-input").pressSequentially("guest@example.org,");
+  await page.getByTestId("calendar-inspector-close").click();
+  await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
+  await page.getByRole("button", { name: "Discard", exact: true }).click();
+  await expect(card).toHaveCount(0);
+  expect(await titles()).not.toContain("Never kept");
+  // notes without a title can't be added yet: Return goes back to them, it never discards
+  await page.getByTestId("calendar-new").click();
+  await detail(page, "notes");
+  await page.getByTestId("calendar-notes").fill("Bring samples");
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("button", { name: "Keep editing", exact: true })).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("calendar-draft-decision")).toHaveCount(0);
+  await expect(card).toContainText("Bring samples");
+  // a time still being typed is the time Add event keeps
+  await titleInput.fill("Typed time");
+  await card.getByTestId("calendar-section-when").click();
+  await page.getByTestId("calendar-start-time").getByRole("spinbutton").first().press("ArrowUp");
+  const typed = await page.getByTestId("calendar-start-time").innerText();
+  await page.getByTestId("calendar-keep").click();
+  await expect(card).toHaveCount(0);
+  await expect(page.getByTestId("calendar-time-grid").getByTestId("calendar-event").filter({ hasText: "Typed time" })).toContainText(typed.replace(/[^\d:]/g, ""));
   await page.getByTestId("calendar-new").click();
   const section = (name: string) => page.getByTestId("calendar-section-" + name);
   const link = page.getByTestId("calendar-meeting");
@@ -3091,6 +3119,9 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await page.getByTestId("calendar-notes").fill("Brief https://example.org/brief");
   await detail(page, "notes");
   await expect(page.getByTitle("https://example.org/brief")).toBeVisible();
+  // leaving the guests or the notes doesn't add the event; Return does, and it then names the email it came from
+  await expect(page.getByTestId("calendar-source")).toHaveCount(0);
+  await title.press("Enter");
   await expect(page.getByTestId("calendar-source")).toBeVisible();
   await detail(page, "guests");
   await page.getByText("Include time and location").click();
