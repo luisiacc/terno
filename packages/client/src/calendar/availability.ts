@@ -10,6 +10,7 @@ import { DAY_MS, HOUR_MS, MINUTE_MS, splitWall } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import type { RpcLike } from "../rpc";
 import { inScope } from "./engine";
+import { addDays } from "./view";
 
 export type { Stretch };
 
@@ -247,4 +248,14 @@ export async function laterOpening(rpc: RpcLike, o: {
     if (start + duration <= slot.endMs) return start;
   }
   return null;
+}
+
+/** What's left free of a day from `now`, half an hour or more, in its working hours (nine to six until they're set). An
+ * all-day event marks the day, it doesn't fill its hours, unless it's away. */
+export function dayOpenings(instances: readonly CalendarInstance[], day: number, now: number, zone: string, workDays?: readonly WorkDay[]): Stretch[] {
+  const quarter = 15 * 60_000, toMs = addDays(day, 1);
+  const fromMs = Math.max(day, Math.ceil(now / quarter) * quarter);
+  if (fromMs >= toMs) return [];
+  const busy = busyStretches(instances.filter((i) => !i.allDay || i.protection?.kind === "away"), zone);
+  return freeSlots({ fromMs, toMs, busy, minutes: 30, zone, max: 6, weekends: true, workDays, dayStart: DEFAULT_SLOTS.startHour * 3_600_000, dayEnd: DEFAULT_SLOTS.endHour * 3_600_000 });
 }

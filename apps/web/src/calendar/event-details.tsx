@@ -4,11 +4,11 @@ import { eventWhen } from "@terno/client/calendar/format";
 import { meetingLink, type CalendarEventDraft, type CalendarEventView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Meeting } from "./meeting";
-import { AlarmClock, Check, NotepadText, Pin, Repeat, UserRound, Users } from "@terno/ui/icons";
+import { AlarmClock, Check, MapPin, NotepadText, Repeat, UserRound, Users } from "@terno/ui/icons";
 import type { ReactNode } from "react";
 import { repeatSummary } from "./scheduling";
 
-function Row({ icon: Icon, label, children }: { icon: typeof Pin; label: string; children: ReactNode }) {
+function Row({ icon: Icon, label, children }: { icon: typeof MapPin; label: string; children: ReactNode }) {
   return <div className="flex items-start gap-3">
     <Icon aria-hidden className="mt-0.5 size-[1.15em] shrink-0 text-muted-foreground" />
     <div className="min-w-0 flex-1 wrap-anywhere"><span className="sr-only">{label}</span>{children}</div>
@@ -19,11 +19,6 @@ export function EventDetails({ event, draft, simulated, headingId }: {
   event: CalendarEventView; draft: CalendarEventDraft; simulated?: boolean; headingId: string;
 }) {
   const { date, time, scheduled } = eventWhen(draft);
-  const location = meetingLink(event.location);
-  const native = meetingLink(event.meetLink);
-  const manual = meetingLink(event.meetingUrl);
-  const link = native ?? manual ?? (location?.provider ? location : null);
-  const alerts = [...event.alerts.map(alertLabel), ...(event.emailAlerts ?? []).map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
   const status = [!event.busy && t("calendar.field.free"), event.visibility && event.visibility !== "default" && t(`calendar.visibility.${event.visibility}`)].filter(Boolean);
   return <>
     <div className="flex flex-col gap-1 border-b border-hairline pb-3 wrap-anywhere">
@@ -32,8 +27,20 @@ export function EventDetails({ event, draft, simulated, headingId }: {
       <p className="text-muted-foreground tabular-nums">{[time, ...status].join(" · ")}</p>
       {scheduled && <p className="text-xs text-muted-foreground">{scheduled}</p>}
     </div>
+    <EventFacts event={event} draft={draft} simulated={simulated} />
+  </>;
+}
+
+/** All of an event but its name and time: Day's panel says those itself. */
+export function EventFacts({ event, draft, simulated }: { event: CalendarEventView; draft: CalendarEventDraft; simulated?: boolean }) {
+  const location = meetingLink(event.location);
+  const native = meetingLink(event.meetLink);
+  const manual = meetingLink(event.meetingUrl);
+  const link = native ?? manual ?? (location?.provider ? location : null);
+  const alerts = [...event.alerts.map(alertLabel), ...(event.emailAlerts ?? []).map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
+  return <>
     {event.rrule && <Row icon={Repeat} label={t("calendar.field.repeat")}>{repeatSummary(draft, event.rrule)}</Row>}
-    {event.location && (!link || link.href !== location?.href) && <Row icon={Pin} label={t("calendar.field.location")}>{event.location}</Row>}
+    {event.location && (!link || link.href !== location?.href) && <Row icon={MapPin} label={t("calendar.field.location")}>{event.location}</Row>}
     {link && <Meeting link={link} simulated={simulated && !!event.meetLink} />}
     {manual && manual.href !== link?.href && <Meeting link={manual} />}
     {event.organizer && <Row icon={UserRound} label={t("calendar.details.organizer")}>

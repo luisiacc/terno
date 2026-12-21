@@ -118,6 +118,8 @@ export const ICONS = {
   OctagonX: "OctagonXIcon",
   Palette: "PaintBoardIcon",
   Paperclip: "Attachment01Icon",
+  // plan 529: where an event is
+  MapPin: "Location01Icon",
   Pencil: "PencilIcon",
   PenLine: "PencilEdit01Icon",
   // plan 115: pin a draft to the reading area's corner

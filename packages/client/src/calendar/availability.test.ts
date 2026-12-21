@@ -1,7 +1,7 @@
 import type { CalendarInfo, CalendarInstance, CalendarState } from "@terno/core";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { describe, expect, it } from "vitest";
-import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, fitsOf, freeTimes } from "./availability";
+import { DEFAULT_SLOTS, commonTimes, rememberedSearch, laterOpening, closedDays, conflictingEvent, dayOpenings, fitsOf, freeTimes } from "./availability";
 
 const MADRID = "Europe/Madrid";
 const tl = zoneTimeline(MADRID)!;
@@ -317,5 +317,29 @@ describe("what a search leaves for the next one (plan 514, Astra's review)", () 
     const next = { ...DEFAULT_SLOTS, minutes: 60, allDayFree: true, startHour: 7, baseMs: 1, offset: 3, days: 5 };
     expect(rememberedSearch(next, DEFAULT_SLOTS, { hours: false, dates: false })).toEqual({ ...next, allDayFree: undefined });
     expect(rememberedSearch(next, DEFAULT_SLOTS, { hours: true, dates: true })).toEqual({ ...DEFAULT_SLOTS, minutes: 60, allDayFree: undefined, baseMs: undefined });
+  });
+});
+
+describe("what's left free of a day (plan 529)", () => {
+  // the device's own day, as Day shows it
+  const day = new Date(2027, 2, 2).getTime(), zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const h = (hours: number) => day + hours * 3_600_000;
+  const hours = (slots: { startMs: number; endMs: number }[]) => slots.map((s) => [(s.startMs - day) / 3_600_000, (s.endMs - day) / 3_600_000]);
+  const meeting = inst(h(11), h(12));
+
+  it("the gaps between events in nine to six, from the next quarter hour", () => {
+    expect(hours(dayOpenings([meeting, inst(h(12.25), h(17))], day, 0, zone))).toEqual([[9, 11], [17, 18]]);
+    expect(hours(dayOpenings([meeting], day, h(9) + 60_000, zone))).toEqual([[9.25, 11], [12, 18]]);
+    expect(dayOpenings([meeting], day, h(18), zone)).toEqual([]);
+  });
+  it("the user's own hours, and nothing on a day off", () => {
+    const work = Array.from({ length: 7 }, () => ({ enabled: true, start: 8 * 60, end: 13 * 60 }));
+    expect(hours(dayOpenings([meeting], day, 0, zone, work))).toEqual([[8, 11], [12, 13]]);
+    expect(dayOpenings([meeting], day, 0, zone, work.map((d) => ({ ...d, enabled: false })))).toEqual([]);
+  });
+  it("a birthday leaves the day free; being away doesn't", () => {
+    const allDay = { allDay: true, startMs: Date.UTC(2027, 2, 2), endMs: Date.UTC(2027, 2, 3) };
+    expect(dayOpenings([inst(0, 0, allDay)], day, 0, zone)).toHaveLength(1);
+    expect(dayOpenings([inst(0, 0, { ...allDay, protection: { kind: "away", before: 0, after: 0, departure: false } })], day, 0, zone)).toEqual([]);
   });
 });

@@ -8,7 +8,7 @@ import { aiHidden } from "~/lib/ai";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { isMac } from "~/lib/select";
 import { FORMATTING, SECTIONS, SIDEBAR } from "~/lib/shortcut-sections";
-import { setApp, useApp } from "~/state/app";
+import { setApp, shownSurface, useApp } from "~/state/app";
 
 export function ShortcutsDialog() {
   const open = useApp((s) => s.dialog === "shortcuts");
@@ -23,6 +23,10 @@ export function ShortcutsDialog() {
   const calendar = useApp((s) => s.settings?.calendarEnabled === true);
   const hidden = (command: Command) =>
     (noAi && (command === "go.people" || command.startsWith("today."))) || (command === "compose.ai" && !canDraft) || (command === "ask.open" && !canAsk) || (command.startsWith("space.") && !spaces) || ((command.startsWith("calendar.") || command.startsWith("surface.")) && !calendar);
+  // asked for in Calendar, Calendar's own keys lead
+  const inCalendar = useApp((s) => shownSurface(s) === "calendar");
+  const own = (section: (typeof SECTIONS)[number]) => section.title === "shortcuts.section.calendar";
+  const sections = inCalendar ? [...SECTIONS.filter(own), ...SECTIONS.filter((s) => !own(s))] : SECTIONS;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && setApp({ dialog: null })}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-3xl" data-testid="shortcuts-dialog">
@@ -30,7 +34,7 @@ export function ShortcutsDialog() {
           <DialogTitle>{t("shortcuts.title")}</DialogTitle>
         </DialogHeader>
         <div className="grid grid-cols-2 gap-x-10 gap-y-5">
-          {SECTIONS.filter((section) => section.rows.some(([command]) => !hidden(command))).map((section) => (
+          {sections.filter((section) => section.rows.some(([command]) => !hidden(command))).map((section) => (
             <section key={section.title}>
               <h3 className="mb-1.5 text-2xs font-medium tracking-wide text-muted-foreground uppercase">{t(section.title)}</h3>
               <div className="space-y-1.5">

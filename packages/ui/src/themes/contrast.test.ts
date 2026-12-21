@@ -163,7 +163,7 @@ describe("boundaries as drawn (plan 160)", () => {
   it("a field's placeholder is what globals.css draws, at its floor and a clear step lighter than secondary text, in every palette", () => {
     const globals = readFileSync(join(import.meta.dirname, "../styles/globals.css"), "utf8");
     const layer = PLACEHOLDER as { token: string; alpha: number };
-    expect(/--color-placeholder: ([^;]+);/.exec(globals)?.[1]).toBe(`color-mix(in oklab, var(--${layer.token}) ${Math.round(layer.alpha * 100)}%, transparent)`);
+    expect(/--color-placeholder: ([^;]+);/.exec(globals)?.[1]).toBe(`var(--placeholder-ink, color-mix(in oklab, var(--${layer.token}) ${Math.round(layer.alpha * 100)}%, transparent))`);
     for (const theme of THEMES)
       for (const over of ["background", "pane", "card", "popover", "tint"] as const) {
         const field = [over, "field"] as const;

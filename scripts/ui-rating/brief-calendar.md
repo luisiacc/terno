@@ -6,10 +6,10 @@ You are an outside senior product designer rating this app. Be honest and specif
 
 Terno is a minimalist macOS email client (Electron). **Calendar** is a second surface beside Mail, off until the user turns it on in Settings → Calendar. Once it's on, a Mail · Calendar switch sits at the top of the sidebar (⌘1 and ⌘2 go between them), and Mail stays exactly where it was left.
 
-- **Views:** Week (the default), Day, Month and List, from the toolbar or the keys `w`, `d`, `m`, `l`; `t` is today, `j` and `k` (or the arrows) the next and previous stretch. The sidebar has a month to pick a day from and the calendars, each with a check to show or hide it.
+- **Views:** Week (the default), Day, Month and List, from the toolbar or the keys `w`, `d`, `m`, `l`; `t` is today, `j` and `k` (or the arrows, when no event has the focus) the next and previous stretch. On a focused event the arrows go to the events around it. The sidebar has a month to pick a day from and the calendars, each with a check to show or hide it.
 - **Events** open in a floating card beside the selected occurrence. Edit opens the fields in place. Text edits save on blur or Return. Done returns to the details. Repeating events ask which occurrences to change. ⌘Z undoes a change. Press `c`, use the toolbar’s + button or drag over the grid to create an event. Give it a title to keep it. Drag an event to move it or its bottom edge to resize it in 15-minute increments.
 - **Guests:** an event in one of the user's email accounts' calendars can have guests. Saving tells nobody: Send invitations (or Send update, after a change they'd see) sends them from that account, and each guest's answer shows once they reply.
-- **Calendars:** this mailbox has two of Terno's own calendars, kept on this Mac, one for each of two email accounts, each in its account's color.
+- **Calendars:** this mailbox has two of Terno's own calendars, kept on this device, one for each of two email accounts, each in its account's color.
 
 The app offers several visual styles; **you are rating the style called "{{DESIGN}}"**. The screenshots come from the real build, in a 1440x900 window on a Retina display (`-small`: 1100x700), with a fictional demo mailbox and calendar. The clock is fixed at Thursday 22 October 2026, 4 PM. The demo's names and places are invented: don't rate them. App copy (labels, headings, buttons, hints) is in scope.
 

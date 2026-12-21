@@ -25,10 +25,11 @@ export function canAdd(c: DisplayCalendar, accounts: readonly Account[]) {
 
 const accountName = (c: DisplayCalendar) => c.accountName ?? t("calendar.manage.local");
 const failure = (e: unknown) => e instanceof Error ? e.message : t("calendar.preferenceFailed");
-const finalFocus = () => document.querySelector<HTMLElement>("[data-testid=calendar-add]");
 
-export function CalendarManagement({ request, parents, close }: {
+export function CalendarManagement({ request, parents, close, finalFocus }: {
   request: CalendarAction; parents: DisplayCalendar[]; close: () => void;
+  /** what asked for it, still there once it's done */
+  finalFocus: () => HTMLElement | null;
 }) {
   const [id, setId] = useState(request.calendar.id);
   const [name, setName] = useState("");

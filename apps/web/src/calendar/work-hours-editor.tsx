@@ -1,19 +1,19 @@
 import type { WorkDay } from "@terno/core";
 import { t } from "@terno/i18n";
-import { IconButton } from "@terno/ui/components/icon-button";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
-import { Switch } from "@terno/ui/components/switch";
 import { Briefcase } from "@terno/ui/icons";
 import { useId } from "react";
 import { updateSettings, type SettingsUpdate } from "~/lib/update-settings";
 import { useApp } from "~/state/app";
+import { EdgedSwitch } from "./edged-switch";
 import { Choice } from "./scheduling";
+import { ToolbarButton } from "./toolbar-button";
 import { workTime, workWeek } from "./working-hours";
 
 export function WorkHoursButton() {
   const label = t("calendar.findHours");
   return <Popover>
-    <PopoverTrigger render={<IconButton label={label}><Briefcase /></IconButton>} />
+    <PopoverTrigger render={<ToolbarButton label={label} icon={<Briefcase />} />} />
     <PopoverContent align="end" aria-label={label} data-testid="work-hours-popup"
       className="max-h-(--available-height) w-108 max-w-(--available-width) overflow-y-auto p-4"
       onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }}>
@@ -30,7 +30,7 @@ function WorkHoursEditor() {
     <div>
       <div className="flex items-center justify-between gap-2">
         <h2 className="font-semibold">{t("calendar.findHours")}</h2>
-        <Switch aria-label={t("calendar.findHours")} aria-describedby={hint} checked={hours.enabled}
+        <EdgedSwitch aria-label={t("calendar.findHours")} aria-describedby={hint} checked={hours.enabled}
           onCheckedChange={(enabled) => void updateSettings({ calendarWorkHours: { enabled } })} />
       </div>
       <p id={hint} className="mt-1 text-xs text-muted-foreground">{t("settings.calendar.hoursHint")}</p>
@@ -55,7 +55,7 @@ export function WorkWeek({ week, update }: { week: ReturnType<typeof workWeek>; 
           <Choice inline label={label + " · " + t("calendar.field.ends")} value={String(day.end)}
             options={options.slice(day.start / 30 + 1)} onChange={(v) => change({ end: Number(v) })} />
         </div> : <span className="text-xs text-muted-foreground">{t("calendar.workOff")}</span>}
-        <Switch aria-label={label} className="ml-1" checked={day.enabled} onCheckedChange={(enabled) => change({ enabled })} />
+        <EdgedSwitch aria-label={label} className="ml-1" checked={day.enabled} onCheckedChange={(enabled) => change({ enabled })} />
       </div>;
     })}
   </div>;

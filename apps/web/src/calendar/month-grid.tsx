@@ -4,21 +4,20 @@
 // popover there. A double-click on a day makes an all-day event there.
 
 import { useNow } from "./use-now";
-import { addDays, bandLayout, dayDate, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
+import { addDays, bandLayout, dateDay, dayDate, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
-import { CalendarDot, calendarPaint, calendarTint } from "~/calendar/calendar-colors";
+import { CalendarDot, calendarFill, calendarPaint } from "~/calendar/calendar-colors";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
 import { calendarColor, compactTime, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { wrappingRows } from "./month-lines";
-import { openDay, newEvent, openInstance, useCalendar, useEditing } from "./state";
+import { calendar, openDay, newEvent, openInstance, useCalendar, useEditing } from "./state";
 
-/** a line of a cell (an event's 18 px and the 1 px between) */
-const LINE_PX = 19;
+/** a line of a cell (an event's 20 px and the 1 px between) */
+const LINE_PX = 21;
 /** a cell's head: its padding and the day's number above the first line */
 const HEAD_PX = 29;
 
@@ -83,7 +82,6 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
         const all = list.length + hiddenBars <= room;
         const shown = all ? list : list.slice(0, Math.max(0, room - 1));
         const more = list.length - shown.length + hiddenBars;
-        const wrap = wrappingRows(shown, room - (more ? 1 : 0));
         const outside = new Date(d).getMonth() !== month;
         return (
           <div
@@ -92,7 +90,8 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
             data-calendar-draft-day={draftDate && draftDate === dayDate(d) ? draftDate : undefined}
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/20", d === anchor && "bg-primary/5", d === today && "bg-primary/5")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/20", d === today && "bg-primary/5", d === anchor && d !== today && "inset-ring inset-ring-primary/50")}
+            onClick={(e) => { if (!outside && !(e.target as HTMLElement).closest("button")) calendar.goTo(d); }}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
@@ -104,22 +103,22 @@ function Week({ draftDate, week, anchor, lines, month, today, now, instances, co
               onClick={(e) => openDay(d, e.detail === 0)}>{dayNumber(d)}</Button>
             {/* the day's bars' lines, kept clear */}
             {bars > 0 && <div aria-hidden className="shrink-0" style={{ height: bars * LINE_PX - 1 }} />}
-            {shown.map((i, row) => <Line muted={outside || i.endMs <= now} wrap={wrap.has(row)} key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} />)}
+            {shown.map((i) => <Line muted={outside || i.endMs <= now} key={`${i.eventId}:${i.occurrenceKey}`} day={d} instance={i} color={color(i)} selected={isSel(i)} />)}
             {more > 0 && <More day={d} count={more} instances={instances} color={color} isSel={isSel} />}
           </div>
         );
       })}
-      {shownBars.map((b) => <Bar key={`${b.instance.eventId}:${b.instance.occurrenceKey}`} item={b} color={color(b.instance)} selected={isSel(b.instance)} />)}
+      {shownBars.map((b) => <Bar key={`${b.instance.eventId}:${b.instance.occurrenceKey}`} item={b} day={week[b.first]!} now={now} color={color(b.instance)} selected={isSel(b.instance)} />)}
     </div>
   );
 }
 
-/** A spare line belongs to the title. The clock stays on the first line in every cell. */
-function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { muted?: boolean; wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
+/** One line for every event: the title gives way before the clock. */
+function Line({ instance: i, day, color, selected, wide, muted, onOpened }: { muted?: boolean; day: number; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
       type="button"
-      {...eventMenuProps(i)}
+      {...eventMenuProps(i, day)}
       data-testid="calendar-event"
       title={instanceLabel(i)}
       onClick={(e) => {
@@ -127,8 +126,7 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        wrap ? "min-h-4.5 max-h-9" : "h-4.5",
-        "flex min-w-0 shrink-0 items-start gap-1 rounded-sm px-1 pt-px text-left text-xs leading-4 @max-[10rem]:px-0.5 @max-[10rem]:gap-0.5 @max-[10rem]:tracking-tight @max-[10rem]:text-2xs @max-[10rem]:leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-5 min-w-0 shrink-0 items-start gap-1 rounded-sm px-1 pt-0.5 text-left text-xs leading-4 @max-[10rem]:px-0.5 @max-[10rem]:gap-0.5 @max-[10rem]:tracking-tight @max-[10rem]:text-2xs @max-[10rem]:leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
         muted && !selected && "text-muted-foreground",
         selected && "bg-muted inset-ring inset-ring-primary",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
@@ -136,11 +134,11 @@ function Line({ instance: i, color, selected, wide, muted, wrap, onOpened }: { m
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <span className="flex h-4 shrink-0 items-center"><CalendarDot color={color} /></span>
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 wrap-break-word" : "flex flex-row-reverse items-start")}>
-        <span data-calendar-start className={cn("ml-1 shrink-0 text-muted-foreground tabular-nums", wrap && "float-right", !wide && "text-2xs leading-4")}>
+      <span aria-hidden className="flex min-w-0 flex-1 flex-row-reverse items-start">
+        <span data-calendar-start className={cn("ml-1 shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs leading-4")}>
           {i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : compactTime(i.startMs)}
         </span>
-        <span data-calendar-name className={wrap ? undefined : "min-w-0 flex-1 truncate"}>{i.title || t("calendar.untitled")}</span>
+        <span data-calendar-name className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
       </span>
     </button>
   );
@@ -154,7 +152,7 @@ function More({ day, count, instances, color, isSel }: { day: number; count: num
     <Popover open={open} onOpenChange={setOpen}>
       <PopoverTrigger
         render={
-          <button type="button" data-testid="calendar-more" className="h-4.5 shrink-0 truncate rounded-sm bg-muted/60 px-1 text-left text-xs font-medium text-foreground outline-none transition-colors pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
+          <button type="button" data-testid="calendar-more" className="h-5 shrink-0 truncate rounded-sm bg-muted/60 px-1 text-left text-xs font-medium text-foreground outline-none transition-colors pointer-fine:hover:bg-muted pointer-fine:hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
             {t("calendar.more", { count })}
           </button>
         }
@@ -162,7 +160,7 @@ function More({ day, count, instances, color, isSel }: { day: number; count: num
       <PopoverContent side="bottom" align="start" sideOffset={4} className="w-64 gap-1.5 p-2" aria-label={dayLong(day)} data-testid="calendar-more-day">
         <p className="px-1 pt-0.5 pb-1 text-xs font-medium text-muted-foreground">{dayLong(day)}</p>
         <EventMenu onAction={() => setOpen(false)}>
-          {all.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} instance={i} color={color(i)} selected={isSel(i)} wide onOpened={() => setOpen(false)} />)}
+          {all.map((i) => <Line key={`${i.eventId}:${i.occurrenceKey}`} day={day} instance={i} color={color(i)} selected={isSel(i)} wide onOpened={() => setOpen(false)} />)}
         </EventMenu>
       </PopoverContent>
     </Popover>
@@ -170,19 +168,19 @@ function More({ day, count, instances, color, isSel }: { day: number; count: num
 }
 
 /** an all-day or multi-day event across the days of the week it covers */
-function Bar({ item, color, selected }: { item: BandItem; color: ReturnType<typeof calendarColor>; selected: boolean }) {
+function Bar({ item, day, now, color, selected }: { item: BandItem; day: number; now: number; color: ReturnType<typeof calendarColor>; selected: boolean }) {
   const i = item.instance;
   return (
     <button
       type="button"
-      {...eventMenuProps(i)}
+      {...eventMenuProps(i, day)}
       data-testid="calendar-event"
       title={instanceLabel(i)}
       onClick={(e) => void openInstance(i, { keyboard: e.detail === 0 })}
       className={cn(
-        "absolute flex h-4.5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none transition-shadow pointer-fine:hover:inset-ring pointer-fine:hover:inset-ring-current focus-visible:ring-2 focus-visible:ring-ring",
-        calendarTint,
-        selected && "border px-1.25",
+        "absolute flex h-5 min-w-0 items-center truncate rounded-sm px-1.5 text-left text-xs font-medium outline-none transition-shadow pointer-fine:hover:inset-ring pointer-fine:hover:inset-ring-current focus-visible:ring-2 focus-visible:ring-ring",
+        calendarFill((i.allDay ? dateDay(i.endMs) : i.endMs) <= now),
+        selected && "inset-ring inset-ring-current",
         i.myAnswer === "declined" && "line-through",
       )}
       style={{ ...calendarPaint(color), top: HEAD_PX + item.row * LINE_PX, left: `calc(${(item.first / 7) * 100}% + 4px)`, width: `calc(${((item.last - item.first + 1) / 7) * 100}% - 8px)` }}

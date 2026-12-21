@@ -2,19 +2,22 @@
 // A span dragged on a day makes an event. Drag a block to move it or its foot to resize, snapped to 15 minutes.
 
 import { sameOccurrence } from "@terno/client/calendar/engine";
-import { addDays, bandLayout, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
+import { addDays, bandLayout, dateDay, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
 import { instantOfTime } from "@terno/client/calendar/draft";
-import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
+import type { Account, CalendarEventDraft, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { calendarPaint, calendarTint } from "./calendar-colors";
+import { calendarFill, calendarPaint } from "./calendar-colors";
 import { cn } from "@terno/ui/lib/utils";
 import { useComparison, ComparisonZone } from "./comparison-zone";
 import { Repeat } from "@terno/ui/icons";
 import { useNow } from "./use-now";
-import { useLayoutEffect, useMemo, useRef, useState, type PointerEvent as ReactPointerEvent } from "react";
-import { HOUR_PX, placeBlocks, type Placed } from "./placement";
+import { useSuggestion } from "./suggested";
+import { useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type PointerEvent as ReactPointerEvent } from "react";
+import { grown, HOUR_PX, openingMinute, placeBlocks, type Placed } from "./placement";
+import { useWorkingDays } from "./free-times";
+import { useDateReturn } from "./date-return";
 import { eventMenuProps } from "./event-menu";
 import { useApp } from "~/state/app";
 import { isMac } from "~/lib/select";
@@ -42,15 +45,17 @@ const minutesOf = (ms: number) => {
 };
 
 /** The new event being named in the inspector, as a block where it will be (it isn't kept until it has a title). */
-function useFreshBlock(calendars: readonly CalendarInfo[]): CalendarInstance | null {
+function useFreshBlock(calendars: readonly CalendarInfo[]): { fresh: CalendarInstance | null; suggested: CalendarInstance | null } {
   const draft = useEditing((s) => (s.editing && !s.editing.event && !s.editing.draft.allDay ? s.editing.draft : null));
-  return useMemo(() => {
+  const suggestion = useSuggestion(useEditing((s) => (s.editing?.event ? null : s.editing)));
+  return useMemo(() => ({ fresh: blockOf(draft), suggested: suggestion && draft && blockOf({ ...draft, ...suggestion }) }), [draft, suggestion, calendars]);
+  function blockOf(draft: CalendarEventDraft | null): CalendarInstance | null {
     if (!draft || !calendars.some((c) => c.id === draft.calendarId)) return null;
     const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
     const startMs = instantOfTime(draft.start, zone), endMs = instantOfTime(draft.end, zone);
     if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
     return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: draft.busy !== false, protection: draft.protection ?? undefined, recurring: false };
-  }, [draft, calendars]);
+  }
 }
 
 export type GridPosition = { current: { start: number; top: number } | null };
@@ -59,7 +64,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
   const now = useNow();
   const comparison = useComparison(days);
   const gutter = comparison.labels ? (comparison.labels.some((v) => v.includes("/")) ? "w-36" : "w-28") : "w-14 max-[1200px]:w-12";
-  const fresh = useFreshBlock(calendars);
+  const { fresh, suggested } = useFreshBlock(calendars);
   const selected = useCalendar((s) => s.selected);
   const scroller = useRef<HTMLDivElement>(null);
   const columns = useRef<HTMLDivElement>(null);
@@ -71,35 +76,52 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
-  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d, minMinutes))), [instances, days]);
+  const perDay = useMemo(() => days.map((d) => placeBlocks(dayLayout(instances, d, minMinutes), !wide)), [instances, days, wide]);
+  const workDays = useWorkingDays();
   const protectedEvents = useMemo(() => instances.filter((i) => i.protection && !i.allDay && i.busy && i.myAnswer !== "declined" && i.status !== "cancelled"), [instances]);
   const today = dayStart(now);
 
-  const pendingTop = useRef<{ at: number; target: number } | null>(null);
+  // where the hours were put, and where they still have to go once the range is read (null: decided then)
+  const pendingTop = useRef<{ at: number; target: number | null } | null>(null);
   const rangeEnd = addDays(days[0]!, days.length);
   const ready = useCalendar((s) => s.fromMs === days[0] && s.toMs === rangeEnd);
-  // first shown: the hour before now on a stretch with today, else 8 in the morning
+  const openingTop = (el: HTMLElement) => {
+    const work = days.map((d) => workDays?.[new Date(d).getDay()]).filter((w) => w?.enabled) as { start: number; end: number }[];
+    const items = ready ? perDay.flat() : [];
+    const minute = openingMinute({
+      work: work.length ? { start: Math.min(...work.map((w) => w.start)), end: Math.max(...work.map((w) => w.end)) } : undefined,
+      first: items.length ? Math.min(...items.map((i) => i.top)) : undefined,
+      // the evening shows its last event by name, not to its end
+      last: items.length ? Math.max(...items.map((i) => i.top + Math.min(60, i.height))) : undefined,
+      now: days.includes(today) ? minutesOf(Date.now()) : undefined,
+      room: el.clientHeight / HOUR_PX * 60,
+    });
+    // Keep the first label off the clip edge, even on an exact hour.
+    return Math.max(0, minute * HOUR_PX / 60 - HOUR_PX / 4);
+  };
   useLayoutEffect(() => {
     setDrag(null);
     const el = scroller.current;
     if (!el) return;
-    const start = days.includes(today) ? Math.max(0, minutesOf(Date.now()) / 60 - 1.5) : 8;
-    // Keep the first label off the clip edge, even on an exact hour.
     const first = days[0]!;
     const saved = position.current?.start === first ? position.current.top : undefined;
-    el.scrollTop = saved ?? Math.round(start * 2) * HOUR_PX / 2 - HOUR_PX / 4;
-    pendingTop.current = saved !== undefined && el.scrollTop < saved ? { at: el.scrollTop, target: saved } : null;
+    el.scrollTop = saved ?? openingTop(el);
+    pendingTop.current = saved === undefined ? { at: el.scrollTop, target: null } : el.scrollTop < saved ? { at: el.scrollTop, target: saved } : null;
     return () => { position.current = { start: first, top: el.scrollTop }; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0], days.length, position]);
 
-  // The old range may have fewer all-day rows. Retry a clamped restore once unless the user scrolled.
+  // The old range may have fewer all-day rows, and its events don't say where this one starts. Once it's read, put the
+  // hours where they belong, unless the user scrolled or a way back has its own place for them.
   useLayoutEffect(() => {
     if (!ready) return;
     const pending = pendingTop.current;
     pendingTop.current = null;
     const el = scroller.current;
-    if (pending && el?.scrollTop === pending.at) el.scrollTop = pending.target;
+    if (!pending || !el || el.scrollTop !== pending.at) return;
+    if (pending.target !== null) el.scrollTop = pending.target;
+    else if (!useDateReturn.getState().restore) el.scrollTop = openingTop(el);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, days[0], days.length]);
 
   // Jitter keeps the original press and deadline. A drag never rearms the hold.
@@ -230,10 +252,10 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 <button
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
-                  {...eventMenuProps(b.instance)}
+                  {...eventMenuProps(b.instance, days[b.first])}
                   title={instanceLabel(b.instance)}
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
-                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", calendarTint, isSelected(selected, b.instance) && "border px-1.25")}
+                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", calendarFill(bandPast(b.instance, now)), isSelected(selected, b.instance) && "inset-ring inset-ring-current", b.instance.myAnswer === "declined" && "line-through")}
                   style={{ ...calendarPaint(color(b.instance)), left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
                 >
                   <span className="sr-only">{instanceLabel(b.instance)}</span>
@@ -262,6 +284,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 const from = snapped(d, Math.floor(at(e).minutes / 30) * 30);
                 void newEvent({ startMs: from, endMs: from + (useApp.getState().settings?.calendarDefaults?.duration ?? 60) * MIN });
               }}>
+                {offHours(workDays, d).map(([from, to]) => <div key={from} aria-hidden data-testid="calendar-off-hours" className="pointer-events-none absolute inset-x-0 bg-muted/60" style={{ top: from / 60 * HOUR_PX, height: (to - from) / 60 * HOUR_PX }} />)}
                 {Array.from({ length: 23 }, (_, h) => <div key={h} aria-hidden className="pointer-events-none absolute inset-x-0 border-t border-hairline" style={{ top: (h + 1) * HOUR_PX }} />)}
                 {/* the now line, under the events (never through their words), a dot where the day begins */}
                 {protectedEvents.map((i) => ghostOf && sameOccurrence(i, ghostOf) ? null :
@@ -276,7 +299,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 {perDay[index]!.map((item) => (
                   <Block
                     key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
-                    item={item}
+                    item={item} day={d}
                     wide={wide} past={item.instance.endMs <= now}
                     color={color(item.instance)} calendarName={byId.get(item.instance.calendarId)?.name}
                     selected={isSelected(selected, item.instance)}
@@ -286,9 +309,12 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                   />
                 ))}
                 {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
-                {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected ghost writable={false} onDown={() => {}} />)}
+                {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected={!suggested} faint={!!suggested} ghost writable={false} onDown={() => {}} />)}
+                {suggested && dayLayout([suggested], d, minMinutes).map((item) => <Block key="suggested" testId="calendar-suggested" item={whole(item)} wide={wide} color={color(suggested)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === d && (
-                  <div aria-hidden className="pointer-events-none absolute inset-x-1 rounded-sm border border-dashed border-ring bg-primary/10" style={{ top: (drag.from / 60) * HOUR_PX, height: ((drag.to - drag.from) / 60) * HOUR_PX }} />
+                  <div aria-hidden className="pointer-events-none absolute inset-x-0.5 z-20 truncate rounded-sm border border-dashed border-ring bg-background bg-linear-to-r from-primary/10 to-primary/10 px-1.5 text-xs leading-4 font-medium tabular-nums" style={{ top: (drag.from / 60) * HOUR_PX, height: Math.max(18, ((drag.to - drag.from) / 60) * HOUR_PX) }} data-testid="calendar-create-time">
+                    {spanText({ startMs: snapped(d, drag.from), endMs: snapped(d, drag.to), allDay: false })}
+                  </div>
                 )}
               </div>
             ))}
@@ -318,14 +344,23 @@ function ReservedTime({ event, day, color }: { event: CalendarInstance; day: num
     if (end <= start) return null;
     const height = (end - start) * scale;
     return <div key={side} data-testid={`calendar-reserved-${side}`}
-      className="pointer-events-none absolute inset-x-0.5 flex items-center overflow-hidden rounded-sm border border-dashed border-(color:--calendar-color)/60 bg-(--calendar-color)/10 px-1.5 text-2xs text-(color:--calendar-ink)"
+      className="pointer-events-none absolute inset-x-0.5 flex items-center overflow-hidden rounded-sm border border-dashed border-(color:--calendar-color)/60 bg-(--calendar-color)/10 px-1.5 text-2xs text-foreground"
       style={{ ...calendarPaint(color), top: (start - day) * scale, height }}>
       <span className={height < 14 ? "sr-only" : "truncate"}>{t(side === "before" ? "calendar.travelSummary" : "calendar.afterSummary", { minutes })}</span>
     </div>;
   });
 }
 
-const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100 });
+const whole = (item: HourItem): Placed => ({ ...item, left: 0, width: 100, hitBelow: Math.max(0, 1440 - item.top - item.height) * HOUR_PX / 60 });
+
+const bandPast = (i: CalendarInstance, now: number) => (i.allDay ? dateDay(i.endMs) : i.endMs) <= now;
+
+/** The stretches of a day outside working hours, in minutes: none until hours are set, the whole of a day off. */
+function offHours(work: ReturnType<typeof useWorkingDays>, day: number): [number, number][] {
+  const w = work?.[new Date(day).getDay()];
+  if (!w) return [];
+  return w.enabled ? ([[0, w.start], [w.end, 1440]] as [number, number][]).filter(([from, to]) => to > from) : [[0, 1440]];
+}
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
@@ -335,39 +370,30 @@ function BlockStart({ ms }: { ms: number }) {
   return <>{clock}{period && <span className="@max-[11rem]/block:hidden"> {period}</span>}</>;
 }
 
-// In a half-column the first word alone can exceed a line. Give the rest its own ellipsis.
-function BlockTitle({ title, wrap }: { title: string; wrap: boolean }) {
-  const space = wrap ? title.indexOf(" ") : -1;
-  if (space <= 0) return <span className="truncate">{title}</span>;
-  return <span className="min-w-0 overflow-hidden text-ellipsis @min-[4rem]/block:line-clamp-2">
-    <span className="@max-[4rem]/block:block @max-[4rem]/block:truncate">{title.slice(0, space)} </span>
-    <span className="@max-[4rem]/block:block @max-[4rem]/block:truncate">{title.slice(space + 1)}</span>
-  </span>;
-}
-
-function Block({ item, wide, past, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
-  const narrow = !wide && item.width < 100;
-  // Reserve whole lines, including padding and the selection border, before letting a title wrap.
-  const lines = Math.floor(((item.height / 60) * HOUR_PX - 6) / 14);
+  const narrow = !wide && item.width < 60;
+  const exact = item.height * HOUR_PX / 60;
+  const { above, below } = grown(item);
+  // One box: what's drawn is what's pressed, a readable line tall where the day has room for it.
+  const pixels = exact + above + below;
+  const gap = pixels < 18 ? 0.5 : 1;
+  // A later event may cover the tail. Say everything above it, in whole lines.
+  const seen = item.clear !== undefined && item.clear < item.height ? item.clear * HOUR_PX / 60 : pixels;
+  const lines = Math.floor((seen - 6) / 14);
   const tall = lines >= 2;
-  const pixels = item.height * HOUR_PX / 60;
-  const short = pixels < 24;
+  const short = exact < 24;
   const compact = pixels < 18;
-  const gap = compact ? 0 : 1;
   const labelFits = pixels >= 12;
-  const above = item.hitAbove ?? 0;
-  const below = item.hitBelow ?? 0;
-  // Let the label breathe in vacant space. The rail and drag bounds still mark the exact interval.
-  const labelPad = compact && labelFits && !ghost ? Math.min(4, above, below) : 0;
+  const reach = { above: Math.max(0, (item.hitAbove ?? 0) - above), below: Math.max(0, (item.hitBelow ?? 0) - below) };
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
   const block = (
     <button
       type="button"
-      {...(!ghost && eventMenuProps(i))}
+      {...(!ghost && eventMenuProps(i, day))}
       tabIndex={ghost ? -1 : undefined}
       aria-hidden={ghost || undefined}
-      data-testid={ghost ? "calendar-ghost" : "calendar-event"}
+      data-testid={testId ?? (ghost ? "calendar-ghost" : "calendar-event")}
       data-timed-event={!ghost || undefined}
       data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
@@ -389,34 +415,31 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
         }
       }}
       className={cn(
-        "group/block @container/block absolute flex flex-col rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
+        "group/block @container/block absolute flex flex-col rounded-sm text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         !short && "overflow-hidden",
-        short ? "justify-center py-0" : "py-px",
-        compact && "rounded-xs",
-        short && pixels < 3 ? "border-0" : outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
-        "border-(color:--calendar-color)",
-        // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
-        outlined ? "border-dashed" : "text-(color:--calendar-ink)",
-        selected && "ring-1 ring-current",
+        short ? "justify-center py-0" : "py-0.75",
+        pixels < 3 ? "border-0" : outlined || dragging ? (narrow ? "ps-1.25 pe-0.25" : "ps-1.75 pe-0.75") : narrow ? "ps-1.5 pe-0.5" : "ps-2 pe-1",
+        // the fill sits on the grid's own ground, so neither the hour lines nor an event under it show through
+        outlined || dragging ? "border border-dashed border-(--calendar-color) bg-background text-foreground" : calendarFill(!!past && !selected),
+        !!item.depth && !selected && "ring-1 ring-background",
+        selected && "ring-1 ring-(--calendar-color)",
         i.myAnswer === "declined" && "line-through",
-        dragging && "border-dashed bg-transparent text-muted-foreground",
+        (dragging || faint) && "opacity-60",
         ghost && "pointer-events-none z-20 shadow-menu",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
-      style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
+      style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60 - above, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -above - gap, bottom: -below - gap }} />}
-      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-x-0 rounded-[inherit]", !labelPad && "inset-ring inset-ring-(--calendar-color)/35", past && !selected ? "bg-(--calendar-color)/10" : "bg-(--calendar-color)/20")}
-        style={{ top: -labelPad, bottom: -labelPad }} data-event-fill="">
-        <span className="absolute left-0 w-0.5 rounded-full bg-(--calendar-color)" style={{ top: labelPad, bottom: labelPad }} />
-      </span>}
+      {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -reach.above - gap, bottom: -reach.below - gap }} />}
+      <span aria-hidden className={cn("pointer-events-none absolute inset-y-0.5 start-0.5 w-0.75 rounded-full bg-(--calendar-color)", outlined && "opacity-60")} data-event-rail="" />
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium @max-[6rem]/block:tracking-tight", compact ? "text-2xs leading-3" : "@max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5")}>
+      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium @max-[6rem]/block:tracking-tight", compact ? "text-2xs leading-3" : tall ? "leading-3.5 @max-[4rem]/block:text-2xs @max-[4rem]/block:leading-3.5" : "leading-4")}>
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
-        <BlockTitle title={i.title || t("calendar.untitled")} wrap={lines >= 3 && !wide} />
-        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact ? "leading-3" : "@max-[8rem]/block:leading-3.5", wide ? "@max-[10rem]/block:hidden" : "@max-[7rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
+        {/* a narrow title takes every line it has, broken at syllables, before an ellipsis */}
+        <span className={lines >= 3 && !wide ? "line-clamp-(--title-lines) min-w-0 wrap-break-word hyphens-auto" : "truncate"} style={{ "--title-lines": Math.min(4, lines - 1) } as CSSProperties}>{i.title || t("calendar.untitled")}</span>
+        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact && "leading-3", wide ? "@max-[10rem]/block:hidden" : "@max-[7rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className={cn("relative w-full shrink-0 truncate font-medium tabular-nums", compact && "text-2xs leading-3")} data-testid="calendar-resize-time">

@@ -165,7 +165,7 @@
   /* plan 118's filled field: a wash of ink; plan 160: the palette's `field`, deep enough to stand off the list */
   --color-field: var(--field);
   /* a field's placeholder, a step lighter than secondary text so a hint never reads as typed (contrast.ts PLACEHOLDER) */
-  --color-placeholder: color-mix(in oklab, var(--muted-foreground) 60%, transparent);
+  --color-placeholder: var(--placeholder-ink, color-mix(in oklab, var(--muted-foreground) 60%, transparent));
   /* plan 465: the same on the sidebar (Settings' search field), from the sidebar's quiet ink */
   --color-sidebar-placeholder: color-mix(in oklab, var(--sidebar-muted) 60%, transparent);
 

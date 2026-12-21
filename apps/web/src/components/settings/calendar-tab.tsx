@@ -2,7 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
-import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
+import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { workTime, workWeek } from "~/calendar/working-hours";
 import { Choice } from "~/calendar/scheduling";
 import { inScope } from "@terno/client/calendar/engine";
@@ -18,11 +18,16 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { CalendarDot } from "~/calendar/calendar-colors";
 import { CalendarOptions } from "~/calendar/calendar-options";
+import { IconButton } from "@terno/ui/components/icon-button";
 import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select";
-import { Switch } from "@terno/ui/components/switch";
-import { Upload } from "@terno/ui/icons";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { Ellipsis, PenLine, Plus, Trash2, Upload } from "@terno/ui/icons";
 import { presentCalendars, type DisplayCalendar } from "~/calendar/calendar-groups";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentProps } from "react";
+import { CalendarManagement, canAdd, type CalendarAction } from "~/calendar/calendar-management";
+import { CalendarPalette } from "~/calendar/calendar-palette";
+import { CalendarDisclosure } from "~/calendar/disclosure";
+import { EdgedSwitch } from "~/calendar/edged-switch";
 import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
@@ -36,6 +41,18 @@ function SwitchState({ on }: { on: boolean }) {
   return <span aria-hidden className="text-xs text-muted-foreground">{t(on ? "settings.calendar.on" : "settings.calendar.off")}</span>;
 }
 
+/** Settings that open in place: once open, all of them in view, not below the dialog's edge. */
+function Unfold(props: ComponentProps<typeof CalendarDisclosure>) {
+  const root = useRef<HTMLDivElement>(null);
+  return <CalendarDisclosure {...props} ref={root} className="scroll-my-4" onOpenChange={(open, details) => {
+    props.onOpenChange?.(open, details);
+    if (open) requestAnimationFrame(async () => {
+      await Promise.allSettled(root.current?.getAnimations({ subtree: true }).map((a) => a.finished) ?? []);
+      root.current?.scrollIntoView({ block: "nearest" });
+    });
+  }} />;
+}
+
 export function CalendarTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const state = useCalendarState(settings.calendarEnabled);
   useEffect(() => {
@@ -43,19 +60,39 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
   }, [settings.calendarEnabled]);
   const accounts = useApp((s) => s.accounts);
   const calendars = useMemo(() => presentCalendars(state.calendars, accounts), [state.calendars, accounts]);
+  const [request, setRequest] = useState<CalendarAction | null>(null);
+  const opener = useRef<HTMLElement | null>(null);
+  const add = useRef<HTMLButtonElement>(null);
+  const manage = (next: CalendarAction, from: HTMLElement | null) => {
+    opener.current = from;
+    setRequest(next);
+  };
+  const parents = calendars.filter((c) => canAdd(c, accounts));
+  // a deleted calendar's row goes after its question has handed the focus back to it
+  useLayoutEffect(() => {
+    if (!opener.current || opener.current.isConnected) return;
+    opener.current = null;
+    const at = document.activeElement;
+    if (at === document.body || at?.getAttribute("role") === "dialog") add.current?.focus({ preventScroll: true });
+  }, [calendars]);
   return (
     <div data-testid="calendar-tab">
       <SettingsGroup>
         <SettingsRow find="calendar.use" label={t("settings.calendar.use")} hint={t("settings.calendar.hint")} testId="calendar-use-row">
-          {(a) => <><SwitchState on={settings.calendarEnabled} /><Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
+          {(a) => <><SwitchState on={settings.calendarEnabled} /><EdgedSwitch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
         </SettingsRow>
       </SettingsGroup>
       {settings.calendarEnabled && (
         <SettingsGroup title={t("settings.calendar.calendars")} footer={t("settings.calendar.listHint")} find="calendar.list" testId="calendar-list">
           {calendars.map((c) => (
-            <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} />
+            <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} manage={manage} />
           ))}
           {state.sync && <HeldRow sync={state.sync} />}
+          {parents[0] && <div className="py-1.5">
+            <Button ref={add} variant="ghost" size="sm" className="-mx-2" data-testid="settings-calendar-add" onClick={(e) => manage({ action: "add", calendar: parents[0]! }, e.currentTarget)}>
+              <Plus /> {t("calendar.manage.add")}
+            </Button>
+          </div>}
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <CalendarDefaults value={settings.calendarDefaults} calendars={calendars} update={update} />}
@@ -66,6 +103,8 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
+      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)}
+        finalFocus={() => opener.current?.isConnected ? opener.current : add.current} />}
     </div>
   );
 }
@@ -86,21 +125,22 @@ function CalendarDefaults({ value, calendars, update }: {
   const calendar = choices.find((c) => c.id === value.calendarId);
   const duration = (count: number) => t("calendar.field.elapsed", { count });
   const firstDay = weekdayLong(+new Date(2023, 0, 1 + (value.weekStart ?? weekStartFor(navigator.language))));
+  const summary = [calendar?.name ?? fallback?.label ?? t("calendar.auto"), duration(value.duration), value.reminder !== null && alertLabel(value.reminder),
+    t("settings.calendar.startsOn", { day: firstDay })].filter(Boolean).join(" · ");
   const reminders = [...new Set([...ALERTS.filter((n) => n >= 0), ...(value.reminder === null ? [] : [value.reminder])])].sort((a, b) => a - b);
   const row = (label: string, selected: string, options: { value: string; label: string }[], pick: (v: string) => void) =>
     <SettingsRow find={false} label={label}>
       {() => <div className="w-52 max-w-full"><Choice label={label} value={selected} options={options} onChange={pick} /></div>}
     </SettingsRow>;
   return <SettingsGroup find="calendar.defaults" testId="calendar-defaults">
-    <Collapsible open={open} onOpenChange={show}>
+    <Unfold open={open} onOpenChange={show}>
       <CollapsibleTrigger className="rounded-md py-3 text-sm">
-        <span className="flex shrink-0 flex-col items-start gap-0.5 font-medium">
+        <span className="flex min-w-0 flex-col items-start gap-0.5 font-medium">
           {t("calendar.defaults")}
-          <span className="text-xs font-normal text-muted-foreground">{t("settings.calendar.startsOn", { day: firstDay })}</span>
+          <span className="text-xs font-normal text-muted-foreground">{summary}</span>
         </span>
-        <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? fallback?.label ?? t("calendar.auto")} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
       </CollapsibleTrigger>
-      <CollapsiblePanel className="[&>div]:min-h-9 [&>div]:py-0.5">
+      <CollapsiblePanel><div className="pb-3 [&>div]:min-h-9 [&>div]:py-0.5">
         <p className="pb-2 text-xs text-muted-foreground">{t("calendar.defaultHint")}</p>
         {row(t("calendar.field.calendar"), String(calendar?.id ?? "auto"),
           [automatic(fallback?.label), ...choices.map((c) => ({ value: String(c.id), label: c.label }))], (v) => change({ calendarId: v === "auto" ? null : Number(v) }))}
@@ -116,8 +156,8 @@ function CalendarDefaults({ value, calendars, update }: {
             {value.zone && <Button variant="link" size="xs" onClick={() => change({ zone: null })}>{t("calendar.zoneDevice")}</Button>}
           </div>}
         </SettingsRow>
-      </CollapsiblePanel>
-    </Collapsible>
+      </div></CollapsiblePanel>
+    </Unfold>
   </SettingsGroup>;
 }
 
@@ -133,17 +173,17 @@ function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: Set
   return (
     <SettingsGroup testId="working-hours">
       <SettingsRow find="calendar.hours" label={t("calendar.findHours")} hint={t("settings.calendar.hoursHint")}>
-        {(a) => <><SwitchState on={hours.enabled} /><Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} /></>}
+        {(a) => <><SwitchState on={hours.enabled} /><EdgedSwitch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} /></>}
       </SettingsRow>
-      {hours.enabled && <Collapsible>
+      {hours.enabled && <Unfold>
         <CollapsibleTrigger className="rounded-md py-2.5 text-sm" data-testid="edit-work-week">
           <span className="min-w-0 truncate">{summary}</span>
           <span className="text-xs text-muted-foreground group-data-panel-open/disclosure:hidden">{t("common.edit")}</span>
         </CollapsibleTrigger>
         <CollapsiblePanel>
-          <div className="pb-2.5"><WorkWeek week={week} update={update} /></div>
+          <div className="pb-3"><WorkWeek week={week} update={update} /></div>
         </CollapsiblePanel>
-      </Collapsible>}
+      </Unfold>}
     </SettingsGroup>
   );
 }
@@ -173,17 +213,24 @@ function HeldRow({ sync }: { sync: CalendarSyncInfo }) {
 }
 
 /**
- * A calendar: its name (with its color), and under it the account it's in and where it's kept; Rename turns the name into
- * a field (Enter or leaving it saves, Esc puts it back), and the switch shows or hides it in Calendar.
+ * A calendar: its name (with its color), and under it the account it's in and where it's kept; the switch shows or hides
+ * it in Calendar. Its menu has Rename (the name becomes a field: Enter or leaving it saves, Esc puts it back), its color
+ * and Delete, as the sidebar's does.
  */
-function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalendar; color: ReturnType<typeof calendarColor>; account: Account | null }) {
+function CalendarItem({ calendar: c, color, account, manage }: {
+  calendar: DisplayCalendar; color: ReturnType<typeof calendarColor>; account: Account | null;
+  manage: (request: CalendarAction, from: HTMLElement | null) => void;
+}) {
+  const accounts = useApp((s) => s.accounts);
   const [renaming, setRenaming] = useState(false);
-  const renameButton = useRef<HTMLButtonElement>(null);
+  // Rename waits for the menu to give the focus back, then takes it
+  const wantsRename = useRef(false);
+  const more = useRef<HTMLButtonElement>(null);
   const where = c.simulated ? t("calendar.demo.name") : c.source === "google" ? t("calendar.provider.google") : c.source === "graph" ? t("calendar.provider.outlook") : t("settings.calendar.keptHere");
   const hint = [account && account.email !== c.name ? account.email : null, where, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ");
   const done = () => {
     setRenaming(false);
-    requestAnimationFrame(() => renameButton.current?.focus());
+    requestAnimationFrame(() => more.current?.focus());
   };
   const label = renaming ? (
     <span className="flex min-w-0 items-center gap-2">
@@ -210,13 +257,26 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
     <SettingsRow find={false} label={label} hint={<span className="block pl-4 wrap-anywhere">{hint}</span>} testId={`calendar-item-${c.id}`}>
       {(a) => (
         <>
-          {c.writable && !renaming && (
-            <Button ref={renameButton} size="sm" variant="ghost" onClick={() => setRenaming(true)} aria-label={t("settings.calendar.renameNamed", { name: c.label })} data-testid={`calendar-rename-${c.id}`}>
-              {t("settings.calendar.rename")}
-            </Button>
-          )}
           <span aria-hidden className="text-xs text-muted-foreground">{t(c.visible ? "calendar.shown" : "calendar.hidden")}</span>
-          <Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <EdgedSwitch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<IconButton ref={more} size="icon-sm" className="-me-1.5" label={t("settings.calendar.more", { name: c.label })} data-testid={`calendar-more-${c.id}`}><Ellipsis /></IconButton>} />
+            <DropdownMenuContent align="end" className="w-60" data-testid="calendar-item-menu" finalFocus={() => {
+              if (!wantsRename.current) return more.current;
+              wantsRename.current = false;
+              setRenaming(true);
+              return false;
+            }}>
+              {c.writable && <DropdownMenuItem onClick={() => { wantsRename.current = true; }} data-testid={`calendar-rename-${c.id}`}>
+                <PenLine />{t("settings.calendar.rename")}
+              </DropdownMenuItem>}
+              {c.deleteKey && <DropdownMenuItem variant="destructive" onClick={() => manage({ action: "delete", calendar: c }, more.current)}>
+                <Trash2 />{t(c.source === "feed" ? "calendar.unsubscribe" : "calendar.manage.delete")}
+              </DropdownMenuItem>}
+              {(c.writable || c.deleteKey) && <DropdownMenuSeparator />}
+              <CalendarPalette calendar={c} accounts={accounts} />
+            </DropdownMenuContent>
+          </DropdownMenu>
         </>
       )}
     </SettingsRow>

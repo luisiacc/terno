@@ -1,29 +1,62 @@
-// Plan 488. Keep the whole duration, including each resize handle, clear of other events.
+// Plans 488, 529. Where each block of Day and Week goes, and where the hours first open.
 import type { HourItem } from "@terno/client/calendar/view";
 
 export const HOUR_PX = 48;
 
-export type Placed = HourItem & { left: number; width: number; hitAbove?: number; hitBelow?: number };
+/** `hitAbove`/`hitBelow`: free pixels a short block may use around its interval. `clear`: minutes no later block covers. */
+export type Placed = HourItem & { left: number; width: number; depth?: number; clear?: number; hitAbove?: number; hitBelow?: number };
+
+/** a later start this far behind leaves the earlier event's title line in view */
+const STAGGER = 30;
+const INDENT = 20;
+const MAX_DEPTH = 3;
+
+/** Week's narrow days: events that start well apart step in over each other's tails, so every title keeps its width.
+ * The strip left of each step still reaches the earlier event and its foot. */
+function cascade(group: readonly HourItem[]): Placed[] | null {
+  const out: Placed[] = [];
+  for (const item of group) {
+    let depth = 0;
+    for (const other of out) {
+      if (other.top + other.height <= item.top) continue;
+      if (item.top - other.top < STAGGER) return null;
+      depth = Math.max(depth, other.depth! + 1);
+      other.clear = Math.min(other.clear!, item.top - other.top);
+    }
+    if (depth > MAX_DEPTH) return null;
+    out.push({ ...item, depth, clear: item.height, left: depth * INDENT, width: 100 - depth * INDENT });
+  }
+  return out;
+}
 
 /** dayLayout orders by start and assigns the first free column. Reclaim unused columns
  * to the right when the busiest part of the group doesn't span the whole group. */
-export function placeBlocks(items: readonly HourItem[]): Placed[] {
-  let first = 0;
-  let end = 0;
-  const ends: number[] = [];
-  const blocks: Placed[] = items.map((item, index) => {
+function columns(group: readonly HourItem[]): Placed[] {
+  return group.map((item) => {
     const { column, columns, top, height } = item;
-    if (top >= end) first = index;
-    end = Math.max(end, top + height);
-    ends.push(end);
     let right = columns;
-    for (let j = first; right > column + 1 && j < items.length; j++) {
-      const other = items[j]!;
-      if (other.top >= top + height) break;
+    for (const other of group) {
+      if (right <= column + 1 || other.top >= top + height) break;
       if (other.column > column && other.top + other.height > top) right = Math.min(right, other.column);
     }
     return { ...item, left: column * 100 / columns, width: (right - column) * 100 / columns };
   });
+}
+
+export function placeBlocks(items: readonly HourItem[], stepped = false): Placed[] {
+  const ends: number[] = [];
+  const blocks: Placed[] = [];
+  for (let first = 0; first < items.length;) {
+    let next = first, end = -1;
+    while (next < items.length && (next === first || items[next]!.top < end)) {
+      end = Math.max(end, items[next]!.top + items[next]!.height);
+      ends.push(Math.max(end, ends.at(-1) ?? 0));
+      next++;
+    }
+    const group = items.slice(first, next);
+    blocks.push(...((stepped && group.length > 1 && cascade(group)) || columns(group)));
+    first = next;
+  }
   // Split vacant space at its midpoint, considering only blocks in the same horizontal space.
   // The running end bounds the backward search even when a long meeting started much earlier.
   for (const [index, block] of blocks.entries()) {
@@ -36,17 +69,50 @@ export function placeBlocks(items: readonly HourItem[]): Placed[] {
     let below = (1440 - top - height) * HOUR_PX / 60;
     for (let j = index - 1; j >= 0 && ends[j]! > top - reach; j--) {
       const other = blocks[j]!;
-      if (intersects(other)) above = Math.min(above, (top - (other.top + other.height)) * HOUR_PX / 120);
+      if (intersects(other)) above = Math.max(0, Math.min(above, (top - (other.top + other.height)) * HOUR_PX / 120));
     }
     for (let j = index + 1; j < blocks.length && blocks[j]!.top < top + height + reach; j++) {
       const other = blocks[j]!;
       if (intersects(other)) {
-        below = (other.top - (top + height)) * HOUR_PX / 120;
+        below = Math.max(0, (other.top - (top + height)) * HOUR_PX / 120);
         break;
       }
     }
-    block.hitAbove = Math.min(above, Math.max(extra / 2, extra - below));
-    block.hitBelow = Math.min(below, extra - block.hitAbove);
+    // Room below first: the top edge is what the eye reads the start from.
+    block.hitBelow = Math.min(below, extra);
+    block.hitAbove = Math.min(above, extra - block.hitBelow);
   }
   return blocks;
+}
+
+/** How far past its interval a short block is drawn, in the space it has: one readable line where there is room. */
+export function grown(item: Placed): { above: number; below: number } {
+  const want = Math.max(0, 20 - item.height * HOUR_PX / 60);
+  const below = Math.min(want, item.hitBelow ?? 0);
+  return { above: Math.min(want - below, item.hitAbove ?? 0), below };
+}
+
+export interface OpeningHours {
+  /** the working day, in minutes */
+  work?: { start: number; end: number };
+  /** the first and last minute an event needs in view */
+  first?: number;
+  last?: number;
+  /** the clock, when today is shown */
+  now?: number;
+  /** the minutes that fit */
+  room: number;
+}
+
+/** The minute the hours open at: the start of the day's work, with as much of its end as fits, and now always in view. */
+export function openingMinute({ work, first, last, now, room }: OpeningHours): number {
+  const workStart = work?.start ?? 8 * 60;
+  let start = Math.min(workStart, Math.max(6 * 60, first ?? workStart)) - 30;
+  const end = Math.max(work?.end ?? 18 * 60, last ?? 0) + 15;
+  if (start + room < end) start = Math.max(start, Math.min(end - room, workStart - 30));
+  if (now !== undefined) {
+    if (now < start + 30) start = now - 60;
+    else if (now > start + room - 60) start = now - room + 90;
+  }
+  return Math.max(0, Math.min(24 * 60 - room, Math.round(start / 30) * 30));
 }

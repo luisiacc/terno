@@ -18,6 +18,8 @@ import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 
 
+/** the day at the top of List, while it's shown: the title and the small month follow it (plan 529) */
+export const useListDay = create<{ day?: number }>(() => ({}));
 export const useMiniMonth = create<{ anchor?: number; month?: Date }>(() => ({}));
 export const useCalendar = create<CalendarShown>(() => NO_CALENDAR);
 
@@ -312,6 +314,15 @@ function pageFromKeyboard(direction: 1 | -1) {
   calendar.step(direction);
 }
 
+/** Today on the day already shown: the hours come to the clock when it's out of view. */
+function showNow() {
+  const hours = document.querySelector<HTMLElement>("[data-testid=calendar-hours]");
+  const now = hours?.querySelector<HTMLElement>("[data-testid=calendar-now]");
+  if (!hours || !now) return;
+  const top = now.offsetTop - hours.scrollTop;
+  if (top < 24 || top > hours.clientHeight - 48) hours.scrollTop = now.offsetTop - hours.clientHeight / 3;
+}
+
 export const calendarCommands = {
   today: () => {
     useMiniMonth.setState({}, true);
@@ -320,6 +331,7 @@ export const calendarCommands = {
       listPosition.current?.scrollTo(0, 0);
     }
     calendar.today();
+    requestAnimationFrame(showNow);
   },
   next: () => pageFromKeyboard(1),
   prev: () => pageFromKeyboard(-1),

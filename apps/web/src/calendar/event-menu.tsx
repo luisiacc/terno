@@ -5,6 +5,7 @@ import { t } from "@terno/i18n";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSeparator, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { CalendarDays, Copy, FileDown, Layers, Trash2 } from "@terno/ui/icons";
 import { useEffect, useRef, useState, type ReactNode } from "react";
+import { moveBetweenEvents } from "./event-keys";
 import { reviewExport } from "./export-review";
 import { replayMenu } from "~/lib/menu-origin";
 import { snack } from "~/lib/snack";
@@ -13,8 +14,10 @@ import { setApp } from "~/state/app";
 import { actOnInstance, eventKey, useCalendar, useEditing } from "./state";
 
 export const calendarDescription = (id: number) => `calendar-description-${id}`;
-export const eventMenuProps = (i: CalendarInstance) => ({
+/** `day`: the day it's drawn on, for the arrows */
+export const eventMenuProps = (i: CalendarInstance, day?: number) => ({
   "data-calendar-instance": eventKey(i),
+  "data-event-day": day,
   "aria-haspopup": "menu" as const,
   "aria-describedby": calendarDescription(i.calendarId),
 });
@@ -55,10 +58,13 @@ export function EventMenu({ children, onAction }: { children: ReactNode; onActio
       <ContextMenuTrigger
         className="contents"
         onKeyDown={(e) => {
-          if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey || !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
+          if (e.defaultPrevented || e.metaKey || e.ctrlKey || e.altKey) return;
+          const arrow = !e.shiftKey && e.key.startsWith("Arrow");
+          if (!arrow && !(e.key === "ContextMenu" || (e.shiftKey && e.key === "F10"))) return;
           const button = eventButton(e.target);
           if (!button) return;
           e.preventDefault();
+          if (arrow) return moveBetweenEvents(button, e.key);
           const r = button.getBoundingClientRect();
           replayMenu(button, button, r.left + Math.min(24, r.width / 2), r.top + r.height / 2, true);
         }}

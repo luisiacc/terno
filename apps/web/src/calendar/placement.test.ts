@@ -1,7 +1,7 @@
 import { dayLayout } from "@terno/client/calendar/view";
 import type { CalendarInstance } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { placeBlocks } from "./placement";
+import { grown, openingMinute, placeBlocks } from "./placement";
 
 const DAY = new Date(2026, 9, 20).getTime();
 const at = (h: number, m = 0) => DAY + (h * 60 + m) * 60_000;
@@ -20,7 +20,7 @@ describe("Week and Day collision columns", () => {
     const blocks = placeBlocks(dayLayout(events, DAY, 0));
     expect(blocks.map((b) => b.height)).toEqual([15, 15, 15, 15, 60]);
     expect(blocks.every((b) => b.width === 100)).toBe(true);
-    expect(blocks[0]).toMatchObject({ hitAbove: 6, hitBelow: 6 });
+    expect(blocks[0]).toMatchObject({ hitAbove: 0, hitBelow: 12 });
     expect(blocks[1]).toMatchObject({ hitAbove: 12, hitBelow: 0 });
     expect(blocks[2]).toMatchObject({ hitAbove: 0, hitBelow: 0.4 });
     expect(blocks[3]).toMatchObject({ hitAbove: 0.4, hitBelow: 5.6 });
@@ -29,7 +29,7 @@ describe("Week and Day collision columns", () => {
   it("uses the gaps above and below concurrent meetings in each lane", () => {
     const trio = [1, 2, 3].map((id) => event(id, at(9), at(9, 15)));
     const alone = placeBlocks(dayLayout(trio, DAY));
-    expect(alone.map((b) => [b.hitAbove, b.hitBelow])).toEqual([[6, 6], [6, 6], [6, 6]]);
+    expect(alone.map((b) => [b.hitAbove, b.hitBelow])).toEqual([[0, 12], [0, 12], [0, 12]]);
     const followed = placeBlocks(dayLayout([...trio, event(4, at(9, 15), at(10))], DAY));
     expect(followed.slice(0, 3).every((b) => b.hitAbove === 12 && b.hitBelow === 0)).toBe(true);
   });
@@ -67,5 +67,50 @@ describe("Week and Day collision columns", () => {
 
   it("one after another's end isn't indented", () => {
     expect(placed(event(1, at(9), at(10)), event(2, at(10), at(11)))).toEqual({ 1: [0, 100, 60], 2: [0, 100, 60] });
+  });
+});
+
+describe("Week's stepped overlaps (plan 529)", () => {
+  const stepped = (...events: CalendarInstance[]) => placeBlocks(dayLayout(events, DAY, 0), true).map((p) => [p.instance.eventId, p.left, p.width, p.clear]);
+
+  it("a later start steps in and keeps its width; the earlier one knows where it's covered", () => {
+    expect(stepped(event(1, at(15), at(16)), event(2, at(15, 30), at(16, 30)))).toEqual([[1, 0, 100, 30], [2, 20, 80, 60]]);
+  });
+
+  it("steps count what overlaps, not the whole group", () => {
+    expect(stepped(event(1, at(9), at(10)), event(2, at(9, 30), at(12)), event(3, at(10), at(11)), event(4, at(12), at(13))))
+      .toEqual([[1, 0, 100, 30], [2, 20, 80, 30], [3, 40, 60, 60], [4, 0, 100, undefined]]);
+  });
+
+  it("events that start together, or five deep, still share the width", () => {
+    expect(stepped(event(1, at(15), at(16)), event(2, at(15, 15), at(16))).map((b) => b[2])).toEqual([50, 50]);
+    expect(stepped(...[0, 1, 2, 3, 4].map((n) => event(n, at(8 + n), at(14)))).map((b) => b[2])).toEqual([20, 20, 20, 20, 20]);
+  });
+
+  it("a short event over a longer one grows down, never up over its title", () => {
+    const [, short] = placeBlocks(dayLayout([event(1, at(9), at(11)), event(2, at(10), at(10, 15))], DAY, 0), true);
+    expect(short).toMatchObject({ hitAbove: 0, hitBelow: 12 });
+    expect(grown(short!)).toEqual({ above: 0, below: 8 });
+  });
+});
+
+describe("where the hours open (plan 529)", () => {
+  const h = (hours: number) => hours * 60;
+  it("half an hour before work, or before an earlier event", () => {
+    expect(openingMinute({ room: h(12) })).toBe(h(7.5));
+    expect(openingMinute({ work: { start: h(9), end: h(17) }, room: h(12) })).toBe(h(8.5));
+    expect(openingMinute({ first: h(7), room: h(12) })).toBe(h(6.5));
+  });
+  it("a night event doesn't pull it before six", () => {
+    expect(openingMinute({ first: h(1), room: h(14) })).toBe(h(5.5));
+  });
+  it("gives up early hours for the evening, but never the start of work", () => {
+    expect(openingMinute({ first: h(6), last: h(20), room: h(13) })).toBe(h(7.5));
+    expect(openingMinute({ first: h(6), last: h(22), room: h(8) })).toBe(h(7.5));
+  });
+  it("always shows now", () => {
+    expect(openingMinute({ now: h(5), room: h(12) })).toBe(h(4));
+    expect(openingMinute({ now: h(21), room: h(8) })).toBe(h(14.5));
+    expect(openingMinute({ now: h(23.5), room: h(8) })).toBe(h(16));
   });
 });

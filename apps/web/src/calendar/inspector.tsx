@@ -6,7 +6,7 @@ import { Checkbox } from "@terno/ui/components/checkbox";
 import { EventDetails } from "./event-details";
 import { Meeting, MeetingActions, MeetingMark } from "./meeting";
 import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popover";
-import { Choice, Reminders, Repeat, TimeZones, repeatSummary, reminderSummary } from "./scheduling";
+import { Choice, Reminders, Repeat, TimeZones, repeatSummary } from "./scheduling";
 import { CALENDAR_NOTES_MAX, calendarDescription, formatAddressList, isValidEmail, meetingLink, parseAddressList, type CalendarEventDraft, type CalendarEventView, type CalendarGuest, type CalendarTime } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
@@ -25,11 +25,11 @@ import { Select, SelectTrigger, SelectValue } from "@terno/ui/components/select"
 import { Switch } from "@terno/ui/components/switch";
 import { Textarea } from "@terno/ui/components/textarea";
 import { cn } from "@terno/ui/lib/utils";
-import { AlarmClock, CalendarDays, Clock, Lock, Mail, NotepadText, Pencil, Plus, Pin, Trash2, Users } from "@terno/ui/icons";
+import { AlarmClock, CalendarDays, Clock, Lock, Mail, MapPin, NotepadText, PenLine, Plus, Repeat as RepeatIcon, Trash2, Users } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { useApp } from "~/state/app";
-import { quickEntry } from "@terno/client/calendar/quick-entry";
+import { useSuggestion } from "./suggested";
 import { calendarColor, eventWhen } from "@terno/client/calendar/format";
 import { answerScope, answerTell, cancelScope, closeEditing, dismissCalendarQuestion, escapeEditor, keepEditing, deleteEditing, discardTyped, edit, leaveEditing, resolveConflict, saveEditing, sendInvites, useEditing, useEventForm, type EventSection, useScopedCalendars, watchInvites } from "./state";
 import { ProtectTime, TeamTime } from "./team-time";
@@ -43,7 +43,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const editing = useEditing((s) => s.editing);
   const scopeAsk = useEditing((s) => s.scopeAsk);
   const calendars = useScopedCalendars();
-  const durationMinutes = useApp((s) => s.settings?.calendarDefaults?.duration);
+  const suggestion = useSuggestion(editing);
   const accounts = useApp((s) => s.accounts);
   const invited = editing?.event?.invites && editing.event.invites.state !== "unsent" ? editing.event.calendarId : undefined;
   const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft, invited);
@@ -124,12 +124,11 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const legacy = !manual && !native && place?.provider ? place : null;
   const badLink = !!draft.meetingUrl?.trim() && !manual;
   const tooLong = (calendarDescription(draft)?.length ?? 0) > CALENDAR_NOTES_MAX;
-  const when = eventWhen(draft);
-  const suggestion = !event && !draft.sourceMessageId && !draft.location && !draft.repeat && draft.title.length < 300
-    ? quickEntry(draft.title, Date.now(), draft.start.kind === "zoned" ? draft.start.zone : deviceZone(), durationMinutes) : null;
-  const suggested = suggestion && eventWhen(suggestion);
-  const duration = draft.allDay ? null : durationLabel(elapsed(draft.start, draft.end, deviceZone()));
   const active = badLink ? "meeting" : section;
+  // a time read from the title shows where the time is, until it's taken or the fields are open
+  const shown = suggestion && active !== "when" ? { ...draft, ...suggestion } : draft;
+  const when = eventWhen(shown);
+  const duration = shown.allDay ? null : durationLabel(elapsed(shown.start, shown.end, deviceZone()));
   const submitting = scopeAsk?.action === "save" && scopeAsk.saving;
   const invalidChange = incomplete || invalid || !!guestError || badLink || tooLong;
   const keep = () => {
@@ -186,6 +185,14 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     </CalendarDisclosure>
   );
   const glyph = "size-4 shrink-0 text-muted-foreground";
+  const guestMail = event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
+    key={editing.session} details={[when.date, draft.allDay ? when.time : when.time + " · " + deviceZone(), when.scheduled, draft.location].filter(Boolean).join("\n")}
+    accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />;
+  const answers = event && (home?.simulated || inviteState === "sent" || inviteState === "changed" || !guestsShown)
+    ? (["accepted", "tentative", "declined", "needsAction"] as const).map((answer) => {
+      const count = event.attendees.filter((g) => (g.answer === "unknown" ? "needsAction" : g.answer) === answer).length;
+      return count > 0 && t(`calendar.guests.${answer}`, { count });
+    }).filter(Boolean).join(", ") : null;
   const guestNames = participants.slice(0, 2).map((g) => g.name || g.email).join(", ");
   const protection = draft.protection ?? { kind: "busy" as const, before: 0, after: 0, departure: false };
   const local = home?.source === "local" || home?.simulated === true;
@@ -202,15 +209,14 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     finish={() => {
       if (editing.recurring && useEditing.getState().editing?.session === editing.session) autosave();
     }} />;
-  const schedule = [
-    local && protection.kind !== "busy" && t(`calendar.field.${protection.kind}`),
-    local && !draft.allDay && protection.before > 0 && t("calendar.travelSummary", { minutes: protection.before }),
-    local && !draft.allDay && protection.after > 0 && t("calendar.afterSummary", { minutes: protection.after }),
-    draft.repeat || (draft.repeat === undefined && event?.rrule) ? repeatSummary(draft, event?.rrule ?? null) : null,
-    !shortcut && active !== "options" && (draft.alerts?.length || draft.emailAlerts?.length) ? reminderSummary(draft) : null,
-    draft.busy === false ? t("calendar.field.free") : null,
-    !graph && draft.visibility && draft.visibility !== "default" ? t(`calendar.visibility.${draft.visibility}`) : null,
-  ].filter(Boolean).join(" · ");
+  // what was set, a line each under its own name; the reminders have their own row
+  const schedule = ([
+    ["calendar.field.repeat", draft.repeat || (draft.repeat === undefined && event?.rrule) ? repeatSummary(draft, event?.rrule ?? null) : null],
+    ["calendar.field.showAs", draft.busy === false ? t("calendar.field.free") : local && protection.kind !== "busy" ? t(`calendar.field.${protection.kind}`) : null],
+    ["calendar.block.before", local && !draft.allDay && protection.before > 0 ? durationLabel(protection.before) : null],
+    ["calendar.block.after", local && !draft.allDay && protection.after > 0 ? durationLabel(protection.after) : null],
+    ["calendar.field.visibility", !graph && draft.visibility && draft.visibility !== "default" ? t(`calendar.visibility.${draft.visibility}`) : null],
+  ] as const).filter(([, value]) => value);
   const still = editing.byKey !== false || editing.session === restored;
   const fieldGrid = cn("grid items-center gap-x-3 gap-y-1", getLocale() === "es" ? "grid-cols-[6.25rem_minmax(0,1fr)]" : "grid-cols-[5rem_minmax(0,1fr)]");
   return (
@@ -338,7 +344,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               }
             }}
             className="-mx-2 mb-1 h-9 w-auto shrink-0 border-transparent bg-transparent px-2 shadow-none font-semibold md:text-xl"
-          /> : <h2 id={headingId} className="-mx-2 mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
+          /> : <h2 className="-mx-2 mb-1 shrink-0 text-xl font-semibold" data-testid="calendar-detail-title">
             <Button ref={editRef} aria-label={t("calendar.editTitle", { title: draft.title || t("calendar.untitled") })} title={t("common.edit")} variant="ghost" className="group h-auto min-h-9 w-full justify-start px-2 py-1 text-left text-xl font-semibold whitespace-normal wrap-anywhere" data-testid="calendar-edit"
               onKeyDown={(e) => {
                 if (!writable || scopeAsk || e.repeat || e.metaKey || e.altKey || e.ctrlKey || e.shiftKey || (e.key !== "Backspace" && e.key !== "Delete")) return;
@@ -346,20 +352,20 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 void deleteEditing();
               }}
               onClick={() => useEventForm.setState({ title: true })}>
-              <span className="min-w-0">{draft.title || t("calendar.untitled")}</span>
-              <Pencil aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
+              <span id={headingId} className="min-w-0">{draft.title || t("calendar.untitled")}</span>
+              <PenLine aria-hidden className="ml-auto size-4 shrink-0 text-muted-foreground transition-colors group-hover:text-foreground" />
             </Button>
           </h2>}
-          {suggestion && suggested && <Button size="sm" variant="outline" data-quick-entry="" className="h-auto justify-start whitespace-normal py-2 text-start"
+          {suggestion && <Button size="sm" variant="outline" data-quick-entry="" className="h-auto justify-start whitespace-normal py-2 text-start"
             onMouseDown={(e) => e.preventDefault()} onClick={() => set(suggestion)}>
-            <CalendarDays /><span>{t("calendar.suggestWhen")} · {suggested.date} · {suggested.time}{suggestion.location && " · " + suggestion.location}
+            <CalendarDays /><span>{t("calendar.suggestWhen")}{suggestion.location && " · " + suggestion.location}
               <span className="block text-xs font-normal text-muted-foreground">{t("calendar.quickKeys")}</span>
             </span>
           </Button>}
           {writable && (!scopeAsk || scopeAsk.action === "save") && !invalid && !incomplete && <EventConflict key={editing.session} draft={suggestion ? { ...draft, ...suggestion } : draft}
             calendars={calendars} id={event?.id} occurrence={editing.occurrenceKey} />}
           {group("when", <Clock aria-hidden className={glyph} />, <>
-            <span className="font-medium">{when.date}</span>
+            <span className="font-medium" data-suggested={shown !== draft || undefined}>{when.date}</span>
             <span className="block text-muted-foreground tabular-nums">{when.time}{duration && !invalid && " · " + duration}</span>
             {when.scheduled && <span className="block text-xs text-muted-foreground">{when.scheduled}</span>}
           </>, <div className={fieldGrid} data-testid="calendar-fields">
@@ -395,7 +401,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             {active === "meeting" && (google || graph) && <p className="px-2 pb-2 text-xs text-muted-foreground">
               {t(home?.simulated ? "calendar.demoConferencing" : "calendar.providerConferencing")}
             </p>}
-            {show("place") && group("place", <Pin aria-hidden className={glyph} />,
+            {show("place") && group("place", <MapPin aria-hidden className={glyph} />,
               active === "place" ? t("calendar.field.location") : draft.location && !legacy ? draft.location : <span className="text-muted-foreground">{t("calendar.field.addLocation")}</span>,
               <>
                 <Input readOnly={!writable} autoFocus aria-label={t("calendar.field.location")} value={draft.location ?? ""} onChange={(e) => set({ location: e.target.value }, false)}
@@ -404,12 +410,16 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               </>)}
             <div>
               {show("guests") && guestsShown && sender !== null && group("guests", <Users aria-hidden className={glyph} />,
-                active === "guests" ? t("calendar.field.guests") : guestNames ? <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
+                active === "guests" ? t("calendar.field.guests") : guestNames ? <>
+                  <span className="line-clamp-2">{guestNames}{participants.length > 2 && ` +${participants.length - 2}`}</span>
+                  {answers && <span className="block text-xs text-muted-foreground" data-testid="calendar-guest-summary">{answers}</span>}
+                </> : <span className="text-muted-foreground">{t("calendar.field.addGuests")}</span>,
                 <>
                   <Guests id={`${headingId}-guests`} onInvalid={(entry) => useEventForm.setState({ invalidGuest: entry })} simulated={home?.simulated} draft={draft} event={event} accountId={sender} onChange={(guests, commit) => set({ guests }, commit)} />
                   {guestError && <p role="alert" className="wrap-anywhere text-xs text-destructive">{t("compose.strip.invalid", { entry: guestError })}</p>}
-                </>,
-                active === "guests" && !!draft.guests?.length && <GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />)}
+                  {/* what's done now and then comes after the answers and the field */}
+                  {!!draft.guests?.length && <div className="-ml-2 flex flex-wrap items-center gap-x-1 pt-0.5"><GuestRoles all={draft.guests} onChange={(guests) => set({ guests })} />{guestMail}</div>}
+                </>                )}
               {event?.organizer && !organizerInFooter && (!guestsShown || !sender || !participants.length || active === "guests") && <p className="pb-1 pl-7 text-xs text-muted-foreground wrap-anywhere">{t("calendar.details.organizer")} · {event.organizer}</p>}
               {!guestsShown && !!event?.attendees.length && <ul aria-label={t("calendar.invites.answers")} className="pl-7 text-sm">
                 {event.attendees.map((g) => <li key={g.email} className="flex justify-between gap-2 py-1">
@@ -431,18 +441,21 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               </Button>
               {!extra && <>
                 {shortcutFor("meeting", t("calendar.link.add"), <MeetingMark link={null} />)}
-                {shortcutFor("place", t("calendar.field.addLocation"), <Pin aria-hidden />)}
+                {shortcutFor("place", t("calendar.field.addLocation"), <MapPin aria-hidden />)}
                 {shortcutFor("guests", t("calendar.field.addGuests"), <Users aria-hidden />)}
                 {shortcutFor("notes", t("calendar.field.addNotes"), <NotepadText aria-hidden />)}
               </>}
             </div>}
           </div>
           {tooLong && <p className="text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}
-          {group("options", <AlarmClock aria-hidden className={glyph} />,
-            <>
-              <span className="block text-muted-foreground">{t(shortcut ? "calendar.repeatAndAvailability" : "calendar.details.options")}</span>
-              {schedule && <span className="block truncate text-xs text-muted-foreground" title={schedule}>{schedule}</span>}
-            </>,
+          {shortcut && <div className="flex min-h-8 shrink-0 items-center gap-3 text-sm">
+            <AlarmClock aria-hidden className={glyph} /><span aria-hidden className="min-w-0 flex-1">{t("calendar.field.alert")}</span>
+            {reminders(headingId + "-reminder", true)}
+          </div>}
+          {group("options", <RepeatIcon aria-hidden className={glyph} />,
+            active !== "options" && schedule.length ? <span className="grid grid-cols-[auto_minmax(0,1fr)] gap-x-3">
+              {schedule.map(([label, value]) => <span key={label} className="contents"><span className="text-muted-foreground">{t(label)}</span><span className="truncate" title={value!}>{value}</span></span>)}
+            </span> : <span className="text-muted-foreground">{t(shortcut ? "calendar.repeatAndAvailability" : "calendar.details.options")}</span>,
               <div className={cn(fieldGrid, "gap-y-0.5 py-0.5")}>
                 <Field label={t("calendar.field.repeat")}>
                   {(id) => <Repeat id={id} draft={draft} rule={event?.rrule ?? null} save={stage} finish={finish} writable={writable} />}
@@ -474,8 +487,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
                 </>}
                 {local && (protection.kind !== "busy" || protection.before > 0 || protection.after > 0) && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.privateBlock")}</p>}
                 {!google && !graph && draft.visibility && draft.visibility !== "default" && <p className="col-start-2 text-xs text-muted-foreground">{t("calendar.field.localVisibility")}</p>}
-              </div>,
-              shortcut && reminders(headingId + "-reminder", true)
+              </div>
           )}
         </>}
         {home?.simulated && <p className="mt-2 text-xs text-muted-foreground" data-testid="calendar-simulated">{t("calendar.demo.offline")}</p>}
@@ -488,9 +500,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           renderStart={(time, onChange, complete, onCompleteChange, disabled) => <When
             id="team-start" testId="calendar-team-start" label={t("calendar.field.starts")}
             {...{ time, onChange, complete, onCompleteChange, disabled }} />} />}
-        {event && sender !== null && !scopeAsk && !invalidGuest && <AttendeeMail
-          key={editing.session} details={[when.date, draft.allDay ? when.time : when.time + " · " + deviceZone(), when.scheduled, draft.location].filter(Boolean).join("\n")}
-          accountId={sender} subject={draft.title} guests={draft.guests ?? event.attendees} />}
+        {!guestsShown && guestMail}
         {event?.sourceThreadId != null && (
           <button type="button" className="flex items-center gap-2 self-start rounded-md text-sm text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring" onClick={() => openThreadFromCalendar(event.sourceThreadId!)} data-testid="calendar-source">
             <Mail aria-hidden className="size-[1.15em]" />
@@ -572,7 +582,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
       >
         <RecipientInput
           id={id}
-          autoFocus
+          autoFocus={!listed.length}
           testId="calendar-guests-input"
           inputLabel={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
           onInvalid={onInvalid}
@@ -598,14 +608,14 @@ function GuestRoles({ all, onChange }: { all: CalendarGuest[]; onChange: (guests
   const optionalCount = all.filter((g) => g.optional).length;
   return (
     <Popover>
-      <PopoverTrigger render={<Button size="sm" variant="ghost" className="-mr-2 h-7 text-xs" data-testid="calendar-roles" />}
+      <PopoverTrigger render={<Button size="sm" variant="ghost" className="h-7 text-xs text-muted-foreground" data-testid="calendar-roles" />}
         onKeyDown={(e) => {
           // The trigger can still have focus while the popup is opening.
           if (e.currentTarget.getAttribute("aria-expanded") === "true" && e.key.length === 1 && !e.metaKey && !e.ctrlKey && !e.altKey) e.stopPropagation();
         }}>
         {t("calendar.field.optionalGuests")}{optionalCount > 0 && ` · ${optionalCount}`}
       </PopoverTrigger>
-      <PopoverContent align="end" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
+      <PopoverContent align="start" onKeyDown={(e) => { if (e.key !== "Escape") e.stopPropagation(); }} className="flex max-h-72 w-72 flex-col gap-2 overflow-y-auto p-3 text-sm">
         <h3 className="font-medium">{t("calendar.field.optionalGuests")}</h3>
         {all.map((g, i) => <label key={i} className="flex min-w-0 items-center gap-2">
           <Checkbox checked={!!g.optional} aria-label={t("calendar.field.optionalFor", { name: g.name || g.email })}

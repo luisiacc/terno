@@ -68,14 +68,14 @@ export function useEventExpansion() {
     const card = popup.current;
     if (!card || limit) return;
     const { top, height } = card.getBoundingClientRect();
-    resting.current = height;
+    resting.current = card.offsetHeight;
     const inset = 78;
     // Side cards keep their reserved space even if a resize moves the anchor up.
     const room = card.dataset.side === "right" || card.dataset.side === "left" ? SCHEDULING_ROOM : 0;
     setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height + room}px, 100dvh - ${top + inset}px)`);
   };
-  const growth = () => limit && popup.current && resting.current !== null
-    ? popup.current.getBoundingClientRect().height - resting.current : 0;
+  // From the height the positioner uses, a whole pixel: measured apart, the card moved a pixel as its panel opened.
+  const growth = (height: number) => limit && resting.current !== null ? height - resting.current : 0;
   return { popup, body, limit, setLimit, growth, expand };
 }
 
@@ -178,17 +178,17 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
           const roomBelow = innerHeight - padding.bottom - center;
           // Reserve the six standard scheduling rows before opening the card, even at the last time slot.
           const half = positioner.height / 2;
-          const grown = growth() / 2;
-          const restingHalf = half - grown;
+          const restingHalf = (positioner.height - growth(positioner.height)) / 2;
           const reserve = editing.event?.writable === false ? 0 : SCHEDULING_ROOM;
           const shift = Math.max(0, restingHalf + reserve - roomBelow);
-          const preferred = center + grown - shift;
-          return Math.max(padding.top + half, Math.min(preferred, innerHeight - padding.bottom - half)) - center;
+          // The top the resting card has, however tall it is now. A whole pixel, or a half one rounds either way as it grows.
+          const top = Math.max(padding.top, Math.min(center - restingHalf - shift, innerHeight - padding.bottom - positioner.height));
+          return Math.round(top) + half - center;
         }}
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
-        className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none">
+        className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]">
         <PopoverArrow className="data-uncentered:invisible" />
         {children}
       </PopoverContent>

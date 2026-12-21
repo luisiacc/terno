@@ -1,44 +1,26 @@
-import { CALENDAR_COLORS } from "@terno/client/calendar/colors";
-import { calendarColor } from "@terno/client/calendar/format";
 import type { Account } from "@terno/core";
 import { t } from "@terno/i18n";
 import {
-  ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuRadioGroup,
-  ContextMenuRadioItem, ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
+  ContextMenu, ContextMenuContent, ContextMenuItem,
+  ContextMenuSeparator, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger,
 } from "@terno/ui/components/context-menu";
 import { canImport, type PickCalendarFile } from "./import-review";
 import { reviewExport } from "./export-review";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
 import { FileDown, ExternalLink, Eye, Layers, Plus, Trash2 } from "@terno/ui/icons";
-import { useEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { replayMenu } from "~/lib/menu-origin";
 import { openLink } from "~/lib/open-link";
 import { spaceKey } from "~/lib/spaces";
 import { setApp, useApp } from "~/state/app";
-import { calendarPaint } from "./calendar-colors";
+import { CalendarPalette } from "./calendar-palette";
 import type { DisplayCalendar } from "./calendar-groups";
-import { setCalendarVisibility, updateCalendar, type CalendarSelection } from "./calendar-preferences";
+import { setCalendarVisibility, type CalendarSelection } from "./calendar-preferences";
 import type { CalendarAction } from "./calendar-management";
 import { sharingLink } from "./sharing-link";
 
 const rowOf = (target: EventTarget | null) => target instanceof Element ? target.closest<HTMLElement>("[data-calendar-id], [data-calendar-group]") : null;
-
-// Base UI moves one menu item at a time. Inside the palette, follow the six visible columns.
-
-function moveInPalette(e: KeyboardEvent<HTMLElement>) {
-  if (e.altKey || e.ctrlKey || e.metaKey || !(e.target instanceof HTMLElement)) return;
-  const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -6, ArrowDown: 6 }[e.key];
-  if (!step) return;
-  const colors = Array.from(e.currentTarget.querySelectorAll<HTMLElement>("[role=menuitemradio]"));
-  const i = colors.indexOf(e.target);
-  if (i < 0) return;
-  const actions = e.currentTarget.closest("[role=menu]")!.querySelectorAll<HTMLElement>("[role=menuitem]");
-  const next = colors[i + step] ?? actions[step < 0 ? actions.length - 1 : 0];
-  e.preventDefault();
-  e.stopPropagation();
-  next?.focus();
-}
 
 export function CalendarMenu({ calendars, accounts, parents, manage, pick, children }: {
   pick: PickCalendarFile;
@@ -128,17 +110,7 @@ export function CalendarMenu({ calendars, accounts, parents, manage, pick, child
             <ExternalLink />{target.source === "google" ? t("calendar.sharingGoogle") : t("calendar.sharingOutlook")}
           </ContextMenuItem>}
           <ContextMenuSeparator />
-          <ContextMenuRadioGroup className="grid grid-cols-6 place-items-center gap-y-1 px-1 pb-1" aria-label={t("settings.color")} onKeyDownCapture={moveInPalette}
-            value={calendarColor(target, accounts)} onValueChange={(color) => updateCalendar(target.id, { color })}>
-            {CALENDAR_COLORS.map((color) => {
-              const label = t(`settings.color.${color}`);
-              return <ContextMenuRadioItem closeOnClick key={color} value={color} aria-label={label} title={label} label={label}
-                style={calendarPaint(color)}
-                className="size-8 justify-center rounded-full p-0 focus-visible:ring-1 focus-visible:ring-ring [&>span:first-child]:inset-0 [&_svg]:size-3.5 [&_svg]:rounded-full [&_svg]:bg-popover [&_svg]:text-popover-foreground">
-                <span aria-hidden className="size-6 rounded-full bg-(--calendar-color)" />
-              </ContextMenuRadioItem>;
-            })}
-          </ContextMenuRadioGroup>
+          <CalendarPalette calendar={target} accounts={accounts} />
         </>}
       </ContextMenuContent>
     </ContextMenu>

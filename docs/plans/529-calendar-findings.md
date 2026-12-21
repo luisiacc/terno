@@ -57,10 +57,9 @@ finding belongs to one owner below. Nothing changes in the stores, the RPC contr
 
 ### Day, List, Settings, navigation
 
-- Day's side panel shows the selected event's details, or the next event when none is selected. It never repeats the
-  timeline.
-- List puts the date in a left column beside its events, and names the calendar on each row. "1 left" becomes
-  "1 more today".
+- Day's side panel shows the next event in full (the day's first, on another day) and the time still free, each stretch
+  a click from an event. It never repeats the timeline, nor the selected event: its card already shows that.
+- List puts the date in a left column beside its events, and names the calendar on each row. "1 left" goes.
 - Settings' calendar rows hold color, add and remove, from the same components as the sidebar menu. Calendar defaults
   is one aligned row with room under it, and opening it scrolls it into view.
 - Dark switches and the view picker get a visible track, from tokens.
@@ -97,3 +96,14 @@ Phone screens, new providers, and any change to app-wide placeholder color.
 10. List's visible day is its own small store, not the engine's anchor.
 11. The quick entry's preview is derived, never written to the draft.
 12. The management dialogs take their focus target from the caller.
+
+## Decided while building
+
+- Tail overlaps are Week's only. A Day column is wide enough for events side by side.
+- An event is one opaque fill (25 % of its calendar's color over the page, 12 % once past) with the page's ink. 28 % fell
+  under 4.5:1 in one palette; a test holds every palette.
+- Within Calendar the machine is "this device" everywhere: "this Mac" is gone from its settings.
+- Settings' calendar menu has Rename, the color and Delete. Add calendar sits under the list. Both use the sidebar's
+  parts (`calendar-palette.tsx`, `calendar-management.tsx`).
+- `keep-focus.ts` holds the focus rule once: when the control that had it is gone, the focus goes to the open card, the
+  same event drawn again, or the title of the dates.

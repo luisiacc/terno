@@ -16,10 +16,12 @@ import { Button } from "@terno/ui/components/button";
 import { Calendar, CALENDAR_LOCALES } from "@terno/ui/components/calendar";
 import { calendarPaint } from "./calendar-colors";
 import { CalendarManagement, canAdd, type CalendarAction } from "./calendar-management";
+import { useKeepFocus } from "./keep-focus";
 import { MailDestination } from "./mail-destination";
 import { useDateReturn } from "./date-return";
 import { ExportReview } from "./export-review";
 import { spaceKey } from "~/lib/spaces";
+import { ToolbarButton } from "./toolbar-button";
 import { WorkHoursButton } from "./work-hours-editor";
 import { FindTime } from "./find-time";
 import { useCalendarDrop } from "./calendar-drop";
@@ -37,12 +39,13 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
+import { DayPanel } from "./day-panel";
 import { calendarDescription, EventMenu } from "./event-menu";
 import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
-import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useMiniMonth, useScopedCalendars, useWeekStart } from "./state";
+import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useListDay, useMiniMonth, useScopedCalendars, useWeekStart } from "./state";
 import { TimeGrid, type GridPosition } from "./time-grid";
 
 export function CalendarSurface() {
@@ -50,12 +53,14 @@ export function CalendarSurface() {
   // Returning from Mail restores the existing inspector without replaying its entry.
   const [restored] = useState(() => useEditing.getState().editing?.session);
   const origin = useRef<EventOrigin | null>(null);
+  const root = useRef<HTMLDivElement>(null);
+  useKeepFocus(root);
   const calendars = useScopedCalendars();
   const drop = useCalendarDrop(calendars);
   const [sidebar, setSidebar] = useState(true);
   const open = useEditing(({ editing: e }) => !!e && !e.background && calendars.some((c) => c.id === e.draft.calendarId) && (!e.event || calendars.some((c) => c.id === e.event?.calendarId)));
   return (
-    <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", sidebar ? "app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" : "grid-cols-1")} data-testid="calendar-surface" {...drop.handlers}
+    <div ref={root} className={cn("relative grid h-screen overflow-hidden app-panes-carded", sidebar ? "app-panes-calendar max-[1200px]:grid-cols-[200px_minmax(0,1fr)]" : "grid-cols-1")} data-testid="calendar-surface" {...drop.handlers}
       onPointerDownCapture={(e) => rememberEvent(origin, e.target)}
       onKeyDownCapture={(e) => rememberEvent(origin, e.target)}>
       <div aria-hidden className="shell-drag" />
@@ -99,11 +104,12 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
       button.closest("section")?.querySelector<HTMLElement>('[role="checkbox"], [data-slot="collapsible-trigger"]')?.focus({ preventScroll: true });
     }
   }, [hidden]);
-  const day = new Date(anchor);
+  const shown = useListDay((s) => s.day) ?? anchor;
+  const day = new Date(shown);
   const browse = useMiniMonth();
   useLayoutEffect(() => {
-    if (browse.month && browse.anchor !== anchor) useMiniMonth.setState({}, true);
-  }, [anchor, browse]);
+    if (browse.month && browse.anchor !== shown) useMiniMonth.setState({}, true);
+  }, [shown, browse]);
   const row = (c: DisplayCalendar, nested: boolean) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
   return (
@@ -115,8 +121,8 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
           mode="single"
           required
           selected={day}
-          month={browse.anchor === anchor && browse.month ? browse.month : day}
-          onMonthChange={(month) => useMiniMonth.setState({ anchor, month })}
+          month={browse.anchor === shown && browse.month ? browse.month : day}
+          onMonthChange={(month) => useMiniMonth.setState({ anchor: shown, month })}
           weekStartsOn={useWeekStart() as 0 | 1}
           locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
           onSelect={(d) => { useMiniMonth.setState({}, true); calendar.goTo(d.getTime()); }}
@@ -163,7 +169,8 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
           );
         })}
       </CalendarMenu>
-      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)} />}
+      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)}
+        finalFocus={() => document.querySelector<HTMLElement>("[data-testid=calendar-add]")} />}
     </div>
   );
 }
@@ -204,14 +211,14 @@ function ViewPicker({ view }: { view: CalendarView }) {
   }, [view]);
   return (
     <ToggleGroup variant="segmented" size="sm" aria-label={t("calendar.view")} value={[view]}
-      className="relative isolate grid grid-cols-4 gap-0" data-testid="calendar-views"
+      className="relative isolate grid grid-cols-4 gap-0 dark:bg-muted" data-testid="calendar-views"
       onValueChange={([next], { event }) => {
         if (!next || next === view) return;
         pointer.current = event instanceof MouseEvent && event.detail > 0;
         calendar.setView(next as CalendarView);
       }}>
       <span ref={thumb} aria-hidden data-testid="calendar-view-thumb"
-        className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-var(--spacing))/4)] rounded-md bg-card shadow-(--depth-segment) duration-base ease-motion dark:bg-field dark:shadow-(--depth-segment-dark)" />
+        className="pointer-events-none absolute inset-y-0.5 left-0.5 -z-10 w-[calc((100%-var(--spacing))/4)] rounded-md bg-card shadow-(--depth-segment) duration-base ease-motion dark:bg-input dark:shadow-(--depth-segment-dark)" />
       {CALENDAR_VIEWS.map((v) => (
         <Tooltip key={v} disabled={view === v}>
           <TooltipTrigger render={<ToggleGroupItem value={v} data-testid={`calendar-view-${v}`}
@@ -262,7 +269,9 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
     }
     useDateReturn.setState({ restore: undefined });
   }, [restore, view, anchor, range, waiting]);
-  const title = rangeTitle(view, range.days, anchor);
+  // List's title starts at the day being read
+  const listDay = useListDay((s) => s.day);
+  const title = rangeTitle(view, view === "list" && listDay ? range.days.slice(range.days.indexOf(listDay)) : range.days, anchor);
   const [agenda, setAgenda] = useState<"hidden" | "show" | "reveal">("show");
   if (view !== "day" && agenda === "reveal") setAgenda("show");
   const [page, setPage] = useState<{ view: CalendarView; anchor: number; direction: number }>();
@@ -286,18 +295,16 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
             <IconButton label={t(view === "list" ? "calendar.list.previous" : "calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
             <IconButton label={t(view === "list" ? "calendar.list.next" : "calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
           </div>
-          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums outline-none" aria-live="polite" data-testid="calendar-range">
+          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums outline-none" aria-live={view === "list" ? "off" : "polite"} data-testid="calendar-range">
             <span key={title} className={cn("block truncate", step !== 0 && "transition-[translate,opacity] duration-base ease-motion starting:opacity-70",
               step > 0 && "starting:translate-x-1", step < 0 && "starting:-translate-x-1")}>{title}</span>
           </h1>
           <div className="no-drag flex items-center gap-2">
             {view === "day" && (
-              <IconButton label={t("calendar.dayList")} aria-pressed={agenda !== "hidden"} data-testid="calendar-toggle-agenda"
+              <ToolbarButton label={t("calendar.dayDetails")} icon={<Columns2 />} aria-pressed={agenda !== "hidden"} data-testid="calendar-toggle-agenda"
                 className="aria-pressed:bg-muted aria-pressed:text-foreground" onClick={(e) => {
                   setAgenda(agenda !== "hidden" ? "hidden" : e.detail ? "reveal" : "show");
-                }}>
-                <Columns2 aria-hidden />
-              </IconButton>
+                }} />
             )}
             <div className="flex items-center gap-1">
               <WorkHoursButton />
@@ -332,7 +339,7 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
                 agenda === "hidden" ? "hidden" : "flex", agenda === "reveal" && "transition-opacity duration-base ease-motion starting:opacity-0")}
                 onTransitionEnd={(e) => { if (e.target === e.currentTarget && agenda === "reveal") setAgenda("show"); }}
                 data-testid="calendar-day-list">
-                <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} empty={t("calendar.dayEmpty")} />
+                <DayPanel day={range.days[0]!} instances={instances} calendars={calendars} accounts={accounts} />
               </section>
             </div>
           ) : (

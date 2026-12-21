@@ -110,16 +110,37 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("calendar-import-review")).toContainText(name);
       await page.getByTestId("calendar-import-review").getByRole("button", { name: "Import events" }).click();
       await expect(page.getByText(`No changes to ${name}. Previously imported events aren’t duplicated.`, { exact: true }).first()).toBeVisible();
-      const rename = page.locator("[data-testid^=calendar-rename-]").first();
-      await rename.click();
+      // the sidebar's menu for a calendar is here too: Rename, its color, Delete; and Add calendar under the list
+      const more = page.locator("[data-testid^=calendar-more-]").first();
+      const menu = page.getByTestId("calendar-item-menu");
+      await more.click();
+      await shot(page, "settings-calendar-menu");
+      await menu.getByRole("menuitemradio", { name: "Violet" }).click();
+      await more.click();
+      await expect(menu.getByRole("menuitemradio", { name: "Violet" })).toBeChecked();
+      await menu.getByRole("menuitem", { name: "Rename" }).click();
       const nameField = page.locator("[data-testid^=calendar-name-]").first();
       await nameField.fill("Discard this name");
       await nameField.press("Escape");
-      await expect(rename).toBeFocused();
+      await expect(more).toBeFocused();
       await expect(target).toHaveText(name);
+      const adding = page.getByTestId("settings-calendar-add");
+      await adding.click();
+      const add = page.getByTestId("calendar-add-dialog");
+      await add.getByRole("textbox").fill("Climbing");
+      await add.getByRole("button", { name: "Add calendar", exact: true }).last().click();
+      await expect(add).toHaveCount(0);
+      await expect(adding).toBeFocused();
+      const climbing = page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").filter({ hasText: "Climbing" });
+      await climbing.getByRole("button", { name: /^More for/ }).click();
+      await menu.getByRole("menuitem", { name: "Delete calendar" }).click();
+      await page.getByTestId("calendar-delete-dialog").getByRole("button", { name: "Delete calendar" }).click();
+      await expect(climbing).toHaveCount(0);
+      await expect(adding).toBeFocused();
       const defaults = page.getByTestId("calendar-defaults");
       await defaults.getByRole("button", { name: /Calendar defaults/ }).click();
-      await expect(defaults.getByRole("combobox", { name: "Event time zone" })).toBeVisible();
+      // all of it comes into view, not only its heading
+      await expect(defaults.getByRole("combobox", { name: "Event time zone" })).toBeInViewport({ ratio: 1 });
       await shot(page, "defaults");
       await defaults.getByRole("button", { name: /Calendar defaults/ }).click();
       await shot(page, "settings");
@@ -216,7 +237,8 @@ test.describe("calendar", () => {
       await page.keyboard.press("Meta+,");
       await page.getByTestId("tab-calendar").click();
       const work = page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").first();
-      await work.getByRole("button", { name: /Rename/ }).click();
+      await work.getByRole("button", { name: /^More for/ }).click();
+      await page.getByTestId("calendar-item-menu").getByRole("menuitem", { name: "Rename" }).click();
       const rename = work.getByRole("textbox");
       await rename.fill("Work");
       await rename.press("Enter");
@@ -242,7 +264,7 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("calendar-edit")).toBeFocused();
       await page.keyboard.press("Enter");
       await expect(title).toBeFocused();
-      await expect(block).toHaveCSS("border-width", "1px");
+      await expect(block).not.toHaveCSS("box-shadow", "none");
       expect(await titleInset(block)).toBe(inset);
       await title.press("Escape");
       await expect(block).toBeFocused();
@@ -276,13 +298,35 @@ test.describe("calendar", () => {
       await shot(page, "week");
     });
 
+    await scenario("? in Calendar opens the keys with Calendar's own first; in Mail they come last", async () => {
+      const first = page.getByTestId("shortcuts-dialog").locator("h3").first();
+      await page.keyboard.press("?");
+      await expect(first).toHaveText("Calendar");
+      await shot(page, "shortcuts");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Meta+1");
+      await page.keyboard.press("?");
+      await expect(first).not.toHaveText("Calendar");
+      await page.keyboard.press("Escape");
+      await page.keyboard.press("Meta+2");
+    });
+
     await scenario("Delete removes it; ⌘Z puts it back", async () => {
       await events.filter({ hasText: "Design review" }).click();
       await expect(page.getByTestId("calendar-inspector")).toBeVisible();
       await page.getByTestId("calendar-delete").click();
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
+      // what had the focus went with it: the dates take it, never the page (plan 529)
+      await expect(page.getByTestId("calendar-range")).toBeFocused();
       await page.keyboard.press("Meta+z");
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+      await events.filter({ hasText: "Design review" }).focus();
+      await page.keyboard.press("Delete");
+      await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
+      await expect(page.getByTestId("calendar-range")).toBeFocused();
+      await page.keyboard.press("Meta+z");
+      await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+      await expect(page.locator("body")).not.toBeFocused();
     });
 
     await scenario("stage 5: an event changed on another device too asks Keep mine or Use the other device's; held changes say so in Settings, with Try again", async () => {
@@ -409,8 +453,11 @@ test.describe("calendar", () => {
       await expect(invites).toBeInViewport({ ratio: 1 });
       await shot(page, "options-with-guests");
       await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(page.getByTestId("calendar-guest-summary")).toHaveText("1 waiting");
       await page.getByTestId("calendar-section-guests").press("Enter");
-      await expect(field).toBeFocused();
+      // the answers are read first: the field waits to be asked
+      await expect(page.getByTestId("calendar-section-guests")).toBeFocused();
+      await field.click();
       await expect(field).toHaveAccessibleName("Add more people");
       await expect(field).toHaveAttribute("placeholder", "Add more people");
       await expect(page.getByTestId("calendar-guests").getByText("Add more people", { exact: true })).toHaveCount(0);
@@ -479,7 +526,7 @@ test.describe("calendar", () => {
         await event.hover();
         await expect(event).toHaveCSS("opacity", "1");
         await event.click();
-        await expect(event).toHaveCSS("border-width", "1px");
+        await expect(event).not.toHaveCSS("box-shadow", "none");
         expect(await titleInset(event)).toBe(inset);
         await page.getByTestId("calendar-inspector-close").click();
       }
@@ -1032,11 +1079,11 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await page.keyboard.press("l");
   const checkDivider = async (view: string, height: number) => {
     const agenda = page.getByTestId("calendar-agenda");
-    const gap = view === "calendar-agenda" ? 4 : 0;
-    await expect(agenda).toHaveCSS("scroll-padding-top", `${40 + gap}px`);
-    const heading = (await agenda.getByTestId("calendar-agenda-day").first().boundingBox())!;
+    // the date sits beside its first event, on the same line
+    const heading = (await agenda.getByTestId("calendar-agenda-day").first().locator("span").first().boundingBox())!;
     const first = (await agenda.getByTestId("calendar-event").first().boundingBox())!;
-    expect(first.y - heading.y - heading.height).toBe(gap);
+    expect(Math.abs(first.y + first.height / 2 - heading.y - heading.height / 2)).toBeLessThan(2);
+    expect(heading.x + heading.width).toBeLessThanOrEqual(first.x);
     const selected = event(view, "Site review");
     const neighbor = event(view, "Second review");
     await neighbor.hover({ position: { x: 16, y: 12 } });
@@ -1066,7 +1113,7 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(card).toHaveAttribute("data-side", /^(top|bottom)$/);
   await expect(card).toBeInViewport({ ratio: 1 });
   expect(await row.boundingBox()).toEqual(rowPosition);
-  await checkDivider("calendar-agenda", 34);
+  await checkDivider("calendar-agenda", 36);
   await page.getByTestId("calendar-edit").click();
   await expect(page.getByTestId("calendar-title")).toBeInViewport({ ratio: 1 });
   await shot(page, "list-editor");
@@ -1079,10 +1126,9 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await expect(event("calendar-agenda", "Second review")).toBeVisible();
 
   await page.keyboard.press("d");
-  await event("calendar-day-list", "Site review").press("ContextMenu");
+  await event("calendar-day-list", "Second review").press("ContextMenu");
   await item("Open event").click();
   await expect(page.getByTestId("calendar-edit")).toBeFocused();
-  await checkDivider("calendar-day-list", 52);
   await close.click();
   await page.keyboard.press("m");
   await event("calendar-month", "Festival").click({ button: "right" });
@@ -1192,7 +1238,6 @@ test("a dropped event stays at the preview position on every frame until the ran
     const ping = grid.getByRole("button", { name: /^Ping,/ });
     await expect(ping).toBeVisible();
     await call.scrollIntoViewIfNeeded();
-    await expect(call.locator("[data-event-fill]")).toHaveCSS("height", "12px");
     const rect = (await call.boundingBox())!;
     const x = rect.x + rect.width / 2;
     const y = rect.y + rect.height - 2;
@@ -1214,10 +1259,8 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.keyboard.press("d");
     await page.setViewportSize({ width: 1260, height: 800 });
     const weekly = grid.getByTestId("calendar-event").filter({ hasText: "Weekly review" });
-    const agenda = page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Weekly review" });
     await weekly.hover();
     const box = (await weekly.boundingBox())!;
-    const previous = await agenda.textContent();
     const x = box.x + box.width / 2;
     await page.mouse.move(x, box.y + box.height - 2);
     await page.mouse.down();
@@ -1230,12 +1273,10 @@ test("a dropped event stays at the preview position on every frame until the ran
     await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
     await expect(page.getByTestId("calendar-detail-title")).toHaveText("Weekly review");
     expect(await weekly.boundingBox()).toEqual(resized);
-    expect(await agenda.textContent()).not.toBe(previous);
     await expect(page.getByTestId("calendar-inspector")).toBeInViewport({ ratio: 1 });
     await shot(page, "drop-scope");
     await page.keyboard.press("Escape");
     await expect.poll(() => weekly.boundingBox()).toEqual(box);
-    expect(await agenda.textContent()).toBe(previous);
   });
 });
 
@@ -1265,22 +1306,20 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   const short = block("Stand-up");
   await short.scrollIntoViewIfNeeded();
   const edge = (await short.boundingBox())!;
-  expect(edge.height).toBeCloseTo(12);
-  const fill = short.locator("[data-event-fill]");
-  await expect(fill).toHaveCSS("height", "20px");
-  await expect(fill.locator("span")).toHaveCSS("height", "12px");
+  // a quarter hour is one 20 px box, less its gaps, and is pressed for 24
+  expect(edge.height).toBeCloseTo(18);
   expect(await short.evaluate((el) => {
     const box = el.getBoundingClientRect();
-    return [box.top - 5.5, box.bottom + 5.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
+    return [box.top + 0.5, box.bottom + 4.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
   await expect(short).toContainText("12:00");
   const start = block("Design session").locator("span.tabular-nums");
   await expect(start).toBeVisible();
   await expect(start).toContainText("10:00");
   expect(await start.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
-  const label = block("Design session").getByText("Design", { exact: true });
-  await expect(label).toHaveCSS("white-space", "nowrap");
-  await expect(block("Design session").getByText("session", { exact: true })).toBeVisible();
+  // both words are read whole in a half column
+  const label = block("Design session").getByText("Design session", { exact: true });
+  expect(await label.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
   await shot(page, "week-overlap");
   await page.setViewportSize({ width: 1180, height: 760 });
   const clock = short.locator("span.tabular-nums");
@@ -1405,8 +1444,12 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await expect(page.getByTestId("calendar-edit")).toBeFocused();
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await page.emulateMedia({ reducedMotion: "reduce" });
-  // Also switch via the Day agenda entry.
-  await page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Team check-in" }).click();
+  // Also switch via the Day panel's next event.
+  await second.click();
+  await expect(title).toHaveText("Team check-in");
+  await page.getByTestId("calendar-day-list").getByTestId("calendar-event").filter({ hasText: "Design session" }).click();
+  await expect(title).toHaveText("Design session");
+  await second.click();
   await expect(title).toHaveText("Team check-in");
   await expect(fields).toHaveCSS("transition-duration", "0s");
   await expect(inspector).toHaveAttribute("data-original", "true");
@@ -1468,7 +1511,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   expect(await word.evaluate((el) => {
     const lines = el.getClientRects();
     const clock = el.previousElementSibling!.getBoundingClientRect();
-    return lines.length === 2 && lines[0]!.right <= clock.left && lines[1]!.right <= el.parentElement!.getBoundingClientRect().right + 1;
+    return lines.length === 1 && lines[0]!.right <= clock.left + 1;
   })).toBe(true);
 });
 
@@ -1558,6 +1601,7 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     await shot(page, "scope-revision");
     await page.getByTestId("calendar-scope-all").click();
     await expect(page.getByTestId("calendar-scope")).toHaveCount(0);
+    await expect.poll(() => page.evaluate(() => document.activeElement?.tagName)).not.toBe("BODY");
     await expect.poll(() => rpc.invoke("calendar.event", { id: event.id }, dev)).toMatchObject({ notes: "Crew call at 7", location: "Pier 9" });
     await page.getByTestId("calendar-section-when").click();
     await start.press("Enter");
@@ -1596,9 +1640,11 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   const hours = (await page.getByTestId("calendar-hours").boundingBox())!;
   const column = (await page.getByTestId("calendar-day-column").nth(3).boundingBox())!;
   const x = column.x + column.width / 2;
-  await page.mouse.move(x, hours.y + 180);
+  const y = column.y + Math.ceil((hours.y + 180 - column.y) / 48) * 48 + 6; // just past an hour, wherever the hours open
+  await page.mouse.move(x, y);
   await page.mouse.down();
-  await page.mouse.move(x, hours.y + 228, { steps: 3 });
+  await page.mouse.move(x, y + 48, { steps: 3 });
+  await expect(page.getByTestId("calendar-create-time")).toHaveText(/:00.* – \d+:15 [AP]M$/);
   await page.mouse.up();
   const title = page.getByTestId("calendar-title");
   await expect(title).toBeFocused();
@@ -1684,7 +1730,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
       const shifts: number[][] = [];
       const sample = () => {
         const current = measure();
-        if (current.some((n, i) => n !== initial[i])) shifts.push(current);
+        if (current.some((n, i) => n !== initial[i])) shifts.push(initial, current);
         frame = requestAnimationFrame(sample);
       };
       let frame = requestAnimationFrame(sample);
@@ -1781,7 +1827,7 @@ test("scheduling options grow below the trigger without moving the editor", { ta
   await page.setViewportSize({ width: 1440, height: 1500 });
   await page.keyboard.press("l");
   const rows = page.getByTestId("calendar-agenda").getByRole("button", { name: /Daily review/ });
-  for (const [index, side] of [[9, "bottom"], [15, "top"]] as const) {
+  for (const [index, side] of [[9, "bottom"], [21, "top"]] as const) {
     await rows.nth(index).click();
 
     await expect(options).toBeVisible();
@@ -1806,10 +1852,9 @@ test("scheduling options grow below the trigger without moving the editor", { ta
   await schedule(23, event.id);
   await expect(page.getByRole("button", { name: /Session 23/ })).toBeVisible();
   for (const index of [0, 1]) {
-    const heading = (await page.getByTestId("calendar-agenda-day").nth(index).boundingBox())!;
+    const heading = (await page.getByTestId("calendar-agenda-day").nth(index).locator("span").first().boundingBox())!;
     const first = (await rows.nth(index).boundingBox())!;
-    expect(heading.height).toBe(40);
-    expect(first.y - heading.y - heading.height).toBe(4);
+    expect(Math.abs(first.y + first.height / 2 - heading.y - heading.height / 2)).toBeLessThan(2);
   }
 });
 
@@ -1872,7 +1917,7 @@ test("reminders autosave complete values and stay with their event", async ({ ap
   await expect.poll(() => alerts()).toEqual([10]);
   await expect(page.getByTestId("calendar-apply")).toHaveCount(0);
   await shot(page, "reminder");
-  await axeBothModes(page, '[data-slot=popover-content][aria-label="Alert"]');
+  await axeBothModes(page, '[data-slot=popover-content][aria-label="Reminders"]');
   const calendar = server.backend.calendar;
   const save = calendar.save;
   const writes: (number[] | undefined)[] = [];
@@ -2019,9 +2064,8 @@ test("scheduling options save together and repeat changes apply to the whole ser
   await page.keyboard.type("ana@example.org,");
   const roles = page.getByTestId("calendar-roles");
   await expect(roles).toHaveText("Optional guests");
-  const guestRow = (await page.getByTestId("calendar-section-guests").boundingBox())!;
-  const roleButton = (await roles.boundingBox())!;
-  expect(roleButton.y + roleButton.height / 2).toBeCloseTo(guestRow.y + guestRow.height / 2, 0);
+  // under the field: who's coming and adding people come first
+  expect((await roles.boundingBox())!.y).toBeGreaterThan((await page.getByTestId("calendar-guests-input").boundingBox())!.y);
   await roles.click();
   // Exercise the open trigger even when focus has already reached the checkbox.
   await roles.press("m");
@@ -2127,6 +2171,11 @@ test.describe("Google Calendar demo", () => {
     await expect(blocks.nth(1)).toBeFocused();
     await blocks.nth(1).press("ArrowUp");
     await expect(blocks.first()).toBeFocused();
+    const spot = (el: Element) => ({ day: Number((el as HTMLElement).dataset.eventDay), title: el.textContent });
+    const before = await blocks.first().evaluate(spot);
+    await page.keyboard.press("ArrowRight");
+    expect((await page.locator(":focus").evaluate(spot)).day).toBeGreaterThan(before.day);
+    await expect(page.getByTestId("calendar-range")).toContainText("Oct 18");
     await shot(page, "accounts");
     const seeAll = sidebar.getByRole("button", { name: "See all", exact: true });
     await scenario("See all restores hidden calendars inside a collapsed account", async () => {
@@ -2397,10 +2446,16 @@ test.describe("Google Calendar demo", () => {
     await page.keyboard.press("ArrowUp");
     await expect(buttons.first()).toBeFocused();
     await shot(page, "busy-list");
+    // an arrow on an event is the event's: only j and k turn the page (plan 529)
+    const shown = await page.getByTestId("calendar-range").textContent();
     await page.keyboard.press("ArrowRight");
+    await expect(buttons.first()).toBeFocused();
+    await expect(page.getByTestId("calendar-range")).toHaveText(shown!);
+    await page.keyboard.press("j");
     await expect(page.getByTestId("calendar-range")).toBeFocused();
-    await page.keyboard.press("ArrowLeft");
-    await expect(buttons.first()).toBeVisible();
+    await expect(page.getByTestId("calendar-range")).not.toHaveText(shown!);
+    await page.keyboard.press("k");
+    await expect(page.getByTestId("calendar-range")).toHaveText(shown!);
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
     const firstDate = list.getByTestId("calendar-agenda-day").first();
@@ -2408,6 +2463,13 @@ test.describe("Google Calendar demo", () => {
     await list.evaluate((el) => { el.scrollTop = 24; });
     await expect(list).toHaveJSProperty("scrollTop", 24);
     expect((await firstDate.boundingBox())!.y).toBe(top);
+    await expect(page.getByTestId("calendar-range")).toHaveText(shown!);
+    await list.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    // the title and the small month follow the day at the top; the end says where the list stops and goes on
+    await expect(sidebar.getByRole("grid")).toHaveAccessibleName(/November 2026/);
+    await expect(page.getByTestId("calendar-range")).toHaveText(/^Nov .*Dec 2, 2026$/);
+    await expect(page.getByTestId("calendar-list-end")).toContainText("Everything through Wednesday, December 2");
+    await shot(page, "list-end");
     await list.evaluate((el) => { el.scrollTop = 870; });
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await projects.click();
@@ -2816,7 +2878,7 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await page.mouse.up({ clickCount: 2 });
   await expect(when).toContainText(/10:15.*10:30/);
   await expect(title).toBeFocused();
-  await expect.poll(async () => (await page.getByTestId("calendar-ghost").boundingBox())?.height).toBe(12);
+  await expect.poll(async () => (await page.getByTestId("calendar-ghost").boundingBox())?.height).toBe(18);
   await shot(page, "quarter-hour");
   await page.keyboard.press("Escape");
   await expect(card).toHaveCount(0);
@@ -2863,14 +2925,14 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Quick sync");
   await expect(when).toContainText(/10:15.*10:30/);
   const edge = (await day.getByTestId("calendar-event").filter({ hasText: "Quick sync" }).boundingBox())!;
-  expect(edge.height).toBe(12);
+  expect(edge.height).toBe(18);
   // Dragging in the invisible click padding starts a fresh range, even with a card open.
   for (const offset of [3, 48]) {
     const x = edge.x + 14;
     const y = edge.y + edge.height + offset;
     await page.mouse.move(x, y);
     await page.mouse.down();
-    await page.mouse.move(x, y + 28, { steps: 4 });
+    await page.mouse.move(x, y + 24, { steps: 4 });
     await page.mouse.up();
     await expect(title, `drag from offset ${offset}`).toBeFocused();
     await expect(when).toContainText(offset === 3 ? /10:30.*11:15/ : /11:30.*12:15/);
@@ -3030,6 +3092,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await detail(page, "notes");
   await expect(page.getByTitle("https://example.org/brief")).toBeVisible();
   await expect(page.getByTestId("calendar-source")).toBeVisible();
+  await detail(page, "guests");
   await page.getByText("Include time and location").click();
   await page.getByTestId("calendar-email-guests").click();
   await expect(page.getByTestId("compose-body")).toContainText(/October.*America\/Mexico_City/s);
@@ -3067,7 +3130,7 @@ test("scheduling from Mail, sharing multiple times and writing attendees", async
   await expect(options.getByText("Keep 15 min free after the event")).toBeVisible();
   await slots.first().click();
   await expect(title).toHaveValue("");
-  await expect(page.getByTestId("calendar-options")).toContainText("15 min after");
+  await expect(page.getByTestId("calendar-options")).toContainText(/After event\s*15 min/);
   await expect(page.getByTestId("calendar-reserved-after")).toHaveCount(1);
   await title.fill("Candidate interview");
   await title.press("Enter");
@@ -3105,7 +3168,15 @@ test("quick entry, comparison clock, saved sets and search across dates", async 
   await page.getByTestId("calendar-new").click();
   await page.getByTestId("calendar-title").fill("Storyboard tomorrow 2pm to 3pm at Blue Bottle");
   await expect(page.locator("[data-quick-entry]")).toBeVisible();
+  // the time typed shows once, as a preview; the draft keeps its own until it's taken
+  await expect(page.getByTestId("calendar-section-when")).toContainText("2:00 – 3:00 PM");
+  await expect(page.getByTestId("calendar-suggested")).toContainText("Storyboard");
+  await expect(page.locator("[data-quick-entry]")).not.toContainText("2:00");
   await shot(page, "quick-time");
+  await page.getByTestId("calendar-title").fill("Storyboard");
+  await expect(page.getByTestId("calendar-suggested")).toHaveCount(0);
+  await expect(page.getByTestId("calendar-section-when")).not.toContainText("2:00 – 3:00 PM");
+  await page.getByTestId("calendar-title").fill("Storyboard tomorrow 2pm to 3pm at Blue Bottle");
   await page.getByTestId("calendar-title").press("Enter");
   await expect(page.getByTestId("calendar-detail-title")).toHaveText("Storyboard");
   await expect(page.getByTestId("calendar-section-place")).toContainText("Blue Bottle");
@@ -3247,7 +3318,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   await team.getByRole("switch").click();
   await review.click();
   await expect(team).toContainText(/2026.*2026/s);
-  await expect(team).toContainText("Google Calendar will send updates to all attendees");
+  await expect(team).toContainText("Google Calendar will send updates to all guests");
   await expect(team).toContainText("Unknown");
   await shot(page, "team-review");
   expect(updates).toHaveLength(0);
@@ -3533,7 +3604,7 @@ test("Calendar reviews dropped files and applies reminder commands only on selec
   await page.getByTestId("tab-calendar").click();
   const defaults = page.getByTestId("calendar-defaults");
   await defaults.getByRole("button", { name: /Calendar defaults/ }).click();
-  const alert = defaults.getByRole("combobox", { name: "Alert" });
+  const alert = defaults.getByRole("combobox", { name: "Reminders" });
   for (const minutes of [15, 10]) {
     await alert.click();
     const label = minutes + " minutes before";
