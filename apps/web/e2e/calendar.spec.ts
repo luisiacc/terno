@@ -1578,6 +1578,13 @@ test("event date shortcuts choose dates from today in Starts and Ends", { tag: "
     const moved = range.filter((e) => e.title === event.title);
     expect(moved).toHaveLength(1);
     expect(moved[0]).toMatchObject({ startMs: Date.parse("2026-10-23T17:15:45Z"), endMs: Date.parse("2026-10-23T18:00:15Z") });
+    // plan 529: Undo leaves the card open on what it restored, with nothing left to save
+    const when = page.getByTestId("calendar-section-when");
+    await expect(when).toContainText("Friday, October 23");
+    await page.getByTestId("calendar-main").getByRole("button", { name: /^Undo: Moved/ }).click();
+    await expect(when).toContainText("Thursday, October 22");
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(inspector).toHaveCount(0);
   });
 });
 

@@ -263,6 +263,34 @@ describe("the shared editing logic (plan 475)", () => {
     expect(f.recheckInvitations).toHaveBeenCalledWith(1, 1);
   });
 
+  it.each(["read", "save"])("Undo restores the time when a reread overlaps the save, the %s answering first (plan 529)", async (first) => {
+    const at = (local: string) => ({ kind: "zoned" as const, local, zone: "UTC" });
+    // the backend keeps seconds, the time field doesn't write them
+    const old = view(1, { start: at("2027-03-01T09:30:00"), end: at("2027-03-01T10:00:00") });
+    const moved = view(1, { start: at("2027-03-01T08:30:00"), end: at("2027-03-01T09:00:00") });
+    let stored = old;
+    let reread: Promise<void> | undefined;
+    const f = fixture({
+      "calendar.event": () => stored,
+      "calendar.save": async () => {
+        stored = moved;
+        reread = f.edit.rereadOpen();
+        if (first === "read") await reread;
+        return { event: moved, undo: "u", occurrenceKey: null };
+      },
+      "calendar.undo": () => { stored = old; return true; },
+    });
+    await f.edit.openInstance({ eventId: 1, occurrenceKey: "", recurring: false });
+    f.edit.edit({ start: at("2027-03-01T08:30"), end: at("2027-03-01T09:00") });
+    await f.edit.saveEditing();
+    await reread;
+    f.edit.edit({ notes: "typed after" });
+    await f.said.at(-1)!.undo!();
+    expect(f.editing.get().editing!.draft).toMatchObject({ start: old.start, end: old.end, notes: "typed after" });
+    f.edit.edit({ notes: null });
+    expect(unsavedIn(f.editing.get().editing!)).toBe(false);
+  });
+
   it("Undo refreshes its own opening and keeps notes typed since saving", async () => {
     const f = fixture({ "calendar.event": (p: { id: number }) => view(p.id), "calendar.save": (p: { draft: { title: string } }) => ({ event: view(1, { title: p.draft.title }), undo: "s", occurrenceKey: null }), "calendar.undo": () => true });
     await f.edit.openInstance({ eventId: 1, occurrenceKey: "", recurring: false });

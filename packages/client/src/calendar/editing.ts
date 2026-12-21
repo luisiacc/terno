@@ -158,7 +158,8 @@ const savedDraftOf = (e: CalendarEventView): CalendarEventDraft => trimmed(draft
  */
 function merged(was: CalendarEventDraft, next: CalendarEventDraft, now: CalendarEventDraft): CalendarEventDraft {
   const base = was as unknown as Record<string, unknown>, after = next as unknown as Record<string, unknown>, typed = now as unknown as Record<string, unknown>;
-  const keys = new Set([...Object.keys(base), ...Object.keys(after), ...Object.keys(typed)]);
+  // the event's own order first: sameDraft compares the text of both
+  const keys = new Set([...Object.keys(after), ...Object.keys(base), ...Object.keys(typed)]);
   return Object.fromEntries([...keys].map((k) => [k, JSON.stringify(typed[k] ?? null) === JSON.stringify(base[k] ?? null) ? after[k] : typed[k]]).filter(([, v]) => v !== undefined)) as unknown as CalendarEventDraft;
 }
 
@@ -358,8 +359,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       if (savedIn.size > 20) savedIn.delete(savedIn.keys().next().value!);
       updateSession(editing.session, (s) => {
         if (!s.editing) return {};
-        const typed = s.editing.draft !== editing.draft;
-        return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: typed ? s.editing.draft : draftOf(saved), fresh: false } };
+        // By field, not by object: a read during the save makes a new draft with nothing typed in it (plan 529)
+        return { scopeAsk: null, editing: { ...s.editing, ...after, drop: undefined, draft: merged(editing.draft, draftOf(saved), s.editing.draft), fresh: false } };
       });
       const overlap = await check;
       const pending = before?.invites?.state === "unsent" || before?.invites?.state === "changed"

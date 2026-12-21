@@ -165,7 +165,8 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       // The grid handles both a click to close and a drag to create on pointer-up.
       if (target instanceof Element && target.matches("[data-testid=calendar-day-column]")) return;
       // These controls own the save-before-switch handoff. An early close would race the pointer-up.
-      if (target instanceof Element && target.closest("[data-calendar-instance], [data-testid=calendar-new], [data-testid=calendar-event-menu], [data-testid=surface-mail]")) return;
+      // A notice is about what the card shows: its Undo keeps the card, which follows it (plan 529).
+      if (target instanceof Element && target.closest("[data-calendar-instance], [data-testid=calendar-new], [data-testid=calendar-event-menu], [data-testid=surface-mail], [data-testid=snack-dock]")) return;
       dismiss(false);
     }}>
       <PopoverContent anchor={placement.anchor} sticky={!placement.fallback && !below} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
