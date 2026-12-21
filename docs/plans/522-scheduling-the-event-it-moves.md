@@ -1,4 +1,4 @@
-# Plan 521: a change lands on the event it changes, once
+# Plan 522: a change lands on the event it changes, once
 
 ## The request
 
