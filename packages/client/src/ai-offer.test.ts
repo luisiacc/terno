@@ -1,6 +1,6 @@
 import type { AiSettings, AppSettings } from "@terno/core/rpc";
 import { describe, expect, it } from "vitest";
-import { accountAi, accountAiSwitchOffered, aiAllowed, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, summariesOffered, todayOffered } from "./ai-offer";
+import { accountAi, accountAiSwitchOffered, aiAllowed, aiFeaturesOffered, aiHidden, askOffered, categoryNoteOffered, draftingOffered, followupsOffered, repliesOffered, summariesOffered, todayOffered } from "./ai-offer";
 
 describe("what the AI features offer (plan 147)", () => {
   const set = (over: Partial<AiSettings> = {}) => ({ provider: "none", model: "", preset: null, baseURL: null, local: false, hasKey: false, keyConfirmed: false, keyUnreadable: false, keys: {}, ...over }) as AiSettings;
@@ -48,6 +48,18 @@ describe("what the AI features offer (plan 147)", () => {
       }
     }
     for (const offered of writing) expect(offered({ devAi: null, settings: managed("needsConsent") })).toBe(false);
+  });
+
+  it("plan 505: hidden, nothing is offered, whatever runs it: a key, a local model, Dev mode, Terno AI", () => {
+    const devAi = { anthropic: true, openai: true, jev: true };
+    for (const ai of [ownKey, set({ provider: "ollama", model: "m", local: true }), set({ managed: { state: "on", pausedUntil: null } }), set({ managed: { state: "needsConsent", pausedUntil: null } })]) {
+      for (const dev of [null, devAi]) {
+        const state = { devAi: dev, settings: settings({ ...ai, hidden: true }, { devAi: true, hideAi: true }), accounts: [] };
+        expect(aiHidden(state)).toBe(true);
+        for (const offered of [...every, aiAllowed, aiFeaturesOffered, categoryNoteOffered, accountAiSwitchOffered]) expect(offered(state), offered.name).toBe(false);
+      }
+    }
+    expect(aiHidden({ settings: settings(ownKey) })).toBe(false);
   });
 
   it("each feature's own switch still holds", () => {

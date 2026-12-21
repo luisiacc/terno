@@ -254,6 +254,8 @@ export const DEFAULT_SETTINGS: General = {
   sendSound: true,
   // plan 444: off until turned on (Settings → General → Sounds)
   uiSounds: false,
+  // plan 505: off until turned on (Settings → AI)
+  hideAi: false,
   // plan 333: on until turned off (Settings → General)
   tips: true,
   // plan 22: website icons are on in either mode until turned off
@@ -596,7 +598,7 @@ export async function stampSmartCategorize(store: SettingsStore): Promise<void> 
 /** One read, for ingest's question on a live slice. */
 export async function readSmartCategorize(store: SettingsStore): Promise<boolean> {
   const s = await stored(store);
-  return s.aiCategorize === true && (s.autoCategorize ?? DEFAULT_SETTINGS.autoCategorize) !== "off";
+  return s.hideAi !== true && s.aiCategorize === true && (s.autoCategorize ?? DEFAULT_SETTINGS.autoCategorize) !== "off";
 }
 
 /** Plan 146: a local build's keys, by store, since all that reads settings has one and none of it may miss them. */
@@ -654,9 +656,16 @@ const OWN_CONFIRM: ManagedAi = { state: "ownNeedsConfirm", pausedUntil: null };
 /**
  * Plan 150: the renderer's `aiAllowed`: a local build's AI runs only with Dev mode's switch on. No read off a local build.
  * Plan 298: Terno AI runs whatever the switch says (a local build pointed at a local cloud is how Pro is tried).
+ * Plan 505: none of it while AI is hidden.
  */
 export async function aiAllowed(store: SettingsStore): Promise<boolean> {
-  return !devAiByStore.has(store) || managedRuns({ managed: managedAi(store) }) || (await stored(store)).devAi === true;
+  const s = await stored(store);
+  return s.hideAi !== true && (!devAiByStore.has(store) || managedRuns({ managed: managedAi(store) }) || s.devAi === true);
+}
+
+/** Plan 505: AI is hidden; light, since every AI task asks it. */
+export async function readAiHidden(store: SettingsStore): Promise<boolean> {
+  return (await stored(store)).hideAi === true;
 }
 
 /** The environment's keys while Dev mode's switch is on; null for everyone else, whatever is stored. */
@@ -695,6 +704,24 @@ function withDevAi(ai: AiSettings, keys: DevAiKeys): AiSettings {
 }
 
 /**
+ * Plan 505: hidden, each AI feature reads as switched off, so every worker takes its own switch's way: it stops, queues
+ * nothing, says nothing, and keeps what it has. What's saved stays as it is, for when AI is shown again.
+ */
+function withAiHidden(s: AppSettings): AppSettings {
+  return {
+    ...s,
+    aiCategorize: false,
+    summaries: { ...s.summaries, enabled: false },
+    ask: { ...s.ask, enabled: false },
+    replies: { ...s.replies, enabled: false },
+    followups: { ...s.followups, enabled: false },
+    dated: { ...s.dated, enabled: false },
+    today: { ...s.today, show: false, notify: false, digest: false },
+    ai: { ...s.ai, hidden: true },
+  };
+}
+
+/**
  * What every gate reads, with Dev mode's overlay when it's on, and Terno AI's readiness (plan 298), which overlays
  * nothing: what's saved stays as it is, and `routeFor` sends every job to Pro's routing while it runs.
  */
@@ -706,7 +733,8 @@ export async function readSettings(store: SettingsStore): Promise<AppSettings> {
   const ai = keys && settings.devAi && pro.state === "off" ? withDevAi(settings.ai, keys) : settings.ai;
   // revision 7: after Pro, what's set up here waits for the user's word; with nothing set up there's nothing to ask
   const managed = pro.state === "off" && afterPro && AI_JOBS.some((job) => aiCanRun(job, ai)) ? OWN_CONFIRM : pro;
-  return { ...settings, ...(keys ? {} : { devAi: false }), ai: { ...ai, managed } };
+  const read = { ...settings, ...(keys ? {} : { devAi: false }), ai: { ...ai, managed } };
+  return settings.hideAi ? withAiHidden(read) : read;
 }
 
 /** The user's own settings, for what writes them down or works out what they were: an export never records the overlay. */

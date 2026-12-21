@@ -2850,7 +2850,9 @@ export class BackendCore {
     this.dated.settingsChanged(next);
     void this.words.settingsChanged(next);
     this.ask.settingsChanged(next.ask.enabled);
-    this.aiAssist.targetChanged();
+    // plan 505: hidden, what was waiting to be read isn't kept for later
+    if (next.hideAi) this.aiAssist.settingsChanged({ aiCategorize: false });
+    else this.aiAssist.targetChanged();
     this.replies.settingsChanged();
     this.today.settingsChanged();
     void this.writing.learner.aiChanged();

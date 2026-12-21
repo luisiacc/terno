@@ -121,6 +121,7 @@ const DECODE: Record<SyncedName, Decode> = {
   characterKeys: byPatch("characterKeys"),
   sendSound: byPatch("sendSound"),
   uiSounds: byPatch("uiSounds"),
+  hideAi: byPatch("hideAi"),
   tips: byPatch("tips"),
   firstScreen: (raw) => (raw === null ? null : byPatch("firstScreen")(raw)),
   keepInboxCount: byPatch("keepInboxCount"),
@@ -146,6 +147,13 @@ const AI_SWITCHES: Partial<Record<SyncedName, { off: (v: Record<string, unknown>
   ask: { off: (v) => v.enabled === false, tighten: (a) => ({ ...a, enabled: false }) },
   today: { off: (v) => v.show === false, tighten: (a) => ({ ...a, show: false }) },
 };
+
+/** This device's own value where it's the more private of the two (undefined: the account's stands). Plan 505: AI hidden is one, a switch the other way round. */
+function tightened(key: string, mine: unknown, theirs: unknown): unknown {
+  if (key === "hideAi") return mine === true && theirs !== true ? true : undefined;
+  const sw = AI_SWITCHES[key as SyncedName];
+  return sw && isObj(mine) && isObj(theirs) && sw.off(mine) && !sw.off(theirs) ? sw.tighten(theirs) : undefined;
+}
 
 /** A Mac's own spaces as a record: each space's accounts by address, and the addresses another device put there that this Mac doesn't hold (its shadow, plan 348 §1). */
 export function spacesRecord(spaces: readonly Space[], accounts: readonly Account[], mirrored: readonly SyncedSpace[] | null): SyncedSpace[] {
@@ -319,14 +327,10 @@ export function settingsKinds(host: SettingsKindsHost): KindAdapter[] {
       for (const [key, value] of own) ctx.keep(SET_KIND, key, value);
       const account = await collect(ctx, SET_KIND);
       for (const r of account.values()) {
-        const ownValue = own.get(r.key);
-        const sw = AI_SWITCHES[r.key as SyncedName];
-        const mine = parseJson(ownValue ?? "null");
-        const theirs = parseJson(r.value);
-        if (sw && !r.deleted && isObj(mine) && isObj(theirs) && sw.off(mine) && !sw.off(theirs)) {
-          const tightened = sw.tighten(theirs);
-          await applySet({ ...r, value: JSON.stringify(tightened), anchors: null });
-          await ctx.contribute(SET_KIND, r.key, tightened);
+        const kept = r.deleted ? undefined : tightened(r.key, parseJson(own.get(r.key) ?? "null"), parseJson(r.value));
+        if (kept !== undefined) {
+          await applySet({ ...r, value: JSON.stringify(kept), anchors: null });
+          await ctx.contribute(SET_KIND, r.key, kept);
           continue;
         }
         await ctx.apply(r);

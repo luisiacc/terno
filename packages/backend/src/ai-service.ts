@@ -37,7 +37,7 @@ import { NetworkPolicyError } from "./net-policy";
 import { AiLimiter, type AiLimiterHost, type LimiterTask } from "./ai-limiter";
 import { OutageWatch } from "./ai-outage";
 import { ProAccessError, type ProAccess } from "./pro/types";
-import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, confirmOwnAi, endpointOrigin, keyOrigins, managedAiState, readSettings, rememberPro, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
+import { activeDevAi, aiAllowed, bindKeyOrigin, capabilitiesFor, confirmOwnAi, endpointOrigin, keyOrigins, managedAiState, readAiHidden, readSettings, rememberPro, readStoredSettings, saveCapabilities, setKeyHint } from "./settings";
 
 export type AiFactory = (config: ProviderConfig, options: AiOptions) => AiTasks;
 export const defaultAiFactory: AiFactory = (config, options) => createAi(config, options);
@@ -383,6 +383,12 @@ export class AiService {
    * Terno AI, for background work, while "Share AI work between devices" is on; everything else never looks up.
    */
   async forTask(task: AiJob, o: { foreground?: boolean; share?: boolean } = {}): Promise<AiTasks> {
+    // plan 505: hidden, nothing runs, Terno AI and filters included. The cancel signal first: a switch while this reads it
+    // ends this too
+    const moved = this.devAiEpoch.signal;
+    const hidden = await readAiHidden(this.b.store);
+    if (moved.aborted) return this.forTask(task, o);
+    if (hidden) throw new AiError(L("errors.ai.hidden"), "not_configured");
     // plan 298 (revision 8): under Pro, Terno AI runs every job, filters and categorizing included (decision 14)
     const managed = managedAiState(this.pro);
     if (managed.state !== "off") {

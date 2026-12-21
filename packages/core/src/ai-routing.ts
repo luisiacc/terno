@@ -94,7 +94,7 @@ const JEV_JOBS: ReadonlySet<AiJob> = new Set(["categorize", "fileAsk"]);
 const usable = (key: AiSettings["keys"][AiProviderId]): boolean => key?.hasKey === true && key.keyUnreadable !== true && key.keyConfirmed !== false;
 
 /** What routing reads of the AI settings: never a task's old choice (plan 168: they're ignored). */
-export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSettings["keys"]; managed?: AiSettings["managed"] };
+export type RouteFields = Pick<AiSettings, "provider" | "model"> & { keys?: AiSettings["keys"]; managed?: AiSettings["managed"]; hidden?: boolean };
 
 /**
  * Plan 298: Terno AI runs every job (paused included: the features stay where they are, and say why they wait). The
@@ -125,8 +125,10 @@ function keyedRoute(job: AiJob, claude: boolean, openai: boolean, jev: boolean):
  *   local server or a service, which keeps it. Null: nothing can run it.
  * - Plan 298: under Pro, Terno AI's: Pro's routing on all three, whatever is saved; nothing before the user's yes, nor,
  *   after Pro, on what's saved here before they confirm it.
+ * - Plan 505: nothing at all while AI is hidden, whatever is set up.
  */
 export function routeFor(job: AiJob, ai: RouteFields): AiRoute | null {
+  if (ai.hidden) return null;
   // waiting for the user's word: Pro's yes, or (Pro over) their own provider's
   if (ai.managed?.state === "needsConsent" || ai.managed?.state === "ownNeedsConfirm") return null;
   // plan 446 (the owner, 2026-12-13): under Pro, Sol orchestrates tasks; own keys keep them on Claude when it has one

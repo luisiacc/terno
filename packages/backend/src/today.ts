@@ -1728,6 +1728,8 @@ export class TodayService {
     // the badge's number (plan 210, iteration 2: Missed and Today's), from the same projection
     const count = todayBadge(await this.counts(now, await readSettings(store)));
     if (!count) return;
+    // plan 505 (Codex's code review, 6): turned off or hidden while it was counted
+    if (!(await this.setting()).notify) return;
     await store.settings.set(NOTIFIED_KEY, day);
     // how many, and never who or what
     this.b.attention.remind({ id: `brief-${day}`, count, threadId: BRIEF_NOTICE_THREAD, senders: [], senderCount: 0, subject: "", snippet: "", kind: "brief" });

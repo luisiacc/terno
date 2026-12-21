@@ -17,15 +17,22 @@ export interface AiOffer {
   accounts?: readonly Pick<Account, "id" | "ai" | "feed">[];
 }
 
+/**
+ * Plan 505: the person hid AI and Terno Pro's offers (Settings → AI): every gate here is closed, and nothing offers Pro.
+ * Either half says it: another device's change comes as two events, the AI's settings and then all of them, and it's
+ * hidden from the first (Codex's code review, 1).
+ */
+export const aiHidden = (s: Pick<AiOffer, "settings">): boolean => s.settings?.hideAi === true || s.settings?.ai?.hidden === true;
+
 /** Plan 211: the account lets the AI read its mail (an account not known here, or none named, is on, its default). */
 export const accountAi = (s: Pick<AiOffer, "accounts">, accountId?: number | null): boolean => accountId == null || s.accounts?.find((a) => a.id === accountId)?.ai !== false;
 
 /**
  * Plan 147: on a local build Dev mode's switch decides, whatever the profile has saved. Elsewhere there's nothing to ask yet
  * (plan 85: no entitlement). Plan 211: for a conversation, its account's own switch too (`accountId`). Plan 298: Terno AI,
- * by the backend's readiness (never the cloud's state read here), runs whatever the switch says.
+ * by the backend's readiness (never the cloud's state read here), runs whatever the switch says. Plan 505: never while hidden.
  */
-export const aiAllowed = (s: AiOffer, accountId?: number | null): boolean => (s.devAi === null || s.settings?.devAi === true || managedRuns(s.settings?.ai)) && accountAi(s, accountId);
+export const aiAllowed = (s: AiOffer, accountId?: number | null): boolean => !aiHidden(s) && (s.devAi === null || s.settings?.devAi === true || managedRuns(s.settings?.ai)) && accountAi(s, accountId);
 
 /** Plan 298: Terno AI's state, as the backend says it (`off` from an older one). */
 export const managedState = (ai: AiSettings | null | undefined) => ai?.managed?.state ?? "off";

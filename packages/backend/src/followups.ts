@@ -1231,7 +1231,8 @@ export class FollowupWorker {
       const t = threads.get(r.threadId);
       return !away.has(r.threadId) && (!t || this.host.inFeed(t.accountId));
     });
-    if (!fresh.length) return;
+    // plan 505 (Codex's code review, 6): turned off or hidden since this look began, nothing is said, nor claimed
+    if (!fresh.length || !this.active) return;
     const claimed = new Set(await this.host.store.followups.claimNotice(fresh.map((r) => r.id), now));
     const rows = fresh.filter((r) => claimed.has(r.id));
     if (!rows.length) return;
@@ -1247,7 +1248,7 @@ export class FollowupWorker {
     const id = `followup-${now.toString(36)}`;
     const together = said(shown.filter((r) => !apart(r)), id);
     const alone = [...new Set(shown.filter(apart).map((r) => r.threadId))].map((threadId) => said(shown.filter((r) => r.threadId === threadId), `${id}-${threadId}`));
-    for (const notice of [together, ...alone]) if (notice && !this.stopped) this.host.notify(notice);
+    for (const notice of [together, ...alone]) if (notice && !this.stopped && this.active) this.host.notify(notice);
   }
 
   /**

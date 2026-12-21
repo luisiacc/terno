@@ -196,6 +196,8 @@ export interface AiSettings {
   monthlyLimitUsd: number;
   /** plan 298: whether Terno AI (Pro's) runs every job instead of what's set up here; absent: off (an older backend) */
   managed?: ManagedAi;
+  /** plan 505: AI is hidden (`hideAi`): nothing runs, whatever is set up here; derived on read, never stored */
+  hidden?: boolean;
 }
 
 /**
@@ -319,6 +321,8 @@ export interface AppSettings {
   sendSound: boolean;
   /** plan 444: soft wooden taps for pointer clicks, right-click menus and buttons (off until turned on) */
   uiSounds: boolean;
+  /** plan 505: no AI and no Terno Pro offer anywhere in the app, and no mail to a model (off until turned on, in Settings → AI only) */
+  hideAi: boolean;
   /** plan 333: short hints about what hasn't been tried yet (tips, the key after the mouse), at most one a day */
   tips: boolean;
   /**
@@ -724,6 +728,7 @@ const settingsPatch = z.object({
   characterKeys: z.boolean().optional(),
   sendSound: z.boolean().optional(),
   uiSounds: z.boolean().optional(),
+  hideAi: z.boolean().optional(),
   tips: z.boolean().optional(),
   senderIcons: z.boolean().optional(),
   /** plan 328: only ever off here; on is `contactPhotos.enable`, which asks macOS first */

@@ -277,6 +277,26 @@ describe("switching stops what's in flight to the old destination", () => {
     await stopped(managed);
   });
 
+  it("plan 505: AI hidden under Pro: what's on the relay stops, nothing new goes, no credential is asked; shown, it runs", async () => {
+    const t = await start();
+    t.pro.set({ pro: true, consent: true });
+    await t.backend.aiService.forTask("summary");
+    const running = stopped(t.held.at(-1)!.complete(request()));
+    await t.client.call("settings.update", { hideAi: true });
+    await running;
+    const asked = t.pro.asked.length;
+    for (const job of AI_JOBS) await expect(t.backend.aiService.forTask(job), job).rejects.toMatchObject({ i18n: { key: "errors.ai.hidden" } });
+    expect(t.built).toHaveLength(1);
+    expect(t.pro.asked).toHaveLength(asked);
+    // Pro's own state is told as it is (My Account), but nothing runs on it
+    const ai = await t.settingsAi();
+    expect(ai.managed?.state).toBe("on");
+    for (const job of AI_JOBS) expect(aiCanRun(job, ai), job).toBe(false);
+    await t.client.call("settings.update", { hideAi: false });
+    await t.backend.aiService.forTask("summary");
+    expect(t.built).toHaveLength(2);
+  });
+
   it("a change reaches every AI job and the windows, once per real change", async () => {
     const t = await start();
     const summaries = vi.spyOn(t.backend.summaries, "settingsChanged");

@@ -59,7 +59,7 @@ async function exportedSettings(store: SettingsStore) {
   return settings;
 }
 
-function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof switchDesign>[0] & { localMode: boolean; agents: { enabled: boolean }; errorReports: string; senderIcons: boolean; remoteImages: string; notifications: boolean; notificationPreview: boolean; ai: Pick<AiSettings, "provider" | "baseURL" | "preset"> }): { general: SettingsPatch; ai: SettingsPatch["ai"]; aiLeftOut: boolean } {
+function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof switchDesign>[0] & { localMode: boolean; hideAi: boolean; agents: { enabled: boolean }; errorReports: string; senderIcons: boolean; remoteImages: string; notifications: boolean; notificationPreview: boolean; ai: Pick<AiSettings, "provider" | "baseURL" | "preset"> }): { general: SettingsPatch; ai: SettingsPatch["ai"]; aiLeftOut: boolean } {
   const general: Record<string, unknown> = {};
   // plan 248 (Codex critique #11): a style's font that isn't one (a family with a quote, a style this build doesn't
   // know) drops only itself, not every style's
@@ -89,6 +89,8 @@ function settingsFrom(raw: Record<string, unknown>, current: Parameters<typeof s
   // plan 183 (Codex critique #5): only off, as a partial patch merged onto what is stored when it is written, so it can't
   // undo a change made meanwhile; the level is never imported
   if ((raw.agents as { enabled?: unknown } | undefined)?.enabled === false && current.agents.enabled) general.agents = { enabled: false };
+  // plan 505: AI can be hidden by a file, never shown again by one (every file says which)
+  if (raw.hideAi === true && !current.hideAi) general.hideAi = true;
   if (raw.errorReports === "never" && current.errorReports !== "never") general.errorReports = "never";
   // plan 22: website icons can go off, never on
   if (raw.senderIcons === false && current.senderIcons) general.senderIcons = false;
@@ -582,6 +584,8 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
       settings = true;
     }
     const after = await readSettings(store);
+    // plan 505: hidden by the file: everything AI hears it as from Settings, and every window
+    if (after.hideAi !== before.hideAi) await b.settingsCommands.aiMoved();
     // plan 157: an imported provider is AI coming or going
     b.summaries.settingsChanged(after);
     await b.writing.learner.aiChanged();

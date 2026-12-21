@@ -68,6 +68,10 @@ export function explain(model: CategorizerModel, f: ThreadFeatures, categoryId: 
   return reasons;
 }
 
+const AI_REASONS: ReadonlySet<string> = new Set(["reason.aiLocal", "reason.aiCloud", "reason.aiFiled"]);
+/** Plan 505: a reason in the AI's words, which isn't shown while AI is hidden */
+export const isAiReason = (r: Reason): boolean => typeof r === "object" && AI_REASONS.has(r.k);
+
 /** Plan 325: the AI assist's suggestions (plan 134) carry its reason first; the engine's re-check leaves their score alone. */
 export function suggestedByAi(reasons: readonly Reason[]): boolean {
   const first = reasons[0];

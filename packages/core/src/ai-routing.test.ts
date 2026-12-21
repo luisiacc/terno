@@ -62,6 +62,13 @@ describe("on keys (Claude, OpenAI, Pro, Dev mode's Pro AI)", () => {
     expect(aiReady(ai({ provider: "anthropic" }))).toBe(false);
   });
 
+  it("plan 505: hidden, no job has anywhere to run, Terno AI's included", () => {
+    for (const job of AI_JOBS) {
+      expect(routeFor(job, { ...ai({ provider: "fake", model: "demo" }), hidden: true }), job).toBeNull();
+      expect(routeFor(job, { provider: "none", model: "", managed: { state: "on", pausedUntil: null }, hidden: true }), job).toBeNull();
+    }
+  });
+
   it("a key that can't be read, or is saved for another endpoint, leaves its jobs to the other key (Codex critique)", () => {
     expect(routeFor("summary", ai({ provider: "anthropic", keys: { anthropic: key(), openai: key({ keyUnreadable: true }) } }))).toEqual({ provider: "anthropic", model: "claude-haiku-5-5" });
     expect(routeFor("writing", ai({ provider: "anthropic", keys: { anthropic: key({ keyConfirmed: false }), openai: key() } }))).toEqual({ provider: "openai", model: "gpt-6-sol" });

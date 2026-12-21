@@ -100,7 +100,7 @@ async function pair(o: { a?: string[]; b?: string[] } = {}) {
 
 describe("plan 348: the settings kinds between a SQLite Mac and an IndexedDB one", () => {
   it("the synced list is DEFAULT_SETTINGS less what stays on each device, and an export's settings are either", () => {
-    expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "peoplePinned", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
+    expect(SYNCED_SETTINGS).toEqual(["accountCounts", "aiCategorize", "ask", "autoCategorize", "characterKeys", "darkTheme", "dated", "density", "design", "designFonts", "designPalettes", "firstScreen", "followups", "hideAi", "htmlMailAppearance", "keepInboxCount", "language", "layout", "lightTheme", "motionMs", "peoplePinned", "previewLines", "previousDarkTheme", "previousLightTheme", "replies", "sendSound", "spaces", "summaries", "theme", "tips", "today", "uiSounds", "undoSend", "undoSendSeconds", "useSpaces"]);
     for (const name of ["remoteImages", "senderIcons", "errorReports", "syncWindowDays", "dockBadge", "notifications", "agents", "contactPhotos", "devAi", "phoneMailPush", "phonePreviewLines", "phoneSenderLine", "phoneListCards", "phoneSwipeRight", "phoneSwipeLeft"]) expect(DEVICE_ONLY).toContain(name);
   });
 
@@ -356,6 +356,50 @@ describe("plan 348 §3, §5: the first join", () => {
     expect([a.tips, a.dated.enabled, a.theme]).toEqual([false, false, "dark"]);
     expect(await A.store.syncRecords.get(ACCOUNT, "set", "layout")).toBeNull();
     expect(B.engine.restoreUntil()).not.toBeNull();
+  });
+
+  it("plan 505: AI hidden on either side stays hidden on both; what AI is set to stays each one's saved value", async () => {
+    for (const hiddenOn of ["A", "B"] as const) {
+      const share = new FakeShare();
+      const keys = await shareKeys();
+      const A = await mac(share, keys, "inst_aaaaaaaa", "SQL");
+      const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
+      await A.client.call("settings.update", { summaries: { enabled: true } });
+      await (hiddenOn === "A" ? A : B).client.call("settings.update", { hideAi: true });
+      await A.engine.pull();
+      await B.engine.pull();
+      expect((await readSettings(B.store)).hideAi, `hidden on ${hiddenOn}`).toBe(true);
+      await B.flush();
+      await A.engine.pull();
+      expect((await readSettings(A.store)).hideAi, `hidden on ${hiddenOn}`).toBe(true);
+      // the features' reading as off is never sent as the user's own choice
+      expect((await readGeneral(B.store)).summaries.enabled).toBe(true);
+      // shown again on one, on the other too
+      await B.client.call("settings.update", { hideAi: false });
+      await B.flush();
+      await A.engine.pull();
+      expect((await readSettings(A.store)).ai.hidden).toBeUndefined();
+      expect((await readSettings(A.store)).summaries.enabled).toBe(true);
+    }
+  });
+
+  it("plan 505: hidden on the Mac that joins wins over a \"shown\" the account says outright", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const A = await mac(share, keys, "inst_aaaaaaaa", "SQL");
+    await A.engine.pull();
+    await A.client.call("settings.update", { hideAi: true });
+    await A.flush();
+    await A.client.call("settings.update", { hideAi: false });
+    await A.flush();
+    expect(JSON.parse((await A.store.syncRecords.get(ACCOUNT, "set", "hideAi"))!.value!)).toBe(false);
+    const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB");
+    await B.client.call("settings.update", { hideAi: true });
+    await B.engine.pull();
+    expect((await readSettings(B.store)).hideAi).toBe(true);
+    await B.flush();
+    await A.engine.pull();
+    expect((await readSettings(A.store)).hideAi).toBe(true);
   });
 
   it("a snippet union past the limit keeps the newest and says how many of this Mac's weren't added", async () => {

@@ -7,7 +7,7 @@ import type { BackendCore as Backend } from "./core";
 import { editPeoplePins, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
 
 /** settings a change of which every window shows at once */
-const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen"] as const satisfies readonly (keyof SettingsPatch)[];
+const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi"] as const satisfies readonly (keyof SettingsPatch)[];
 
 /**
  * The general settings' writes, one at a time in order, each followed by what it sets off (the workers, the policy, the
@@ -94,21 +94,21 @@ export class SettingsCommands {
     (this.told as { unref?: () => void }).unref?.();
   }
 
+  /** Dev mode's switch, or AI hidden or shown (plan 505): what's in flight ends, then every AI job and window hears it. */
+  private async aiSwitched(): Promise<void> {
+    this.b.aiService.devAiChanged();
+    await this.b.aiReachChanged();
+  }
+
+  /** Plan 505: AI hidden by an import, which writes its settings itself */
+  async aiMoved(): Promise<void> {
+    await this.aiSwitched();
+    this.tellWindows();
+  }
+
   private async reacted(was: AppSettings, next: AppSettings, patch: SettingsPatch): Promise<void> {
     const b = this.b;
-    if (next.devAi !== was.devAi) {
-      b.aiService.devAiChanged();
-      b.summaries.settingsChanged(next);
-      b.followups.settingsChanged(next);
-      b.dated.settingsChanged(next);
-      void b.words.settingsChanged(next);
-      b.ask.settingsChanged(next.ask.enabled);
-      b.aiAssist.targetChanged();
-      // plan 150: the jobs added after plan 146 hear of it too
-      b.replies.settingsChanged();
-      b.today.settingsChanged();
-      void b.writing.learner.aiChanged();
-    }
+    if (next.devAi !== was.devAi || next.hideAi !== was.hideAi) await this.aiSwitched();
     b.aiAssist.settingsChanged(patch);
     // plan 325: on again, what waited while it was off is checked against the model of now
     if (patch.autoCategorize !== undefined && patch.autoCategorize !== "off") void b.categorizer.recheck(null);
@@ -132,7 +132,7 @@ export class SettingsCommands {
     if (patch.contactPhotos === false) b.photos.disable();
     // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
     if (next.phoneMailPush !== was.phoneMailPush) b.mailWatches?.changed(true);
-    if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
+    if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.hideAi !== was.hideAi || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
     // plan 183: the socket opens or closes with the switch (off cuts every agent)
     if (next.agents.enabled !== was.agents.enabled) await b.agentConnector?.sync();
     // plan 101: a wider General window: the accounts that follow it download their older mail

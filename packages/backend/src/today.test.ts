@@ -13,6 +13,7 @@ import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
+import { writeSyncedSettings } from "./settings";
 import { summaryLead } from "./today";
 
 const NOW = new Date(2026, 10, 5, 9).getTime();
@@ -856,6 +857,26 @@ describe("the digest", () => {
     // it hears of the switch by itself
     await t.client.call("settings.update", { devAi: true });
     await vi.waitFor(() => expect(remind).toHaveBeenCalledTimes(1));
+  });
+
+  it("plan 505: AI hidden while the notice's number is counted: nothing is said, nor the day's used up", async () => {
+    const t = await setup();
+    await t.put();
+    await t.client.call("settings.update", { today: { notify: true, prepareAt: "23:59" } });
+    const remind = vi.spyOn(t.backend.attention, "remind");
+    const today = t.backend.today as unknown as { counts(...a: unknown[]): Promise<unknown>; notify(day: string, at: string): Promise<void> };
+    const counts = today.counts.bind(t.backend.today);
+    const spy = vi.spyOn(today, "counts").mockImplementationOnce(async (...a) => {
+      const n = await counts(...a);
+      await writeSyncedSettings(t.backend.store, { hideAi: true });
+      return n;
+    });
+    await today.notify(todayKey(t.clock.now), "08:30");
+    expect(spy).toHaveBeenCalled();
+    expect(remind).not.toHaveBeenCalled();
+    await writeSyncedSettings(t.backend.store, { hideAi: false });
+    await today.notify(todayKey(t.clock.now), "08:30");
+    expect(remind).toHaveBeenCalledTimes(1);
   });
 
   it("plan 150: the switch off, no timer waits, no digest is prepared and the list is empty; on, all of it, with no restart", async () => {

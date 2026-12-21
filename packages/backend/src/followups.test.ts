@@ -14,6 +14,7 @@ import type { IncomingMessage } from "@terno/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { checkSentMail, scanKeeps } from "./followups";
+import { readSettings } from "./settings";
 
 const NOW = new Date(2026, 10, 2, 12).getTime();
 const DAY = 86_400_000;
@@ -403,13 +404,40 @@ describe("when they come due", () => {
     await send();
     backend.followups.wake();
     await drained();
-    expect(backend.followups.nextAt).not.toBeNull();
+    // (the look that arms it ends after the last mark goes)
+    await expect.poll(() => backend.followups.nextAt).not.toBeNull();
     expect(notices).toEqual([]);
     clock.now += 10 * DAY;
     await backend.followups.look();
     const rows = await backend.store.followups.active();
     expect(rows.map((r) => [r.kind, r.state, r.inboxState]).sort()).toEqual([["awaiting", "due", "onTop"], ["promise", "due", "onTop"]]);
     expect(backend.followups.nextAt).toBeNull();
+  });
+
+  it("plan 505: AI hidden while a look is about to say it: nothing is said or used up; shown again, it's said", async () => {
+    const { backend, client, model, send, drained, clock, notices } = await setup();
+    model.answer = () => reply(says);
+    await send();
+    backend.followups.wake();
+    await drained();
+    clock.now += 4 * DAY;
+    const claim = vi.spyOn(backend.store.followups, "claimNotice");
+    // the look's reads end only once it's hidden
+    const followups = backend.followups as unknown as { readAway(ids: number[]): Promise<unknown> };
+    const readAway = followups.readAway.bind(backend.followups);
+    const away = vi.spyOn(followups, "readAway").mockImplementationOnce(async (ids) => {
+      const r = await readAway(ids);
+      backend.followups.settingsChanged({ ...(await readSettings(backend.store)), followups: { enabled: false, enabledAt: null, nudgeAfterDays: 3 } });
+      return r;
+    });
+    await backend.followups.look();
+    expect(away).toHaveBeenCalled();
+    expect(claim).not.toHaveBeenCalled();
+    expect(notices).toEqual([]);
+    await client.call("settings.update", { hideAi: true });
+    await client.call("settings.update", { hideAi: false });
+    await backend.followups.look();
+    expect(notices).toHaveLength(1);
   });
 
   it("a quit between coming due and saying so says it on the way back", async () => {
