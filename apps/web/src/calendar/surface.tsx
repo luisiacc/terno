@@ -114,7 +114,7 @@ function CalendarPicker() {
           weekStartsOn={useWeekStart() as 0 | 1}
           locale={CALENDAR_LOCALES[getLocale() as keyof typeof CALENDAR_LOCALES] ?? CALENDAR_LOCALES.en}
           onSelect={(d) => { useMiniMonth.setState({}, true); calendar.goTo(d.getTime()); }}
-          className="mx-auto [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
+          className="mx-auto [&_button[data-day]:not([data-outside])]:text-foreground [--cell:min(--spacing(8),calc((100cqw-6*--spacing(1))/7))] [&_[data-today]]:after:bottom-px"
         />
       </div>
       <PendingUpdates />
@@ -228,17 +228,22 @@ function CalendarMain() {
   const range = useMemo(() => viewRange(view, anchor, first), [view, anchor, first]);
   // A shorter all-day band temporarily clamps scrollTop until the destination dates arrive.
   const waiting = useCalendar((s) => !!restore && s.loading);
+  const restoring = useRef<{ request: typeof restore; initial: number } | null>(null);
   useLayoutEffect(() => {
     if (!restore) return;
     if (restore.view === view && restore.anchor === anchor) {
       const grid = document.querySelector("[data-testid=calendar-hours]");
       if (grid && waiting) {
-        const initial = grid.scrollTop;
-        const moved = () => {
-          if (grid.scrollTop !== initial) useDateReturn.setState({ restore: undefined });
-        };
-        grid.addEventListener("scroll", moved);
-        return () => grid.removeEventListener("scroll", moved);
+        restoring.current = { request: restore, initial: grid.scrollTop };
+        return;
+      }
+      // A scroll event can arrive after the range. Check the actual position
+      // before restoring so a user scroll in that frame wins as well.
+      const prior = restoring.current;
+      restoring.current = null;
+      if (prior?.request === restore && grid && grid.scrollTop !== prior.initial) {
+        useDateReturn.setState({ restore: undefined });
+        return;
       }
       const { fromMs, toMs } = useCalendar.getState();
       if (range.fromMs === fromMs && range.toMs === toMs) grid?.scrollTo(0, restore.scroll);
@@ -265,7 +270,7 @@ function CalendarMain() {
             <IconButton label={t(view === "list" ? "calendar.list.previous" : "calendar.previous")} shortcut="k" onClick={(e) => navigate(-1, e.detail)} data-testid="calendar-prev"><ChevronLeft aria-hidden /></IconButton>
             <IconButton label={t(view === "list" ? "calendar.list.next" : "calendar.next")} shortcut="j" onClick={(e) => navigate(1, e.detail)} data-testid="calendar-next"><ChevronRight aria-hidden /></IconButton>
           </div>
-          <h1 className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums" aria-live="polite" data-testid="calendar-range">
+          <h1 tabIndex={-1} className="min-w-0 flex-1 truncate text-base font-semibold tabular-nums outline-none" aria-live="polite" data-testid="calendar-range">
             <span key={title} className={cn("block truncate", step !== 0 && "transition-[translate,opacity] duration-base ease-motion starting:opacity-70",
               step > 0 && "starting:translate-x-1", step < 0 && "starting:-translate-x-1")}>{title}</span>
           </h1>

@@ -28,7 +28,7 @@ function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean
   const captured = key && origin?.key === key ? origin : null;
   const target = captured?.button.isConnected && captured.button.dataset.calendarInstance === key ? captured.button : key
     ? document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`)
-    : document.querySelector<HTMLElement>("[data-testid=calendar-ghost]");
+    : document.querySelector<HTMLElement>("[data-testid=calendar-ghost], [data-calendar-draft-day]");
   if (reveal && target && !editing.event) revealPreview(target);
   const rect = target?.getBoundingClientRect() ?? captured?.rect;
   const toolbar = document.querySelector<HTMLElement>("[data-testid=calendar-new]");
@@ -84,6 +84,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   const [placement, setPlacement] = useState<ReturnType<typeof anchorFor> | null>(null);
   const instances = useCalendar((s) => s.instances);
   const view = useCalendar((s) => s.view);
+  const date = !editing.event && editing.draft.start.kind === "date" ? editing.draft.start.date : null;
   const opening = useEventForm((s) => s.revealOpening);
   // The destination's all-day band determines how many hours actually fit.
   const waiting = useCalendar((s) => !!opening && s.loading);
@@ -92,7 +93,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     // Saving replaces the preview. Changing view or refreshing can replace the occurrence button.
     setPlacement(anchorFor(origin.current, editing, !!opening));
     if (opening) useEventForm.setState({ revealOpening: false });
-  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting]);
+  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting, date]);
   // A move can replace the preview with a different anchor in the same form.
   useLayoutEffect(() => {
     expansion.setLimit(undefined);

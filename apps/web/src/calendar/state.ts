@@ -267,6 +267,14 @@ export function escapeEditor() {
   void leaveEditing();
 }
 
+function pageFromKeyboard(direction: 1 | -1) {
+  // The focused event may unmount as soon as the range changes.
+  if (document.activeElement?.closest("[data-calendar-instance]")) {
+    document.querySelector<HTMLElement>("[data-testid=calendar-range]")?.focus({ preventScroll: true });
+  }
+  calendar.step(direction);
+}
+
 export const calendarCommands = {
   today: () => {
     useMiniMonth.setState({}, true);
@@ -276,8 +284,8 @@ export const calendarCommands = {
     }
     calendar.today();
   },
-  next: () => calendar.step(1),
-  prev: () => calendar.step(-1),
+  next: () => pageFromKeyboard(1),
+  prev: () => pageFromKeyboard(-1),
   view: (view: CalendarView) => calendar.setView(view),
   new: () => void newEvent(),
   delete: () => {

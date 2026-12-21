@@ -3,7 +3,7 @@
 // day has, not every bar of the week), as many as the cell's height holds, and "N more" that shows the whole day in a
 // popover there. A double-click on a day makes an all-day event there.
 
-import { addDays, bandLayout, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
+import { addDays, bandLayout, dayDate, dayStart, inBand, onDay, type BandItem } from "@terno/client/calendar/view";
 import type { Account, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -14,7 +14,7 @@ import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
 import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { wrappingRows } from "./month-lines";
-import { openDay, newEvent, openInstance, useCalendar } from "./state";
+import { openDay, newEvent, openInstance, useCalendar, useEditing } from "./state";
 
 /** a line of a cell (an event's 18 px and the 1 px between) */
 const LINE_PX = 19;
@@ -22,6 +22,10 @@ const LINE_PX = 19;
 const HEAD_PX = 29;
 
 export function MonthGrid({ days, anchor, instances, calendars, accounts }: { days: readonly number[]; anchor: number; instances: readonly CalendarInstance[]; calendars: readonly CalendarInfo[]; accounts: readonly Account[] }) {
+  const draftDate = useEditing((s) => {
+    const start = s.editing?.draft.start;
+    return !s.editing?.event && start?.kind === "date" ? start.date : null;
+  });
   const selected = useCalendar((s) => s.selected);
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const month = new Date(anchor).getMonth();
@@ -50,14 +54,14 @@ export function MonthGrid({ days, anchor, instances, calendars, accounts }: { da
       </div>
       <div ref={grid} className="grid min-h-0 flex-1" style={{ gridTemplateRows: `repeat(${weeks.length}, minmax(0, 1fr))` }}>
         {weeks.map((week) => (
-          <Week key={week[0]} week={week} anchor={dayStart(anchor)} lines={lines} month={month} today={today} instances={instances} color={color} isSel={isSel} />
+          <Week draftDate={draftDate} key={week[0]} week={week} anchor={dayStart(anchor)} lines={lines} month={month} today={today} instances={instances} color={color} isSel={isSel} />
         ))}
       </div>
     </div>
   );
 }
 
-function Week({ week, anchor, lines, month, today, instances, color, isSel }: { week: readonly number[]; anchor: number; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
+function Week({ draftDate, week, anchor, lines, month, today, instances, color, isSel }: { draftDate: string | null; week: readonly number[]; anchor: number; lines: number; month: number; today: number; instances: readonly CalendarInstance[]; color: (i: CalendarInstance) => ReturnType<typeof calendarColor>; isSel: (i: CalendarInstance) => boolean }) {
   const band = useMemo(() => bandLayout(instances, week), [instances, week]);
   const timed = useMemo(() => week.map((d) => onDay(instances, d).filter((i) => !inBand(i))), [instances, week]);
   // the bars' lines each day has (its lowest bar's), not the week's
@@ -83,9 +87,10 @@ function Week({ week, anchor, lines, month, today, instances, color, isSel }: { 
           <div
             key={d}
             data-testid="calendar-month-day"
+            data-calendar-draft-day={draftDate && draftDate === dayDate(d) ? draftDate : undefined}
             data-outside={outside || undefined}
             data-selected={d === anchor || undefined}
-            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
+            className={cn("flex min-h-0 min-w-0 flex-col gap-px overflow-hidden border-b border-l border-hairline p-1 @container data-calendar-draft-day:inset-ring-2 data-calendar-draft-day:inset-ring-primary", index === 0 && "border-l-0", outside && "bg-muted/40", d === anchor && "bg-primary/5", d === today && "bg-primary/10")}
             onDoubleClick={(e) => {
               if ((e.target as HTMLElement).closest("button")) return;
               void newEvent({ startMs: d, endMs: addDays(d, 1), allDay: true });
@@ -107,7 +112,7 @@ function Week({ week, anchor, lines, month, today, instances, color, isSel }: { 
   );
 }
 
-/** In a narrow cell the title gets the whole line. Show time below it when the day has room. */
+/** Use a spare line for the start in compact months. Keep the full label in overflow. */
 function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: boolean; instance: CalendarInstance; color: ReturnType<typeof calendarColor>; selected: boolean; wide?: boolean; onOpened?: () => void }) {
   return (
     <button
@@ -120,16 +125,16 @@ function Line({ instance: i, color, selected, wide, wrap, onOpened }: { wrap?: b
         void openInstance(i, { keyboard: e.detail === 0 });
       }}
       className={cn(
-        wrap ? "min-h-4.5 max-h-9" : "h-4.5",
+        wrap ? "min-h-4.5 max-h-9 @max-[10rem]:grid @max-[10rem]:grid-cols-[auto_minmax(0,1fr)] @max-[10rem]:gap-y-0" : "h-4.5",
         "flex min-w-0 shrink-0 items-center gap-1 rounded-sm px-1 text-left text-xs leading-4 outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring",
-        selected && "bg-muted",
+        selected && "bg-muted inset-ring inset-ring-primary",
         i.myAnswer === "declined" && "text-muted-foreground line-through",
       )}
     >
       <span className="sr-only">{instanceLabel(i)}</span>
       <CalendarDot color={color} />
-      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "line-clamp-2 wrap-anywhere" : "truncate")}>{i.title || t("calendar.untitled")}</span>
-      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs @max-[10rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
+      <span aria-hidden className={cn("min-w-0 flex-1", wrap ? "truncate @min-[10rem]:line-clamp-2 @min-[10rem]:whitespace-normal @min-[10rem]:wrap-anywhere" : "truncate")}>{i.title || t("calendar.untitled")}</span>
+      <span aria-hidden className={cn("shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs", wrap && "col-start-2", !wrap && !wide && "@max-[7rem]:hidden")}>{i.allDay ? t("calendar.allDay") : timeText(i.startMs)}</span>
     </button>
   );
 }

@@ -177,6 +177,7 @@ test.describe("calendar", () => {
       await expect(surface.getByTestId("snack-message")).toHaveText("Added “Design review”");
       await expect(surface.getByTestId("snack-action")).toBeVisible();
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(1);
+      await expect(events.filter({ hasText: "Design review" })).toHaveAttribute("data-selected", "true");
       await shot(page, "week-inspector");
       await page.setViewportSize({ width: 1100, height: 700 });
       await shot(page, "week-compact");
@@ -258,10 +259,10 @@ test.describe("calendar", () => {
           await expect(page.getByTestId("calendar-inspector")).toBeVisible();
           await page.setViewportSize({ width: 1100, height: 800 });
           await expect.poll(() => review.evaluate((el) => {
-            const title = el.querySelector<HTMLElement>("span[aria-hidden=true].line-clamp-2")!;
             const time = el.lastElementChild!;
+            const title = time.previousElementSibling!;
             return title.scrollWidth <= title.clientWidth && title.scrollHeight <= title.clientHeight
-              && time.getBoundingClientRect().width === 0;
+              && time.getBoundingClientRect().width > 0 && time.getBoundingClientRect().top >= title.getBoundingClientRect().bottom;
           })).toBe(true);
           await shot(page, "month-compact");
           await page.keyboard.press("Escape");
@@ -353,10 +354,18 @@ test.describe("calendar", () => {
       const invites = page.getByTestId("calendar-invites");
       await expect(invites).toHaveAttribute("data-state", "unsent");
       await expect(invites).toContainText("Not sent yet");
+      await page.getByTestId("calendar-inspector-close").click();
+      await expect(page.getByTestId("calendar-pending-update")).toContainText("Invitations not sent");
+      await page.getByTestId("calendar-pending-update").click();
+      await expect(invites).toHaveAttribute("data-state", "unsent");
+      await detail(page, "guests");
       await page.getByTestId("calendar-send-invites").click();
       await expect(page.getByTestId("snack-message")).toHaveText("Sending the invitation to 1 guest");
       await expect(invites).toHaveAttribute("data-state", "sent");
       await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+      await page.getByTestId("calendar-locked").click();
+      await expect(page.getByText(/Its guests were invited/)).toBeVisible();
+      await page.keyboard.press("Escape");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("No answer yet");
       await page.getByTestId("calendar-guests-input").click();
       await page.keyboard.type("bob@example.org,");
@@ -1082,7 +1091,7 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.mouse.move(x, box.y + box.height + 22, { steps: 3 });
     const resized = (await grid.getByTestId("calendar-ghost").boundingBox())!;
     expect(resized.height).toBe(box.height + 24);
-    await expect(grid.getByTestId("calendar-resize-time")).toHaveText("2:30 PM · 90 min");
+    await expect(grid.getByTestId("calendar-resize-time")).toHaveText(/1:00.*2:30 PM · 90 min/);
     await shot(page, "resize");
     await page.mouse.up();
     await expect(page.getByTestId("calendar-scope-this")).toBeVisible();
@@ -1252,6 +1261,11 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.getByTestId("calendar-section-when").click();
   const minute = page.getByTestId("calendar-start-time").getByRole("spinbutton").nth(1);
   await minute.press("ArrowUp");
+  await minute.press("Enter");
+  await expect(page.getByTestId("calendar-section-when")).toContainText("10:01");
+  await minute.press("ArrowUp");
+  await minute.press("Escape");
+  await expect(minute).toHaveAttribute("aria-valuenow", "1");
   await minute.press("Escape");
   await expect(inspector).toHaveCount(0);
   await expect(first).toBeFocused();
@@ -1408,6 +1422,12 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   await expect(page.getByTestId("calendar-inspector")).toContainText("Enter a complete time");
   await minute.press("3");
   await minute.press("0");
+  await minute.press("ArrowUp");
+  await minute.press("Enter");
+  await expect(page.getByTestId("calendar-section-when")).toContainText(":31");
+  await minute.press("ArrowUp");
+  await minute.press("Escape");
+  await expect(minute).toHaveAttribute("aria-valuenow", "31");
   await detail(page, "guests");
   await page.getByTestId("calendar-guests-input").click();
   await page.keyboard.type("incomplete-address");
@@ -2103,6 +2123,7 @@ test.describe("Google Calendar demo", () => {
       await page.setViewportSize({ width, height: width === 1440 ? 900 : 700 });
       await expect.poll(() => month.getByTestId("calendar-month-day").evaluateAll((cells) =>
         cells.filter((cell) => cell.scrollHeight > cell.clientHeight + 1).length)).toBe(0);
+      await expect(month.getByTestId("calendar-month-day").getByText(/^[0-9]+:[0-9]+ [AP]M$/).first()).toBeVisible();
       await shot(page, `busy-month-${width}`);
     }
     await page.getByTestId("calendar-view-list").click();
@@ -2117,6 +2138,10 @@ test.describe("Google Calendar demo", () => {
     await page.keyboard.press("ArrowUp");
     await expect(buttons.first()).toBeFocused();
     await shot(page, "busy-list");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("calendar-range")).toBeFocused();
+    await page.keyboard.press("ArrowLeft");
+    await expect(buttons.first()).toBeVisible();
     const list = page.getByTestId("calendar-agenda");
     await expect(page.getByTestId("calendar-next")).toHaveAccessibleName("Next 6 weeks");
     const firstDate = list.getByTestId("calendar-agenda-day").first();
@@ -2361,10 +2386,14 @@ test("a compact event keeps the room and optional video link separate", async ({
   const card = page.getByTestId("calendar-inspector");
   const titleInput = page.getByTestId("calendar-title");
   await titleInput.fill("Uncommitted");
-  await titleInput.press("Escape");
+  await detail(page, "guests");
+  await page.getByTestId("calendar-guests-input").pressSequentially("guest@example.org,");
+  await expect(card.getByText(/Not sent yet/)).toBeVisible();
+  await page.keyboard.press("Escape");
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
+  await expect(card.getByText("Enter or close to save")).toBeHidden();
   await shot(page, "discard");
-  await page.getByTestId("calendar-time-grid").click({ position: { x: 50, y: 40 } });
+  await page.getByTestId("calendar-day-column").first().click({ position: { x: 15, y: 670 } });
   await expect(page.getByTestId("calendar-draft-decision")).toBeVisible();
   await page.getByTestId("calendar-new").click();
   await expect(titleInput).toHaveValue("Uncommitted");
@@ -3090,7 +3119,15 @@ test("working hours in Settings, Find a time and Mail", { tag: "@design" }, asyn
   await expect(slot).toHaveAttribute("title", /Thu, Oct 22.*1:30/);
   await page.keyboard.press("Escape");
   await page.keyboard.press("m");
-  await page.getByTestId("calendar-month-day").filter({ has: page.getByRole("button", { name: "23", exact: true }) }).dblclick({ position: { x: 8, y: 8 } });
+  const date = page.getByTestId("calendar-month-day").filter({ has: page.getByRole("button", { name: "23", exact: true }) });
+  await date.dblclick({ position: { x: 8, y: 8 } });
+  await expect(date).toHaveAttribute("data-calendar-draft-day", "2026-10-23");
+  await expect.poll(async () => {
+    const card = (await page.getByTestId("calendar-inspector").boundingBox())!;
+    const box = (await date.boundingBox())!;
+    return Math.min(Math.abs(card.x - box.x - box.width), Math.abs(box.x - card.x - card.width));
+  }).toBeLessThan(20);
+  await shot(page, "month-anchored");
   await page.getByTestId("calendar-options").click();
   const status = page.getByTestId("calendar-busy");
   await expect(status).toHaveText("Free");
