@@ -43,14 +43,18 @@ export function clocksListed(sentence: string): { at: number; was: string; now: 
       if (item.h > 23 || item.mi > 59 || (item.half && (item.h < 1 || item.h > 12))) return [];
       items.push(item);
     }
+    // "viernes 6, a las 7 u 8 pm": the 6th, as only what follows is said to be a clock (Astra's review)
+    if (!lead && !items[0]!.half && !items[0]!.was.includes(":") && items.some((i) => i.led) && WEEKDAY.test(before)) items = items.slice(1);
+    if (items.length < 2) return [];
     const said = items.some((i) => i.half);
     if (!said) {
       // "at 9, 10 or 11": each is a clock as the first is; nothing says so of "9, 10 or 11"
-      if (!lead || !/\p{L}/u.test(joined)) return [];
+      if (!lead || (items.length < 3 && !/\p{L}/u.test(joined))) return [];
       return items.filter((i) => !i.led).map((i) => ({ at: i.at, was: i.was, now: `at ${i.was}` }));
     }
     // "Friday 2, 3pm" is the 2nd: a number is only a clock in a list that ends in "or 3pm"
-    if (items.some((i) => !i.half) && !/\p{L}|\//u.test(joined)) return [];
+    // ("at 8, 9, 10pm" says they're clocks itself)
+    if (!lead && items.some((i) => !i.half) && !/\p{L}|\//u.test(joined)) return [];
     const settle = () => {
       for (const i of items) i.m = i.half ? minutes(i, i.half) : null;
       const from = (i: Item, next: Item | undefined) => {
@@ -69,6 +73,6 @@ export function clocksListed(sentence: string): { at: number; was: string; now: 
       items = items.slice(1);
       if (items.length < 2 || !settle()) return [];
     }
-    return items.map((i) => ({ at: i.at, was: i.was, now: `${i.led ? "" : "at "}${(i.m! % HALF) < 60 ? 12 : Math.floor((i.m! % HALF) / 60)}:${String(i.mi).padStart(2, "0")}${i.m! >= HALF ? "pm" : "am"}` }));
+    return items.map((i) => ({ at: i.at, was: i.was, now: `${sentence[i.at - 1] === "/" ? " " : ""}${i.led ? "" : "at "}${(i.m! % HALF) < 60 ? 12 : Math.floor((i.m! % HALF) / 60)}:${String(i.mi).padStart(2, "0")}${i.m! >= HALF ? "pm" : "am"}` }));
   });
 }

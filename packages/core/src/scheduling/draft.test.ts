@@ -69,6 +69,15 @@ describe("the times a draft offers or agrees to (plan 511)", () => {
       ["¿Te va bien a las 5?", ["10-28 17:00–17:30"]],
       // the draft's own length counts before the offer's
       ["3:45 works for 45 min", ["10-28 15:45–16:30"]],
+      ["3:45 works for 45 minutes", ["10-28 15:45–16:30"]],
+      ["4pm works for an hour", ["10-28 16:00–17:00"]],
+      // only the clock that answers (Astra's review)
+      ["I can do 3pm but I leave at 4pm.", ["10-28 15:00–15:30"]],
+      ["Yes, I leave at 4pm.", []],
+      ["Yes, 4pm!", ["10-28 16:00–16:30"]],
+      ["I can do 3pm or 4pm.", ["10-28 15:00–15:30", "10-28 16:00–16:30"]],
+      ["Perfecto, a las 4 entonces.", ["10-28 16:00–16:30"]],
+      ["Puedo a las 4 pero salgo a las 5.", ["10-28 16:00–16:30"]],
       // a day it names is the one it means
       ["Friday at 4pm works.", ["10-23 16:00–16:30"]],
       ["I leave at 4pm.", []],

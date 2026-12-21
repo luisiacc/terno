@@ -10,6 +10,8 @@ describe("a list of clocks is each of them (plan 523)", () => {
   it.each([
     ["Would tomorrow at 1pm, 2pm or 3pm work?", ["10-23 13:00", "10-23 14:00", "10-23 15:00"]],
     ["Tuesday 1pm, 2pm, or 3pm", ["10-27 13:00", "10-27 14:00", "10-27 15:00"]],
+    ["Tuesday 1pm/2pm/3pm", ["10-27 13:00", "10-27 14:00", "10-27 15:00"]],
+    ["Friday at 9, 10, 11?", ["10-23 09:00", "10-23 10:00", "10-23 11:00"]],
     ["Tuesday: 1pm / 2pm / 3pm", ["10-27 13:00", "10-27 14:00", "10-27 15:00"]],
     ["Tuesday at 9, 10 or 11?", ["10-27 09:00", "10-27 10:00", "10-27 11:00"]],
     ["¿Podría el martes a la 1, 2 o 3 p. m.?", ["10-27 13:00", "10-27 14:00", "10-27 15:00"]],
@@ -26,6 +28,14 @@ describe("a list of clocks is each of them (plan 523)", () => {
     ["¿Podemos a las 10:00 / 11:00 / 12:00 el viernes?", ["10-23 10:00", "10-23 11:00", "10-23 12:00"]],
     ["3pm or Friday at 2pm", ["10-23 14:00"]],
     ["Wednesday at 1pm, 2pm or Friday at 3pm", ["10-28 13:00", "10-28 14:00", "10-23 15:00"]],
+    // Astra's review: a date before its clocks, a list with commas alone, one beside a range
+    ["¿Nos vemos el viernes 6, a las 7 u 8 pm?", ["11-06 19:00", "11-06 20:00"]],
+    ["Can we meet on Friday at 8, 9, 10pm?", ["10-23 20:00", "10-23 21:00", "10-23 22:00"]],
+    ["Can we meet Friday at 7, 8 or 9pm or Saturday from 3 to 4pm?", ["10-23 19:00", "10-23 20:00", "10-23 21:00", "10-24 15:00"]],
+    // a deadline isn't their day
+    ["Can we meet at 4pm or 5pm before Friday?", []],
+    ["Can we meet at 4pm, before Friday?", []],
+    ["Would 1pm, 2pm or 3pm work for you on Friday?", ["10-23 13:00", "10-23 14:00", "10-23 15:00"]],
     // a date's number, and what isn't a clock
     ["viernes 6, 4 o 5 pm", ["11-06 16:00", "11-06 17:00"]],
     ["Tue 10/27, 3pm", ["10-27 15:00"]],

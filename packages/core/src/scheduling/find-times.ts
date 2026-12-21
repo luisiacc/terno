@@ -110,18 +110,21 @@ function oneClockEach(sentence: string): { text: string; ranges: Range[]; back: 
     text += now;
     done = at + was.length;
   };
-  for (const m of sentence.matchAll(RANGE)) {
+  const found = [...sentence.matchAll(RANGE)].flatMap((m) => {
     const start = rangeStart(m, sentence);
-    if (!start) continue;
-    ranges.push({ at: text.length + m.index - done, minutes: start.minutes, window: start.window });
-    swap(m.index, m[0], start.words);
-  }
-  // "1, 2 or 3pm" is each of them; then "at 3 or 4", "3 works for me"
-  if (!ranges.length) {
-    const listed = clocksListed(sentence);
+    return start ? [{ at: m.index, was: m[0], start }] : [];
+  });
+  // "1, 2 or 3pm" is each of them, beside a range too (Astra's review), whose ends are its own
+  const listed = clocksListed(sentence).filter((l) => !found.some((r) => l.at < r.at + r.was.length && r.at < l.at + l.was.length));
+  // then "at 3 or 4", "3 works for me"
+  let alone: typeof listed = [];
+  if (!found.length) {
     const missing = [...[...sentence.matchAll(SECOND_CLOCK)].map((m) => m.index + m.groups!.first!.length + m.groups!.join!.length), ...[...sentence.matchAll(BARE_CLOCK)].map((m) => m.index)];
-    const alone = [...new Set(missing)].filter((at) => !listed.some((l) => at >= l.at && at <= l.at + l.was.length)).map((at) => ({ at, was: "", now: "at " }));
-    for (const s of [...listed, ...alone].sort((a, b) => a.at - b.at)) swap(s.at, s.was, s.now);
+    alone = [...new Set(missing)].filter((at) => !listed.some((l) => at >= l.at && at <= l.at + l.was.length)).map((at) => ({ at, was: "", now: "at " }));
+  }
+  for (const s of [...found, ...listed, ...alone].sort((a, b) => a.at - b.at)) {
+    if ("start" in s) ranges.push({ at: text.length + s.at - done, minutes: s.start.minutes, window: s.start.window });
+    swap(s.at, s.was, "start" in s ? s.start.words : s.now);
   }
   text += sentence.slice(done);
   const back = (at: number) => {
@@ -211,6 +214,9 @@ const THROUGH = /^\s*(?:to|till?|until|through|thru|-|–|—|a|al|hasta(?: el)?
 /** "move it from Thursday at 9 pm to Friday at 9 am" names two */
 const CHANGED = /\b(?:mov|push|resched|chang|swap|bump|postpon|shift(?:ed|ing)|shift (?:it|the|our|this)|pas[ae]|cambi|adelant|aplaz)/i;
 const OR = /^[\s,;/]*(?:or|and|o|u|y|e)?[\s,;]*(?:on|el|at|a las?|también|also|maybe|quizás)?\s*$/iu;
+/** from the last clock of a list to the day that's every one's: "12pm on Friday", "3 PM ET work for you Friday" (Astra's review) */
+const ON_IT = /^[\s,(]*(?:[A-Z]{2,4}\b\s*)?(?:(?:works?|suits?|is (?:fine|good|ok)|are (?:fine|good|ok))\b\s*(?:(?:for )?(?:you|me|us|everyone)\b\s*)?)?,?\s*(?:(?:on|for|el|este|esta|del|de)\s+)?(?:the\s+)?$/;
+const DEADLINE = /\b(?:before|by|until|till|after|since|antes|hasta|despu[eé]s|desde)\s+(?:de\s+|del\s+|el\s+|the\s+)*$/i;
 
 interface Piece {
   day: string | null;
@@ -231,13 +237,13 @@ function piecesOf(text: string, carried: string | null): { pieces: Piece[]; day:
   let last: Span | null = null;
   const clocksOnly = spans.filter((s) => s.clock && !s.day);
   const daysOnly = spans.filter((s) => s.day && !s.clock);
-  // "at 3 to review the designs on Thursday": one of each, in whatever order
-  if (spans.length === 2 && clocksOnly.length === 1 && daysOnly.length === 1) {
+  // "at 3 to review the designs on Thursday": one of each, in whatever order; "4pm, before Friday" isn't one
+  if (spans.length === 2 && clocksOnly.length === 1 && daysOnly.length === 1 && !(spans[0]!.clock && DEADLINE.test(text.slice(spans[0]!.to, spans[1]!.from)))) {
     return { pieces: [{ day: words(daysOnly[0]!), clock: words(clocksOnly[0]!), start: spans[0]!.from, from: clocksOnly[0]!.from, end: clocksOnly[0]!.to }], day: words(daysOnly[0]!) };
   }
   // "10am, 11am or 12pm on Friday": the day at the end is every clock's (plan 523); in "3pm or Friday at 2" it's its own
   const end = spans.at(-1);
-  if (end?.day && spans.length > 1 && spans.slice(0, -1).every((s, i) => s.clock && !s.day && (i === spans.length - 2 && !end.clock ? /^[^.;:]{0,20}$/ : OR).test(text.slice(s.to, spans[i + 1]!.from)))) {
+  if (end?.day && spans.length > 1 && spans.slice(0, -1).every((s, i) => s.clock && !s.day && (i === spans.length - 2 && !end.clock ? ON_IT : OR).test(text.slice(s.to, spans[i + 1]!.from)))) {
     const said = end.clock ? dayWords(words(end)) : words(end);
     if (said && (!end.clock || words(end).endsWith(said))) {
       const clocks = end.clock ? spans : spans.slice(0, -1);
