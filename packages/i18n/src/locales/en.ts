@@ -5173,7 +5173,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.settings.cards": "Show as cards",
   "mobile.settings.cards.hint": "Each conversation on a card of its own, with room between them.",
   "mobile.settings.fun": "Fun mode",
-  "mobile.settings.fun.hint": "What matters glows: warm when something is late, calm blue once you’re clear.",
+  "mobile.settings.fun.hint": "A more colorful experience: What matters glows warm when something is late, and calm blue once you’re clear.",
   "mobile.settings.sender": "Sender",
   "mobile.settings.sender.above": "On top",
   "mobile.settings.sender.below": "At the bottom",

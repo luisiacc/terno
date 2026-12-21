@@ -87,3 +87,7 @@ Twelve points, all taken; where they change the design above, this holds.
 - Android 16 emulator, Release: late, scrolled, a row opened, light and dark, on and off. This was the build before the code review's fixes; the ripple under the words is tested, not seen.
 - Scrolling, Android emulator, on and off in turn: no steady difference, but the Mac was busy and the emulator drops most frames either way, so it settles nothing. **Still owed: a real phone, an older Android one if possible.**
 - Not looked at: iOS before 26, Reduce Transparency and Reduce Motion on a device (both unit tested).
+
+## Its words
+
+The owner, 2026-12-21: "lets have it say something about more colorful experience". The hint is now "A more colorful experience: What matters glows warm when something is late, and calm blue once you’re clear."
