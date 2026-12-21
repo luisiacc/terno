@@ -105,7 +105,7 @@ export const SETTINGS_INDEX = [
   { id: "spaces.list", tab: "spaces", label: "settings.spaces.title", words: "settings.find.words.spaces" },
   // plan 475: Calendar
   { id: "calendar.use", tab: "calendar", label: "settings.calendar.use", hint: "settings.calendar.hint", words: "settings.find.words.calendar" },
-  { id: "calendar.defaults", tab: "calendar", label: "calendar.defaults", hint: "calendar.defaultHint", words: "settings.find.words.calendar" },
+  { id: "calendar.defaults", tab: "calendar", label: "calendar.defaults", hint: "calendar.defaultHint", words: "settings.find.words.calendarDefaults" },
   { id: "calendar.hours", tab: "calendar", label: "calendar.findHours", hint: "settings.calendar.hoursHint", words: "settings.find.words.calendar" },
   { id: "calendar.list", tab: "calendar", label: "settings.calendar.calendars", words: "settings.find.words.calendar" },
   { id: "calendar.accounts", tab: "calendar", label: "settings.calendar.accounts", words: "settings.find.words.calendar" },

@@ -393,7 +393,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
         <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[2.75rem]/block:line-clamp-2 @min-[2.75rem]/block:whitespace-normal @min-[2.75rem]/block:wrap-break-word" : "truncate"}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className="shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5 @max-[5.25rem]/block:hidden">{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
+        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5", wide ? "@max-[9rem]/block:hidden" : "@max-[5.25rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">

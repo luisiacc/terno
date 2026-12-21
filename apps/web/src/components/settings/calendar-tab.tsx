@@ -32,6 +32,10 @@ import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { CommitInput, SettingsGroup, SettingsRow, type SettingsUpdate } from "./parts";
 
+function SwitchState({ on }: { on: boolean }) {
+  return <span aria-hidden className="text-xs text-muted-foreground">{t(on ? "settings.calendar.on" : "settings.calendar.off")}</span>;
+}
+
 export function CalendarTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
   const state = useCalendarState(settings.calendarEnabled);
   useEffect(() => {
@@ -43,7 +47,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
     <div data-testid="calendar-tab">
       <SettingsGroup>
         <SettingsRow find="calendar.use" label={t("settings.calendar.use")} hint={t("settings.calendar.hint")} testId="calendar-use-row">
-          {(a) => <Switch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} />}
+          {(a) => <><SwitchState on={settings.calendarEnabled} /><Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
         </SettingsRow>
       </SettingsGroup>
       {settings.calendarEnabled && (
@@ -81,6 +85,7 @@ function CalendarDefaults({ value, calendars, update }: {
   const durations = [...new Set([15, 30, 45, 60, 90, 120, 180, 240, value.duration])].sort((a, b) => a - b);
   const calendar = choices.find((c) => c.id === value.calendarId);
   const duration = (count: number) => t("calendar.field.elapsed", { count });
+  const firstDay = weekdayLong(+new Date(2023, 0, 1 + (value.weekStart ?? weekStartFor(navigator.language))));
   const reminders = [...new Set([...ALERTS.filter((n) => n >= 0), ...(value.reminder === null ? [] : [value.reminder])])].sort((a, b) => a - b);
   const row = (label: string, selected: string, options: { value: string; label: string }[], pick: (v: string) => void) =>
     <SettingsRow find={false} label={label}>
@@ -89,7 +94,10 @@ function CalendarDefaults({ value, calendars, update }: {
   return <SettingsGroup find="calendar.defaults" testId="calendar-defaults">
     <Collapsible open={open} onOpenChange={show}>
       <CollapsibleTrigger className="rounded-md py-3 text-sm">
-        <span className="shrink-0 font-medium">{t("calendar.defaults")}</span>
+        <span className="flex shrink-0 flex-col items-start gap-0.5 font-medium">
+          {t("calendar.defaults")}
+          <span className="text-xs font-normal text-muted-foreground">{t("settings.calendar.startsOn", { day: firstDay })}</span>
+        </span>
         <span className="min-w-0 truncate text-xs text-muted-foreground">{calendar?.name ?? fallback?.label ?? t("calendar.auto")} · {duration(value.duration)}{value.reminder !== null && " · " + alertLabel(value.reminder)}</span>
       </CollapsibleTrigger>
       <CollapsiblePanel className="[&>div]:min-h-9 [&>div]:py-0.5">
@@ -125,7 +133,7 @@ function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: Set
   return (
     <SettingsGroup testId="working-hours">
       <SettingsRow find="calendar.hours" label={t("calendar.findHours")} hint={t("settings.calendar.hoursHint")}>
-        {(a) => <Switch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} />}
+        {(a) => <><SwitchState on={hours.enabled} /><Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} /></>}
       </SettingsRow>
       {hours.enabled && <Collapsible>
         <CollapsibleTrigger className="rounded-md py-2.5 text-sm" data-testid="edit-work-week">
@@ -208,7 +216,7 @@ function CalendarItem({ calendar: c, color, account }: { calendar: DisplayCalend
             </Button>
           )}
           <span aria-hidden className="text-xs text-muted-foreground">{t(c.visible ? "calendar.shown" : "calendar.hidden")}</span>
-          <Switch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <Switch {...a} className="dark:data-checked:border-foreground dark:data-unchecked:border-muted-foreground" aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
         </>
       )}
     </SettingsRow>

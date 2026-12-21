@@ -730,7 +730,7 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       // the guests as the user approved them when they pressed Send: a save that brought back one they never saw (added in
       // another window meanwhile) sends nothing, and shows it here to look over (verification #3)
       const approved = new Set((asked.draft.guests ?? []).map((g) => g.email.trim().toLowerCase()));
-      if (asked.event && (draftOf(event).guests ?? []).some((g) => !approved.has(g.email.toLowerCase()))) {
+      if ((draftOf(event).guests ?? []).some((g) => !approved.has(g.email.toLowerCase()))) {
         host.error(t("calendar.invites.changedElsewhere"));
         return;
       }

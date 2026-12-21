@@ -163,21 +163,26 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       if (target instanceof Element && target.closest("[data-calendar-instance], [data-testid=calendar-new], [data-testid=calendar-event-menu], [data-testid=surface-mail]")) return;
       dismiss(false);
     }}>
-      <PopoverContent anchor={placement.anchor} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
+      <PopoverContent anchor={placement.anchor} sticky={!placement.fallback && !below} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
         ref={popup} collisionPadding={{ ...padding, left: FLOAT_INSET, right: FLOAT_INSET }}
-        alignOffset={({ side, anchor }) => {
+        alignOffset={({ side, anchor, positioner }) => {
           if (side !== "left" && side !== "right") return 0;
           // Reserve space below low events without changing the offset as sections grow.
           const center = placement.anchor.getBoundingClientRect().top + anchor.height / 2;
           const roomBelow = innerHeight - padding.bottom - center;
-          const shift = Math.min(96, Math.max(0, Math.min(320, innerHeight / 3) - roomBelow));
-          return growth() / 2 - shift;
+          // Leave room for the first two controls before expanding, even for the last slot of the day.
+          const half = positioner.height / 2;
+          const grown = growth() / 2;
+          const restingHalf = half - grown;
+          const shift = Math.max(0, restingHalf + 88 - roomBelow);
+          const preferred = center + grown - shift;
+          return Math.max(padding.top + half, Math.min(preferred, innerHeight - padding.bottom - half)) - center;
         }}
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
         className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none">
-        <PopoverArrow />
+        <PopoverArrow className="data-uncentered:invisible" />
         {children}
       </PopoverContent>
     </Popover>
