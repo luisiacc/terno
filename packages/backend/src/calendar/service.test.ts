@@ -1513,3 +1513,27 @@ it("undo follows the original event through a deletion and two earlier edits", a
     expect(await t.client.call("calendar.undo", { token })).toBe(true);
   }
 });
+
+it("undoes alert, calendar and time in order across two calendars", async () => {
+  const clock = { now: NOW };
+  const t = await setup({ clock, kinds: ["imap", "imap"] });
+  const [a, b] = (await t.client.call("calendar.state", {})).calendars;
+  const original = await t.draft({ calendarId: a!.id });
+  const stored = await t.save({ draft: original });
+  let id = stored.id;
+  const timed = { ...original, end: { ...original.end, local: "2027-01-05T10:30" } };
+  const moved = { ...timed, calendarId: b!.id };
+  const stack: string[] = [];
+  for (const draft of [timed, moved, { ...moved, alerts: [10] }]) {
+    clock.now += 1000;
+    const saved = await t.client.call("calendar.save", { id, draft });
+    id = saved.event.id;
+    stack.push(saved.undo);
+  }
+  for (const token of stack.reverse()) {
+    clock.now += 1000;
+    expect(await t.client.call("calendar.undo", { token })).toBe(true);
+  }
+  const [back] = await t.range(NOW, NOW + 7 * DAY);
+  expect(await t.client.call("calendar.event", { id: back!.eventId })).toMatchObject({ calendarId: stored.calendarId, start: stored.start, end: stored.end, alerts: [] });
+});
