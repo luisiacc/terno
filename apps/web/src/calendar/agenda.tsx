@@ -1,5 +1,5 @@
 // Plan 475: List (the owner's answer 7), what's coming as a list: each day with events under its heading (today and
-// tomorrow named), from the anchor day through List's stretch, an event over several days once, on its first. What's over
+// tomorrow named), from the anchor day through List's stretch, an event on each day it occupies. What's over
 // is faded. Virtualized, as every list is.
 
 import { useNow } from "./use-now";
@@ -28,13 +28,9 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
   const selected = useCalendar((s) => s.selected);
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const rows = useMemo<Row[]>(() => {
-    const seen = new Set<string>();
     const result: Row[] = [];
     for (const day of days) {
-      const list = onDay(instances, day).filter((i) => {
-        const key = `${i.eventId}:${i.occurrenceKey}`;
-        return seen.has(key) ? false : (seen.add(key), true);
-      });
+      const list = onDay(instances, day);
       if (!list.length) continue;
       const heading = result.length;
       result.push({ kind: "day", day, count: list.length });
@@ -114,7 +110,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           if (row.kind === "day")
             return (
               <li key={v.key} className="pointer-events-none absolute inset-x-0 z-10" style={{ top: v.start, height: v.size + row.count * eventHeight }}>
-                <h2 className="pointer-events-auto sticky top-0 flex items-end gap-2 border-b border-hairline bg-background px-6 pb-1.5 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
+                <h2 className="pointer-events-auto sticky top-0 flex items-center gap-2 border-b border-hairline bg-background px-6 text-sm" style={{ height: DAY_PX }} data-testid="calendar-agenda-day">
                   {besideDay ? (
                     <>
                       <span className="font-medium">{t("calendar.dayList")}</span>
@@ -138,7 +134,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
           const ongoing = !i.allDay && i.startMs <= now && !over;
           return (
             <li key={v.key} className="absolute inset-x-0 px-3" style={{ top: v.start, height: v.size }}>
-              {v.index === next && <div aria-hidden className="pointer-events-none absolute inset-x-3 top-0 border-t border-destructive" />}
+              {v.index === next && <div aria-hidden className="pointer-events-none absolute inset-x-6 top-0 border-t border-destructive" />}
               <button
                 data-agenda-key={v.key}
                 onKeyDown={(e) => {
@@ -160,7 +156,7 @@ export function Agenda({ days, instances, calendars, accounts, empty }: { days: 
                 className={cn("flex h-full w-full min-w-0 items-center gap-3 rounded-md border-b border-transparent bg-clip-padding px-3 text-left text-sm outline-none transition-colors pointer-fine:hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring", sel && "bg-muted inset-ring inset-ring-primary", over && "text-muted-foreground", ongoing && "bg-primary/5", i.myAnswer === "declined" && "text-muted-foreground line-through")}
               >
                 <span className="sr-only">{instanceLabel(i)}</span>
-                {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{spanText(i)}</span>}
+                {!besideDay && <span aria-hidden className="w-40 shrink-0 truncate text-muted-foreground tabular-nums">{(i.allDay ? dateDay(i.startMs) : i.startMs) < row.day ? t("calendar.continues") : spanText(i)}</span>}
                 <CalendarDot color={calendarColor(byId.get(i.calendarId), accounts)} />
                 <span aria-hidden className={cn("min-w-0 flex-1", besideDay ? "flex flex-col" : "flex items-baseline gap-2")}>
                   <span className={cn("min-w-0 shrink truncate", over ? "font-normal" : "font-semibold")}>{i.title || t("calendar.untitled")}</span>

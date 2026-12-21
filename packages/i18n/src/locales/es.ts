@@ -5685,6 +5685,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.ask.apply": "Configurar recordatorio predeterminado · {time}",
   "calendar.ask.scope": "Se aplica a eventos nuevos con hora en este dispositivo.",
   "calendar.ask.changed": "El recordatorio cambió desde entonces. Revisa los ajustes de Calendario.",
+  "calendar.continues": "Continúa",
+  "calendar.lessDetails": "Menos detalles",
   "calendar.reviewImport": "¿Importar {file} en {calendar}?",
   "calendar.historyBack": "Volver a las fechas anteriores",
   "calendar.suggestWhen": "Usar estos datos",

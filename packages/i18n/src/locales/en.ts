@@ -5756,6 +5756,8 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.ask.apply": "Set default reminder · {time}",
   "calendar.ask.scope": "Applies to new timed events on this device.",
   "calendar.ask.changed": "The reminder has changed since then. Check Calendar settings.",
+  "calendar.continues": "Continues",
+  "calendar.lessDetails": "Fewer details",
   "calendar.reviewImport": "Import {file} into {calendar}?",
   "calendar.historyBack": "Return to previous dates",
   "calendar.suggestWhen": "Use these details",

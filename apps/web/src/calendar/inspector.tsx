@@ -390,7 +390,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
               className="-mx-2 h-9 w-[calc(100%+1rem)] justify-start gap-3 px-2 text-muted-foreground"
               disabled={locked || !!guestError || badLink} onClick={() => { expansion.expand(); useEventForm.setState({ extra: !extra }); }}>
               <Plus aria-hidden className={cn(glyph, extra && "rotate-45")} />
-              {t("calendar.moreDetails")}
+              {t(extra ? "calendar.lessDetails" : "calendar.moreDetails")}
               {!extra && <span aria-hidden className="ml-auto flex items-center gap-3">
                 {available.meeting && <MeetingMark link={null} />}{available.place && <Pin className={glyph} />}
                 {available.guests && <Users className={glyph} />}{available.notes && <NotepadText className={glyph} />}
@@ -507,14 +507,14 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
   return (
     <div className="flex min-w-0 flex-1 flex-col gap-1.5" data-testid="calendar-guests">
       {listed.length > 0 && (
-        <ul className="flex flex-col gap-1" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
+        <ul className="flex flex-col gap-px" aria-label={t("calendar.invites.answers")} data-testid="calendar-guest-answers">
           {listed.map((g) => {
             const answer = answers.get(g.email.toLowerCase())!.answer;
             return (
-              <li key={g.email} className="flex min-h-7 min-w-0 items-center gap-1.5 text-sm">
+              <li key={g.email} className="group/guest flex min-h-7 min-w-0 items-center gap-1.5 text-sm">
                 <span className="min-w-0 flex-1 wrap-anywhere py-0.5" title={g.email}>{g.name || g.email}{g.optional && " · " + t("calendar.field.optional")}</span>
                 <span className={cn("shrink-0", answer === "accepted" ? "text-foreground" : "text-muted-foreground")}>{t(`calendar.invites.answer.${answer === "unknown" ? "needsAction" : answer}`)}</span>
-                <CloseButton size="sm" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
+                <CloseButton size="sm" className="pointer-fine:opacity-0 pointer-fine:group-hover/guest:opacity-100 pointer-fine:focus-reveal:opacity-100" label={t("calendar.invites.remove", { name: g.name || g.email })} onClick={() => onChange(all.filter((x) => x !== g), true)} />
               </li>
             );
           })}
@@ -543,7 +543,7 @@ function Guests({ id, simulated, draft, event, accountId, onInvalid, onChange }:
           accountId={accountId}
           others={listed.map((g) => g.email)}
           placeholder={t(listed.length ? "calendar.field.guestsMore" : "calendar.field.guestsPlaceholder")}
-          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder"
+          className="h-7 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-muted-foreground"
         />
       </div>
       {!all.length && !text.trim() && messageId != null && <SenderGuest messageId={messageId} threadId={event?.sourceThreadId}
