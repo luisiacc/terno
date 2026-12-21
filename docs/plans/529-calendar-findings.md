@@ -133,3 +133,28 @@ open over midnight, and a working day that ends inside the hour a clock change s
 
 Testing found three more: the card moved a pixel as its options opened (its top fell on a half pixel), List's card opened over
 the sidebar in the styles with a wider one, and the free time buttons' names didn't hold their visible text.
+
+## The rating round
+
+Rated on `cbbb2fe8d` in the five styles, one rater at a time, all ten reports complete. The gate failed: 621 of 630 scores
+are below 9. The mean of the ten overall scores is **7.05**, down from 7.45 (UI 7.35 → 7.0, UX 7.6 → 7.3). Over every
+score it is 7.28, from 7.54. Claude fell the most (7.33 → 6.90); Codex moved less (7.75 → 7.66).
+
+Two of the findings were this plan's and are fixed after the round, so the rated build still had them:
+
+- The focus put back on an event opened its tooltip over the event above it. It was in every Day screenshot. A tooltip now
+  opens on focus only for an arrow or Tab onto an event.
+- A short event with another a quarter of an hour after it was drawn 2 px above its start line, so the same stand-up sat at
+  two heights in a week. It now leaves the line only when the room below can't hold its title.
+
+One claim didn't hold: 3.39:1 for the event card's secondary rows in dark Graphite. The screenshots measure 5.56:1.
+
+What raters still name most:
+
+1. Arrows move between events with nothing to see on List and Month, and only a tooltip in Week. Rings follow Tab only
+   (plan 54), so this needs a mark of its own: the owner's decision.
+2. The event card covers two or three days, scrolls once guests are open, and changes its rows from event to event.
+3. At 1100×700 titles hyphenate or cut, and short events lose their time.
+4. Times are written three ways (9:30, 9:30a, 9:30 – 9:45 AM).
+5. The days outside the month are barely dimmed; the switches in dark Settings barely tell on from off.
+6. Icons with no words: time zones, calendar sets, the padlock, Add details' four.

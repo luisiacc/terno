@@ -450,7 +450,11 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
   );
   if (ghost) return block;
   return (
-    <Tooltip disabled={dragging}>
+    // the focus put back on an event (a closed card, another view) is no question about it; an arrow or Tab onto it is
+    <Tooltip disabled={dragging} onOpenChange={(open, d) => {
+      const from = "relatedTarget" in d.event ? d.event.relatedTarget as Element | null : null;
+      if (open && d.reason === "trigger-focus" && !from?.closest("[data-testid=calendar-event]") && !document.documentElement.hasAttribute("data-focus-ring")) d.cancel();
+    }}>
       <TooltipTrigger delay={300} render={block} />
       <TooltipContent className="flex-col items-start gap-0.5">
         <span className="break-words">{i.title || t("calendar.untitled")}</span>

@@ -92,6 +92,13 @@ describe("Week's stepped overlaps (plan 529)", () => {
     expect(short).toMatchObject({ hitAbove: 0, hitBelow: 12 });
     expect(grown(short!)).toEqual({ above: 0, below: 8 });
   });
+
+  it("a short event keeps its start line with another a quarter of an hour after it", () => {
+    const [short] = placeBlocks(dayLayout([event(1, at(9, 30), at(9, 45)), event(2, at(10), at(11))], DAY));
+    expect(grown(short!)).toEqual({ above: 0, below: 6 });
+    const [, tight] = placeBlocks(dayLayout([event(1, at(8), at(9)), event(2, at(9, 30), at(9, 45)), event(3, at(9, 45), at(11))], DAY));
+    expect(grown(tight!)).toEqual({ above: 6, below: 0 });
+  });
 });
 
 describe("where the hours open (plan 529)", () => {

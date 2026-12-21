@@ -1029,6 +1029,20 @@ test("right-click and keyboard event actions across Calendar views", async ({ ap
   await axeBothModes(page, "[data-testid=calendar-event-menu]");
   await page.keyboard.press("Escape");
   await expect(week).toBeFocused();
+  // the event is drawn again in Day and keeps the focus, with no tooltip over its neighbours; an arrow onto it shows one
+  await page.mouse.move(0, 0);
+  const tip = page.locator("[data-slot=tooltip-content][data-open]");
+  await week.press("d");
+  await expect(page.getByTestId("calendar-day-head")).toHaveCount(1);
+  await expect(week).toBeFocused();
+  await page.waitForTimeout(400);
+  await expect(tip).toHaveCount(0);
+  await week.press("ArrowDown");
+  await expect(tip).toContainText("Overnight");
+  await page.keyboard.press("ArrowUp");
+  await page.keyboard.press("w");
+  await expect(page.getByTestId("calendar-day-head")).toHaveCount(7);
+  await expect(week).toBeFocused();
   await week.press("Shift+F10");
   await item("Copy details").click();
   await expect(page.locator("body")).toHaveAttribute("data-copied", /Site review\n.*2026.*\nStudio A/);
@@ -1360,7 +1374,8 @@ test("Calendar switches events in place, with motion only for pointer input", { 
   await page.getByTestId("calendar-day-head").getByRole("button", { name: /Thu/ }).press("Enter");
   await expect(page.getByTestId("calendar-view-day")).toBeFocused();
   await expect(page.getByTestId("calendar-day-list")).toBeVisible();
-  await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveCount(0);
+  // Week's tooltip is gone; the still pointer may rest on another event here, which shows its own
+  await expect(page.locator("[data-slot=tooltip-content][data-open]").filter({ hasText: "Design session" })).toHaveCount(0);
   const title = page.getByTestId("calendar-detail-title");
   const fields = page.getByTestId("calendar-inspector-body");
   const inspector = page.getByTestId("calendar-inspector");

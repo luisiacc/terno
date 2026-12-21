@@ -86,11 +86,12 @@ export function placeBlocks(items: readonly HourItem[], stepped = false): Placed
   return blocks;
 }
 
-/** How far past its interval a short block is drawn, in the space it has: one readable line where there is room. */
+/** How far past its interval a short block is drawn, in the space it has: one readable line where there is room. It
+ * leaves its own start line only when the room below can't hold that line, so the same event sits level on every day. */
 export function grown(item: Placed): { above: number; below: number } {
-  const want = Math.max(0, 20 - item.height * HOUR_PX / 60);
-  const below = Math.min(want, item.hitBelow ?? 0);
-  return { above: Math.min(want - below, item.hitAbove ?? 0), below };
+  const exact = item.height * HOUR_PX / 60;
+  const below = Math.max(0, Math.min(20 - exact, item.hitBelow ?? 0));
+  return { above: Math.max(0, Math.min(18 - exact - below, item.hitAbove ?? 0)), below };
 }
 
 export interface OpeningHours {
