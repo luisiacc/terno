@@ -46,12 +46,12 @@ const OFF = { duration: 180, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 /** the act's button taking the side or giving it back, and its glyph's swell */
 const TAKE = { duration: 140, easing: Easing.bezier(0.23, 1, 0.32, 1) } as const;
 
-export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
+export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; glass?: boolean; children: ReactNode }) {
   if (!props.leading && !props.trailing) return props.children;
   return <Swiped key={props.id} {...props} />;
 }
 
-function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; children: ReactNode }) {
+function Swiped({ leading, trailing, more, inset = 0, glass = false, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; glass?: boolean; children: ReactNode }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const x = useSharedValue(0);
@@ -186,19 +186,19 @@ function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: Sw
   return (
     <View onLayout={(e: LayoutChangeEvent) => (width.value = e.nativeEvent.layout.width)} style={styles.clip}>
       {leading && (
-        <Side x={x} side={1} min={left}>
+        <Side x={x} side={1} min={left} cut={glass}>
           <Button act={leading} x={x} armed={armed} side={1} reduced={reduced} onPress={tap(1)} />
         </Side>
       )}
       {trailing && (
-        <Side x={x} side={-1} min={right}>
+        <Side x={x} side={-1} min={right} cut={glass}>
           {more && <MoreButton x={x} armed={armed} color={p.swipe.more} reduced={reduced} onPress={tapMore} />}
           <Button act={trailing} x={x} armed={armed} side={-1} reduced={reduced} onPress={tap(-1)} />
         </Side>
       )}
       <GestureDetector gesture={pan}>
-        {/* opaque under the finger: the buttons show only where the row has moved off them */}
-        <Animated.View style={[moved, { backgroundColor: p.bg }]}>
+        {/* opaque under the finger: the buttons show only where the row has moved off them (on glass they're cut there: `Side`) */}
+        <Animated.View style={[moved, !glass && { backgroundColor: p.bg }]}>
           {children}
           {open && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={shut} />}
         </Animated.View>
@@ -207,14 +207,20 @@ function Swiped({ leading, trailing, more, inset = 0, children }: { leading?: Sw
   );
 }
 
-/** One side's buttons, behind the row: as wide as the row has moved, never narrower than its buttons */
-function Side({ x, side, min, children }: { x: SharedValue<number>; side: 1 | -1; min: number; children: ReactNode }) {
+/**
+ * One side's buttons, behind the row: as wide as the row has moved, never narrower than its buttons. `cut`: under a
+ * see-through row, only what it has uncovered is drawn, so they never show through its words.
+ */
+function Side({ x, side, min, cut, children }: { x: SharedValue<number>; side: 1 | -1; min: number; cut: boolean; children: ReactNode }) {
   const style = useAnimatedStyle(() => ({ width: Math.max(min, side * x.value), opacity: side * x.value > 0 ? 1 : 0 }));
-  return (
-    <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.side, side === 1 ? styles.left : styles.right, style]}>
+  const uncovered = useAnimatedStyle(() => ({ width: Math.max(0, side * x.value) }));
+  const edge = side === 1 ? styles.left : styles.right;
+  const buttons = (
+    <Animated.View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.side, edge, style]}>
       {children}
     </Animated.View>
   );
+  return cut ? <Animated.View style={[styles.cut, edge, uncovered]}>{buttons}</Animated.View> : buttons;
 }
 
 /** Android's ripple on a filled action: white's state layer, as the words */
@@ -306,6 +312,7 @@ function MoreButton({ x, armed, color, reduced, onPress }: { x: SharedValue<numb
 }
 
 const styles = StyleSheet.create({
+  cut: { position: "absolute", top: 0, bottom: 0, overflow: "hidden" },
   clip: { overflow: "hidden" },
   side: { position: "absolute", top: 0, bottom: 0, flexDirection: "row", paddingVertical: GAP, paddingHorizontal: GAP / 2 },
   left: { left: 0 },

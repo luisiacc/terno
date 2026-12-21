@@ -14,11 +14,11 @@ export type { MenuEntry };
  * submenu (Later's, Move's). With nothing to preview (`href` null: a draft opens a sheet) the long press opens the sheet
  * on iOS too. VoiceOver has the same acts as the row's own actions. `onPress` null: drawn, never opened.
  */
-export function ContextRow({ href, menu, label, actions, onAction, onPress, first, hair, card = false, style, children }: { href: Href | null; menu: MenuEntry[] | null; label: string; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onPress: (() => void) | null; first: boolean; hair?: RowHair; card?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
+export function ContextRow({ href, menu, label, actions, onAction, onPress, first, hair, card = false, glass = false, style, children }: { href: Href | null; menu: MenuEntry[] | null; label: string; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onPress: (() => void) | null; first: boolean; hair?: RowHair; card?: boolean; glass?: boolean; style?: StyleProp<ViewStyle>; children: ReactNode }) {
   const openMenu = useOwnedMenu(href === null ? label : JSON.stringify(href));
   const preview = Platform.OS === "ios" && href !== null && !!menu?.length;
   const surface = (
-    <RowSurface style={style} first={first} card={card} {...(hair ? { hair } : {})} label={label} actions={actions} onAction={onAction} {...(preview || !onPress ? {} : { onPress })} {...(menu?.length && !preview ? { onLongPress: () => openMenu(menu) } : {})}>
+    <RowSurface style={style} first={first} card={card} glass={glass} {...(hair ? { hair } : {})} label={label} actions={actions} onAction={onAction} {...(preview || !onPress ? {} : { onPress })} {...(menu?.length && !preview ? { onLongPress: () => openMenu(menu) } : {})}>
       {children}
     </RowSurface>
   );

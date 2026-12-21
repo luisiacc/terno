@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { Platform, Pressable, StyleSheet, View, type AccessibilityActionEvent, type StyleProp, type ViewStyle } from "react-native";
 import { readyHaptic } from "../lib/haptics";
-import { metrics, usePalette, type Palette } from "../theme";
+import { metrics, useField, usePalette, type Palette } from "../theme";
 import { ripple, showsPressed } from "./kit";
 
 /**
@@ -9,10 +9,11 @@ import { ripple, showsPressed } from "./kit";
  * off them), filled while a finger is on it, with its hairline above unless it's first. Styled without a function: `Link
  * asChild` drops a function style (Astra's Stage 0 review; the swipe actions then showed through every row), so pressed is
  * the row's own state. A finger landing readies the opening's haptic (plan 437 §11): most rows open a conversation, and a
- * readying nothing uses lapses on its own. `hair`: the hairline's look, past the face by default (`RowHair`).
+ * readying nothing uses lapses on its own. `hair`: the hairline's look, past the face by default (`RowHair`). `glass`: a row of What matters' panel (field.tsx), which is its ground.
  */
-export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, hair = "face", busy = false, card = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; hair?: RowHair; busy?: boolean; card?: boolean; children: ReactNode }) {
+export function RowSurface({ label, style, actions, onAction, onLongPress, onPress, first, hair = "face", busy = false, card = false, glass = false, children }: { label: string; style?: StyleProp<ViewStyle>; actions?: { name: string; label: string }[]; onAction?: (e: AccessibilityActionEvent) => void; onLongPress?: () => void; onPress?: () => void; first: boolean; hair?: RowHair; busy?: boolean; card?: boolean; glass?: boolean; children: ReactNode }) {
   const p = usePalette();
+  const field = useField();
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
@@ -29,9 +30,9 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
         readyHaptic("open");
       }}
       onPressOut={() => setPressed(false)}
-      style={[style, { backgroundColor: showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
+      style={[style, { backgroundColor: glass ? (showsPressed(pressed) ? field.pressed : "transparent") : showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
     >
-      {!first && !card && hairline(hair, p)}
+      {!first && !card && (glass ? <View style={[styles.hair, styles.hairGlass, { backgroundColor: field.hair }]} /> : hairline(hair, p))}
       {children}
     </Pressable>
   );
@@ -89,5 +90,7 @@ function hairline(kind: RowHair, p: Palette) {
 const styles = StyleSheet.create({
   card: { marginBottom: CARD_GAP, borderRadius: CARD_RADIUS, borderCurve: "continuous" },
   cardClip: { borderRadius: CARD_RADIUS, borderCurve: "continuous", overflow: "hidden" },
+  // past the face on the panel's own margin
+  hairGlass: { left: metrics.cardInset + metrics.face + 12, right: metrics.cardInset },
   hair: { position: "absolute", top: 0, left: metrics.hairInset, right: 0, height: StyleSheet.hairlineWidth },
 });

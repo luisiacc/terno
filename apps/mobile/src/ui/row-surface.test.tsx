@@ -6,7 +6,7 @@ const h = vi.hoisted(() => ({ readied: [] as string[], pressed: [] as boolean[],
 vi.mock("react-native", () => ({ Platform: { OS: "ios", Version: "26.1" }, Pressable: "Pressable", View: "View", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 } }));
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useState: (v: unknown) => [v, (n: boolean) => void h.pressed.push(n)] }));
 vi.mock("../lib/haptics", () => ({ readyHaptic: (name: string) => void h.readied.push(name) }));
-vi.mock("../theme", () => ({ usePalette: () => ({ hair: "hair", rowHair: "row-hair", bg: "bg", card: "card", cardShadow: h.lift }), metrics: { hairInset: 16, gutter: 20 } }));
+vi.mock("../theme", () => ({ useField: () => ({ pressed: "glassPressed", hair: "glassHair" }), usePalette: () => ({ hair: "hair", rowHair: "row-hair", bg: "bg", card: "card", cardShadow: h.lift }), metrics: { hairInset: 16, gutter: 20 } }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: (p: boolean) => p }));
 
 const { RowCard, RowStill, RowSurface } = await import("./row-surface");

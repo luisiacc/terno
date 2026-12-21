@@ -1,8 +1,9 @@
 import { contrast } from "@terno/core/color";
 import { expect, it, vi } from "vitest";
+import { falloff } from "./light-falloff";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
-const { palettes } = await import("./theme");
+const { fields, palettes } = await import("./theme");
 
 it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay apart from it, in both modes", () => {
   for (const p of Object.values(palettes)) {
@@ -29,4 +30,28 @@ it("plan 454: a card holds the row's every tone at AA, pressed too, stands off i
 
 it("plan 455: every swipe's fill, Star's among them, holds its white word at AA in both modes", () => {
   for (const p of Object.values(palettes)) for (const fill of Object.values(p.swipe)) expect(contrast("#ffffff", fill)).toBeGreaterThanOrEqual(4.5);
+});
+
+/** the status and navigation bars' height on an iPhone with a Dynamic Island */
+const BAR = 116;
+
+it("What matters' glass panel holds its rows' tones at AA over the field at its brightest, the page itself its lead", () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const over = (top: string, alpha: number, under: string) => "#" + rgb(top).map((c, i) => Math.round(c * alpha + rgb(under)[i]! * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+  for (const scheme of ["light", "dark"] as const) {
+    const [p, f] = [palettes[scheme], fields[scheme]];
+    // the field as drawn on a phone, every light at its full strength, sampled all over
+    const [w, h] = [402, 874];
+    const at = (x: number, y: number) => [...f.blue, ...f.warm].reduce((g, l) => over(l.color, l.strength * falloff(Math.hypot(x - l.x * w, y - l.y * h) / (l.r * h)), g), f.base);
+    const spots = Array.from({ length: 21 * 41 }, (_, i) => ({ x: ((i % 21) / 20) * w, y: (Math.floor(i / 21) / 40) * h }));
+    for (const { x, y } of spots) {
+      const ground = at(x, y);
+      // the title and the lead, on the field itself
+      for (const ink of [p.ink, p.byline]) expect(contrast(ink, ground), `${scheme} ${ink} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      // the rows, once past the bar (under it they're blurred away)
+      if (y < BAR) continue;
+      const panel = over(f.panel.slice(0, 7), parseInt(f.panel.slice(7), 16) / 255, ground);
+      for (const [name, ink] of Object.entries({ ink: p.ink, inkRead: p.inkRead, ink2: p.ink2, sentence: p.sentence, danger: p.danger })) expect(contrast(ink, panel), `${scheme} ${name} on ${panel}`).toBeGreaterThanOrEqual(4.5);
+    }
+  }
 });

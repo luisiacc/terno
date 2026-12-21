@@ -35,17 +35,17 @@ import { type } from "./type";
 /** the when's ink and weight by its tone (the desktop's WHEN_INK) */
 const whenStyle = (tone: TodayTone, later: boolean, p: Palette) => (later || tone === "later" || tone === "none" ? { color: p.ink2 } : tone === "missed" ? { color: p.danger, fontWeight: "500" as const } : { color: p.inkRead, fontWeight: "500" as const });
 
-export const FeedItem = memo(function FeedItem({ row, now, first, leaveKey }: { row: FeedRow; now: number; first: boolean; leaveKey?: string }) {
+export const FeedItem = memo(function FeedItem({ row, now, first, leaveKey, glass = false }: { row: FeedRow; now: number; first: boolean; leaveKey?: string; glass?: boolean }) {
   const router = useRouter();
   const text = feedRowText(row, now);
   if (!text) return null;
   if (text.kind === "line")
     return (
-      <Surface style={styles.row} first={first} label={text.label} onPress={() => router.push(readerHref("matters", String(row.line!.thread.id)))}>
+      <Surface style={glass ? styles.onGlass : styles.row} first={first} glass={glass} label={text.label} onPress={() => router.push(readerHref("matters", String(row.line!.thread.id)))}>
         <LineView text={text} />
       </Surface>
     );
-  return <OpenItem row={row} text={text} now={now} first={first} leaveKey={leaveKey} />;
+  return <OpenItem row={row} text={text} now={now} first={first} leaveKey={leaveKey} glass={glass} />;
 });
 
 /**
@@ -116,7 +116,7 @@ function Sentence({ when, whenStyle: ink, children }: { when: string | null; whe
 
 const MENU_ICONS: Record<TaskMenuItem["id"], IconName> = { open: "open", done: "done", later: "later", remove: "remove" };
 
-function OpenItem({ row, text, now, first, leaveKey }: { row: FeedRow; text: FeedOpenText; now: number; first: boolean; leaveKey: string | undefined }) {
+function OpenItem({ row, text, now, first, leaveKey, glass }: { row: FeedRow; text: FeedOpenText; now: number; first: boolean; leaveKey: string | undefined; glass: boolean }) {
   const router = useRouter();
   const leave = useLeave();
   const client = useClient();
@@ -156,8 +156,10 @@ function OpenItem({ row, text, now, first, leaveKey }: { row: FeedRow; text: Fee
       leading={task ? { color: p.swipe.done, icon: "check", label: t("dated.done"), run: () => act("done"), leaves: true } : null}
       trailing={task && choices[0] ? { color: p.swipe.later, icon: "later", label: t("dated.later"), run: () => act("later", choices[0]!.at), leaves: true } : null}
       more={sheet ? () => openMenu(sheet) : null}
+      inset={glass ? metrics.gutter : 0}
+      glass={glass}
     >
-      <ContextRow href={href} menu={sheet} style={styles.row} first={first} label={text.label} actions={actions} onAction={onAction} onPress={open}>
+      <ContextRow href={href} menu={sheet} style={glass ? styles.onGlass : styles.row} first={first} glass={glass} label={text.label} actions={actions} onAction={onAction} onPress={open}>
         <OpenView text={text} />
       </ContextRow>
     </SwipeRow>
@@ -165,12 +167,12 @@ function OpenItem({ row, text, now, first, leaveKey }: { row: FeedRow; text: Fee
 }
 
 /** The newsletters' row: the digest's count, opening its page in this stack (plan 161's page as a screen). */
-export function DigestItem({ digest, first }: { digest: DigestRow; first: boolean }) {
+export function DigestItem({ digest, first, glass = false }: { digest: DigestRow; first: boolean; glass?: boolean }) {
   const p = usePalette();
   const router = useRouter();
   const label = digestLabel(digest);
   return (
-    <Surface style={styles.row} first={first} label={label} onPress={() => router.push(NEWSLETTERS_ROUTE as Href)}>
+    <Surface style={glass ? styles.onGlass : styles.row} first={first} glass={glass} label={label} onPress={() => router.push(NEWSLETTERS_ROUTE as Href)}>
       <View style={styles.line}>
         <View style={[styles.mark, { backgroundColor: p.fill }]}>
           <Icon name="newsletters" size={20} color={p.ink2} />
@@ -187,6 +189,7 @@ export function DigestItem({ digest, first }: { digest: DigestRow; first: boolea
 const styles = StyleSheet.create({
   // plan 385 §2: room on a phone; the open, Earlier and newsletter rows share it
   row: { paddingHorizontal: metrics.gutter, paddingVertical: 14 },
+  onGlass: { paddingHorizontal: metrics.cardInset, paddingVertical: 14 },
   // the face on the middle of the words and their when
   line: { flexDirection: "row", alignItems: "center", gap: 12, minHeight: metrics.face },
   words: { flex: 1, minWidth: 0 },

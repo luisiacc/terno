@@ -20,6 +20,8 @@ export function barTitled(title: string, p: Palette, bg: string = p.bg) {
 }
 const titledOptions = (title: string, bg: string) => ({ title, headerLargeTitleEnabled: false, headerTransparent: false, headerTitle: "", headerShadowVisible: false, headerStyle: { backgroundColor: bg } }) as const;
 /** by color and title: as many as the mailboxes' names */
+/** a tab root whose page shows under its bar (What matters' field): iOS's glass bar; Android's flat one takes `ground` */
+export const seeThroughBar = (title: string, p: Palette, ground: string) => (Platform.OS === "ios" ? { ...barTitled(title, p), headerTransparent: true, headerStyle: undefined } : barTitled(title, p, ground));
 const titled = new Map<string, ReturnType<typeof titledOptions>>();
 
 export function BarTitle({ children }: { children: ReactElement }) {

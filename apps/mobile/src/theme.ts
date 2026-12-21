@@ -160,6 +160,59 @@ const dark: Palette = {
 
 export const palettes = { light, dark } as const;
 
+/** a soft light on What matters' field: its middle and reach as fractions of the screen (reach: of the longer side) */
+export interface FieldLight {
+  color: string;
+  x: number;
+  y: number;
+  r: number;
+  /** its opacity at the middle */
+  strength: number;
+}
+
+/**
+ * What matters' field and the glass on it (an exploration, 2026-12-21): the page lit in Terno's own blue, and a warm light
+ * that comes up only with what's late. The panel is see-through, its tones held at AA over the brightest of both
+ * (theme.test.ts).
+ */
+export interface Field {
+  base: string;
+  blue: readonly FieldLight[];
+  warm: readonly FieldLight[];
+  panel: string;
+  /** the panel's rim, and the hairlines between its rows */
+  edge: string;
+  hair: string;
+  pressed: string;
+}
+
+export const fields: { light: Field; dark: Field } = {
+  light: {
+    base: "#f7f8fa",
+    blue: [
+      { color: "#3a86ff", x: 1, y: 0.2, r: 0.6, strength: 0.13 },
+      { color: "#3a86ff", x: 0, y: 0.8, r: 0.6, strength: 0.16 },
+    ],
+    warm: [{ color: "#f0813f", x: 0.1, y: 0, r: 0.6, strength: 0.24 }],
+    panel: "#ffffffa6",
+    edge: "#ffffffd9",
+    hair: "#1d1c1a14",
+    pressed: "#1d1c1a0d",
+  },
+  dark: {
+    base: "#0a0c10",
+    blue: [
+      { color: "#2a62bd", x: 1, y: 0.25, r: 0.6, strength: 0.34 },
+      { color: "#2a62bd", x: 0, y: 0.8, r: 0.6, strength: 0.42 },
+    ],
+    warm: [{ color: "#b04a1c", x: 0.1, y: -0.08, r: 0.6, strength: 0.65 }],
+    panel: "#22252b66",
+    edge: "#ffffff1f",
+    hair: "#ffffff17",
+    pressed: "#ffffff12",
+  },
+};
+
 /** The phone's shared measures (Neon's review, 10): rows, faces and the bars every screen sits between. */
 export const metrics = {
   /** a row's side margin, as iOS's lists */
@@ -194,6 +247,10 @@ export function useScheme(): "light" | "dark" {
 
 export function usePalette(): Palette {
   return useScheme() === "dark" ? dark : light;
+}
+
+export function useField(): Field {
+  return fields[useScheme()];
 }
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
