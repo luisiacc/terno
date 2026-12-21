@@ -863,7 +863,7 @@ export function CommandPalette() {
     setApp({ query, checked: new Set(), scope: null, compose: null, reviewCategoryId: null });
     openConversation(id);
   };
-  const mailRows = page === "root" && query && (
+  const mailRows = page === "root" && !preference && query && (
     <>
       <CommandGroup value="search" forceMount>
         <CommandItem forceMount value={`search\u0000${value}`} data-testid="palette-search-row" onSelect={() => { close(); if (inCalendar) setSurface("mail"); setApp({ query: value }); }}>

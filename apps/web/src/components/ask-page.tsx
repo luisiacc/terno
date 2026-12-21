@@ -1456,7 +1456,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
   const choice = useAsk((s) => s.choice);
   const notice = useAsk((s) => s.notice);
   const announcedAtOpen = useRef(announced);
-  const review = useDefaultReview((s) => s.request);
+  const { request: review, confirmed } = useDefaultReview();
   const cancelReview = () => useDefaultReview.setState({ request: null, confirmed: undefined });
   useEffect(() => cancelReview, []);
   // what the palette's last row asked, and where ⌘⇧K returns
@@ -1496,7 +1496,7 @@ function AskQuestionPage({ value, setValue, onBack, onClose }: { value: string; 
       {review && <Dialog open onOpenChange={(open) => { if (!open) cancelReview(); }}>
         <DialogContent onKeyDown={stopKeys}>
           <DialogHeader><DialogTitle>{t("calendar.defaults")}</DialogTitle></DialogHeader>
-          <DefaultAction request={review} review close={() => { useDefaultReview.getState().confirmed?.(); cancelReview(); onClose(); }} />
+          <DefaultAction request={review} review applied={confirmed} close={() => { cancelReview(); onClose(); }} />
           <Button variant="ghost" onClick={cancelReview}>{t("common.cancel")}</Button>
         </DialogContent>
       </Dialog>}

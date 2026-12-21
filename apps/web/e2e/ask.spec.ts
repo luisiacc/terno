@@ -949,6 +949,13 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   expect(await action.evaluate((el) => el.clientHeight >= el.scrollHeight)).toBe(true);
   await ask(page).press("Enter");
   await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id });
+  await rpc.invoke("calendar.updateCalendar", { id: calendar.id, visible: false }, dev);
+  await open(page);
+  await ask(page).fill("reset my default calendar");
+  await action.click();
+  await expect.poll(defaults).toEqual(before);
+  await page.getByTestId("snack-action").click();
+  await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id });
   await open(page);
   await question(page, "what about Quokka?");
   await expect(followUp(page)).toBeFocused();
@@ -959,6 +966,21 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   await page.getByRole("button", { name: "Cancel", exact: true }).click();
   await expect(followUp(page)).toHaveValue(change);
   await expect(page.getByTestId("ask-turn")).toHaveCount(1);
+  const service = (server.backend as unknown as { settingsCommands: { update(patch: SettingsPatch): Promise<unknown> } }).settingsCommands;
+  const original = service.update;
+  service.update = async (patch) => {
+    if (patch.calendarDefaults) throw new Error("Could not save test preference");
+    return original.call(service, patch);
+  };
+  try {
+    await followUp(page).press("Enter");
+    await action.click();
+    await expect(page.getByTestId("snack-message")).toContainText("Could not save test preference");
+    await open(page);
+    await expect(followUp(page)).toHaveValue(change);
+  } finally {
+    service.update = original;
+  }
   await followUp(page).press("Enter");
   await action.click();
   await expect.poll(defaults).toEqual({ ...before, calendarId: calendar.id, zone: "Europe/London" });
@@ -970,6 +992,7 @@ test("Ask your mail previews Calendar defaults locally and keeps the conversatio
   await page.keyboard.press("ControlOrMeta+k");
   await ask(page).fill(change);
   await expect(action).toBeVisible();
+  await expect(page.getByTestId("palette-search-row")).toHaveCount(0);
   await ask(page).press("Backspace");
   await expect(ask(page)).toHaveValue(change.slice(0, -1));
 });
