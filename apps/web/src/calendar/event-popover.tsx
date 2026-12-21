@@ -24,6 +24,7 @@ function revealPreview(block: HTMLElement) {
 }
 
 const CARD_GAP = 12;
+const SCHEDULING_ROOM = 196;
 
 function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean) {
   const key = editingKey(editing);
@@ -69,7 +70,9 @@ export function useEventExpansion() {
     const { top, height } = card.getBoundingClientRect();
     resting.current = height;
     const inset = 78;
-    setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height}px, 100dvh - ${top + inset}px)`);
+    // Side cards keep their reserved space even if a resize moves the anchor up.
+    const room = card.dataset.side === "right" || card.dataset.side === "left" ? SCHEDULING_ROOM : 0;
+    setLimit(card.dataset.side === "top" ? `${height}px` : `max(${height + room}px, 100dvh - ${top + inset}px)`);
   };
   const growth = () => limit && popup.current && resting.current !== null
     ? popup.current.getBoundingClientRect().height - resting.current : 0;
@@ -159,6 +162,8 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       }
       if (details.reason !== "outside-press") return;
       const target = details.event.target;
+      // The grid handles both a click to close and a drag to create on pointer-up.
+      if (target instanceof Element && target.matches("[data-testid=calendar-day-column]")) return;
       // These controls own the save-before-switch handoff. An early close would race the pointer-up.
       if (target instanceof Element && target.closest("[data-calendar-instance], [data-testid=calendar-new], [data-testid=calendar-event-menu], [data-testid=surface-mail]")) return;
       dismiss(false);
@@ -170,11 +175,12 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
           // Reserve space below low events without changing the offset as sections grow.
           const center = placement.anchor.getBoundingClientRect().top + anchor.height / 2;
           const roomBelow = innerHeight - padding.bottom - center;
-          // Leave room for the first two controls before expanding, even for the last slot of the day.
+          // Reserve the six standard scheduling rows before opening the card, even at the last time slot.
           const half = positioner.height / 2;
           const grown = growth() / 2;
           const restingHalf = half - grown;
-          const shift = Math.max(0, restingHalf + 88 - roomBelow);
+          const reserve = editing.event?.writable === false ? 0 : SCHEDULING_ROOM;
+          const shift = Math.max(0, restingHalf + reserve - roomBelow);
           const preferred = center + grown - shift;
           return Math.max(padding.top + half, Math.min(preferred, innerHeight - padding.bottom - half)) - center;
         }}

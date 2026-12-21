@@ -21,8 +21,8 @@ import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
 
-// A whole line and the gap to its neighbour must fit within the collision bounds.
-const minMinutes = (24 / HOUR_PX) * 60;
+// A point event occupies one instant for collision detection. Target padding belongs to placement.
+const minMinutes = 1 / 60_000;
 const BAND_ROW_PX = 22;
 
 /** a press that moves less than this is a click */
@@ -335,13 +335,29 @@ function BlockStart({ ms }: { ms: number }) {
   return <>{clock}{period && <span className="@max-[11rem]/block:hidden"> {period}</span>}</>;
 }
 
+// In a half-column the first word alone can exceed a line. Give the rest its own ellipsis.
+function BlockTitle({ title, wrap }: { title: string; wrap: boolean }) {
+  const space = wrap ? title.indexOf(" ") : -1;
+  if (space <= 0) return <span className="truncate">{title}</span>;
+  return <span className="min-w-0 overflow-hidden text-ellipsis @min-[4rem]/block:line-clamp-2">
+    <span className="@max-[4rem]/block:block @max-[4rem]/block:truncate">{title.slice(0, space)} </span>
+    <span className="@max-[4rem]/block:block @max-[4rem]/block:truncate">{title.slice(space + 1)}</span>
+  </span>;
+}
+
 function Block({ item, wide, past, calendarName, color, selected, dragging, ghost, resizing, writable, onDown }: { item: Placed; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 100;
   // Reserve whole lines, including padding and the selection border, before letting a title wrap.
   const lines = Math.floor(((item.height / 60) * HOUR_PX - 6) / 14);
   const tall = lines >= 2;
-  const short = i.endMs - i.startMs < 30 * MIN;
+  const pixels = item.height * HOUR_PX / 60;
+  const short = pixels < 24;
+  const compact = pixels < 18;
+  const gap = compact ? 0 : 1;
+  const labelFits = pixels >= 12;
+  const above = item.hitAbove ?? 0;
+  const below = item.hitBelow ?? 0;
   const outlined = i.status === "tentative" || i.myAnswer === "needsAction" || i.myAnswer === "tentative";
   const block = (
     <button
@@ -372,9 +388,10 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       }}
       className={cn(
         "group/block @container/block absolute flex flex-col rounded-sm bg-background text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
-        short && !ghost ? "before:absolute before:inset-x-0 before:-inset-y-px" : "overflow-hidden",
+        !short && "overflow-hidden",
         short ? "justify-center py-0" : "py-px",
-        outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
+        compact && "rounded-xs",
+        short && pixels < 3 ? "border-0" : outlined || selected || dragging ? (narrow ? "border px-0.5" : "border px-1.25") : (narrow ? "px-0.75" : "px-1.5"),
         "border-(color:--calendar-color)",
         // the tint sits on the grid's own ground, so the hour lines under a block don't show through it
         outlined ? "border-dashed" : "text-(color:--calendar-ink)",
@@ -384,19 +401,20 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
         ghost && "pointer-events-none z-20 shadow-menu",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}
-      style={{ ...calendarPaint(color), top: (item.top / 60) * HOUR_PX + 1, height: (item.height / 60) * HOUR_PX - 2, left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
+      style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
-      {!outlined && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", "border-l-2 border-(--calendar-color)", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
+      {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -above - gap, bottom: -below - gap }} />}
+      {(!outlined || pixels < 3) && !dragging && <span aria-hidden className={cn("pointer-events-none absolute inset-0 rounded-[inherit] inset-ring inset-ring-(--calendar-color)/35", "border-l-2 border-(--calendar-color)", past && !selected ? "bg-(--calendar-color)/5" : "bg-(--calendar-color)/20")} />}
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {(!resizing || tall) && <span aria-hidden className="relative flex w-full shrink-0 items-center gap-1 font-medium @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5">
+      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium", compact ? "text-2xs leading-3" : "@max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5")}>
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
-        <span className={lines >= 3 && !wide ? "min-w-0 truncate @min-[2.75rem]/block:line-clamp-2 @min-[2.75rem]/block:whitespace-normal @min-[2.75rem]/block:wrap-break-word" : "truncate"}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs @max-[8rem]/block:leading-3.5", wide ? "@max-[9rem]/block:hidden" : "@max-[5.25rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
+        <BlockTitle title={i.title || t("calendar.untitled")} wrap={lines >= 3 && !wide} />
+        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact ? "leading-3" : "@max-[8rem]/block:leading-3.5", wide ? "@max-[10rem]/block:hidden" : "@max-[7rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
         {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
       </span>}
-      {resizing && <span className="relative w-full shrink-0 truncate font-medium tabular-nums" data-testid="calendar-resize-time">
+      {resizing && <span className={cn("relative w-full shrink-0 truncate font-medium tabular-nums", compact && "text-2xs leading-3")} data-testid="calendar-resize-time">
         {spanText(i)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
       </span>}
       {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[6rem]/block:leading-3.5 @max-[4rem]/block:tracking-tight @max-[2.75rem]/block:hidden">
@@ -405,7 +423,7 @@ function Block({ item, wide, past, calendarName, color, selected, dragging, ghos
       </span>}
       {writable && !ghost && !item.continuedAfter && (
         // the foot: drag to change when it ends
-        <span aria-hidden className="absolute inset-x-0 bottom-0 h-1.5 cursor-ns-resize after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70" onPointerDown={(e) => onDown(e, i, true)} />
+        <span aria-hidden className={cn("absolute inset-x-0 bottom-0 cursor-ns-resize overflow-hidden after:pointer-events-none after:absolute after:inset-x-1/3 after:bottom-px after:h-0.5 after:rounded-full after:bg-current after:opacity-0 after:transition-opacity after:duration-fast pointer-fine:group-hover/block:after:opacity-70", compact ? "h-1 max-h-1/3" : "h-1.5")} onPointerDown={(e) => onDown(e, i, true)} />
       )}
     </button>
   );

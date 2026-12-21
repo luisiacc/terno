@@ -14,11 +14,36 @@ describe("Week and Day collision columns", () => {
     expect(placeBlocks(items).map((p) => [p.left, p.width, p.height])).toEqual([[0, 50, 60], [50, 50, 60]]);
   });
 
-  it("gives every short target 24 pixels of clearance without intercepting its neighbor", () => {
-    const events = [event(1, at(8), at(8, 15)), event(2, at(9), at(9, 15)), event(3, at(9, 15), at(9, 30))];
-    const blocks = placeBlocks(dayLayout(events, DAY, 30));
-    expect(blocks.map((b) => b.height)).toEqual([30, 30, 30]);
-    expect(blocks.map((b) => b.width)).toEqual([100, 50, 50]);
+  it("paints quarter hours at scale and limits click padding to free space", () => {
+    const events = [event(1, at(8), at(8, 15)), event(2, at(9), at(9, 15)), event(3, at(9, 15), at(9, 30)),
+      event(4, at(9, 31), at(9, 46)), event(5, at(10), at(11))];
+    const blocks = placeBlocks(dayLayout(events, DAY, 0));
+    expect(blocks.map((b) => b.height)).toEqual([15, 15, 15, 15, 60]);
+    expect(blocks.every((b) => b.width === 100)).toBe(true);
+    expect(blocks[0]).toMatchObject({ hitAbove: 6, hitBelow: 6 });
+    expect(blocks[1]).toMatchObject({ hitAbove: 12, hitBelow: 0 });
+    expect(blocks[2]).toMatchObject({ hitAbove: 0, hitBelow: 0.4 });
+    expect(blocks[3]).toMatchObject({ hitAbove: 0.4, hitBelow: 5.6 });
+  });
+
+  it("uses the gaps above and below concurrent meetings in each lane", () => {
+    const trio = [1, 2, 3].map((id) => event(id, at(9), at(9, 15)));
+    const alone = placeBlocks(dayLayout(trio, DAY));
+    expect(alone.map((b) => [b.hitAbove, b.hitBelow])).toEqual([[6, 6], [6, 6], [6, 6]]);
+    const followed = placeBlocks(dayLayout([...trio, event(4, at(9, 15), at(10))], DAY));
+    expect(followed.slice(0, 3).every((b) => b.hitAbove === 12 && b.hitBelow === 0)).toBe(true);
+  });
+
+  it("keeps a full-width target out of the latest ending lane", () => {
+    const events = [event(1, at(9), at(10)), event(2, at(9, 30), at(9, 45)), event(3, at(10), at(10, 15))];
+    expect(placeBlocks(dayLayout(events, DAY))[2]).toMatchObject({ hitAbove: 0, hitBelow: 12 });
+  });
+
+  it("keeps sub-quarter starts and midnight fragments on their own intervals", () => {
+    const events = [event(1, at(8), at(8, 5)), event(2, at(8, 5), at(8, 10)), event(3, at(23, 57), at(24, 5))];
+    const blocks = placeBlocks(dayLayout(events, DAY, 0));
+    expect(blocks.map((b) => [b.top, b.height, b.width])).toEqual([[480, 5, 100], [485, 5, 100], [1437, 3, 100]]);
+    expect(blocks[2]!.hitBelow).toBe(0);
   });
 
   it("a lone event has the whole width", () => {
