@@ -959,10 +959,10 @@ export function ThreadAccount({ account }: { account: Pick<Account, "color" | "d
     return (
       <Tooltip>
         {/* a few pixels of room around a 7 px mark to point at, the mark where it was */}
-        <TooltipTrigger render={<span data-testid="reader-account" role="img" tabIndex={0} aria-label={label} className="-m-1 inline-flex shrink-0 items-center rounded-sm p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>
+        <TooltipTrigger render={<span data-testid="reader-account" role="img" tabIndex={0} aria-label={label} className="-mx-1 inline-flex h-4 shrink-0 items-center rounded-sm px-1 outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>
           <AccountMark color={account.color} />
         </TooltipTrigger>
-        <TooltipContent side="bottom" align="start">{account.email}</TooltipContent>
+        <TooltipContent side="bottom" align="start"><span className="min-w-0 [overflow-wrap:anywhere]">{account.email}</span></TooltipContent>
       </Tooltip>
     );
   }
@@ -984,12 +984,12 @@ export function ThreadAccount({ account }: { account: Pick<Account, "color" | "d
 function MessageCount({ count, fold, chipped }: { count: number; fold: Fold; chipped: boolean }) {
   const label = t(fold.allOpen ? "reader.collapseAll" : "reader.expandAll");
   return (
-    <span className={cn("flex min-h-[inherit] shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-fast group-hover/rh:opacity-100 has-[:focus-visible]:opacity-100", chipped && "h-6")} data-testid="message-count">
+    <span className={cn("flex min-h-[inherit] shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-fast group-hover/rh:opacity-100 has-[:focus-visible]:opacity-100 pointer-coarse:opacity-100", chipped && "h-6")} data-testid="message-count">
       <span className="tabular @max-[560px]:hidden">{t("reader.messageCount", { count })}</span>
       <span aria-hidden className="@max-[560px]:hidden">·</span>
       <Tooltip>
         {/* the "N more messages" row's glyph: the same act, for all of them, so it reads as a control, not as the count beside it */}
-        <TooltipTrigger render={<Button variant="link-secondary" size="xs" onClick={fold.toggleAll} data-testid="expand-all" className="gap-1 font-normal text-foreground-soft hover:text-foreground [&_svg]:size-3.5" />}><Layers aria-hidden />{label}</TooltipTrigger>
+        <TooltipTrigger render={<Button variant="link-secondary" size="xs" onClick={fold.toggleAll} data-testid="expand-all" className="gap-1 font-normal text-foreground-soft hover:text-foreground [&_svg]:size-3.5" />}><Layers aria-hidden />{/* plan 538: narrow, its glyph alone (named), so the room it keeps never squeezes the chips */}<span className="@max-[560px]:sr-only">{label}</span></TooltipTrigger>
         <TooltipContent className="flex items-center gap-2">
           {label}
           <Shortcut keys="shift+e" />
@@ -1101,8 +1101,9 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
 function RemoveDot({ color, label, onRemove }: { color: CategoryColor; label: string; onRemove: () => void }) {
   return (
     <span className="relative -mx-1 inline-flex size-4 shrink-0 items-center justify-center">
-      <CloseButton size="2xs" label={label} onClick={onRemove} data-testid="category-remove" className="peer absolute inset-0 opacity-0 transition-opacity duration-fast group-hover/chip:opacity-100 focus-reveal:opacity-100" />
-      <CategoryDot color={color} className="pointer-events-none transition-opacity duration-fast group-hover/chip:opacity-0 peer-focus-reveal:opacity-0" />
+      <CloseButton size="2xs" label={label} onClick={onRemove} data-testid="category-remove" className="peer absolute inset-0 opacity-0 transition-opacity duration-fast group-hover/chip:opacity-100 focus-reveal:opacity-100 pointer-coarse:opacity-100" />
+      {/* a touch screen has no hover: the × stays, so a tap on what looks like the dot is never a hidden removal */}
+      <CategoryDot color={color} className="pointer-events-none transition-opacity duration-fast group-hover/chip:opacity-0 peer-focus-reveal:opacity-0 pointer-coarse:opacity-0" />
     </span>
   );
 }

@@ -526,11 +526,23 @@ test.describe("the engine's suggestions and auto adds in the UI", () => {
       await expect(page.getByTestId("category-reasons")).toContainText("Terno added it to Facturas");
       // plan 538: the × takes the dot's place on the chip's hover (or Tab), and the chip keeps its size
       const remove = badge.getByRole("button", { name: "Not Facturas" });
+      const shown = (l: Locator) => l.evaluate((el) => getComputedStyle(el).opacity);
+      const dot = badge.locator("[data-slot=category-dot]");
       await page.mouse.move(1, 1);
-      await expect.poll(() => remove.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+      // Tab back from the auto mark: the × in the dot's place
+      await mark.focus();
+      await page.keyboard.press("Shift+Tab");
+      await expect(remove).toBeFocused();
+      await expect.poll(() => shown(remove)).toBe("1");
+      await expect.poll(() => shown(dot)).toBe("0");
+      await mark.focus();
+      await mark.blur();
+      await page.keyboard.press("Escape");
+      await expect.poll(() => shown(remove)).toBe("0");
+      await expect.poll(() => shown(dot)).toBe("1");
       const size = await badge.boundingBox();
       await badge.hover();
-      await expect.poll(() => remove.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      await expect.poll(() => shown(remove)).toBe("1");
       expect(await badge.boundingBox()).toEqual(size);
       await remove.click();
       await expect(badge).toHaveCount(0);

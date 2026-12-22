@@ -45,8 +45,9 @@ export function Recipients({ m, className }: { m: { to: readonly Address[]; cc: 
 /**
  * Plan 538: what a header says (who, when) stays; an address and a rare control show where the pointer or the keyboard
  * is. Faded, never removed: its place is kept (nothing shifts) and a screen reader still reads it. Inside a `group/mh`.
+ * A touch screen has no hover: there it's always shown (task-row's rule).
  */
-export const REVEAL = "opacity-0 transition-opacity duration-fast group-hover/mh:opacity-100 group-has-[:focus-visible]/mh:opacity-100";
+export const REVEAL = "opacity-0 transition-opacity duration-fast group-hover/mh:opacity-100 group-has-[:focus-visible]/mh:opacity-100 pointer-coarse:opacity-100";
 
 /**
  * The address beside a named sender: on the header's hover or keyboard focus (plan 538), or `shown` where it's the thing

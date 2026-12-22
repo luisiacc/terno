@@ -932,8 +932,10 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
       await expect.poll(() => opacity(open.getByTestId("message-disclosure"))).toBe("0");
       // a folded one keeps its chevron: without it, it didn't read as one that opens (plan 158)
       await expect.poll(() => opacity(folded.getByTestId("message-disclosure"))).toBe("1");
-      // and screen readers still hear the address
-      await expect(address).toHaveText(/@/);
+      // and screen readers still hear the address: it's in the header's name
+      const email = (await address.textContent())!;
+      expect(email).toContain("@");
+      await expect(open.getByTestId("message-toggle")).toHaveAccessibleName(new RegExp(email.replace(/[.+]/g, "\\$&")));
       const subject = await page.getByTestId("reader-subject").boundingBox();
       await open.locator("[data-reader-head]").first().hover();
       await expect.poll(() => opacity(address)).toBe("1");

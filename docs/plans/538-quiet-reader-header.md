@@ -92,3 +92,19 @@ Codex (12 points) changed the design before it was built:
 10. The inert pictures take the reader's resting look; no hover is added to them.
 11. Specs that click the chip's × are updated.
 12. `ui:rate` and `ui:gate` are still owed before this lands.
+
+## What the Codex code review changed
+
+Nine findings on 5f95514a3; fixed with a test each where one could fail:
+
+1. Narrow, the count's kept room squeezed the chips (Spanish worst): below 560 px Expand all is its glyph alone, named.
+2. A touch screen has no hover: everything revealed shows there (`pointer-coarse`, task-row's rule), and a chip shows its
+   × instead of its dot, so a tap on the dot is never a hidden removal.
+3. The reply bar's From and R reveal on the whole bar (Reply all and Forward too), and on Tab anywhere in it.
+4. The address-only diamond takes the text line's 16 px, so it centres with the line as the name did.
+5. A long address wraps inside the tooltip.
+6. e2e: the address is asserted in the header's accessible name, not just its text.
+7. (not taken) running the no-shift check in Atelier too: the reveal is the same CSS in every arrangement, and the count
+   sits outside the wrapping line by construction.
+8. e2e: Shift+Tab from the auto mark puts the × in the dot's place.
+9. e2e (compose): a held send's address shows unhovered.

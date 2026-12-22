@@ -16,7 +16,8 @@ export const REPLY_BAR_EDGE = "not-data-[state=open]:[box-shadow:0_0_0_1px_var(-
 
 const ghost = "text-foreground-soft hover:text-foreground [&_svg]:text-muted-foreground hover:[&_svg]:text-foreground";
 /** plan 538: the account it answers from and its key, where the pointer or the keyboard is: the composer's From says it once open */
-const reveal = "opacity-0 transition-opacity duration-fast group-hover/qr:opacity-100 group-focus-reveal/qr:opacity-100";
+// the whole bar's: Reply all and Forward are replies from the same account
+const reveal = "opacity-0 transition-opacity duration-fast group-hover/rb:opacity-100 group-has-[:focus-visible]/rb:opacity-100 pointer-coarse:opacity-100";
 
 /** The bar at the conversation's end: Reply to *name*, Reply all where it reaches someone more, Forward, and `children` (AI's). Plan 500: setup's picture of the app draws it too. */
 export function ReplyBar({ replyTo, title, from, keyShown, onReply, onReplyAll, onForward, children }: {
@@ -32,7 +33,7 @@ export function ReplyBar({ replyTo, title, from, keyShown, onReply, onReplyAll, 
   children?: ReactNode;
 }) {
   return (
-    <div className="flex h-10 items-center gap-0.5 pr-1.5" data-testid="reply-bar">
+    <div className="group/rb flex h-10 items-center gap-0.5 pr-1.5" data-testid="reply-bar">
       {/* its words on the messages' name column, the reply glyph in the avatars' (initials read as a person) */}
       <button type="button" onClick={onReply} title={title} data-testid="quick-reply" className="group/qr flex h-full min-w-0 flex-1 items-center gap-[7px] rounded-xl pl-[7px] text-left text-sm text-foreground-soft outline-none transition-colors hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring">
         <span aria-hidden className="flex size-6 shrink-0 items-center justify-center text-muted-foreground group-hover/qr:text-foreground"><Reply className="size-4" /></span>
