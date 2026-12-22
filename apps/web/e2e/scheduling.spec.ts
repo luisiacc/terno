@@ -374,6 +374,10 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await rpc.invoke("settings.update", { hideAi: true }, dev);
     await expect(page.getByText(/6:30\sAM\s–\s5:00\sPM/)).toHaveCount(0);
     await rpc.invoke("settings.update", { hideAi: false }, dev);
+    // shown again: opened anew it's the AI's line, and the page knows it before more mail comes
+    await page.reload();
+    await selectThread(page, rehearsal, "subject:Rehearsal");
+    await expect(line).toContainText(/6:30\sAM\s–\s5:00\sPM/);
     ai.forTask = forTask;
   });
 
