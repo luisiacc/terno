@@ -402,6 +402,8 @@ export class CalendarSync implements DevicesCalendar {
       eventKeys: (calendarId) => store().eventKeys(calendarId),
       extendInstances: (eventId, instances, expandedTo) => store().extendInstances(eventId, instances, expandedTo),
       range: (fromMs, toMs, calendarIds) => store().range(fromMs, toMs, calendarIds),
+      // the order is this device's own (plan 534)
+      reorderCalendars: (ids) => store().reorderCalendars(ids),
       seriesToExtend: (beforeMs, limit) => store().seriesToExtend(beforeMs, limit),
       removeCalendar: async (id) => {
         const c = (await locals()).get(id);

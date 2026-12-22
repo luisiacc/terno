@@ -144,6 +144,33 @@ describe("Calendar on and off (plan 475)", () => {
     expect(await t.client.call("calendar.event", { id: e.id })).toMatchObject({ title: "Design review" });
   });
 
+  it("puts the calendars in a new order: the accounts follow everywhere, and Mail's own reorder moves them here (plan 534)", async () => {
+    const t = await setup({ kinds: ["imap", "imap", "gmail", "imap"] });
+    const [a, b, gmail, c] = t.accounts as [number, number, number, number];
+    const orders: number[][] = [];
+    t.client.on("accounts", (list) => orders.push(list.map((x) => x.id)));
+    const read = async () => (await t.client.call("calendar.state", {})).calendars;
+    const [first, second, third] = (await read()).map((x) => x.id) as [number, number, number];
+    const [main] = await read();
+    await t.client.call("calendar.createCalendar", { id: main!.id, key: main!.createKey!, name: "Trips" });
+    const trips = (await read()).find((x) => x.name === "Trips")!.id;
+    expect((await read()).map((x) => x.id)).toEqual([first, trips, second, third]);
+
+    // within an account: no account moves, and the main calendar can be second
+    await t.client.call("calendar.reorder", { ids: [trips, first, second, third] });
+    expect((await read()).map((x) => x.id)).toEqual([trips, first, second, third]);
+    expect(orders).toEqual([]);
+
+    await t.client.call("calendar.reorder", { ids: [third, trips, first, second] });
+    expect(t.states.at(-1)!.calendars.map((x) => x.id)).toEqual([third, trips, first, second]);
+    // the Gmail account has no calendar here: it keeps its place
+    expect(orders.at(-1)).toEqual([c, a, gmail, b]);
+    expect((await t.backend.store.accounts.list()).map((x) => x.id)).toEqual([c, a, gmail, b]);
+
+    await t.client.call("accounts.reorder", { ids: [b, a, gmail, c] });
+    expect(t.states.at(-1)!.calendars.map((x) => x.id)).toEqual([second, trips, first, third]);
+  });
+
   it("adds calendars to a standalone Terno account and limits management to the app", async () => {
     const t = await setup({ kinds: [] });
     const [primary] = (await t.client.call("calendar.state", {})).calendars;
@@ -1416,6 +1443,8 @@ it("keeps the last good subscription through a failed refresh and never exposes 
     const feed = state.calendars.find((c) => c.source === "feed")!;
     await t.backend.calendar.accountsChanged();
     expect((await t.client.call("calendar.state", {})).calendars.some((c) => c.id === feed.id)).toBe(true);
+    // under "Shared and subscribed", after the account's own calendars (plan 534)
+    expect(state.calendars.map((c) => [c.name, c.shared])).toEqual([["Sam", undefined], ["Shifts", true]]);
     expect(feed).toMatchObject({ name: "Shifts", writable: false, feedCheckedAt: NOW });
     expect(JSON.stringify(state)).not.toContain(query.url);
     const rows = () => t.range(NOW, NOW + 7 * 86400000);

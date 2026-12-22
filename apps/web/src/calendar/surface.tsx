@@ -47,6 +47,7 @@ import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
+import { moveCalendars, moveGroups, sortKeys, SortGroup } from "./sort-group";
 import { calendar, calendarCommands, newEvent, useCalendar, useCalendarRunning, useEditing, useListDay, useMiniMonth, useScopedCalendars, useWeekStart } from "./state";
 import { TimeGrid, type GridPosition } from "./time-grid";
 
@@ -85,6 +86,7 @@ function CalendarSidebar({ pick, shown }: { pick: PickCalendarFile; shown: boole
       <SidebarFooter calendar>
         <SidebarAsk calendar label={t("calendar.ask")} onClick={toggleCalendarAsk} />
       </SidebarFooter>
+      <div role="status" aria-live="polite" aria-atomic className="sr-only" data-testid="calendar-reorder-live" />
     </aside>
   );
 }
@@ -116,10 +118,10 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   useLayoutEffect(() => {
     if (browse.month && browse.anchor !== shown) useMiniMonth.setState({}, true);
   }, [shown, browse]);
-  const row = (c: DisplayCalendar, nested: boolean) =>
-    <CalendarRow key={c.id} calendar={c} nested={nested} color={calendarColor(c, accounts)} />;
+  const row = (c: DisplayCalendar, nested: boolean, siblings: number) =>
+    <CalendarRow key={c.id} calendar={c} nested={nested} keys={sortKeys(siblings)} color={calendarColor(c, accounts)} />;
   return (
-    <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
+    <div data-drop-scroll className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
       {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
           at the foot of its smaller day, clear of the number */}
       <div className="@container">
@@ -148,32 +150,40 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
           {(parent || owners.length > 0) && <IconButton data-testid="calendar-add" label={t("calendar.manage.add")} surface="sidebar" size="icon-xs" className="-me-1 -my-1"
             onClick={() => setRequest({ action: "add", calendar: parent })}><Plus /></IconButton>}
         </div>
-        {groups.map(({ id, name, calendars: rows }) => {
-          if (!name) return rows.map((c) => row(c, false));
-          const menuId = rows.length > 1 ? id : null;
-          const shared = rows.filter((c) => c.shared);
-          return (
-            <CalendarDisclosure key={id} defaultOpen className="mb-1" data-testid="calendar-account">
-              <CollapsibleTrigger data-calendar-group={menuId} aria-haspopup={menuId !== null ? "menu" : undefined}
-                className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
-                <span className="flex min-w-0 flex-1 items-center gap-2">
-                  <span className="flex min-w-0 items-baseline gap-1">
-                    <span className="truncate">{name}</span>
-                    <span className="shrink-0 text-xs font-normal text-sidebar-muted tabular-nums group-data-panel-open/disclosure:hidden">({rows.length})</span>
+        <SortGroup ids={groups.map((g) => g.key)} label={t("calendar.calendars")} name={(key) => groupName(groups, key)} commit={(keys) => moveGroups(calendars, keys)}>
+          {groups.map(({ key, id, name, calendars: rows }) => {
+            if (!name) return <div key={key} data-sort-id={key}>{row(rows[0]!, false, groups.length)}</div>;
+            const menuId = rows.length > 1 ? id : null;
+            const own = rows.filter((c) => !c.shared), shared = rows.filter((c) => c.shared);
+            const list = (part: readonly DisplayCalendar[], label: string) => part.length > 0 && (
+              <SortGroup ids={part.map((c) => c.id)} label={label} name={(id) => part.find((c) => c.id === id)?.rowName} commit={(ids) => moveCalendars(calendars, ids)}>
+                {part.map((c) => <div key={c.id} data-sort-id={c.id}>{row(c, true, part.length)}</div>)}
+              </SortGroup>
+            );
+            return (
+              <CalendarDisclosure key={key} defaultOpen className="mb-1" data-sort-id={key} data-testid="calendar-account">
+                <CollapsibleTrigger data-sort-handle aria-keyshortcuts={sortKeys(groups.length)} data-calendar-group={menuId} aria-haspopup={menuId !== null ? "menu" : undefined}
+                  className="h-8 gap-2 rounded-md px-2 text-sm font-medium transition-colors pointer-fine:hover:bg-sidebar-accent" title={name}>
+                  <span className="flex min-w-0 flex-1 items-center gap-2">
+                    <span className="flex min-w-0 items-baseline gap-1">
+                      <span className="truncate">{name}</span>
+                      <span className="shrink-0 text-xs font-normal text-sidebar-muted tabular-nums group-data-panel-open/disclosure:hidden">({rows.length})</span>
+                    </span>
+                    {rows.some((c) => c.simulated) && <DemoLabel />}
                   </span>
-                  {rows.some((c) => c.simulated) && <DemoLabel />}
-                </span>
-              </CollapsibleTrigger>
-              <CollapsiblePanel>
-                <div className="flex flex-col gap-0.5 ps-3 pt-px">
-                  {rows.filter((c) => !c.shared).map((c) => row(c, true))}
-                  {shared.length > 0 && <h3 className="px-2 pt-1 text-xs text-sidebar-muted">{t("calendar.shared")}</h3>}
-                  {shared.map((c) => row(c, true))}
-                </div>
-              </CollapsiblePanel>
-            </CalendarDisclosure>
-          );
-        })}
+                </CollapsibleTrigger>
+                {/* (a lifted row's shadow isn't cut at the panel's edge) */}
+                <CollapsiblePanel className="has-data-lifted:overflow-visible">
+                  <div className="flex flex-col gap-0.5 ps-3 pt-px">
+                    {list(own, name)}
+                    {shared.length > 0 && <h3 className="px-2 pt-1 text-xs text-sidebar-muted">{t("calendar.shared")}</h3>}
+                    {list(shared, t("calendar.shared"))}
+                  </div>
+                </CollapsiblePanel>
+              </CalendarDisclosure>
+            );
+          })}
+        </SortGroup>
       </CalendarMenu>
       {request && <CalendarManagement request={request} parents={parents} accounts={owners} close={() => setRequest(null)}
         finalFocus={() => document.querySelector<HTMLElement>("[data-testid=calendar-add]")} />}
@@ -181,17 +191,23 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   );
 }
 
+const groupName = (groups: ReturnType<typeof calendarGroups>, key: number) => {
+  const group = groups.find((g) => g.key === key);
+  return group?.name ?? group?.calendars[0]?.rowName;
+};
+
 function DemoLabel() {
   return <span className="ml-auto shrink-0 text-xs font-normal text-sidebar-muted max-[1200px]:sr-only" title={t("calendar.demo.name")}>{t("calendar.demo.short")}</span>;
 }
 
-function CalendarRow({ calendar: c, color, nested }: { calendar: DisplayCalendar; nested: boolean; color: ReturnType<typeof calendarColor> }) {
+function CalendarRow({ calendar: c, color, nested, keys }: { calendar: DisplayCalendar; nested: boolean; keys: string | undefined; color: ReturnType<typeof calendarColor> }) {
   const name = c.rowName;
   return (
-    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors pointer-fine:hover:bg-sidebar-accent" data-calendar-id={c.id} data-testid={`calendar-row-${c.id}`}>
+    <label className="flex h-8 min-w-0 cursor-pointer items-center gap-2.5 rounded-md px-2 text-sm transition-colors pointer-fine:hover:bg-sidebar-accent" data-sort-handle data-calendar-id={c.id} data-testid={`calendar-row-${c.id}`}>
       <Checkbox
         aria-label={[name, c.accountName !== name && c.accountName, !c.writable && t("calendar.readOnly")].filter(Boolean).join(" · ")}
         aria-haspopup="menu"
+        aria-keyshortcuts={keys}
         checked={c.visible}
         onCheckedChange={(on) => updateCalendar(c.id, { visible: on === true })}
         style={calendarPaint(color)}

@@ -243,6 +243,8 @@ export interface CalendarStore {
   createCalendar(input: CalendarInput): Promise<CalendarRecord>;
   updateCalendar(id: number, patch: CalendarPatch): Promise<CalendarRecord>;
   removeCalendar(id: number): Promise<void>;
+  /** plan 534: every calendar's position in the given order, in one transaction; any left out keep theirs after those */
+  reorderCalendars(ids: readonly number[]): Promise<void>;
   event(id: number): Promise<EventRecord | null>;
   /** a series' master and its overrides (or one event), by UID */
   eventsByUid(calendarId: number, uid: string): Promise<EventRecord[]>;
@@ -422,6 +424,16 @@ export function updateCalendarRow(rows: CalendarRows, id: number, patch: Calenda
   return toCalendarRecord(next);
 }
 
+export function reorderCalendarRows(rows: CalendarRows, ids: readonly number[]): void {
+  const all = rows.calendars();
+  const byId = new Map(all.map((row) => [row.id, row]));
+  const order = new Set([...ids.filter((id) => byId.has(id)), ...byId.keys()]);
+  for (const [position, id] of [...order].entries()) {
+    const row = byId.get(id)!;
+    if (row.position !== position) rows.putCalendar({ ...row, position });
+  }
+}
+
 /** Saves an event and its instances in the caller's transaction (`CalendarStore.saveEvent`). */
 export function saveEventRows(rows: CalendarRows, input: EventInput, instances: readonly InstanceInput[] | "keep", expandedTo: number | null): EventRecord {
   const calendar = rows.calendar(input.calendarId);
@@ -519,6 +531,7 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
     createCalendar: (input) => write((r) => createCalendarRow(r, input)),
     updateCalendar: (id, patch) => write((r) => updateCalendarRow(r, id, patch)),
     removeCalendar: (id) => write((r) => { r.deleteCalendar(id); }),
+    reorderCalendars: (ids) => write((r) => reorderCalendarRows(r, ids)),
     event: (id) => read((r) => { const row = r.event(id); return row ? toEventRecord(row) : null; }),
     eventsByUid: (calendarId, uid) => read((r) => r.eventsByUid(calendarId, uid).flatMap((row) => toEventRecord(row) ?? [])),
     eventByRemote: (calendarId, remoteId) => read((r) => { const row = r.eventByRemote(calendarId, remoteId); return row ? toEventRecord(row) : null; }),

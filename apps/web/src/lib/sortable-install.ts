@@ -46,8 +46,8 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
   const scroller = group.closest<HTMLElement>("[data-drop-scroll]");
   // the group's own top: a scroll, or More's held rows letting go above it, moves every block alike (Codex plan review #5)
   const groupTop = () => group.getBoundingClientRect().top;
-  const state: { phase: Phase; frame: number; flip: Map<HTMLElement, number> | null; focus: HTMLElement | null; done: number; resized: ResizeObserver | null } = { phase: { kind: "idle" }, frame: 0, flip: null, focus: null, done: 0, resized: null };
-  // plan 443: a row folded away (inert) is out of the moves; the commit places the rest around it (reorder.ts inSlots)
+  const state: { phase: Phase; frame: number; flip: Map<HTMLElement, number> | null; focus: HTMLElement | null; byKey: boolean; done: number; resized: ResizeObserver | null } = { phase: { kind: "idle" }, frame: 0, flip: null, focus: null, byKey: false, done: 0, resized: null };
+  // plan 443: a row folded away (inert) is out of the moves; the commit places the rest around it (core's inSlots)
   const items = () => [...group.querySelectorAll<HTMLElement>(":scope > [data-sort-id]:not([inert])")];
 
   const listen = (on: boolean) => {
@@ -135,7 +135,9 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     if (p.kind !== "dragging") return;
     if (scroller) {
       const r = scroller.getBoundingClientRect();
-      const step = p.y < r.top + EDGE ? -STEP : p.y > r.bottom - EDGE ? STEP : 0;
+      // never past the group's own end: its rows stay in view (plan 534)
+      const g = group.getBoundingClientRect();
+      const step = p.y < r.top + EDGE && g.top < r.top ? -STEP : p.y > r.bottom - EDGE && g.bottom > r.bottom ? STEP : 0;
       const next = Math.min(Math.max(scroller.scrollTop + step, 0), scroller.scrollHeight - scroller.clientHeight);
       if (step && next !== scroller.scrollTop) {
         scroller.scrollTop = next;
@@ -179,7 +181,8 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
   };
 
   /** Before a new order is committed: where every item is seen now, for settle() to move it from. */
-  const remember = (els: readonly HTMLElement[]) => {
+  const remember = (els: readonly HTMLElement[], byKey = false) => {
+    state.byKey = byKey;
     const flip = new Map(els.map((el) => [el, el.getBoundingClientRect().top]));
     state.flip = flip;
     const active = document.activeElement as HTMLElement | null;
@@ -199,6 +202,7 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     const focus = state.focus;
     state.focus = null;
     if (focus?.isConnected && document.activeElement !== focus) focus.focus({ preventScroll: true });
+    if (state.byKey) focus?.scrollIntoView({ block: "nearest" });
     const els = [...flip.keys()].filter((el) => el.isConnected);
     for (const el of els) {
       el.removeAttribute("data-settling");
@@ -312,7 +316,7 @@ export function installSortable(group: HTMLElement, o: SortableOptions): Sortabl
     const from = els.indexOf(el);
     const to = from + (e.key === "ArrowUp" ? -1 : 1);
     if (to < 0 || to >= els.length) return;
-    remember(els);
+    remember(els, true);
     const ids = moved(els.map(idOf), from, to);
     o.commit(ids);
     o.announce(idOf(el), to + 1, ids.length);

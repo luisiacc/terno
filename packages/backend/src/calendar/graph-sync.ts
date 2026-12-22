@@ -21,6 +21,7 @@ import { MICROSOFT_CALENDAR_SCOPES } from "@terno/mail/portable";
 import type { CalendarRecord, EventInput, EventRecord } from "@terno/store";
 import { GraphCalendarError, graphCalendarApi, type GraphCalendarApi, type GraphPage, type GraphWindow } from "./graph-api";
 import type { GoogleSyncHost as CalendarSyncHost } from "./google-sync";
+import { PROVIDER_ORDER } from "./order";
 import type { RemoteAdapter } from "./remote";
 import { answerOnGraph, pushGraph } from "./graph-push";
 import { writeSeries } from "./family";
@@ -106,7 +107,7 @@ export async function syncGraphCalendars(host: CalendarSyncHost, accountId: numb
     const listed = new Set<string>();
     let changed = false;
     for (const [i, entry] of entries.entries()) {
-      const c = calendarFromGraph(entry, { accountId, accountEmail, position: 1000 + i });
+      const c = calendarFromGraph(entry, { accountId, accountEmail, position: PROVIDER_ORDER + i });
       if (!c || !c.remoteId || listed.has(c.remoteId)) continue;
       listed.add(c.remoteId);
       const canShare = c.access === "owner" && entry.canShare === true;

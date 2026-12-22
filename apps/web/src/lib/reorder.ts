@@ -1,4 +1,4 @@
-import type { Account, Category } from "@terno/core";
+import { inSlots, orderBy, type Account, type Category } from "@terno/core";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { getApp, setAccounts, setCategories } from "~/state/app";
@@ -15,13 +15,6 @@ const sorts: Record<Key, { n: number; pending: readonly number[] | null; saved: 
   categories: { n: 0, pending: null, saved: null },
   accounts: { n: 0, pending: null, saved: null },
 };
-
-/** `list` in the order of `ids`; any not in it (new since) after them, as they were. */
-function orderBy<T extends { id: number }>(list: readonly T[], ids: readonly number[]): T[] {
-  const at = new Map(ids.map((id, i) => [id, i]));
-  const known = list.filter((x) => at.has(x.id)).sort((a, b) => at.get(a.id)! - at.get(b.id)!);
-  return [...known, ...list.filter((x) => !at.has(x.id))];
-}
 
 const ids = (list: readonly { id: number }[]) => list.map((x) => x.id);
 
@@ -71,15 +64,4 @@ export function reorderCategories(order: readonly number[]): Promise<void> {
 export function reorderAccounts(order: readonly number[]): Promise<void> {
   const whole = inSlots(ids(getApp().accounts), order);
   return reorder("accounts", whole, () => client.call("accounts.reorder", { ids: [...whole] }));
-}
-
-/**
- * Plan 326: a space shows some of the accounts: their new order goes into the places they hold among all of them (the
- * others stay where they are). The whole order is returned as it is.
- */
-export function inSlots(all: readonly number[], shown: readonly number[]): number[] {
-  const moving = new Set(shown);
-  if (shown.length >= all.length || shown.length !== moving.size || !shown.every((id) => all.includes(id))) return [...shown];
-  let next = 0;
-  return all.map((id) => (moving.has(id) ? shown[next++]! : id));
 }

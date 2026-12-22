@@ -39,6 +39,29 @@ describe("the Calendar engine (plan 475)", () => {
     expect(t.calls[3]?.params).toMatchObject({ fromMs: date, toMs: +new Date(2027, 2, 4) });
   });
 
+  it("shows an order on its way whatever is read meanwhile, the newest one's, and goes back to the backend's when it isn't saved (plan 534)", async () => {
+    const list = (...ids: number[]): CalendarState => ({ ...STATE, calendars: ids.map((id) => ({ id })) as CalendarState["calendars"] });
+    const t = setup();
+    const ids = () => t.shown().state.calendars.map((c) => c.id);
+    t.engine.take(list(1, 2, 3));
+    const first = t.engine.previewOrder([3, 1, 2]);
+    expect(ids()).toEqual([3, 1, 2]);
+    // a second reader's older answer, with a calendar that's new
+    t.engine.take(list(1, 2, 3, 4));
+    expect(ids()).toEqual([3, 1, 2, 4]);
+    const second = t.engine.previewOrder([2, 3, 1, 4]);
+    t.engine.take(list(3, 1, 2, 4));
+    first.finish(true);
+    expect(ids()).toEqual([2, 3, 1, 4]);
+    second.finish(false);
+    expect(ids()).toEqual([3, 1, 2, 4]);
+    const third = t.engine.previewOrder([4, 3, 1, 2]);
+    t.engine.take(list(4, 3, 1, 2));
+    third.finish(true);
+    t.engine.take(list(1, 2, 3, 4));
+    expect(ids()).toEqual([1, 2, 3, 4]);
+  });
+
   it("a newer drop rolls back to the first save and a superseded refresh cannot undo either placement", async () => {
     const t = setup();
     t.engine.start();

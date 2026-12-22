@@ -291,7 +291,7 @@ it("Astra review #2: a reload restores this window's own space, not the one anot
 });
 
 it("Astra review #5: an account reordered in a space goes into the places its space's accounts hold among all of them", async () => {
-  const { inSlots } = await import("./reorder");
+  const { inSlots } = await import("@terno/core");
   expect(inSlots([1, 2, 3], [3, 1])).toEqual([3, 2, 1]);
   expect(inSlots([5, 1, 2, 3], [3, 2])).toEqual([5, 1, 3, 2]);
   // every account shown: the order as it is

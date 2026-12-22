@@ -5,6 +5,7 @@
 // sync token the last page gave. A 410 spends the token: everything is read again, and what Google no longer has goes.
 // Google is the truth for its events: what it says is written over the mirror. Nothing here writes to Google.
 
+import { PROVIDER_ORDER } from "./order";
 import { emailLeads } from "./event-options";
 import { eventFromGoogle, calendarFromGoogle, selfAnswer, type GoogleCalendarEntry, type GoogleEvent } from "@terno/calendar/google";
 import type { CalendarEvent } from "@terno/calendar/model";
@@ -88,7 +89,7 @@ async function applyList(host: GoogleSyncHost, accountId: number, entries: reado
   const listed = new Set<string>();
   let changed = false;
   for (const [i, entry] of entries.entries()) {
-    const c = calendarFromGoogle(entry, { accountId, position: 1000 + i });
+    const c = calendarFromGoogle(entry, { accountId, position: PROVIDER_ORDER + i });
     if (!c || !c.remoteId || listed.has(c.remoteId)) continue;
     listed.add(c.remoteId);
     const canShare = c.access === "owner";

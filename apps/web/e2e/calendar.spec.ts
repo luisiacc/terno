@@ -2720,6 +2720,100 @@ test.describe("Google Calendar demo", () => {
     await expect(list).toHaveJSProperty("scrollTop", 870);
     await page.getByTestId("calendar-today").click();
     await expect(list).toHaveJSProperty("scrollTop", 0);
+    await scenario("drag an account or a calendar into place (plan 534): Mail follows, nothing is unchecked, and it's kept", async () => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      const names = (group: Locator) => group.locator(":scope > [data-sort-id]").evaluateAll((rows) => rows.map((row) => row.querySelector("button[title] .truncate, span[title]")!.textContent));
+      const accounts = sidebar.locator("[data-sort-group]").first();
+      const own = studio.locator("[data-sort-group]").first();
+      const mail = async () => (await server.backend.store.accounts.list()).map((a) => a.displayName);
+      const drag = async (row: Locator, onto: Locator, release = true) => {
+        const from = (await row.boundingBox())!, to = (await onto.boundingBox())!;
+        const x = from.x + 60, y = from.y + from.height / 2;
+        await page.mouse.move(x, y);
+        await page.mouse.down();
+        await page.mouse.move(x, y + Math.sign(to.y - from.y) * 6, { steps: 2 });
+        await page.mouse.move(x, to.y + to.height / 2 + Math.sign(to.y - from.y) * 6, { steps: 6 });
+        if (release) await page.mouse.up();
+      };
+      const row = (name: string) => accounts.locator(`label:has([title="${name}"])`);
+      // the one order: Mail's
+      expect(await names(accounts)).toEqual(["Personal", "Acme Studio", "Freelance", "iCloud"]);
+      expect(await mail()).toEqual(await names(accounts));
+      const checks = await sidebar.getByRole("checkbox").evaluateAll((all) => all.map((el) => `${el.getAttribute("aria-label")} ${el.getAttribute("aria-checked")}`).sort());
+
+      await drag(row("Freelance"), row("Personal"), false);
+      await expect(accounts.locator(":scope > [data-lifted]")).toHaveText(/Freelance/);
+      await shot(page, "reorder-account");
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      expect(await names(accounts)).toEqual(["Personal", "Acme Studio", "Freelance", "iCloud"]);
+
+      await drag(row("Freelance"), row("Personal"));
+      await expect.poll(() => names(accounts)).toEqual(["Freelance", "Personal", "Acme Studio", "iCloud"]);
+      await expect.poll(mail).toEqual(["Freelance", "Personal", "Acme Studio", "iCloud"]);
+      await expect(page.getByTestId("calendar-reorder-live")).toHaveText("Freelance, 1 of 4");
+
+      // an open account goes with its calendars, and isn't closed by the drop
+      await drag(heading, row("Freelance"), false);
+      await shot(page, "reorder-open-account");
+      await page.mouse.up();
+      await expect.poll(() => names(accounts)).toEqual(["Acme Studio", "Freelance", "Personal", "iCloud"]);
+      await expect(projects).toBeVisible();
+
+      // a calendar stays in its account: past the end, it's the last of its own ones
+      expect(await names(own)).toEqual(["Primary calendar", "Projects"]);
+      await drag(own.locator("label").first(), row("Personal"), false);
+      await shot(page, "reorder-calendar");
+      await page.mouse.up();
+      await expect.poll(() => names(own)).toEqual(["Projects", "Primary calendar"]);
+      expect(await sidebar.getByRole("checkbox").evaluateAll((all) => all.map((el) => `${el.getAttribute("aria-label")} ${el.getAttribute("aria-checked")}`).sort())).toEqual(checks);
+
+      await projects.focus();
+      await page.keyboard.press("Alt+ArrowDown");
+      await expect.poll(() => names(own)).toEqual(["Primary calendar", "Projects"]);
+      await expect(projects).toBeFocused();
+      await page.keyboard.press("Alt+ArrowUp");
+      await expect.poll(() => names(own)).toEqual(["Projects", "Primary calendar"]);
+
+      // a short window: held at its foot, a calendar's account stays in view; a moved account is scrolled to
+      await page.setViewportSize({ width: 1440, height: 560 });
+      const lifted = own.locator(":scope > [data-lifted]");
+      const box = (await own.locator("label").first().boundingBox())!;
+      await page.mouse.move(box.x + 60, box.y + 16);
+      await page.mouse.down();
+      await page.mouse.move(box.x + 60, box.y + 60, { steps: 3 });
+      await page.mouse.move(box.x + 60, 505, { steps: 3 });
+      await page.waitForTimeout(300);
+      await expect(lifted).toBeInViewport({ ratio: 1 });
+      await page.keyboard.press("Escape");
+      await page.mouse.up();
+      await heading.focus();
+      for (const place of [1, 2, 3]) {
+        await page.keyboard.press("Alt+ArrowDown");
+        await expect.poll(async () => (await names(accounts)).indexOf("Acme Studio")).toBe(place);
+      }
+      await expect(heading).toBeFocused();
+      await expect(heading).toBeInViewport({ ratio: 1 });
+      for (const place of [2, 1, 0]) {
+        await page.keyboard.press("Alt+ArrowUp");
+        await expect.poll(async () => (await names(accounts)).indexOf("Acme Studio")).toBe(place);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+
+      await fresh(page);
+      await page.keyboard.press("Meta+2");
+      await expect.poll(() => names(accounts)).toEqual(["Acme Studio", "Freelance", "Personal", "iCloud"]);
+      expect(await names(own)).toEqual(["Projects", "Primary calendar"]);
+
+      // not saved: it goes back, and says so
+      const store = server.backend.store.calendar;
+      const save = store.reorderCalendars;
+      store.reorderCalendars = () => Promise.reject(new Error("disk"));
+      await drag(row("iCloud"), heading);
+      await expect(page.getByTestId("snack-message")).toContainText("Couldn’t save the new order");
+      store.reorderCalendars = save;
+      expect(await names(accounts)).toEqual(["Acme Studio", "Freelance", "Personal", "iCloud"]);
+    });
     await scenario("changing a Space's membership closes the menu even if its target remains", async () => {
       const dev = { clientId: "setup", origin: "dev" as const };
       const rpc = server.backend.server;

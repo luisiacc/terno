@@ -8,8 +8,8 @@ import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 export const CalendarOptions = memo(function CalendarOptions({ calendars }: { calendars: readonly DisplayCalendar[] }) {
   return (
     <SelectContent>
-      {calendarGroups(calendars).map(({ id, name, calendars: rows }) => (
-        <SelectGroup key={id ?? "standalone"}>
+      {calendarGroups(calendars).map(({ key, name, calendars: rows }) => (
+        <SelectGroup key={key}>
           {name && <SelectLabel><span className="truncate" title={name}>{name}</span></SelectLabel>}
           {rows.map((c) => (
             <SelectItem key={c.id} value={c.id}>

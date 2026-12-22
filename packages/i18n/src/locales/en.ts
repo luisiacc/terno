@@ -3404,8 +3404,8 @@ const en = {
   "shortcuts.pastePlain": "Paste as plain text",
   // plan 169: a focused category or account row, moved within its group
   "shortcuts.section.sidebar": "Sidebar",
-  "shortcuts.sortUp": "Move a category or account up",
-  "shortcuts.sortDown": "Move a category or account down",
+  "shortcuts.sortUp": "Move a category, account or calendar up",
+  "shortcuts.sortDown": "Move a category, account or calendar down",
   "shortcuts.section.compose": "Compose",
   "shortcuts.next": "Next conversation",
   "shortcuts.prev": "Previous conversation",

@@ -1191,6 +1191,10 @@ export function createHandlers(b: Backend): Handlers {
     "calendar.createCalendar": (p) => b.calendar.manageCalendar("create", p),
     "calendar.deleteCalendar": (p) => b.calendar.manageCalendar("delete", p),
     "calendar.setVisibility": ({ ids, only }) => b.calendar.setVisibility(ids, only),
+    "calendar.reorder": async ({ ids }) => {
+      if (await b.calendar.reorder(ids)) await b.emitAccounts();
+      return { ok: true as const };
+    },
     "calendar.updateCalendar": ({ id, ...patch }) => b.calendar.updateCalendar(id, patch),
     "calendar.import": ({ calendarId, ics }) => b.calendar.importIcs(calendarId, ics),
     "calendar.importFile": ({ accountId, assetId }) => b.calendar.importFile(accountId, assetId),
@@ -1977,6 +1981,7 @@ export function createHandlers(b: Backend): Handlers {
     "accounts.reorder": async ({ ids }) => {
       await store.accounts.reorder(ids);
       await b.emitAccounts();
+      await b.calendar.accountsReordered();
       // with their sync state, as the broadcast carries them
       return b.accountViews(await store.accounts.list());
     },

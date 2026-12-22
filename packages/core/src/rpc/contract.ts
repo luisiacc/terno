@@ -1383,6 +1383,8 @@ export const contract = {
   "calendar.deleteCalendar": m<{ refreshed: boolean }>()(z.object({ id, key: z.string().min(1), name: z.string().min(1) }), { timeoutMs: 120_000 }),
   /** Show one calendar, one account, or all of the listed calendars when only is null. */
   "calendar.setVisibility": m<{ ok: true }>()(z.object({ ids: z.array(id).min(1), only: z.union([id, z.object({ accountId: id }), z.object({ ids: z.array(id).min(1).max(512) })]).nullable() })),
+  /** plan 534: the calendars a window shows, in their new order; their accounts take that order everywhere */
+  "calendar.reorder": m<{ ok: true }>()(z.object({ ids: z.array(id).min(1).max(1000) })),
   /** plan 475: a calendar's name, color or whether it shows */
   "calendar.updateCalendar": m<import("../calendar").CalendarInfo>()(z.object({ id, name: z.string().trim().min(1).max(200).optional(), color: z.string().max(32).nullable().optional(), visible: z.boolean().optional() })),
   /** plan 475: an .ics file's events added to a calendar (bounded); what was added and skipped */

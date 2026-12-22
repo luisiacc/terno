@@ -25,6 +25,7 @@ import { OrganizerQueue, staleMeeting } from "./provider-actions";
 import { cannotSplit, splittable, splitSeries } from "./split";
 import { RemoteAnswerError, RemoteCalendars, type RemoteAdapter, type RemoteAnswer } from "./remote";
 import { CalendarOutbox } from "./outbox";
+import { reordered, shownOrder } from "./order";
 import { graphMirrorEnd, graphSeriesOf } from "./graph-sync";
 import type { GoogleTokens } from "./google-api";
 
@@ -275,21 +276,26 @@ export class CalendarService {
     this.connectable = connections.map((c) => c.accountId).join();
     const owners = new Map(accounts.map((a) => [a.id, a]));
     const sync = this.host.sync?.info() ?? null;
-    return { enabled: true, calendars: calendars.map((c) => this.info(c, c.accountId === null ? undefined : owners.get(c.accountId))),
+    const shown = shownOrder(calendars, accounts.map((a) => a.id), (c) => this.shared(c));
+    return { enabled: true, calendars: shown.map((c) => this.info(c, c.accountId === null ? undefined : owners.get(c.accountId))),
       connections: connections.filter((a) => !calendars.some((c) => c.accountId === a.accountId && this.simulated.has(c.id))), revision: this.revision, ...(sync && { sync }) };
+  }
+
+  /** "Shared and subscribed": listed by the provider with non-owner access, or a subscription by its address. */
+  private shared(c: CalendarRecord): boolean {
+    return c.source === "feed" || !c.primary && (this.simulated.has(c.id) || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
   }
 
   private info(c: CalendarRecord, account?: Account): CalendarInfo {
     const simulated = this.simulated.has(c.id);
     const writable = this.editable(c);
     const sharing = !simulated && account && this.remote.sharing(c, account);
-    const shared = !c.primary && (simulated || c.source === "google" || c.source === "graph") && c.access !== "owner" && c.access !== "unknown";
     return {
       id: c.id, accountId: c.accountId, source: simulated ? "google" : c.source,
       ...((c.source === "google" || c.source === "graph") && { mirrorReady: c.sync.mirrorReady === true }),
       ...(c.source === "graph" && { mirrorEndMs: graphMirrorEnd(c.sync.anchor) }),
       ...(c.source === "feed" && typeof c.sync.checkedAt === "number" && { feedCheckedAt: c.sync.checkedAt }),
-      ...(simulated && { simulated }), ...(shared && { shared }),
+      ...(simulated && { simulated }), ...(this.shared(c) && { shared: true }),
       ...this.management(c, account),
       ...(sharing && { sharing }),
       name: c.name, color: c.color, visible: c.visible, primary: c.primary, writable,
@@ -326,9 +332,14 @@ export class CalendarService {
     return this.changed();
   }
 
-  private async changed(): Promise<void> {
+  /** The windows hear what the calendars are now (alone when no event changed: their order). */
+  private async said(): Promise<void> {
     this.revision++;
     this.host.emit(await this.state());
+  }
+
+  private async changed(): Promise<void> {
+    await this.said();
     // changes made here to a provider's events: sent now (the account's sync sends before it reads)
     for (const accountId of this.toSend) void this.remote.sync(accountId, true);
     this.toSend.clear();
@@ -950,6 +961,30 @@ export class CalendarService {
       for (const accountId of refresh) void this.remote.sync(accountId, true);
     }
     return { ok: true };
+  }
+
+  /**
+   * Plan 534: the calendars a window shows, in their new order. True when that moved accounts too: they have one order
+   * everywhere (plan 169).
+   */
+  async reorder(ids: readonly number[]): Promise<boolean> {
+    await this.on();
+    const moved = await this.serial(async () => {
+      const [calendars, accounts] = await Promise.all([this.cal.calendars(), this.host.store.accounts.list()]);
+      const before = accounts.map((a) => a.id);
+      const next = reordered(shownOrder(calendars, before, (c) => this.shared(c)), before, ids);
+      await this.cal.reorderCalendars(next.calendars);
+      if (next.accounts.every((id, i) => id === before[i])) return false;
+      await this.host.store.accounts.reorder(next.accounts);
+      return true;
+    });
+    await this.said();
+    return moved;
+  }
+
+  /** The accounts are in another order: the calendars follow. */
+  async accountsReordered(): Promise<void> {
+    if (await this.host.enabled()) await this.said();
   }
 
   async updateCalendar(id: number, patch: { name?: string; color?: string | null; visible?: boolean }): Promise<CalendarInfo> {
@@ -1900,10 +1935,12 @@ export class CalendarService {
     await this.serial(async () => {
       await this.on();
       if ((await this.cal.calendar(parentId))?.syncId !== parent.syncId) throw gone();
-      const feeds = (await this.cal.calendars()).filter((c) => c.source === "feed");
+      const calendars = await this.cal.calendars();
+      const feeds = calendars.filter((c) => c.source === "feed");
       if (feeds.length >= 20 || feeds.some((c) => c.sync.url === source)) throw new RpcError("BAD_REQUEST", L("calendar.feedLimit"));
       const now = this.host.now();
-      const cal = await this.cal.createCalendar({ name, source: "feed", accountId: parent.accountId, access: "reader", syncId: this.host.uuid(), now });
+      const cal = await this.cal.createCalendar({ name, source: "feed", accountId: parent.accountId, access: "reader", syncId: this.host.uuid(),
+        position: Math.max(...calendars.filter((c) => c.accountId === parent.accountId).map((c) => c.position)) + 1, now });
       try {
         const saves = await rosterRows(series, cal, now, () => this.host.uuid(), () => this.host.yieldTurn());
         await this.cal.writeEvents(saves);

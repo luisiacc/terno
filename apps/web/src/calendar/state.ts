@@ -84,8 +84,8 @@ export function useCalendarState(enabled: boolean): CalendarState {
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    void client.call("calendar.state", {}).then((state) => live && useCalendar.setState({ state }), () => {});
-    const off = client.on("calendar", (state) => useCalendar.setState({ state }));
+    void client.call("calendar.state", {}).then((state) => live && calendar.take(state), () => {});
+    const off = client.on("calendar", calendar.take);
     return () => {
       live = false;
       off();

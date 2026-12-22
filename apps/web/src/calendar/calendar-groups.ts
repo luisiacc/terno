@@ -19,7 +19,9 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
   const owners = new Map(accounts.map((a) => [a.id, a]));
   const names = new Map<string, number>();
   for (const a of accounts) names.set(a.displayName, (names.get(a.displayName) ?? 0) + 1);
-  // Allocate automatic colors in sidebar order before applying overrides, so editing one row never shifts another.
+  // Allocate automatic colors and "(2)" names in the order calendars were added, before applying overrides, so editing
+  // or moving one row never shifts another (plan 534).
+  const added = calendars.toSorted((a, b) => a.id - b.id);
   const siblings = new Map<number | null, number>();
   const slots = new Map<number, { owned: number; shared: number }>();
   for (const c of calendars) {
@@ -32,7 +34,10 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
   }
   for (const slot of slots.values()) slot.shared += slot.owned;
   const labels = new Map<number | null, Map<string, number>>();
-  return calendars.map((c) => {
+  const presented = new Map(added.map((c) => [c.id, present(c)]));
+  return calendars.map((c) => presented.get(c.id)!);
+
+  function present(c: CalendarInfo): DisplayCalendar {
     const owner = c.accountId === null ? undefined : owners.get(c.accountId);
     const accountName = owner && (owner.displayName && names.get(owner.displayName) === 1 ? owner.displayName : owner.email);
     const base = c.primary && c.name === accountName && siblings.get(c.accountId)! > 1 ? t("calendar.primary") : c.name;
@@ -45,20 +50,23 @@ export function presentCalendars(calendars: readonly CalendarInfo[], accounts: r
     const color = c.color || automatic;
     const label = c.primary && c.name === accountName && rowName === base ? accountName : `${rowName} · ${accountName}`;
     return { ...c, accountName, color, rowName, label };
-  });
+  }
 }
 
+/** The accounts' calendars together, in the order given (the backend's, plan 534); one of no account stands by itself. */
 export function calendarGroups(calendars: readonly DisplayCalendar[]) {
-  const groups = new Map<number | null, DisplayCalendar[]>();
+  const groups = new Map<number, DisplayCalendar[]>();
   for (const c of calendars) {
-    const group = groups.get(c.accountId) ?? [];
+    const key = c.accountId ?? -c.id;
+    const group = groups.get(key) ?? [];
     group.push(c);
-    groups.set(c.accountId, group);
+    groups.set(key, group);
   }
-  return Array.from(groups, ([id, rows]) => ({
-    id,
+  return Array.from(groups, ([key, rows]) => ({
+    key,
+    id: rows[0]!.accountId,
     // A single calendar named after its account already identifies it.
     name: rows.length === 1 && rows[0]!.accountName === rows[0]!.rowName && !rows[0]!.shared ? undefined : rows[0]!.accountName,
-    calendars: rows.sort((a, b) => Number(b.primary) - Number(a.primary) || Number(!!a.shared) - Number(!!b.shared)),
+    calendars: rows,
   }));
 }

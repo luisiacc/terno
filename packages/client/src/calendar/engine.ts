@@ -3,7 +3,7 @@
 // changed (the `calendar` event) or the connection came back, and drops any answer older than the newest question. It
 // runs only while the surface is up: `start` when it mounts, the returned stop when it goes (nothing read in Mail).
 
-import type { CalendarInstance, CalendarScope, CalendarState } from "@terno/core";
+import { orderBy, type CalendarInstance, type CalendarScope, type CalendarState } from "@terno/core";
 import type { Cell } from "../autosaved-list";
 import type { RpcLike } from "../rpc";
 import { dayStart, stepAnchor, viewRange, type CalendarView } from "./view";
@@ -57,6 +57,11 @@ export interface CalendarDrop {
   finish(saved: boolean): void;
 }
 
+/** An order of the calendars on its way to the backend. */
+export interface CalendarOrder {
+  finish(saved: boolean): void;
+}
+
 export type Occurrence = Selection & { recurring: boolean };
 
 // A single event's time-derived key changes on a move. Only a series needs the key to identify a sibling.
@@ -66,6 +71,10 @@ export const sameOccurrence = (a: Occurrence, b: Occurrence) =>
 export interface CalendarEngine {
   /** Place an occurrence immediately. The caller either commits it before refreshing or rolls it back. */
   previewDrop(instance: CalendarInstance, startMs: number, endMs: number): CalendarDrop;
+  /** Show the calendars in this order at once, whatever the backend says until it has it; a failure goes back to the backend's. */
+  previewOrder(ids: readonly number[]): CalendarOrder;
+  /** The calendars as the backend has them, read by something other than the engine. */
+  take(state: CalendarState): void;
   /** The surface is up: read and listen until the returned function. */
   start(): () => void;
   setView(view: CalendarView): void;
@@ -118,6 +127,14 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     });
   };
 
+  // The newest order asked for, and the state under it.
+  let order: { ids: readonly number[]; state: CalendarState } | undefined;
+  const arranged = (state: CalendarState): CalendarState => {
+    if (!order) return state;
+    order.state = state;
+    return { ...state, calendars: orderBy(state.calendars, order.ids) };
+  };
+
   const read = async (): Promise<void> => {
     if (!running) return;
     const ask = ++asked;
@@ -135,7 +152,7 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
       const selected = get().selected;
       const stillThere = selected && instances.some((i) => i.eventId === selected.eventId && i.occurrenceKey === selected.occurrenceKey);
       for (const d of drops) if (d.savedAt !== undefined && ask > d.savedAt) drops.delete(d);
-      set({ state, instances: project(instances), fromMs, toMs, loading: false, selected: stillThere ? selected : null });
+      set({ state: arranged(state), instances: project(instances), fromMs, toMs, loading: false, selected: stillThere ? selected : null });
     } catch (e) {
       if (ask !== asked || !running) return;
       set({ loading: false });
@@ -177,13 +194,26 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
       set({ instances: project(source ?? get().instances) });
       return drop;
     },
+    previewOrder(ids) {
+      const mine = (order = { ids, state: order?.state ?? get().state });
+      set({ state: arranged(mine.state) });
+      return {
+        finish(saved) {
+          if (order !== mine) return;
+          order = undefined;
+          // saved: the backend's own word came before its answer
+          if (!saved) set({ state: mine.state });
+        },
+      };
+    },
+    take: (state) => set({ state: arranged(state) }),
     start() {
       running = true;
       // (the window's accounts may have changed while it wasn't running: what it kept from before isn't shown again)
       pruned();
       void read();
       const offEvent = host.rpc.on("calendar", (state) => {
-        set({ state });
+        set({ state: arranged(state) });
         void read();
       });
       const offAttach = host.onAttach?.(() => void read());

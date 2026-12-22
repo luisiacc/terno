@@ -161,6 +161,18 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect((await store.calendar.range(T0, T0 + DAY)).map((h) => h.calendarId).sort()).toEqual([mine.id, theirs.id].sort());
     });
 
+    it("reorderCalendars places every calendar, any left out after those given, and nothing else changes (plan 534)", async () => {
+      const s = await fresh();
+      const made = [];
+      for (const [i, name] of ["A", "B", "C", "D"].entries()) made.push(await s.calendar.createCalendar({ syncId: name, accountId: null, source: "local", name, position: 1000 + i, now: NOW }));
+      const [a, b, c, d] = made.map((x) => x.id) as [number, number, number, number];
+      await s.calendar.reorderCalendars([c, a, 9999]);
+      const store = await reopen(s);
+      const all = await store.calendar.calendars();
+      expect(all.map((x) => [x.id, x.position])).toEqual([[c, 0], [a, 1], [b, 2], [d, 3]]);
+      expect(all.map((x) => x.updatedAt)).toEqual([NOW, NOW, NOW, NOW]);
+    });
+
     it("a Terno calendar is bound to an account and unbound again, its events kept (plan 475 stage 5)", async () => {
       const s = await fresh();
       const [a] = await withAccounts(s, 1);

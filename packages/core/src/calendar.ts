@@ -45,7 +45,7 @@ export interface CalendarInfo {
   mirrorReady?: boolean;
   /** Exclusive end of an Outlook calendar’s last complete sync window. */
   mirrorEndMs?: number;
-  /** A non-primary calendar the provider lists with non-owner access. Shared writers may still edit. */
+  /** A non-primary calendar the provider lists with non-owner access (shared writers may still edit), or a feed. */
   shared?: boolean;
   name: string;
   /** Stable target for adding under a primary or deleting an owned secondary. */
