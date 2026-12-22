@@ -23,7 +23,7 @@ import { dayStart, snapped, wallOf, zonedAt } from "./view";
 export const inSeries = (event: Pick<CalendarEventView, "rrule" | "seriesId">) => (event.rrule ?? null) !== null || (event.seriesId ?? null) !== null;
 
 export interface Editing {
-  /** the saved event (null: a new one, not saved until it has a title or is kept) */
+  /** the saved event (null: a new one, not saved until it's kept) */
   event: CalendarEventView | null;
   occurrenceKey: string | null;
   recurring: boolean;
@@ -90,8 +90,10 @@ export interface CalendarEditing {
   newEvent(span?: { startMs: number; endMs: number; allDay?: boolean; onOpen?(): void }, fields?: Pick<Partial<CalendarEventDraft>, "title" | "sourceMessageId" | "protection" | "meetingUrl">, accountId?: number, calendarId?: number): Promise<boolean>;
   /** the draft changed (a field typed): nothing saved yet */
   edit(patch: Partial<CalendarEventDraft>): void;
-  saveEditing(scope?: CalendarScope): Promise<boolean>;
-  leaveEditing(): Promise<void>;
+  /** `asIs`: the user asked for a new event as it is, with a title or without */
+  saveEditing(scope?: CalendarScope, asIs?: boolean): Promise<boolean>;
+  /** `keep`: Add event, which keeps a new event nothing was typed in too */
+  leaveEditing(keep?: boolean): Promise<void>;
   /** Renewed interaction, including input kept locally until blur, supersedes a pending switch. */
   cancelSwitch(): void;
   closeEditing(): void;
@@ -167,11 +169,13 @@ function merged(was: CalendarEventDraft, next: CalendarEventDraft, now: Calendar
 const asSeen = (d: CalendarEventDraft): CalendarEventDraft => ({ ...trimmed(d), location: d.location || null, notes: d.notes || null });
 
 /**
- * What an opening holds that isn't saved yet (a new event: only once it has a title). One whose stored title ends in a
+ * What an opening holds that isn't saved yet (a new event: anything typed in it). One whose stored title ends in a
  * space, untouched, holds nothing (Astra's review of stage 5's phone tab, #6), and an event Terno can't change that
  * nobody typed in closes as it is, never trying a save it would refuse.
  */
-export const unsavedIn = (e: Editing): boolean => (e.event ? !sameDraft(asSeen(e.draft), asSeen(draftOf(e.event))) : e.draft.title.trim() !== "");
+export const unsavedIn = (e: Editing): boolean => (e.event ? !sameDraft(asSeen(e.draft), asSeen(draftOf(e.event))) : holdsSomething(e.draft));
+
+const holdsSomething = (d: CalendarEventDraft): boolean => [d.title, d.notes, d.location, d.meetingUrl].some((text) => text?.trim()) || !!d.guests?.length;
 
 /**
  * What was typed in an event that can't be changed any more (read again as read only: its calendar or its guests
@@ -269,26 +273,28 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       : null;
 
   let saving: Promise<unknown> = Promise.resolve();
-  let queued: { asked: Editing; scope?: CalendarScope; run: Promise<boolean> } | undefined;
+  let queued: { asked: Editing; scope?: CalendarScope; untitled: boolean; run: Promise<boolean> } | undefined;
   /** Last submitted guests and meeting link, relative to the event shown at dispatch. */
   const askedFields = new Map<number, { event: CalendarEventView | null; guests: string; meetingUrl: string | null }>();
   /** What each opening last saved (its event and occurrence): a save queued behind it goes on from there. */
   const savedIn = new Map<number, Pick<Editing, "event" | "occurrenceKey" | "recurring">>();
 
   /**
-   * Saves the draft. A repeating event first asks which occurrences it reaches; a new one with no title isn't kept.
+   * Saves the draft. A repeating event first asks which occurrences it reaches; a new one with no title is kept
+   * only once it's asked for or left (a field saved on its way, as the phone's are, never makes an untitled event).
    * Returns false when nothing was saved. One after another (Astra review #5): Enter then a blur before the answer would
    * otherwise both save a new event without an id, and make it twice. Each is the opening and the draft as they were when
    * it was asked for (Astra round 2 #3: another event opened meanwhile is never the one saved), on the id an earlier save
    * of that opening made.
    */
-  const saveEditing = (scope?: CalendarScope): Promise<boolean> => {
+  const saveEditing = (scope?: CalendarScope, asIs?: boolean): Promise<boolean> => {
     if (host.awaitingDecision?.()) return Promise.resolve(false);
     const asked = get().editing;
     // Dismissal and blur can also request a save while the form is waiting for a valid end.
     if (!asked || (asked.draft.meetingUrl?.trim() && !meetingLink(asked.draft.meetingUrl)) || (!asked.drop && endBeforeStart(asked.draft) && unsavedIn(asked))) return Promise.resolve(false);
+    const untitled = !!asIs && !asked.event && !asked.draft.title.trim();
     // Blur and Done can request the very same immutable snapshot before the first save normalizes it.
-    if (queued?.asked === asked && queued.scope === scope) return queued.run;
+    if (queued?.asked === asked && queued.scope === scope && queued.untitled === untitled) return queued.run;
     // whether the user changed the guests, against what this opening showed when the save was asked for (a save queued
     // behind another never takes the list that one brought back for an edit: verification #4), or the list an earlier save
     // of the same event asked for (taking someone back off before it answered is a change: round 3 #7)
@@ -302,8 +308,8 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     // A scope question pauses before dispatch. The answer must still see the edits.
     if ((guestsEdited || meetingEdited) && (!asked.recurring || scope)) askedFields.set(asked.session, { event: asked.event, guests, meetingUrl });
     if (askedFields.size > 20) askedFields.delete(askedFields.keys().next().value!);
-    const run = saving.then(() => saveNow(asked, guestsEdited, meetingEdited, scope));
-    queued = { asked, scope, run };
+    const run = saving.then(() => saveNow(asked, guestsEdited, meetingEdited, scope, untitled));
+    queued = { asked, scope, untitled, run };
     // Release the in-flight entry before a caller awaiting this attempt can retry.
     const release = () => {
       if (queued?.run === run) queued = undefined;
@@ -312,13 +318,13 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     return run;
   };
 
-  const saveNow = async (asked: Editing, guestsEdited: boolean, meetingEdited: boolean, scope?: CalendarScope): Promise<boolean> => {
+  const saveNow = async (asked: Editing, guestsEdited: boolean, meetingEdited: boolean, scope: CalendarScope | undefined, untitled: boolean): Promise<boolean> => {
     const live = get().editing;
     const here = live?.session === asked.session;
     // the opening as its last save left it (the id it made), with the draft this save was asked for
     const editing: Editing = { ...asked, ...(here ? { event: live.event, occurrenceKey: live.occurrenceKey, recurring: live.recurring } : savedIn.get(asked.session)), draft: asked.draft };
     const draft = guestsEdited ? trimmed(editing.draft) : withoutGuests(trimmed(editing.draft));
-    if (!editing.event && !draft.title) return false;
+    if (!editing.event && !draft.title && !untitled) return false;
     // nothing changed (a blur, Enter again), or nothing Terno can change: nothing to save, nothing to ask
     if (editing.event && (!editing.event.writable || sameDraft(draft, guestsEdited ? savedDraftOf(editing.event) : withoutGuests(savedDraftOf(editing.event))))) {
       editing.drop?.finish(false);
@@ -406,25 +412,26 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
   };
 
   // Saving and closing are separate. While a replacement loads the current opening still owns the pane.
-  const readyToLeave = async (at: Editing): Promise<boolean> => {
+  const readyToLeave = async (at: Editing, keep?: boolean): Promise<boolean> => {
     if (host.awaitingDecision?.() || host.canLeave?.() === false) return false;
-    // What's typed while a save is out is saved too. An unnamed new event can be let go.
+    // What's typed while a save is out is saved too, in a new event without a title as well. An untouched one is let go.
     for (let round = 0; round < 5; round++) {
-      const saved = await saveEditing();
+      const now = get().editing;
+      const saved = await saveEditing(undefined, keep || (!!now && unsavedIn(now)));
       const { editing, scopeAsk } = get();
       if (editing?.session !== at.session || scopeAsk) return false;
-      if (!saved && (editing.event || editing.draft.title.trim())) return false;
+      if (!saved && (editing.event || keep || unsavedIn(editing))) return false;
       if (!unsavedIn(editing)) return true;
       if (strandedIn(editing)) return false;
     }
     return false;
   };
 
-  const leaveEditing = async (): Promise<void> => {
+  const leaveEditing = async (keep?: boolean): Promise<void> => {
     cancelSwitch();
     const id = ++request;
     const at = get().editing;
-    if (!at || !(await readyToLeave(at)) || id !== request) return;
+    if (!at || !(await readyToLeave(at, keep)) || id !== request) return;
     const { editing, scopeAsk } = get();
     if (editing?.session === at.session && !scopeAsk && !unsavedIn(editing)) closeEditing();
   };

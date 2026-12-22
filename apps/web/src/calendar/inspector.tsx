@@ -47,7 +47,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const moreRef = useRef<HTMLButtonElement>(null);
   const optionsRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
-  const { section, deciding, invalidGuest, incompleteGuest, sending } = useEventForm();
+  const { section, deciding, invalidGuest, incompleteGuest, sending, titleNeeded } = useEventForm();
   const [complete, setComplete] = useState({ start: true, end: true });
   const ops = editing?.event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
@@ -113,8 +113,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   };
   const keep = () => {
     useEventForm.setState({ deciding: false });
-    void leaveEditing();
+    void leaveEditing(true);
   };
+  const untitled = titleNeeded && sendable && !blocked && !draft.title.trim();
   const line = (name: EventSection) => ({
     testId: name === "options" ? "calendar-options" : `calendar-section-${name}`,
     open: active === name, disabled: locked, onOpenChange: (open: boolean) => change(open ? name : null),
@@ -147,7 +148,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         calendar={<CardCalendar value={draft.calendarId} home={home} destinations={destinations} items={items} locked={invited !== undefined} writable={writable}
           onChange={(id) => set({ calendarId: id, ...(!event && !guestCalendars.has(id) && { guests: undefined }) })} />}>
         {read ? <PlainTitle id={headingId} title={draft.title} />
-          : <CardTitle id={headingId} editing={editing} writable={writable} suggestion={suggestion} inputRef={titleRef} editRef={editRef} set={set} finish={finish} />}
+          : <CardTitle id={headingId} editing={editing} writable={writable} blocked={blocked} suggestion={suggestion} inputRef={titleRef} editRef={editRef} set={set} finish={finish} />}
       </CardHead>
       <div key={editing.session} ref={expansion.body} data-testid="calendar-inspector-body"
         onKeyDownCapture={() => setKeyed(true)} onClickCapture={(e) => setKeyed(e.detail === 0)}
@@ -213,15 +214,16 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
       </div>
       {writable && !deciding && !scopeAsk && (!event || inviteState || sendable) && (
         <div className="flex max-h-[30dvh] shrink-0 flex-wrap items-center justify-end gap-2 overflow-auto border-t border-hairline px-4 py-2">
-          {inviteState && <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
+          {untitled ? <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-destructive" role="alert" data-testid="calendar-title-needed">{t("calendar.invites.titleNeeded")}</p>
+            : inviteState && <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
             {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event?.invites?.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
           </p>}
-          {sendable && <Button size="sm" disabled={blocked || incompleteGuest || sending || (!event && !draft.title.trim())}
+          {sendable && <Button size="sm" disabled={blocked || incompleteGuest || sending}
             // Keep the chip field expanded until click. Send saves it, a cancelled press leaves it focused.
             data-testid="calendar-send-invites" onMouseDown={(e) => e.preventDefault()} onClick={() => void sendInvites()}>
             {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
           </Button>}
-          {!event && <Button size="sm" variant={sendable ? "outline" : "default"} disabled={blocked || sending || !draft.title.trim()}
+          {!event && <Button size="sm" variant={sendable ? "outline" : "default"} disabled={blocked || sending}
             data-testid="calendar-keep" onMouseDown={(e) => e.preventDefault()} onClick={keep}>{t("calendar.addEvent")}</Button>}
         </div>
       )}

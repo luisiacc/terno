@@ -49,8 +49,10 @@ export function PlainTitle({ id, title }: { id: string; title: string }) {
 }
 
 /** The title, read until it's clicked. A new event's is the field from the start. */
-export function CardTitle({ id, editing, writable, suggestion, inputRef, editRef, set, finish }: {
-  id: string; editing: Editing; writable: boolean; suggestion: ReturnType<typeof useSuggestion>;
+export function CardTitle({ id, editing, writable, blocked, suggestion, inputRef, editRef, set, finish }: {
+  id: string; editing: Editing; writable: boolean;
+  /** what's typed elsewhere can't be saved yet: Return adds a new event no sooner than Add event would */
+  blocked: boolean; suggestion: ReturnType<typeof useSuggestion>;
   inputRef: Ref<HTMLInputElement>; editRef: RefObject<HTMLButtonElement | null>;
   set: (patch: Partial<CalendarEventDraft>, commit?: boolean) => void; finish: () => void;
 }) {
@@ -78,11 +80,12 @@ export function CardTitle({ id, editing, writable, suggestion, inputRef, editRef
     onKeyDown={(e) => {
       if (e.key !== "Enter" || e.nativeEvent.isComposing) return;
       e.preventDefault();
+      if (!event && blocked) return;
       const taken = !e.shiftKey && suggestion;
       if (taken && here()) set(taken, false);
       const input = e.currentTarget;
       const value = taken ? taken.title : input.value;
-      void saveEditing().then((saved) => {
+      void saveEditing(undefined, true).then((saved) => {
         if (!saved || document.activeElement !== input || input.value !== value || !here()) return;
         useEventForm.setState({ title: false });
         requestAnimationFrame(() => {

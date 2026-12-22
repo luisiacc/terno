@@ -67,6 +67,42 @@ describe("the shared editing logic (plan 475)", () => {
     expect(f.calls.filter(([m]) => m === "calendar.save")[1]![1]).toMatchObject({ draft: { meetingUrl } });
   });
 
+  it("a new event without a title: added when it's asked for or holds anything, never by a field saved on its way, let go when untouched (plan 531)", async () => {
+    let id = 6;
+    const f = fixture({ "calendar.save": (p: { draft: { title: string } }) => ({ event: view(++id, { title: p.draft.title }), undo: "u", occurrenceKey: null }) });
+    const saves = () => f.calls.filter(([m]) => m === "calendar.save").length;
+    const start = () => f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+    // untouched, a click away lets it go
+    await start();
+    expect(f.edit.unsaved()).toBe(false);
+    await f.edit.leaveEditing();
+    expect([saves(), f.editing.get().editing]).toEqual([0, null]);
+    // Add event keeps it as it is
+    await start();
+    await f.edit.leaveEditing(true);
+    expect([saves(), f.editing.get().editing, f.said.at(-1)!.text]).toEqual([1, null, "Added “New event”"]);
+    // a guest typed is never dropped by leaving, and isn't saved before that
+    await start();
+    f.edit.edit({ guests: [{ email: "ana@example.org", name: null }] });
+    expect(await f.edit.saveEditing()).toBe(false);
+    expect([saves(), f.edit.unsaved()]).toEqual([1, true]);
+    await f.edit.leaveEditing();
+    expect([saves(), f.editing.get().editing]).toEqual([2, null]);
+    expect(f.calls.filter(([m]) => m === "calendar.save").at(-1)![1]).toMatchObject({ draft: { title: "", guests: [{ email: "ana@example.org", name: null }] } });
+  });
+
+  it("a close that couldn't save leaves no mark: what was typed taken out again, the event is let go (Codex, plan 531)", async () => {
+    const f = fixture({ "calendar.save": () => ({ event: view(7), undo: "u", occurrenceKey: null }) });
+    await f.edit.newEvent({ startMs: NINE, endMs: NINE + 3_600_000 });
+    f.edit.edit({ meetingUrl: "javascript:invalid" });
+    await f.edit.leaveEditing();
+    expect(f.editing.get().editing).not.toBeNull();
+    f.edit.edit({ meetingUrl: null });
+    expect(await f.edit.saveEditing()).toBe(false);
+    await f.edit.leaveEditing();
+    expect([f.calls.filter(([m]) => m === "calendar.save"), f.editing.get().editing]).toEqual([[], null]);
+  });
+
   it("omits an untouched meeting link so a rename cannot overwrite another client's change", async () => {
     const f = fixture({
       "calendar.event": () => view(7, { meetingUrl: "https://zoom.us/j/123" }),

@@ -41,7 +41,7 @@ export function CardQuestions({ editing, provider, guestsChanged, blocked, keep 
     {deciding && !event && <div ref={decision} className="mx-2 mb-2 flex shrink-0 flex-col gap-2 border-b border-hairline pb-2 text-sm" data-testid="calendar-draft-decision">
       <span className="font-medium">{t("calendar.saveNew")}</span>
       <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" disabled={blocked || !draft.title.trim()} onClick={keep}>{t("calendar.addEvent")}</Button>
+        <Button size="sm" disabled={blocked} onClick={keep}>{t("calendar.addEvent")}</Button>
         <Button size="sm" variant="outline" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
         <Button size="sm" variant="ghost" onClick={keepEditing}>{t("calendar.editNew")}</Button>
       </div>

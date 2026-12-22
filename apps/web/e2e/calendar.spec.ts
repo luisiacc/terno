@@ -3321,15 +3321,48 @@ test("a compact event keeps the room and optional video link separate", async ({
   await page.getByRole("button", { name: "Discard", exact: true }).click();
   await expect(card).toHaveCount(0);
   expect(await titles()).not.toContain("Never kept");
-  // notes without a title can't be added yet: Return goes back to them, it never discards
+  // notes without a title: Esc offers to add them, and Keep editing goes back to them
   await page.getByTestId("calendar-new").click();
   await detail(page, "notes");
   await page.getByTestId("calendar-notes").fill("Bring samples");
   await page.keyboard.press("Escape");
-  await expect(page.getByRole("button", { name: "Keep editing", exact: true })).toBeFocused();
-  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("calendar-draft-decision").getByRole("button", { name: "Add event", exact: true })).toBeFocused();
+  await page.getByRole("button", { name: "Keep editing", exact: true }).click();
   await expect(page.getByTestId("calendar-draft-decision")).toHaveCount(0);
   await expect(page.getByTestId("calendar-notes")).toHaveValue("Bring samples");
+  // with a guest and no title, Send says what it needs and goes to the title: nothing is made or sent
+  await detail(page, "guests");
+  await page.getByTestId("calendar-guests-input").pressSequentially("guest@example.org,");
+  await card.getByTestId("calendar-send-invites").click();
+  await expect(titleInput).toBeFocused();
+  await expect(page.getByTestId("calendar-title-needed")).toHaveRole("alert");
+  await shot(page, "title-needed");
+  await titleInput.fill("T");
+  await expect(page.getByTestId("calendar-title-needed")).toHaveCount(0);
+  await titleInput.fill("");
+  // Return adds it no sooner than Add event would: an address still wrong stops both
+  await page.getByTestId("calendar-guests-input").click();
+  await page.keyboard.type("nobody");
+  await titleInput.click();
+  await expect(page.getByTestId("calendar-keep")).toBeDisabled();
+  await page.keyboard.press("Enter");
+  await expect(card.getByRole("alert").filter({ hasText: "nobody" })).toBeVisible();
+  expect(await titles()).not.toContain("");
+  // (once chooses the chip, twice takes it out)
+  await page.getByTestId("calendar-guests-input").press("Backspace");
+  await page.keyboard.press("Backspace");
+  // Add event works without one: New event, as the grid has called it all along
+  const untitled = page.getByTestId("calendar-time-grid").getByTestId("calendar-event").filter({ hasText: "New event" });
+  expect(await titles()).not.toContain("");
+  await expect(page.getByTestId("calendar-keep")).toBeEnabled();
+  await shot(page, "untitled");
+  await page.getByTestId("calendar-keep").click();
+  await expect(card).toHaveCount(0);
+  await expect(untitled).toHaveCount(1);
+  expect(await titles()).toContain("");
+  await page.keyboard.press("z");
+  await expect(untitled).toHaveCount(0);
+  await page.getByTestId("calendar-new").click();
   // a time still being typed is the time Add event keeps
   await titleInput.fill("Typed time");
   await card.getByTestId("calendar-section-when").click();

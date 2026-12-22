@@ -180,3 +180,27 @@ Recorded frame by frame over every act in the card, high and low in the window. 
 The Codex review: a card waits only until the grid is read again, so one whose event left the week doesn't stay there; the
 notice moves aside too when the card goes to another event; the press-and-click guard is back for a page too narrow for
 both; and All day on a repeating event, which asks first, doesn't hold the card.
+
+## A title is never what stops you (2026-12-22, the owner)
+
+> i'm confused as to why i can't click here, and its because there is no titlg,e we need to improve that
+
+Add event was grey until the event had a title, and nothing said so.
+
+- **Add event always works.** Without a title the event is "New event", the name the grid gives it all along. So does
+  Return in the empty title, and Add event when Esc asks what to do. Undo takes it back as any other. The title's hint is
+  "Add a title", no longer an order.
+- **A click away keeps what was typed.** Guests, notes, a place or a link without a title were let go in silence; the event
+  is now added, as one with a title is. An untouched card still goes. The phone's sheet follows: it adds as it's closed,
+  never at each field.
+- **Send invitations asks for the title**, because other people read it and it can't be taken back: it's pressable, puts the
+  caret in the title and says why in the footer. The same for an event saved without one.
+- One rule says what a new event holds (`unsavedIn`, `editing.ts`). Being asked for as it is goes with that one save, never
+  kept on the event.
+
+What still greys Add event is wrong where it shows: a time not finished, an end before its start, an address, a link.
+
+The Codex review: a close that couldn't save left the event marked as wanted, so it was added later with nothing in it; Return
+added an event past a wrong address; and the footer still asked for a title once the last guest was gone. Not taken: a time
+half typed is saved as it last was when the card is left, as with a title; and one occurrence of an untitled series, given a
+title of its own, sends the series' invitation as New event.
