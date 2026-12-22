@@ -212,6 +212,8 @@
   --motion: 75ms;
   --motion-fast: 50ms;
   --motion-base: 75ms;
+  /* a wait for a fast motion to go, ending together with a base one */
+  --motion-after-fast: calc(var(--motion-base) - var(--motion-fast));
   --motion-slow: 100ms;
   --motion-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   /* surfaces that grow (drafts, messages), small pops, and exits */

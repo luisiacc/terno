@@ -549,13 +549,13 @@ describe("the privacy policy", () => {
     expect(page("/privacy/").querySelector("section#google")!.textContent).toContain("will adhere to the Google API Services User Data Policy, including the Limited Use requirements");
   });
 
-  it("plans 258 and 475: separate calendar consent, mail sign-in unchanged, no contacts or photos", () => {
+  it("plans 258, 475 and 533: when the calendar is asked for, mail sign-in unchanged, no contacts or photos", () => {
     for (const path of ["/privacy/", "/es/privacy/"]) {
       const doc = page(path);
       const google = doc.querySelector("section#google")!;
       expect(google.querySelectorAll("ul > li")).toHaveLength(2);
       expect([...google.querySelectorAll("code")].map((el) => el.textContent)).toEqual(["gmail.modify", "calendar.calendarlist.readonly", "calendar.events", "calendar.events.freebusy"]);
-      expect(google.textContent).toContain(path === "/privacy/" ? "separately" : "por separado");
+      expect(google.textContent).toContain(path === "/privacy/" ? "If you connect Google Calendar, or choose Email + Calendar" : "Si conectas Google Calendar, o eliges Correo + Calendario");
       expect(doc.body.textContent).toContain("Calendars.ReadWrite");
       expect(doc.body.textContent).not.toMatch(/your contacts|contacts’|other contacts|tus contactos|otros contactos|People API|Photos from Google|Fotos de Google/i);
     }

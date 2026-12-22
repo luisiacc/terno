@@ -21,7 +21,7 @@ export function LineText({ children, more, empty, whole, title }: { children: Re
 
 const SWAP = "flex min-w-0 transition-[opacity,translate,filter,visibility] duration-fast ease-motion";
 // the one coming in waits for the other to go, and ends with the panel
-const COMING = "delay-[calc(var(--motion-base)-var(--motion-fast))]";
+const COMING = "delay-(--motion-after-fast)";
 const GONE = "invisible opacity-0 blur-[2px]";
 
 /** What a line says closed, and the title it has open, when the panel under it says the rest: the words sink towards the
