@@ -118,3 +118,8 @@ Nine findings, all fixed.
 5. A search's mark on the field is deeper: it stood 1.09:1 off the light one.
 6. The see-through bar's options are the same object while nothing changes (plan 425).
 7. Tests: the palettes a page and what's plain inside it read, a page's state kept over the switch, the field gone when it's off, a swipe cut by the field alone.
+
+### Checked, for this part
+
+- iPhone 26.1 simulator, Release: the Inbox (rows and cards), Archive, Follow-ups, Drafts, Folders, People, Search with marks, the newsletters, Ask empty and answered, its history, a swipe open, the Inbox menu, a long-press preview, a conversation (plain); most in one of light or dark, the Inbox and Ask in both. Fun mode off: the Inbox, Ask and What matters plain.
+- Not looked at: To sort (the sample mail suggests nothing), Android for the pages added here, iOS before 26. **Still owed: a real phone's scrolling, now for the long lists too.**
