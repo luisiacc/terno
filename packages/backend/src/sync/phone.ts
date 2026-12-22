@@ -1,9 +1,13 @@
 import { PHONE_PATH, phoneResponse, type PhoneTarget } from "@terno/cloud-protocol";
 import type { SyncRecordsStore } from "@terno/store";
+import { CloudRequestError } from "../cloud/client";
 import type { ShareAccess } from "../cloud/pro";
 
 /** A token can rotate without a relaunch. The native host registers only while the person has sync on. */
 export type WatchPhone = (changed: (target: PhoneTarget) => void) => () => void;
+
+/** the mark that this phone asked to be woken under an epoch (0: alone), kept until the server let it go */
+export const phoneMark = (epoch: number, installId: string) => `phone:${epoch}:${installId}`;
 
 /** Serialize registrations and withdrawals, including a switch off while Apple's token is on its way. */
 export class PhoneRegistration {
@@ -13,6 +17,7 @@ export class PhoneRegistration {
   private wanted: { access: ShareAccess; epoch: number; enabled: boolean } | null = null;
   private pending = false;
   private generation = 0;
+  private no: { session: string; epoch: number } | null = null;
   private readonly stop = new AbortController();
 
   constructor(
@@ -27,6 +32,11 @@ export class PhoneRegistration {
 
   get registered() {
     return !!this.wanted?.enabled && !!this.sent?.target && this.sent.session === this.wanted.access.session && this.sent.epoch === this.wanted.epoch;
+  }
+
+  /** The server doesn't know this phone under that epoch (plan 540: alone, and the account's devices are set up elsewhere). */
+  refused(session: string, epoch: number): boolean {
+    return this.no?.session === session && this.no.epoch === epoch;
   }
 
   update(access: ShareAccess | null, epoch: number | null, enabled: boolean, online: boolean) {
@@ -51,7 +61,7 @@ export class PhoneRegistration {
     if (this.pending || !wanted || this.stop.signal.aborted) return;
     const { access, epoch, enabled } = wanted;
     const target = enabled ? this.target : null;
-    if (enabled && !target) return;
+    if (enabled && (!target || this.refused(wanted.access.session, epoch))) return;
     const { client, session, accountId, installId } = access;
     const sent = this.sent;
     if (sent?.session === session && sent.epoch === epoch && sent.target?.token === target?.token &&
@@ -59,7 +69,7 @@ export class PhoneRegistration {
     this.pending = true;
     this.sent = null;
     const generation = this.generation;
-    const key = `phone:${epoch}:${installId}`;
+    const key = phoneMark(epoch, installId);
     const submit = async () => {
       // Leave a marker before registering so an offline opt-out survives a restart.
       if (target) {
@@ -72,7 +82,11 @@ export class PhoneRegistration {
       if (!target) await this.state.set(accountId, [{ k: key, v: null }]);
       if (generation === this.generation) this.sent = { session, target, epoch, at: this.now() };
     };
-    void submit().catch(() => {}).finally(() => {
+    void submit().catch(async (error: unknown) => {
+      if (!(error instanceof CloudRequestError) || error.status !== 403 || error.code !== "not_member") return;
+      this.no = { session, epoch };
+      await this.state.set(accountId, [{ k: key, v: null }]);
+    }).catch(() => {}).finally(() => {
       this.pending = false;
       this.changed?.(!!this.sent?.target);
       // A failed submission waits for the next foreground or network event.

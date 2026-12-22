@@ -2,7 +2,7 @@ import type { MailWakeRequest } from "@terno/cloud-protocol";
 import { createAccount, sqlDb } from "@terno/db";
 import { afterEach, expect, it, vi } from "vitest";
 import { CloudRequestError } from "../cloud/client";
-import { assistedArrival, MailWatches, resolveMailHint, type MailAccess } from "./mail-wakes";
+import { assistedArrival, holdsMailPush, MailWatches, resolveMailHint, type MailAccess } from "./mail-wakes";
 import { FakeShare } from "./testing/fake-share";
 import { access, cleanup, onCleanup, openStore, yieldTurn } from "./testing/fixtures";
 
@@ -27,8 +27,9 @@ async function setup(enabled = true, kind: "imap" | "outlook" = "outlook") {
   const renew = vi.fn(async () => ({ expires: now + 6 * day, subscription: "sub" }));
   const remove = vi.fn(async () => {});
   const available = vi.fn((): MailAccess | null => link);
+  const ended = vi.fn();
   const watches = new MailWatches({
-    store, link: available, now: () => now,
+    ended, store, link: available, now: () => now,
     provider: async () => ({ async verify() {}, async sync() {}, async execute() {}, async close() {}, mailPush: { renew, remove } }),
   });
   onCleanup(() => watches.close());
@@ -39,7 +40,7 @@ async function setup(enabled = true, kind: "imap" | "outlook" = "outlook") {
     return {};
   });
   const sent = () => post.mock.calls.map((c) => c[1] as MailWakeRequest);
-  return { store, watches, link, account, set, post, sent, requestedMail, renew, remove, available, now };
+  return { ended, store, watches, link, account, set, post, sent, requestedMail, renew, remove, available, now };
 }
 
 it("uses local consent after a lost hint, while a withdrawn phone or a rejected membership stays idle", async () => {
@@ -100,7 +101,7 @@ it("cancels a background registration on opt-out and reconciles the latest choic
 });
 
 it("persists an offline withdrawal, retries a failed DELETE on reconnect and then stays quiet", async () => {
-  const { watches, link, available, remove, set, sent, store } = await setup();
+  const { watches, link, available, remove, set, sent, store, ended } = await setup();
   await watches.behind(link, grant());
   available.mockReturnValue(null);
   await set(false);
@@ -110,6 +111,9 @@ it("persists an offline withdrawal, retries a failed DELETE on reconnect and the
   watches.changed();
   await yieldTurn();
   expect(await store.settings.get("mail-watch-listening", false)).toBe(true);
+  // plan 540: a phone alone stays registered until its mailboxes are let go
+  expect(await holdsMailPush(store)).toBe(true);
+  expect(ended).not.toHaveBeenCalled();
   available.mockReturnValue(null);
   watches.changed();
   available.mockReturnValue(link);
@@ -118,6 +122,8 @@ it("persists an offline withdrawal, retries a failed DELETE on reconnect and the
   expect(remove).toHaveBeenCalledTimes(2);
   expect(sent().at(-1)).toEqual({ op: "retired", holds, subscription: "sub" });
   expect(await store.settings.get("mail-watch-listening", false)).toBe(false);
+  expect(await holdsMailPush(store)).toBe(false);
+  expect(ended).toHaveBeenCalledOnce();
   const count = sent().length;
   watches.changed(true);
   await yieldTurn();

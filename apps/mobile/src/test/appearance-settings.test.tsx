@@ -65,10 +65,11 @@ it("keeps mail push separate from visible notifications and shows provider discl
   h.pushEligible = false;
   const alone = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
   expect(alone.props.accessory).toMatchObject({ disabled: true });
+  // plan 540: with Pro and no other device it's there to turn on
   h.pushEligible = true;
   h.paired = false;
-  const locked = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
-  expect(locked.props.accessory).toMatchObject({ disabled: true });
+  const open = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
+  expect(open.props.accessory).toMatchObject({ disabled: false });
   h.paired = true;
 });
 

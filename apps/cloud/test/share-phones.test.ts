@@ -1,13 +1,16 @@
-import { afterAll, beforeAll, expect, it } from "vitest";
+import { cleanup } from "@terno/backend/sync-testing";
+import { afterAll, afterEach, beforeAll, expect, it, vi } from "vitest";
 import { fromBase64Url, MAIL_WAKE_PATH, toBase64Url } from "@terno/cloud-protocol";
 import { deriveShareKeys, newRoot } from "@terno/sync";
 import { deliver } from "../src/apple/push";
 import { proAccount, startWorker, type Harness } from "./harness";
 import { advance, alarmOf, another, askJoin, DAY, Device, email, objectSql, rand, record, shared } from "./share-kit";
+import { cloudMac, pair, settle } from "./share-macs";
 
 let h: Harness;
 const target = { token: "0".repeat(64), sandbox: true };
 beforeAll(async () => { h = await startWorker(); });
+afterEach(cleanup);
 afterAll(() => h.dispose());
 
 it("wakes a different paired phone only for committed decisions and keeps one trailing wake", async () => {
@@ -197,6 +200,24 @@ it("plan 540: setting devices up ends the phone's registration alone; it comes b
   expect(await phones(P.accountId)).toEqual([{ install: P.id, epoch: 1, mail: "[]", hint: null }]);
   await lease(P, rand());
   expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, renew: 2 }, { epoch: 1, renew: 0 }]);
+});
+
+it("plan 540, both halves: the app's phone registers alone, then again under the shared handles once a Mac joins", { timeout: 15_000 }, async () => {
+  const address = email("alone-joins");
+  const phone = { mailPush: async () => true, watchPhone: (tell: (t: typeof target) => void) => (tell(target), () => {}) };
+  const P = await cloudMac(h, { email: address, name: "Phone", store: "sqlite", first: true, phone });
+  await vi.waitFor(() => expect(P.devices.phoneRegistered).toBe(true));
+  const gmail = { kind: "gmail", email: address };
+  const own = P.devices.mailAccess(true)!.engine.mailHandle(gmail);
+  await lease(new Device(h, P.ins, P.session!, P.accountId), own);
+  const mac = await cloudMac(h, { email: address, name: "Studio", store: "sqlite" });
+  await pair(P, mac);
+  await settle(() => P.devices.mailAccess(true) !== null, () => P.last());
+  expect(await phones(P.accountId)).toEqual([{ install: P.id, epoch: 1, mail: "[]", hint: null }]);
+  const handle = P.devices.mailAccess(true)!.engine.mailHandle(gmail);
+  expect(handle).not.toBe(own);
+  expect(handle).toBe(mac.devices.records()!.mailHandle(gmail));
+  expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, holds: own, renew: 2 }]);
 });
 
 it("plan 540: removing the last Mac keeps the phone, its mailboxes and its wakes", async () => {

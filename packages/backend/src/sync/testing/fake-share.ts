@@ -15,7 +15,7 @@ import {
   pairMsgRequest,
   pairOpenRequest,
   pairWaitRequest,
-  PULL_PAGE_RECORDS,
+  phoneRequest, PULL_PAGE_RECORDS,
   recordsPullRequest,
   recordsPushRequest,
   SEND_CLAIM_LAPSE_MS,
@@ -59,6 +59,10 @@ export interface FakeSession {
 
 export class FakeShare {
   renewMail?: number;
+  /** the server lets this account's phones be woken (off: as an account it stopped taking for Pro) */
+  push = true;
+  /** the phones registered, by install (plan 540: epoch 0 is one alone) */
+  readonly phones = new Map<string, number>();
   now = () => Date.now();
   epoch = 0;
   seq = 0;
@@ -169,6 +173,16 @@ export class FakeShare {
       if (!key || !(await verifySharedSignature(key, new Headers(init.headers).get(SHARE_SIG_HEADER), route as ShareSigRoute, starts.epoch, s.installId, new TextEncoder().encode(text)))) return this.err(403, "bad_signature");
     }
     const stepUp = s.stepUpUntil > this.now();
+    if (route === "phone") {
+      const p = phoneRequest.parse(body);
+      if (this.epoch && !member) return this.notMember();
+      if ("epoch" in p) {
+        if (p.epoch !== this.epoch) return this.notMember();
+        if (p.target) this.phones.set(s.installId, p.epoch);
+        else this.phones.delete(s.installId);
+      }
+      return Response.json({ registered: this.phones.has(s.installId), delivered: false });
+    }
     switch (route as ShareRoute) {
       case "records/pull": {
         if (!member) return this.notMember();
@@ -187,7 +201,7 @@ export class FakeShare {
           }
           return { holds: c.holds, after: this.seq };
         });
-        const pushEligible = s.pro && this.devices.size > 1;
+        const pushEligible = s.pro && this.push;
         return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible, ...(pushEligible && { renewMail: this.renewMail }) });
       }
       case "records/push": {

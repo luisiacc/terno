@@ -26,7 +26,7 @@ async function showCode(o: TestMac, n: TestMac): Promise<string> {
  * Two Macs, O with its settings, joined by a code (N asks, O shows it, N types it). O's seed lands first (N's is held
  * until it has), so the account's values are O's: the order the commit leaves to a race (A4), fixed for the assertions.
  */
-async function paired(nMore: { watchPhone?: WatchPhone; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}, calendars: { o?: DevicesCalendar; n?: DevicesCalendar } = {}) {
+async function paired(nMore: { watchPhone?: WatchPhone; mailPush?: () => Promise<boolean>; refreshSignsOut?: boolean; refreshFails?: { on: boolean }; inFront?: () => boolean; away?: () => boolean; signingWorker?: () => SignerPort } = {}, calendars: { o?: DevicesCalendar; n?: DevicesCalendar } = {}) {
   const share = new FakeShare();
   const oSet = memoryKind("set", "settings", { defaults: { density: "airy" } });
   oSet.table.set("theme", "dark");
@@ -148,16 +148,15 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await until(() => pulls() > pulled, () => share.calls.slice(-5));
   });
 
-  it("starts native registration only after a Pro pull confirms a second member and stops at the last removal", async () => {
+  it("starts native registration only after a Pro pull says it may, and stops when one says no", async () => {
     let away = false;
     const off = vi.fn();
     const watchPhone = vi.fn(() => off);
-    const { n, o, share } = await paired({ watchPhone, away: () => away });
+    const { n, share } = await paired({ watchPhone, away: () => away });
     await n.devices.records()!.settled();
     expect(watchPhone).toHaveBeenCalledOnce();
     expect(n.last().pushEligible).toBe(true);
-    const peer = share.devices.get(o.access.installId)!;
-    share.devices.delete(o.access.installId);
+    share.push = false;
     await n.devices.records()!.pull();
     expect(n.last().pushEligible).toBe(false);
     expect(n.devices.mailAccess()).toBeNull();
@@ -173,7 +172,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await lone.devices.start();
     await lone.devices.records()!.settled();
     expect(watchPhone).toHaveBeenCalledOnce();
-    share.devices.set(o.access.installId, peer);
+    share.push = true;
     await lone.devices.records()!.pull();
     expect(watchPhone).toHaveBeenCalledTimes(2);
     away = true;
@@ -188,7 +187,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
   it.each(["warm", "cold"])("waits for confirmation after a %s background wake before trying Apple", async (mode) => {
     let away = false;
     const watchPhone = vi.fn(() => () => {});
-    const { n, o, share } = await paired({ away: () => away, watchPhone });
+    const { n, share } = await paired({ away: () => away, watchPhone });
     await n.devices.records()!.settled();
     away = true;
     n.devices.updateListener();
@@ -197,7 +196,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     await phone.devices.pullDecisions(new AbortController().signal);
     expect(await phone.devices.backgroundMailAccess()).not.toBeNull();
     watchPhone.mockClear();
-    share.devices.delete(o.access.installId);
+    share.push = false;
     let release!: () => void;
     const pending = new Promise<void>((resolve) => { release = resolve; });
     let requested = false;
@@ -222,12 +221,11 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
 
   it("honors changes immediately and retries failed eligibility writes on the next ordinary pull", async () => {
     const watchPhone = vi.fn(() => () => {});
-    const { n, o, share } = await paired({ watchPhone });
+    const { n, share } = await paired({ watchPhone });
     const engine = n.devices.records()!;
     await engine.settled();
     const state = n.store.syncRecords.state;
     const key = `push:1:${n.access.installId}`;
-    const peer = share.devices.get(o.access.installId)!;
     const save = state.set.bind(state);
     let fail = false;
     vi.spyOn(state, "set").mockImplementation(async (acct, writes) => {
@@ -238,8 +236,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       return save(acct, writes);
     });
     for (const enabled of [false, true]) {
-      if (enabled) share.devices.set(o.access.installId, peer);
-      else share.devices.delete(o.access.installId);
+      share.push = enabled;
       fail = true;
       expect(await engine.pull()).toBe(true);
       expect(fail).toBe(false);
@@ -250,6 +247,89 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       expect(Boolean(await state.get(ACCOUNT, key))).toBe(enabled);
     }
     expect(watchPhone).toHaveBeenCalledTimes(2);
+  });
+
+  describe("plan 540: a phone by itself", () => {
+    const token = { sandbox: true, token: "ab".repeat(32) };
+    function phoneAlone(more: Partial<Parameters<typeof macOn>[1]> = {}) {
+      const share = new FakeShare();
+      const state = { on: true, away: false };
+      const watchPhone = vi.fn((tell: (t: typeof token) => void) => (tell(token), () => {}));
+      const phone = macOn(share, { install: "inst_pppppppp", name: "Phone", watchPhone, mailPush: async () => state.on, away: () => state.away, ...more });
+      const asked = () => share.calls.filter((c) => c.route === "phone").length;
+      return { share, state, watchPhone, phone, asked };
+    }
+    const gmail = { kind: "gmail", email: "One@example.com" };
+
+    it("may have mail push with no other device, and registers only once the person turns it on", async () => {
+      const { share, state, watchPhone, phone } = phoneAlone();
+      state.on = false;
+      await phone.devices.start();
+      expect(phone.last()).toMatchObject({ status: "off", pushEligible: true });
+      expect(watchPhone).not.toHaveBeenCalled();
+      expect(share.calls).toEqual([]);
+      state.on = true;
+      await phone.devices.mailPushChanged();
+      await vi.waitFor(() => expect(phone.devices.phoneRegistered).toBe(true));
+      expect([...share.phones]).toEqual([["inst_pppppppp", 0]]);
+      const link = phone.devices.mailAccess(true)!;
+      // an opaque handle, the same for one address however it's written, and no Mac's to ask for
+      expect(link.engine.mailHandle(gmail)).toMatch(/^[\w-]{43}$/);
+      expect(link.engine.mailHandle({ ...gmail, email: "one@example.com" })).toBe(link.engine.mailHandle(gmail));
+      expect(link.engine.requestedMail(gmail)).toBe(false);
+      state.on = false;
+      await phone.devices.mailPushChanged();
+      await vi.waitFor(() => expect(share.phones.size).toBe(0));
+      expect(phone.devices.mailAccess(true)).toBeNull();
+      expect(phone.last().pushEligible).toBe(true);
+    });
+
+    it("is woken cold under the handles it registered; never registered, another account or no Pro is not", async () => {
+      const { state, phone, asked } = phoneAlone();
+      state.away = true;
+      expect(await phone.again().devices.backgroundMailAccess()).toBeNull();
+      state.away = false;
+      await phone.devices.start();
+      await vi.waitFor(() => expect(phone.devices.phoneRegistered).toBe(true));
+      const handle = phone.devices.mailAccess()!.engine.mailHandle(gmail);
+      phone.devices.stop();
+      state.away = true;
+      const before = asked();
+      const cold = phone.again();
+      expect((await cold.devices.backgroundMailAccess())!.engine.mailHandle(gmail)).toBe(handle);
+      expect(await cold.devices.pullDecisions(new AbortController().signal)).toBe("idle");
+      expect(asked()).toBe(before);
+      phone.access.pro = false;
+      expect(await phone.again().devices.backgroundMailAccess()).toBeNull();
+    });
+
+    it("isn't offered where the account's devices are set up without it, and asks no more", async () => {
+      const { share, phone, asked } = phoneAlone();
+      share.epoch = 1;
+      share.devices.set("inst_oooooooo", { addedAt: 1, seenAt: null });
+      await phone.devices.start();
+      await vi.waitFor(() => expect(phone.last().pushEligible).toBe(false));
+      expect(phone.devices.mailAccess()).toBeNull();
+      phone.devices.updateListener();
+      phone.devices.updateListener();
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(asked()).toBe(1);
+    });
+
+    it("keeps mail push with syncing off, under handles of its own, and the other devices' again once it's on", async () => {
+      const watchPhone = vi.fn((tell: (t: typeof token) => void) => (tell(token), () => {}));
+      const { n, share } = await paired({ watchPhone, mailPush: async () => true });
+      await vi.waitFor(() => expect(n.devices.phoneRegistered).toBe(true));
+      const shared = n.devices.mailAccess(true)!.engine.mailHandle(gmail);
+      await n.devices.setSwitch("syncSettings", false);
+      await vi.waitFor(() => expect(n.devices.phoneRegistered).toBe(true));
+      expect(n.last().pushEligible).toBe(true);
+      const own = n.devices.mailAccess(true)!.engine.mailHandle(gmail);
+      expect(own).not.toBe(shared);
+      expect(share.phones.get("inst_nnnnnnnn")).toBe(1);
+      await n.devices.setSwitch("syncSettings", true);
+      await vi.waitFor(() => expect(n.devices.mailAccess(true)?.engine.mailHandle(gmail)).toBe(shared));
+    });
   });
 
   it("stops a background pull after server eligibility loss even with a cached Pro session", async () => {

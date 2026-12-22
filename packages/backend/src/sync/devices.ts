@@ -6,7 +6,9 @@ import { L } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
 import type { DeviceIntent, ShareAccess } from "../cloud/pro";
 import type { NetworkPolicy } from "../net-policy";
-import { PhoneRegistration, type WatchPhone } from "./phone";
+import type { MailAccess } from "./mail-wakes";
+import { phoneMark, PhoneRegistration, type WatchPhone } from "./phone";
+import { SoloPush } from "./solo-push";
 import { RecordListener } from "./live";
 import type { SecretAccess } from "../secret-access";
 import type { SliceBudget } from "../slicer";
@@ -112,6 +114,8 @@ export interface DevicesPro {
 export interface DevicesHost {
   watchPhone?: WatchPhone;
   phoneChanged?(force?: boolean): void;
+  /** plan 540: the person has mail push on here, or its mailboxes aren't let go yet (`holdsMailPush`) */
+  mailPush?(): Promise<boolean>;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -169,6 +173,10 @@ export interface DevicesCalendar {
   pulled(): void;
 }
 
+/** Plan 540: the epoch a phone by itself is woken under: 0 with no device set up, its own with syncing off here; null: not by itself. */
+const soloEpoch = (local: Local): number | null =>
+  local.epoch === null ? (local.paired ? null : 0) : local.paired && !local.switches.syncSettings ? local.epoch : null;
+
 export class DevicesService {
   private readonly keyring: ShareKeyring;
   private readonly time = new TimeSync();
@@ -181,6 +189,9 @@ export class DevicesService {
   private engine: RecordsEngine | null = null;
   private coldEngine = false;
   private readonly phone?: PhoneRegistration;
+  /** plan 540: this phone's own handles, for when it stands alone; and whether it's registered for them */
+  private solo: SoloPush | null = null;
+  private soloOn = false;
   private listener: RecordListener | null = null;
   private stopped = false;
   /** plan 475 stage 5: the Terno calendar's engine, while the mail engine runs and Calendar is on here */
@@ -229,7 +240,10 @@ export class DevicesService {
   private deferred = { proChanged: false, wake: false, knock: false };
 
   constructor(private readonly host: DevicesHost) {
-    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.store.syncRecords.state, host.phoneChanged);
+    if (host.watchPhone) this.phone = new PhoneRegistration(host.watchPhone, () => host.now(), host.store.syncRecords.state, (force) => {
+      host.phoneChanged?.(force);
+      this.publish();
+    });
     this.keyring = new ShareKeyring(host.secrets, host.store, {
       ...(host.signingWorker ? { signingWorker: () => host.signingWorker!() } : {}),
       log: (level, message, extra) => host.log(level, message, extra),
@@ -276,19 +290,50 @@ export class DevicesService {
   // ───────────────────────────── what other parts call ─────────────────────────────
 
   /** the records engine while this Mac syncs (plans 348 and 321 ask it for their changes); null otherwise */
-  mailAccess(registered = false) {
+  records(): RecordsEngine | null {
+    return this.engine && !this.engine.stopped ? this.engine : null;
+  }
+
+  /**
+   * Plan 540, the one question of push: as whom Terno may wake this device for mail, or null. A syncing member, once the
+   * server confirmed it; or a phone by itself, before any device is set up or with syncing off here. Being paired is
+   * only ever needed for what the devices encrypt for each other.
+   */
+  private pushAs(): { engine: MailAccess["engine"]; epoch: number; solo: boolean } | null {
+    const { access, local, status } = this;
+    if (this.stopped || !access?.pro) return null;
     const engine = this.records();
-    if (!engine?.pushEligible || !this.access?.pro || this.status !== "paired" || (registered && !this.phone?.registered)) return null;
-    return { engine, access: this.access };
+    if (engine) return engine.pushEligible && status === "paired" ? { engine, epoch: local.epoch!, solo: false } : null;
+    const solo = this.solo;
+    if (!solo || soloEpoch(local) !== solo.epoch || solo.accountId !== access.accountId || (status !== "off" && status !== "paired")) return null;
+    return this.phone?.refused(access.session, solo.epoch) ? null : { engine: solo, epoch: solo.epoch, solo: true };
+  }
+
+  /** `registered`: only while the server holds this phone's address */
+  mailAccess(registered = false): MailAccess | null {
+    const as = this.pushAs();
+    return as && (!registered || this.phone?.registered) ? { engine: as.engine, access: this.access! } : null;
+  }
+
+  /** plan 540: mail push was turned on or off here, or its mailboxes were let go: a phone alone registers for it only */
+  mailPushChanged(): Promise<void> {
+    return this.serial(async () => {
+      await this.readSolo(this.access, this.local);
+      this.updateListener();
+      this.publish();
+    });
+  }
+
+  private async readSolo(access: ShareAccess | null, local: Local): Promise<void> {
+    const epoch = soloEpoch(local);
+    if (!this.phone || !access?.pro || epoch === null) return;
+    if (this.solo?.accountId !== access.accountId || this.solo.epoch !== epoch) this.solo = new SoloPush(access.accountId, epoch, await this.keyring.solo(access.accountId));
+    this.soloOn = (await this.host.mailPush?.()) === true;
   }
 
   /** plan 540: Terno's server holds this phone's address, as far as this phone knows */
   get phoneRegistered(): boolean {
     return this.phone?.registered === true;
-  }
-
-  records(): RecordsEngine | null {
-    return this.engine && !this.engine.stopped ? this.engine : null;
   }
 
   /** plan 475 stage 5: the Terno calendar's records engine while it runs; null otherwise */
@@ -483,8 +528,9 @@ export class DevicesService {
     const open = this.host.recordsSocket;
     const epoch = this.local.epoch;
     if (this.behind() || this.host.online?.() === false) engine?.suspendPush();
+    const push = this.pushAs();
     if (!this.stopped && this.status !== "unavailable") this.phone?.update(
-      engine && !engine.pushConfirmed ? null : access, epoch, !!engine?.pushEligible && this.status === "paired" && !!access?.pro,
+      engine && !engine.pushConfirmed ? null : access, push?.epoch ?? epoch ?? 0, !!push && (!push.solo || this.soloOn),
       !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
     if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
@@ -704,7 +750,10 @@ export class DevicesService {
       this.stopEngine();
       return this.become(local.paired ? "lapsed" : "notPro");
     }
-    if (!local.paired || local.epoch === null) return this.become("off");
+    if (!local.paired || local.epoch === null) {
+      await this.readSolo(access, local);
+      return this.become("off");
+    }
     const keys = await this.keyring.keys(access.accountId, local.epoch);
     if (this.stopped) return;
     if (!keys) {
@@ -723,7 +772,10 @@ export class DevicesService {
       if (engine.stopped) return;
       // this Mac's own record, when it isn't up yet (a device signed in by a code, its session had after a restart: A)
       void this.writeOwnRecord(access, local.epoch, keys).catch(() => {});
-    } else if (!local.switches.syncSettings) this.stopEngine();
+    } else if (!local.switches.syncSettings) {
+      this.stopEngine();
+      await this.readSolo(access, local);
+    }
     await this.startCalendar();
     return this.become("paired");
   }
@@ -895,8 +947,21 @@ export class DevicesService {
     return link && await link.engine.canWake() && this.behind() && !signal?.aborted ? link : null;
   }
 
-  backgroundMailAccess(signal?: AbortSignal) {
-    return this.serial(() => this.backgroundAccess(signal));
+  backgroundMailAccess(signal?: AbortSignal): Promise<MailAccess | null> {
+    return this.serial(async () => (await this.backgroundAccess(signal)) ?? this.backgroundSolo(signal));
+  }
+
+  /** plan 540: a phone alone, woken cold: its own handles, if it ever registered them */
+  private async backgroundSolo(signal?: AbortSignal): Promise<MailAccess | null> {
+    const gone = () => this.stopped || !this.behind() || signal?.aborted === true;
+    if (gone()) return null;
+    const access = await this.host.pro.shareAccess();
+    if (!access?.pro || (this.acct && this.acct !== access.accountId)) return null;
+    const local = await this.readLocal(access.accountId);
+    const epoch = soloEpoch(local);
+    if (epoch === null || local.stopped || local.starting || !(await this.host.store.syncRecords.state.get(access.accountId, phoneMark(epoch, access.installId)))) return null;
+    await this.readSolo(access, local);
+    return !gone() && this.solo?.epoch === epoch ? { engine: this.solo, access } : null;
   }
 
   pullDecisions(signal: AbortSignal): Promise<DecisionResult> {

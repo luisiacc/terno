@@ -21,7 +21,7 @@ export type Mac = Awaited<ReturnType<typeof cloudMac>>;
 /** plan 320 §4.7: each test file's mailboxes, by address (a join's hidden messages), shared by its Macs */
 export const joinBoxes: MemoryJoinBoxes = new Map();
 
-export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; live?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean; signedOut?: true; deviceFaults?: { loseSession?: number } }) {
+export async function cloudMac(h: Harness, o: { email: string; name: string; store: "sqlite" | "idb"; first?: boolean; live?: boolean; notes?: Record<string, unknown>; choices?: boolean; settings?: boolean; threads?: boolean; categories?: boolean; acts?: boolean; kinds?: KindAdapter[]; mailbox?: "gmail" | "imap" | "graph" | null; faults?: { quitAfterKept?: boolean }; beforeStart?: (installId: string, accountId: string) => Promise<unknown>; inFront?: () => boolean; signedOut?: true; phone?: Pick<TestMacHost, "watchPhone" | "mailPush">; deviceFaults?: { loseSession?: number } }) {
   let ins: Install;
   let session: string | null;
   let accountId: string;
@@ -103,6 +103,7 @@ export async function cloudMac(h: Harness, o: { email: string; name: string; sto
     held: gmail ? [{ kind: gmail.kind, email: gmail.email }] : undefined,
     // a window in front (a code prompt opens only there, §4.7 item 5); every Mac's by default
     ...(o.inFront ? { inFront: o.inFront } : {}),
+    ...o.phone,
     now: () => Date.now() + clock.skew,
     access,
     // §4.7: the Pro mailbox here (none: a code), how many other installs are signed in (as the server counts them)

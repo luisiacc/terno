@@ -89,7 +89,8 @@ function Notifications({ settings: s, lead, permission, request, change }: {
   change: (patch: SettingsChange) => void;
 }) {
   const { state } = useDevicesState();
-  const paired = state?.status === "paired" && state.switches.syncSettings && state.pushEligible;
+  // plan 540: Pro is what it needs, never another device
+  const eligible = state?.pushEligible === true;
   const denied = permission === "denied";
   const allowed = permission === "granted" || permission === "provisional";
   const on = s.notifications && allowed;
@@ -107,7 +108,7 @@ function Notifications({ settings: s, lead, permission, request, change }: {
       </Section>
       {Platform.OS === "ios" && lifecycleNative()?.registerPhone && (
         <Section note={t("mobile.settings.mailPush.hint")}>
-          <Row first label={t("mobile.settings.mailPush")} accessory={{ kind: "switch", on: s.phoneMailPush, disabled: !paired && !s.phoneMailPush, onChange: (phoneMailPush) => change({ phoneMailPush }) }} />
+          <Row first label={t("mobile.settings.mailPush")} accessory={{ kind: "switch", on: s.phoneMailPush, disabled: !eligible && !s.phoneMailPush, onChange: (phoneMailPush) => change({ phoneMailPush }) }} />
         </Section>
       )}
       <Section note={t(lead === "whatMatters" ? "mobile.settings.badge.hintWhatMatters" : "mobile.settings.badge.hint")}>

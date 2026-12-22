@@ -11,10 +11,16 @@ const renewKey = "mail-watch-renewal-v1";
 const wantsMailPush = async (store: MailStore) =>
   (await store.settings.get<{ phoneMailPush?: boolean }>("app", {})).phoneMailPush === true;
 
+/** whose handles name the mailboxes: the records engine's, shared with the other devices, or this phone's own (`SoloPush`) */
+export type PushEngine = Pick<RecordsEngine, "mailHandle" | "requestedMail" | "identity">;
 export interface MailAccess {
   access: ShareAccess;
-  engine: Pick<RecordsEngine, "mailHandle" | "requestedMail" | "identity">;
+  engine: PushEngine;
 }
+
+const listeningKey = "mail-watch-listening";
+/** Plan 540: a phone alone is registered for this only: while the person has it on, and after until its mailboxes are let go. */
+export const holdsMailPush = async (store: MailStore) => (await wantsMailPush(store)) || (await store.settings.get(listeningKey, false));
 const postWake = ({ client, session }: ShareAccess, body: MailWakeRequest, signal: AbortSignal) =>
   client.post(MAIL_WAKE_PATH, body, mailWakeResponse, { session }, signal);
 
@@ -62,6 +68,8 @@ interface Host {
   provider(id: number): Promise<MailProvider | null>;
   link(): MailAccess | null;
   now(): number;
+  /** turned off, and every mailbox let go */
+  ended?(): void;
 }
 
 /** Run foreground renewals on a lease deadline. Background grants may also catch up after suspension. */
@@ -145,9 +153,9 @@ export class MailWatches {
   private async reconcile({ access, engine }: MailAccess, signal: AbortSignal) {
     const enabled = await wantsMailPush(this.host.store);
     const settings = this.host.store.settings;
-    const listening = await settings.get("mail-watch-listening", false);
+    const listening = await settings.get(listeningKey, false);
     if (!enabled && !listening) return Infinity;
-    if (enabled && !listening) await settings.set("mail-watch-listening", true);
+    if (enabled && !listening) await settings.set(listeningKey, true);
     signal.throwIfAborted();
     const accounts = (await this.host.store.accounts.list()).slice(0, 64);
     const byHandle = new Map(accounts.map((a) => [engine.mailHandle(a), a]));
@@ -170,7 +178,8 @@ export class MailWatches {
     }
     if (!enabled) {
       await this.host.store.settings.set(renewKey, 0);
-      await settings.set("mail-watch-listening", Number.isFinite(next));
+      await settings.set(listeningKey, Number.isFinite(next));
+      if (!Number.isFinite(next)) this.host.ended?.();
       return next;
     }
     for (const [holds, account] of byHandle) {

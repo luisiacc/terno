@@ -130,8 +130,12 @@ export class SettingsCommands {
     if (next.senderIcons !== was.senderIcons) b.icons.invalidate();
     // plan 328: Photos from Contacts turned off: they go at once, and an enable still waiting on macOS commits nothing
     if (patch.contactPhotos === false) b.photos.disable();
+    // plan 540: a phone alone registers for mail push only; its mailboxes are let go before it is
+    if (next.phoneMailPush !== was.phoneMailPush) {
+      await b.devices.mailPushChanged();
+      b.mailWatches?.changed(true);
+    }
     // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
-    if (next.phoneMailPush !== was.phoneMailPush) b.mailWatches?.changed(true);
     if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.hideAi !== was.hideAi || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
     // plan 475: Calendar on makes the Terno calendars; either way the windows hear of it
     if (next.calendarEnabled !== was.calendarEnabled) {

@@ -11,6 +11,8 @@ import type { SecretAccess } from "../secret-access";
  */
 
 const PREFIX = "share:root:";
+/** plan 540: this phone's own key for its mailboxes' handles while it stands alone (`SoloPush`) */
+const soloName = (accountId: string) => `push:solo:${accountId}`;
 export const rootName = (accountId: string, epoch: number) => `${PREFIX}${accountId}:${epoch}`;
 
 export interface KeyringHost {
@@ -130,8 +132,20 @@ export class ShareKeyring {
     if (await this.store.secrets.has(name)) await this.secrets.delete(name, "other");
   }
 
-  /** Every epoch's `R` this Mac holds for the account but `keep` (signing out: none kept). */
+  /** Plan 540: the key of a phone alone, made the first time it's asked for; never one that says who the person is. */
+  async solo(accountId: string): Promise<Uint8Array> {
+    const name = soloName(accountId);
+    const blob = await this.store.secrets.get(name);
+    const had = blob && fromBase64Url(await this.secrets.open(name, blob, "other"));
+    if (had?.length === ROOT_BYTES) return had;
+    const key = newRoot();
+    await this.secrets.put(name, toBase64Url(key), "other");
+    return key;
+  }
+
+  /** Every epoch's `R` this Mac holds for the account but `keep` (signing out: none kept, nor a phone's own key). */
   async forget(accountId: string, keep?: number): Promise<void> {
+    if (keep === undefined && (await this.store.secrets.has(soloName(accountId)))) await this.secrets.delete(soloName(accountId), "other");
     const prefix = `${PREFIX}${accountId}:`;
     for (const name of await this.store.secrets.names()) {
       if (!name.startsWith(prefix) || (keep !== undefined && name === rootName(accountId, keep))) continue;

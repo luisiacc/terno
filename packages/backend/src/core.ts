@@ -85,7 +85,7 @@ import type { IconTransport } from "./icons/transport";
 import { browserUnsubscribeTransport, type UnsubscribeTransport } from "./unsubscribe";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "./slicer";
 import { Evictions } from "./storage";
-import { assistedArrival, MailWatches, resolveMailHint, type MailHint } from "./sync/mail-wakes";
+import { assistedArrival, holdsMailPush, MailWatches, resolveMailHint, type MailHint } from "./sync/mail-wakes";
 import type { WatchPhone } from "./sync/phone";
 import { DevicesService } from "./sync/devices";
 import type { JoinBox } from "./sync/joining";
@@ -645,6 +645,7 @@ export class BackendCore {
     });
     if (options.watchPhone) this.mailWatches = new MailWatches({
       store: this.store, link: () => this.devices.mailAccess(true), now: () => this.now(), provider: (id) => this.provider(id),
+      ended: () => void this.devices.mailPushChanged().catch(() => {}),
     });
     this.calendarSync = new CalendarSync(
       {
@@ -697,6 +698,7 @@ export class BackendCore {
       recordsSocket: this.net.recordsSocket,
       watchPhone: options.watchPhone,
       phoneChanged: (force) => this.mailWatches?.changed(force),
+      mailPush: () => holdsMailPush(this.store),
       online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
