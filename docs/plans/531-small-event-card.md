@@ -124,3 +124,22 @@ Seven findings, all fixed, each with a test that fails without its fix:
 A second round confirmed them and found two more of the kind, fixed the same way: an imported event of one's own with an end that
 isn't after its start opened no line at all, its time included (what's wrong now holds only the line it's on); and an Outlook event
 that can't be edited still said "Add guests".
+
+## The card stays beside a low event (2026-12-21, the owner)
+
+> here the popove r shows too separated from the event, it happens when the events are kind of low , lets fix this
+
+The card kept 196 px under itself for a section to open into, and 76 px more for a notice, so for an event in the last
+hours it stood wholly above it, with no arrow.
+
+- `cardTop` (`calendar/placement.ts`) places it: centred on the event, or higher to keep the section's room, but its foot
+  never above the event's.
+- The window's own margin (12 px) is its foot. A notice's room is taken only while one shows, so then a card at the very
+  foot rises over it. A card under its event (List, a narrow Day) still always keeps that room: it would flip otherwise.
+- A section opens downwards. Only at the window's foot does the card rise to make room, and it returns when the section
+  closes. This gives up "what's above a line stays" for low events alone: a card apart from its event was worse.
+- The room is 224 px, so the time's fields fit without a scroll.
+
+The Codex review changed two things: a notice moves only a card it would cover, and never between a press and its click
+(× could miss); and a saved draft's card is measured without the foot it lost. Left: in the day's last half hour the card
+is beside its event but its corner has no room for the arrow.

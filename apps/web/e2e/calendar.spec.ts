@@ -320,6 +320,7 @@ test.describe("calendar", () => {
       await page.keyboard.press("Escape");
       await page.keyboard.press("Meta+1");
       await page.keyboard.press("?");
+      await expect(first).toBeVisible();
       await expect(first).not.toHaveText("Calendar");
       await page.keyboard.press("Escape");
       await page.keyboard.press("Meta+2");
@@ -1725,6 +1726,78 @@ test("Switching sections keeps incomplete times and invalid guests in the event 
   await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
 });
 
+test("the card stands beside a low event, down to the last hour (plan 531)", async ({ app: page, server }) => {
+  const dev = { clientId: "setup", origin: "dev" as const };
+  const rpc = server.backend.server;
+  await rpc.invoke("settings.update", { calendarEnabled: true }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  await fresh(page);
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  const now = await page.evaluate(() => { const d = new Date(); return [d.getFullYear(), d.getMonth() + 1, d.getDate()].map((n) => String(n).padStart(2, "0")).join("-"); });
+  const zone = await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone);
+  for (const [title, from, to] of [["Low dinner", "19:00", "20:30"], ["Last call", "23:00", "23:45"]] as const)
+    await rpc.invoke("calendar.save", { draft: { calendarId, title, allDay: false,
+      start: { kind: "zoned", local: `${now}T${from}`, zone }, end: { kind: "zoned", local: `${now}T${to}`, zone } } }, dev);
+  await page.keyboard.press("Meta+2");
+  const card = page.getByTestId("calendar-inspector");
+  const grid = page.getByTestId("calendar-hours");
+  for (const title of ["Low dinner", "Last call"]) {
+    const event = page.getByTestId("calendar-event").filter({ hasText: title });
+    await expect(event).toBeVisible();
+    await grid.evaluate((el) => { el.scrollTop = el.scrollHeight; });
+    await event.click();
+    await expect(page.getByTestId("calendar-section-notes")).toBeVisible();
+    const beside = async () => {
+      const [c, e] = [(await card.boundingBox())!, (await event.boundingBox())!];
+      return c.y < e.y + e.height / 2 && c.y + c.height >= Math.min(e.y + e.height, 988) && c.y + c.height <= 988;
+    };
+    await expect.poll(beside).toBe(true);
+    await expect(card.locator("[data-slot=popover-arrow]")).toBeVisible();
+    await shot(page, `low-${title === "Last call" ? "last" : "dinner"}`);
+    await detail(page, "when");
+    await expect(page.getByTestId("calendar-start-time")).toBeInViewport({ ratio: 1 });
+    await expect.poll(beside).toBe(true);
+    expect(await page.getByTestId("calendar-inspector-body").evaluate((el) => el.scrollHeight - el.clientHeight)).toBeLessThanOrEqual(0);
+    await shot(page, `low-${title === "Last call" ? "last" : "dinner"}-when`);
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(card).toHaveCount(0);
+  }
+  // a notice at the foot is never under the card
+  const day = (await page.getByTestId("calendar-day-column").nth(2).boundingBox())!;
+  await page.mouse.move(day.x + day.width / 2, 960);
+  await page.mouse.down();
+  await page.mouse.move(day.x + day.width / 2, 984, { steps: 3 });
+  await page.mouse.up();
+  await expect(page.getByTestId("calendar-title")).toBeFocused();
+  await expect.poll(async () => { const c = (await card.boundingBox())!; return c.y + c.height; }).toBe(988);
+  await detail(page, "when");
+  await page.getByTestId("calendar-section-when").click();
+  await page.getByTestId("calendar-title").click();
+  await page.keyboard.type("Night train");
+  await page.keyboard.press("Enter");
+  const notice = page.getByTestId("calendar-surface").getByTestId("snack-message");
+  await expect(notice).toHaveText("Added “Night train”");
+  await expect.poll(async () => {
+    const [c, n] = [(await card.boundingBox())!, (await page.getByTestId("calendar-surface").getByTestId("snack-dock").boundingBox())!];
+    return c.y + c.height <= n.y;
+  }).toBe(true);
+  await shot(page, "low-notice");
+  // gone, the card is beside its event again, whatever was opened before the save took the draft's foot
+  await page.getByTestId("calendar-surface").getByTestId("snack-dock").getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+  await expect.poll(async () => { const c = (await card.boundingBox())!; return c.y + c.height; }).toBe(988);
+  await expect(card.locator("[data-slot=popover-arrow]")).toBeVisible();
+  // a notice that comes during a press moves the card after it, so the click lands
+  await page.getByTestId("calendar-detail-title").click();
+  await page.keyboard.type(" home");
+  const close = (await page.getByTestId("calendar-inspector-close").boundingBox())!;
+  await page.mouse.move(close.x + close.width / 2, close.y + close.height / 2);
+  await page.mouse.down();
+  await expect(notice).toBeVisible();
+  await page.mouse.up();
+  await expect(card).toHaveCount(0);
+});
+
 test("the card's lines open in place, one at a time, and what's above them stays", { tag: "@design" }, async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { calendarEnabled: true, motionMs: 100 }, { clientId: "setup", origin: "dev" });
   await fresh(page);
@@ -1750,7 +1823,8 @@ test("the card's lines open in place, one at a time, and what's above them stays
     await page.mouse.up();
     await expect(page.getByTestId("calendar-title")).toBeFocused();
     await settle();
-    expect((await card.boundingBox())!.width).toBe(300);
+    const rest = (await card.boundingBox())!;
+    expect(rest.width).toBe(300);
     const watch = await card.evaluateHandle((el) => {
       const field = (id: string) => el.querySelector(`[data-testid="calendar-${id}"]`)!;
       const controls = [field("title"), field("calendar"), field("section-when")];
@@ -1804,7 +1878,10 @@ test("the card's lines open in place, one at a time, and what's above them stays
     await expect(options).toHaveCount(0);
     await expect(page.getByTestId("calendar-more-actions")).toBeFocused();
     await settle();
-    expect(await watch.evaluate((stop) => stop())).toEqual([]);
+    const shifts = await watch.evaluate((stop) => stop());
+    // at the window's foot the card stands beside its event, and rises to open a section
+    if (layout === "bottom") expect((await card.boundingBox())!.y).toBe(rest.y);
+    else expect(shifts).toEqual([]);
     if (layout === "roomy") {
       await detail(page, "notes");
       const top = (await card.boundingBox())!.y;

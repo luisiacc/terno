@@ -1,4 +1,4 @@
-// Plans 488, 529. Where each block of Day and Week goes, and where the hours first open.
+// Plans 488, 529, 531. Where each block of Day and Week goes, where the hours first open, and where a block's card stands.
 import { addDays, type HourItem } from "@terno/client/calendar/view";
 import type { WorkDay } from "@terno/core";
 
@@ -130,4 +130,30 @@ export function offHours(work: WorkDay | undefined, day: number): [number, numbe
     return minute === 1440 ? 1440 : (new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, minute).getTime() - day) * 1440 / length;
   };
   return ([[0, at(work.start)], [at(work.end), 1440]] as [number, number][]).filter(([from, to]) => to > from);
+}
+
+export interface CardPlace {
+  /** the block, in the window */
+  anchor: { top: number; height: number };
+  /** the card's height now, and before a section opened in it */
+  height: number;
+  resting: number;
+  /** room kept under the resting card for a section to open into */
+  reserve: number;
+  /** the lines the card stays between */
+  top: number;
+  foot: number;
+  /** the foot with no notice there: a notice moves only a card it would cover */
+  clear?: number;
+}
+
+/** The top of a card beside its block: centred on it, or higher to keep the reserve, but its foot never above the block's.
+ * It opens downwards, and rises only once it has reached the foot. */
+export function cardTop({ anchor, height, resting, reserve, top, foot, clear = foot }: CardPlace): number {
+  const center = anchor.top + anchor.height / 2;
+  // at least the arrow, clear of the card's round corner
+  const under = Math.min(resting / 2, Math.max(24, anchor.height / 2));
+  const rest = Math.max(center + under - resting, Math.min(center - resting / 2, clear - reserve - resting));
+  // a whole pixel, or a half one rounds either way as the card grows
+  return Math.round(Math.max(top, Math.min(rest, foot - height)));
 }
