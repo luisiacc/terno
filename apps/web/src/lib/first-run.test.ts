@@ -9,7 +9,7 @@ let offered = true;
 vi.mock("~/lib/ai", () => ({ todayOffered: () => offered }));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {} } }));
 
-const { beginOpening, confirmsPurchase, BOUGHT_KEY, endOpening, landAfterPurchase, moveSetup, noteCheckout, passOffer, previewSetup, setClickSounds, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
+const { beginOpening, confirmsPurchase, BOUGHT_KEY, endOpening, landAfterPurchase, leaveOffer, moveSetup, noteCheckout, passOffer, previewSetup, setClickSounds, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
 const { NO_ATTEMPT } = await import("./connect-attempt");
 const { getApp, setApp } = await import("~/state/app");
 
@@ -43,6 +43,26 @@ describe("plan 541: the opening", () => {
     expect(useSetup.getState().opening).toBe(true);
     endOpening();
     expect(useSetup.getState()).toMatchObject({ opening: false, preview: true });
+    expect(localStorage.getItem(STEP_KEY)).toBe("done");
+  });
+});
+
+describe("a build that doesn't sell Pro", () => {
+  it("goes on from Pro's steps; a preview shows them, and ended on one of them it leaves the real setup done (Codex code review of plan 541, #4)", () => {
+    useSetup.setState({ place: "matters" });
+    leaveOffer(true);
+    expect(useSetup.getState().place).toBe("matters");
+    leaveOffer(false);
+    expect(useSetup.getState().place).toBe("look");
+
+    moveSetup("done");
+    previewSetup();
+    moveSetup("matters");
+    leaveOffer(false);
+    expect(useSetup.getState().place).toBe("matters");
+    moveSetup("done");
+    leaveOffer(false);
+    expect(useSetup.getState().place).toBe("done");
     expect(localStorage.getItem(STEP_KEY)).toBe("done");
   });
 });

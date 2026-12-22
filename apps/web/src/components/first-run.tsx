@@ -14,7 +14,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { getApp, useApp } from "~/state/app";
 import type { ConnectAttempt } from "~/lib/connect-attempt";
 import { aiHidden } from "~/lib/ai";
-import { confirmsPurchase, endOpening, PREVIEW_STEPS, passOffer, setClickSounds, SETUP_STEPS, moveSetup, useClickSounds, useSetup, type SetupStep } from "~/lib/first-run";
+import { confirmsPurchase, endOpening, leaveOffer, PREVIEW_STEPS, passOffer, setClickSounds, SETUP_STEPS, moveSetup, useClickSounds, useSetup, type SetupStep } from "~/lib/first-run";
 import { setupMove } from "~/lib/setup-motion";
 import type { ProInterval } from "~/lib/pro-offer";
 import { checkout } from "~/lib/pro-offer";
@@ -129,11 +129,7 @@ export function FirstRun() {
   }, []);
 
   // a reload on one of Pro's two steps when the build no longer sells it: on to the next (a preview shows them anyway)
-  useEffect(() => {
-    if (preview || sells) return;
-    if (step === "pro") moveSetup("account");
-    else if (step === "matters") moveSetup("look");
-  });
+  useEffect(() => leaveOffer(sells));
 
   // plan 541: the opening is the first step's, seen or not at all (motion off, a step resumed)
   const opening = useSetup((s) => s.opening);
@@ -397,7 +393,10 @@ export function FirstRun() {
 
   return (
     // plan 498: a click outside never ends it (nothing said it would, and it doesn't come back)
-    <Dialog open={open && place !== "done"} disablePointerDismissal onOpenChange={(o) => !o && !busy && leave()} onOpenChangeComplete={(o) => !o && useSetup.setState({ open: false })}>
+    <Dialog open={open && place !== "done"} disablePointerDismissal 
+      // (an Esc still held down is the one that ended the opening)
+      onOpenChange={(o, { event }) => !o && !busy && !(event instanceof KeyboardEvent && event.repeat) && leave()}
+      onOpenChangeComplete={(o) => !o && useSetup.setState({ open: false })}>
       <DialogContent
         ref={whole}
         showCloseButton={false}
@@ -414,7 +413,8 @@ export function FirstRun() {
           ))}
         </div>
         {step === "welcome" ? (
-          <div key="welcome" className="flex size-full flex-col items-center pt-14">
+          // (a window too short even for its words, or zoomed until it is, scrolls them)
+          <div key="welcome" className={cn("absolute inset-0 top-12 flex flex-col items-center pt-2", !pictured && "overflow-y-auto")}>
             {/* one thing said: what Terno is; the app itself comes up from the window's edge under it */}
             <div data-setup-leaves="" className={cn("relative z-1 flex w-full max-w-2xl shrink-0 flex-col items-center px-6 text-center", !pictured && "my-auto pb-14")}>
               <DawnMark className="size-18" data-testid="first-run-mark" data-setup-glide="mark" />
@@ -432,13 +432,12 @@ export function FirstRun() {
               </Button>
               <p className="mt-3 max-w-lg text-xs text-balance text-muted-foreground">{t(WEB ? "firstRun.welcome.noteWeb" : sells || preview ? "firstRun.welcome.note" : "firstRun.welcome.notePlain")}</p>
             </div>
-            {pictured && (
-              <div data-setup-rise="" className="mt-6 min-h-0 w-full flex-1 px-6">
-                <div className="size-full" data-setup-glide="picture">
-                  <SetupTour ai={false} lead={t("firstRun.welcome.morning")} {...look} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
-                </div>
+            {/* hidden, not gone, in a window too small for it: what was opened in it is there when the window grows again */}
+            <div data-setup-rise="" className={cn("mt-6 min-h-0 w-full flex-1 px-6", !pictured && "hidden")}>
+              <div className="size-full" data-setup-glide="picture">
+                <SetupTour ai={false} lead={t("firstRun.welcome.morning")} {...look} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
               </div>
-            )}
+            </div>
           </div>
         ) : (
           <div key="steps" className="grid size-full grid-cols-[400px_minmax(0,1fr)] grid-rows-1 max-[761px]:grid-cols-1">

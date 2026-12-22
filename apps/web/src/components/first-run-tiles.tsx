@@ -1,5 +1,5 @@
 import type { ThemeMode } from "@terno/core";
-import { DAWN } from "@terno/ui/brand/dawn";
+import { DAWN } from "@terno/ui/themes/dawn";
 import { RadioCard } from "@terno/ui/components/radio-group";
 import { cn } from "@terno/ui/lib/utils";
 import type { Theme } from "@terno/ui/themes/registry";

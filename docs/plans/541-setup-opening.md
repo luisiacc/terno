@@ -125,3 +125,23 @@ isn't seen.
 - The mark on every step wears the dawn; `brand.spec.ts` checks its gradient instead of the text color.
 - `useTall` (640 px) beside `useWide`: under either, the first step is its words, centred.
 - Setup isn't among the rated screens (`docs/ui-rating.md`), so `pnpm ui:rate` doesn't cover it.
+
+## Codex's code review
+
+Nine findings on `eb60947da`; eight fixed:
+
+1. A window too short for the first step's words (or zoomed until it is) scrolls them; Continue and Skip were cut off. (e2e)
+2. The dawn's colors live in `packages/ui/src/themes/dawn.ts`, where colors live (`no-hardcoded.test.ts` failed).
+3. Esc held down ended the opening and then setup itself: a repeated Esc leaves nothing. (e2e)
+4. A preview ended on "What matters" or Pro, in a build that doesn't sell it, wrote a step over a finished setup: `leaveOffer` goes by setup's
+   place, not the step still in view. (unit)
+5. Windows' caption buttons were lost on the dawn's light corner in the dark: there the light is on the left. (`dawn.test.ts`, Atelier's two
+   palettes, which a new install has)
+7. A window made small and large again keeps what was opened in the sample morning: the picture is hidden, not unmounted. (e2e)
+8. Back halfway: the picture's copy starts at the size it was drawn at, and the copied words as far come in as they were. (e2e)
+9. The doorway's tests read the path the browser is given.
+
+Left for the owner: 6, the opening's 1.72 s and the travel's 400 ms, over the 240 ms they had allowed setup.
+
+Found while looking at the frames, before the review: the new step's Back, Skip and footer line were there at once, over the old picture; all
+that doesn't travel now fades in.

@@ -197,6 +197,14 @@ export function moveSetup(place: SetupPlace): void {
   useSetup.setState({ place, ...(place === "done" ? { attempt: NO_ATTEMPT, withoutPro: false } : {}) });
 }
 
+/** Off Pro's two steps, on to the next, when the build doesn't sell it: by setup's own place (the dialog shows its last step while it closes). */
+export function leaveOffer(sells: boolean): void {
+  const { preview, place } = useSetup.getState();
+  if (preview || sells) return;
+  if (place === "pro") moveSetup("account");
+  else if (place === "matters") moveSetup("look");
+}
+
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (useSetup.getState().preview) return;

@@ -171,6 +171,15 @@ const gliders = (scope: HTMLElement) =>
   );
 /** drawn at `own`, its part at `from` lands on `to`: a picture keeps its shape, so its width says how much larger */
 const onto = (own: DOMRect, from: DOMRect, to: DOMRect) => ({ transformOrigin: `${from.left - own.left}px ${from.top - own.top}px`, transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width})` });
+/** the same for a copy laid at `own`, which was drawn at `drawn` times its size (caught halfway): from its corner, both ends */
+const carried = (own: DOMRect, from: DOMRect, to: DOMRect, drawn: number): Keyframe[] => {
+  const k = to.width / from.width;
+  const [x, y] = [to.left + (own.left - from.left) * k - own.left, to.top + (own.top - from.top) * k - own.top];
+  return [
+    { transformOrigin: "0 0", transform: `translate(0px, 0px) scale(${drawn})` },
+    { transformOrigin: "0 0", transform: `translate(${x}px, ${y}px) scale(${drawn * k})` },
+  ];
+};
 const inPlace = ({ transformOrigin }: { transformOrigin: string }) => ({ transformOrigin, transform: "none" });
 
 /** what comes with a side of setup: all of it but what travels there, in the largest pieces that hold nothing that does */
@@ -179,11 +188,13 @@ const arriving = (side: HTMLElement): HTMLElement[] =>
 
 const step: Kind = (scope) => {
   const before = gliders(scope);
-  /** a copy of a whole side of setup, controls and all: nothing may take it for them; scrolled as it was, once it's in */
+  /** a copy of a whole side of setup, controls and all: nothing may take it for them; as far come in as it was, and scrolled so once it's in */
   const copy = (el: HTMLElement) => {
     const ghost = ghostOf(el, boxIn(scope, el, scaleOf(scope)));
     const copies = ghost.querySelectorAll<HTMLElement>("*");
     const scrolled = [...el.querySelectorAll<HTMLElement>("*")].flatMap((x, i) => (x.scrollTop ? [[copies[i]!, x.scrollTop] as const] : []));
+    const coming = new Set(arriving(el));
+    [...el.querySelectorAll<HTMLElement>("*")].forEach((x, i) => coming.has(x) && (copies[i]!.style.opacity = String(opacityOf(x))));
     for (const x of [ghost, ...copies]) x.removeAttribute("data-testid");
     return { ghost, settle: () => scrolled.forEach(([x, top]) => (x.scrollTop = top)) };
   };
@@ -191,17 +202,17 @@ const step: Kind = (scope) => {
     const { ghost, settle } = copy(el);
     // what travels isn't in what fades
     for (const part of ghost.querySelectorAll<HTMLElement>("[data-setup-glide]")) part.style.visibility = "hidden";
-    return { ghost, settle, ground: el.dataset.setupLeaves === "ground" };
+    return { ghost, settle, ground: el.dataset.setupLeaves === "ground", seen: opacityOf(el) };
   });
   const last = before.get("picture");
-  const picture = last && copy(last.el);
+  const picture = last?.box.width ? { ...copy(last.el), drawn: last.own.width / last.el.offsetWidth } : null;
   return (play, add) => {
     const now = gliders(scope);
     // (under what travels, which passes over them; the ground, last in the document, goes under the words)
-    for (const { ghost, settle, ground } of olds) {
+    for (const { ghost, settle, ground, seen } of olds) {
       add(ghost, scope, "first");
       settle();
-      play(ghost, [{ opacity: 1 }, { opacity: 0 }], ground ? TRAVEL : OUT);
+      play(ghost, [{ opacity: seen }, { opacity: 0 }], ground ? TRAVEL : OUT);
     }
     for (const el of parts(scope, "[data-setup-leaves=ground]")) play(el, [{ opacity: 0 }, { opacity: 1 }], TRAVEL);
     for (const side of parts(scope, "[data-setup-leaves='']")) for (const el of arriving(side)) play(el, [{ opacity: 0 }, { opacity: 1 }], IN);
@@ -212,10 +223,9 @@ const step: Kind = (scope) => {
       play(el, [from, inPlace(from)], TRAVEL);
       if (name !== "picture" || !picture) continue;
       // what it showed goes along with it, fading into what it shows
-      const to = onto(was.own, was.box, box);
       add(picture.ghost, scope);
       picture.settle();
-      play(picture.ghost, [inPlace(to), to], TRAVEL);
+      play(picture.ghost, carried(was.own, was.box, box, picture.drawn), TRAVEL);
       play(picture.ghost, [{ opacity: 1 }, { opacity: 0 }], OUT);
     }
   };

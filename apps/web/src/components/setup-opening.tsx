@@ -1,8 +1,10 @@
-import { DAWN, MARK_SHAPES, MARK_VIEWBOX } from "@terno/ui/brand/dawn";
+import { MARK_SHAPES, MARK_VIEWBOX } from "@terno/ui/brand/dawn";
+import { DAWN, DAWN_LEFT, ON_DAWN } from "@terno/ui/themes/dawn";
 import { useLayoutEffect, useRef } from "react";
 import { beginOpening, endOpening } from "~/lib/first-run";
 import { motionToken } from "~/lib/flash";
 import { doorwayFrames } from "~/lib/setup-doorway";
+import { windowsChrome } from "~/lib/window-controls";
 import { useApp } from "~/state/app";
 
 /** the mark's width as it's made, and once it has pulled back, which is the doorway's first size */
@@ -73,8 +75,8 @@ export function SetupOpening() {
   const [body, flap, ...letter] = MARK_SHAPES;
   return (
     <div ref={cover} aria-hidden data-testid="setup-opening" className="absolute inset-0 z-10 overflow-clip" onPointerDown={endOpening}>
-      <div data-part="dawn" className="absolute inset-0" style={{ backgroundImage: DAWN }} />
-      <svg viewBox={MARK_VIEWBOX} width={MARK} height={MARK} data-part="mark" className="absolute inset-0 m-auto text-white">
+      <div data-part="dawn" className="absolute inset-0" style={{ backgroundImage: windowsChrome() ? DAWN_LEFT : DAWN }} />
+      <svg viewBox={MARK_VIEWBOX} width={MARK} height={MARK} data-part="mark" className="absolute inset-0 m-auto" style={{ color: ON_DAWN }}>
         <g data-part="lines" strokeLinecap="round">
           {body.tag === "rect" && <rect {...body.props} data-part="envelope" pathLength={1} strokeDasharray="1 1" />}
           {/* the flap's two sides, each drawn from its corner */}

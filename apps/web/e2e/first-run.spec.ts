@@ -777,8 +777,8 @@ test.describe("first-run setup: trying it (plan 501)", () => {
     await open(page);
     await expect(step(page)).toContainText("The email app is free");
     // no picture, so nothing is said of one
-    await expect(step(page)).not.toContainText("43 unread emails");
-    await expect(preview(page)).toHaveCount(0);
+    await expect(step(page).getByText("43 unread emails")).toBeHidden();
+    await expect(preview(page)).toBeHidden();
     await goTo(page, "matters");
     await expect(step(page)).not.toContainText("Try it");
     await page.evaluate(() => localStorage.setItem("terno:first-run", "account"));
@@ -1528,9 +1528,13 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     await expect(opening(page)).toHaveAttribute("aria-hidden", "true");
     // begun as it starts: closed halfway, or in another window, it isn't seen again
     expect(await page.evaluate(() => localStorage.getItem("terno:first-run"))).toBe("welcome");
-    await page.keyboard.press("Escape");
+    // held down, it's still that one press
+    for (let i = 0; i < 3; i++) await page.keyboard.down("Escape");
     await expect(opening(page)).toHaveCount(0);
+    await page.keyboard.down("Escape");
+    await page.keyboard.up("Escape");
     await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    expect(await page.evaluate(() => localStorage.getItem("terno:first-run"))).toBe("welcome");
     expect(await playing(page, "setup-opening")).toBe(0);
     await page.reload();
     await expect(step(page)).toBeVisible();
@@ -1586,14 +1590,38 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     // halfway, Back: from where they are, and only this step's side fading
     await page.evaluate(() => { for (const a of document.getAnimations()) if (a.id === "setup-step") a.currentTime = 100; });
     const halfway = await places();
+    const drawn = (selector: string) => page.evaluate((s) => Math.round(document.querySelector(s)!.getBoundingClientRect().width), selector);
+    const surface = await drawn("[data-testid=first-run] > :not([data-setup-ghost]) [data-setup-surface]");
     expect(near(halfway, from)).toBe(false);
     await page.getByTestId("first-run-back").click();
     await expect(step(page)).toHaveAttribute("data-step", "welcome");
     expect(near(await places(), halfway)).toBe(true);
+    // the copy that goes with the picture is as large as the picture was
+    expect(Math.abs((await drawn("[data-setup-ghost] [data-setup-surface]")) - surface)).toBeLessThanOrEqual(1);
     await expect(page.locator("[data-setup-ghost]").filter({ hasText: "Terno is an email app" })).toHaveCount(0);
     await release(page);
     await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
     expect(near(await places(), from)).toBe(true);
+  });
+
+  test("a window too small for the picture keeps what was opened in it; one too short for the words scrolls to Continue and Skip", async ({ app: page }) => {
+    await open(page);
+    const subject = preview(page).getByRole("option").nth(2);
+    await subject.click();
+    await expect(subject).toHaveAttribute("aria-selected", "true");
+    await page.setViewportSize({ width: 700, height: 560 });
+    await expect(preview(page)).toBeHidden();
+    await page.setViewportSize({ width: 1280, height: 820 });
+    await expect(subject).toHaveAttribute("aria-selected", "true");
+    // a 1280 px window at 300 %
+    await page.setViewportSize({ width: 400, height: 240 });
+    for (const id of ["first-run-continue", "first-run-skip"]) {
+      await page.getByTestId(id).focus();
+      await expect(page.getByTestId(id)).toBeInViewport({ ratio: 1 });
+    }
+    expect(await step(page).evaluate((el) => el.scrollTop)).toBe(0);
+    await page.getByTestId("first-run-continue").click();
+    await expect(step(page)).not.toHaveAttribute("data-step", "welcome");
   });
 
   test("the look is chosen by picture: arrows go through the modes, each in its own colors", async ({ app: page }) => {
