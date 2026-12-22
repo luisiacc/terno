@@ -160,7 +160,7 @@ export const promiseLine = (o: { text: string; dueAt?: number; dated: boolean },
  * them, what its Undo names.
  */
 export type TodayTask = (
-  | { kind: "dated"; item: DatedRef; when: string | null; due: string | null; dueAt: number; noDay?: boolean; text?: string | null }
+  | { kind: "dated"; item: DatedRef; when: string | null; due: string | null; dueAt: number; noDay?: boolean; text?: string | null; /** plan 537: its mail's other questions the row shows, acted on with it */ with?: ItemSeen[] }
   | { kind: "promise"; id: number; revision: number; when: string | null; due: string | null; dated?: boolean; noDay?: boolean; person?: TaskPerson; text?: string | null; /** plan 210 (iteration 4): its moment and whether it's a time, where Change… starts */ dueAt?: number; timed?: boolean; /** plan 210 (iteration 5's code review): the part of its day it sits under, where its day ends */ part?: PartOfDay | null;/** plan 210 (iteration 4): the reply's other promises the row shows, acted on with it */ with?: ItemSeen[] }
   /**
    * plan 215: a conversation waiting on you: Done ("no reply needed"), Later and (plan 216) Remove, at its waiting date and
@@ -202,7 +202,7 @@ export function taskOf(why: TodayWhy, now = Date.now(), thread?: Pick<ThreadSumm
     // the fifth panel round (change 3): an alert that named no day says none, as a promise with none doesn't (its made-up
     // day only says when it's Missed); an ask keeps the day it came
     const noDay = item.kind === "alert" && !item.dated;
-    return { kind: "dated", item, when, due: datedWhen({ ...item, dueAt, partOfDay: item.part ?? null }, why.missed === true, now), dueAt, text: why.text ?? null, ...(noDay ? { noDay } : {}) };
+    return { kind: "dated", item, when, due: datedWhen({ ...item, dueAt, partOfDay: item.part ?? null }, why.missed === true, now), dueAt, text: why.text ?? null, ...(noDay ? { noDay } : {}), ...(why.with?.length ? { with: why.with } : {}) };
   }
   if (why.kind === "promise" && why.promise) {
     const dated = why.promise.dated === true && why.dueAt !== undefined;

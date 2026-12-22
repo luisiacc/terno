@@ -460,6 +460,124 @@ describe("a promise that answers a request keeps its deadline (iteration 3)", ()
   });
 });
 
+describe("plan 537: a mail's questions that one reply answers", () => {
+  const rfc = { name: "Bruno Prado", email: "bruno@taller.test" };
+  const today = { kind: "respond", text: "Answer Bruno about meeting today at 5:00 PM", quote: "Nos vemos hoy a las 5?", due: "2026-11-10", time: null };
+  const number = { kind: "ask", text: "Answer Bruno about which number to call", quote: "A qué número te llamo?", due: null, time: null };
+  const SAID = "Sí, hoy a las 5:00 pm me sirve. Te llamo al 5550 1234, el que me pasaste";
+  const call = { text: "call Bruno at 5:00 PM at 5550 1234", quote: SAID, to: "r1", due: "2026-11-10" };
+
+  async function asked() {
+    const t = await setup();
+    t.model.dated = () => dated([today, number]);
+    const mail = await t.ingest({ from: rfc, to: [me], isSent: false, inInbox: true, subject: "Consulta", bodyText: "Gracias por escribir. Nos vemos hoy a las 5?\nA qué número te llamo?" });
+    await t.datedDone();
+    const items = await t.backend.store.dated.ofThread(mail.thread);
+    const count = async () => (await t.client.call("counts.get", {})).today ?? 0;
+    const open = async () => (await t.rows()).filter((r) => r.section !== "history").map((r) => r.why.text);
+    return { ...t, mail, items, count, open };
+  }
+
+  it("the owner's case: one row before the reply; one after it, the promise, the other question answered", async () => {
+    const t = await asked();
+    expect(t.items).toHaveLength(2);
+    const [row, ...more] = await t.rows();
+    expect(more).toEqual([]);
+    expect(row).toMatchObject({ section: "today", why: { text: today.text }, also: [{ text: number.text }] });
+    expect(await t.count()).toBe(1);
+    // as the model reads it: both answered now, each in words that are the promise's
+    t.model.sent = () => sent({ promises: [call], answers: [{ label: "q1", verdict: "fulfilled", evidence: "Sí, hoy a las 5:00 pm me sirve." }, { label: "q2", verdict: "fulfilled", evidence: "Te llamo al 5550 1234, el que me pasaste" }] });
+    await t.reply(t.mail, `Hola Bruno,\n\n${SAID}.\n\nSaludos`, { to: [rfc], subject: "Re: Consulta" });
+    await t.followupsDone();
+    expect((await t.rows()).filter((r) => r.why.kind !== "promise")).toEqual([]);
+    expect(await t.rows()).toHaveLength(1);
+    expect(await t.count()).toBe(1);
+    const now = await Promise.all(t.items.map((r) => t.backend.store.dated.get(r.id)));
+    expect(now.map((r) => [r!.kind, r!.state, r!.closedReason])).toEqual(expect.arrayContaining([["respond", "open", null], ["ask", "settled", "answered"]]));
+    // done with the call, nothing of the mail comes back
+    const [p] = await t.rows();
+    await t.client.call("followups.act", { id: p!.why.promise!.id, revision: p!.why.promise!.revision, action: "done" });
+    expect(await t.rows()).toEqual([]);
+  });
+
+  it("a reply that answers only one leaves the other as the row", async () => {
+    const t = await asked();
+    t.model.sent = () => sent({ answers: [{ label: "q1", verdict: "fulfilled", evidence: "Sí, hoy a las 5 me sirve" }, { label: "q2", verdict: "unknown", evidence: "" }] });
+    await t.reply(t.mail, "Sí, hoy a las 5 me sirve.", { to: [rfc], subject: "Re: Consulta" });
+    await t.followupsDone();
+    expect(await t.open()).toEqual([number.text]);
+  });
+
+  it("Done on the row is on both, all or none, and its Undo brings both back; one acted on alone leaves the other", async () => {
+    const t = await asked();
+    const act = async () => {
+      const { why } = (await t.rows())[0]!;
+      return { id: why.item!.id, revision: why.item!.revision, with: why.with!.map((w) => ({ source: "dated" as const, id: w.id, revision: w.revision })) };
+    };
+    const shown = await act();
+    await expect(t.client.call("dated.act", { ...shown, with: [{ ...shown.with[0]!, revision: shown.with[0]!.revision + 1 }], action: "done" })).rejects.toMatchObject({ code: "STALE" });
+    const { undoId } = await t.client.call("dated.act", { ...shown, action: "done" });
+    expect(await t.rows()).toEqual([]);
+    await t.client.call("dated.undo", { undoId: undoId! });
+    expect(await t.open()).toEqual([today.text]);
+    const { id, revision } = await act();
+    await t.client.call("dated.act", { id, revision, action: "done" });
+    expect(await t.open()).toEqual([number.text]);
+  });
+
+  it("Archive ends both", async () => {
+    const t = await asked();
+    await t.client.call("threads.act", { threadIds: [t.mail.thread], action: "archive" });
+    expect(await t.rows()).toEqual([]);
+    expect((await Promise.all(t.items.map((r) => t.backend.store.dated.get(r.id)))).map((r) => r!.state)).toEqual(["done", "done"]);
+  });
+
+  describe("the promise's one link", () => {
+    const q = (id: number, text: string, more = {}) => ({ id, revision: 0, kind: "respond" as const, text, dated: false, dueAt: 0, ...more });
+    const read = (ownText: string, promises: { text: string; quote: string }[], requests: ReturnType<typeof q>[], evidence: string | string[], verdict: "fulfilled" | "promise" = "fulfilled") =>
+      checkSentMail({ promises: promises.map((p) => ({ ...p, to: "r1", due: "2026-11-13" })), expectsReply: false, awaiting: [], kept: [], answers: requests.map((_, i) => ({ label: `q${i + 1}`, verdict, evidence: typeof evidence === "string" ? evidence : evidence[i]! })) }, { ownText, recipients: [{ label: "r1", name: "Ms. Greer", email: school.email }], open: new Map(), requests: new Map(requests.map((r, i) => [`q${i + 1}`, r])), sentAt: NOW, nudgeAfterDays: 5 }).verdicts.map((v) => [v.request.id, v.verdict]);
+    const ask = q(1, "Answer Ms. Greer about which entrance to use");
+    const meet = q(2, "Meet Ms. Greer on Friday");
+
+    it("a thing to do before a question, then the soonest day; the question it answers now is settled, one only promised is not", () => {
+      const said = "I'll meet you Friday by the north gate, the one by the pool.";
+      const promise = { text: "meet Ms. Greer by the north gate", quote: said };
+      expect(read(said, [promise], [ask, meet], said)).toEqual([[2, "promise"], [1, "fulfilled"]]);
+      expect(read(said, [promise], [ask, meet], said, "promise")).toEqual([[2, "promise"], [1, "promise"]]);
+      expect(read(said, [promise], [meet, q(3, "Meet Ms. Greer about the bus", { dated: true, dueAt: NOW })], said)).toEqual([[3, "promise"], [2, "promise"]]);
+    });
+
+    it("the Codex code review: an answer that comes later settles nothing, whatever the model said", () => {
+      const slip = q(2, "Return the signed slip");
+      const bus = q(1, "Answer Ms. Greer about the bus number");
+      for (const said of ["I'll send you the signed slip and the bus number Friday.", "I'll drop off the signed slip Friday and text you the bus number.", "Friday I'll text you the bus number and drop off the signed slip."])
+        expect(read(said, [{ text: "return the slip and give the bus number", quote: said }], [bus, slip], said), said).toEqual([[2, "promise"], [1, "promise"]]);
+      // the promise itself is about the thing asked
+      const call = "I'll call you Friday with the bus number after I return the signed slip.";
+      expect(read(call, [{ text: "call with the bus number", quote: call }], [bus, slip], call)).toEqual([[2, "promise"], [1, "promise"]]);
+      // whatever its own words sum up
+      const text = "I'll drop off the signed slip Friday and text you the bus number.";
+      expect(read(text, [{ text: "return the slip and text the route details", quote: text }], [bus, slip], text)).toEqual([[2, "promise"], [1, "promise"]]);
+    });
+
+    it("the Codex code review: the number asked for, given in the promise, is an answer though both say “número”", () => {
+      const said = "Sí, a las 5 me sirve. Te voy a llamar al número 5550 1234.";
+      const [five, number] = [q(1, "Answer Ms. Greer about meeting today at 5:00 PM", { dated: true, dueAt: NOW }), q(2, "Responder a Ms. Greer a qué número te llama")];
+      expect(read(said, [{ text: "llamar al número 5550 1234", quote: said }], [five, number], said)).toEqual([[1, "promise"], [2, "fulfilled"]]);
+    });
+
+    it("the Codex code review: a tentative answer beside a promise that only holds it is held, never settled", () => {
+      const text = "I'll meet you Friday. Probably five of us. I'll check with Chris's mom and let you know how many are coming.";
+      const promises = [{ text: "meet Ms. Greer Friday", quote: "I'll meet you Friday. Probably five of us." }, { text: "let Ms. Greer know how many are coming", quote: "I'll check with Chris's mom and let you know how many are coming." }];
+      const count = q(1, "Answer Ms. Greer about how many are coming");
+      expect(read(text, promises, [count, meet], "I'll meet you Friday. Probably five of us.")).toEqual([[2, "promise"], [1, "holding"]]);
+      // though its own day comes first
+      const [soon, about] = [{ ...count, dated: true, dueAt: NOW }, q(2, "Answer Ms. Greer about meeting Friday")];
+      expect(read(text, promises, [soon, about], "I'll meet you Friday. Probably five of us.")).toEqual([[2, "promise"], [1, "holding"]]);
+    });
+  });
+});
+
 describe("plan 470: an answered request leaves as the reply is sent", () => {
   /** the school's request read and shown; the reading of your replies held until `release` */
   async function asked() {

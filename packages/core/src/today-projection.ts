@@ -2,6 +2,7 @@ import { ANSWERED_KINDS, datedGroup, datedGroupAt, dayKeyOf, displayBucket, prom
 import type { FollowupRow } from "./followups";
 import type { PartOfDay } from "./part-of-day";
 import { addressKey } from "./people";
+import { repliesTo, sameWhom } from "./reply-asks";
 import { mailDay } from "./schedule";
 import { normalizeText } from "./text";
 import { sortInDay, sortToday, waitsOnYou, type TodayAlso, type TodayCounts, type TodayPart, type TodayWhy } from "./today";
@@ -234,7 +235,7 @@ function alsoOfPromise(r: NeedingPromise): TodayAlso {
   return { kind: "promise", text: clock ? clock.rest : r.text, dueDay: dayKeyOf(r.dueAt), dueAt: r.dueAt, timed: clock !== null, dated: r.dated };
 }
 
-/** What a reply's row names besides its lead for Done, Remove and Later: each other item's lead, at the revision shown. */
+/** What a reply's row, or a mail's questions', names besides its lead for Done, Remove and Later: each other item's lead, at the revision shown. */
 const seenOf = (l: Logical): ItemSeen => ({ source: l.lead.source, id: l.lead.row.id, revision: l.lead.row.revision });
 
 interface Placed extends ProjectedRow {
@@ -264,7 +265,10 @@ export interface CountedMail {
 export interface PlacedItem {
   item: Logical;
   at: TaskPlace;
-  /** plan 210 (iteration 4): the other promises of its reply to its person (`replyKey`), dated first by day, then in the reply's order: its Also lines */
+  /**
+   * plan 210 (iteration 4): the other promises of its reply to its person (`replyKey`), dated first by day, then in the
+   * reply's order; plan 537: the other questions of its mail (`byMail`, as its row is made): its Also lines
+   */
   with?: Logical[];
 }
 
@@ -328,6 +332,69 @@ function byReply(placed: readonly PlacedItem[], hidden: readonly Logical[]): Pla
   }
   if (!leads.size) return [...placed];
   return placed.flatMap((p) => (folded.has(p.item) ? [] : leads.has(p) ? [{ ...p, with: leads.get(p)! }] : [p]));
+}
+
+/** Shown now, never a day ahead's or Coming up's. */
+const shownNow = (p: PlacedItem): boolean => p.at.group === "today" || p.at.group === "missed";
+
+/** Plan 537: a request a reply to its mail may answer whole, its own act (never the user's words', nor an event's to confirm). */
+function questionOf(p: PlacedItem): DatedRow | null {
+  const { lead } = p.item;
+  return lead.source === "dated" && lead.row.id > 0 && ANSWERED_KINDS.includes(lead.row.kind) && lead.row.confirms == null ? lead.row : null;
+}
+
+/**
+ * Plan 537 (the owner's "Nos vemos hoy a las 5? A qué número te llamo?"): a mail's questions that one reply answers are one row, as a reply's
+ * promises are (`byReply`): presentation only, each its own item with its own verdict. Requests of one message that each
+ * only ask to write back to the same person (`repliesTo`); the soonest dated one leads and the others are its `with`. Two
+ * deadlines, one put off and one not, one shown now and one not yet: rows of their own. As the rows are made, never where
+ * they're placed: one the user's words hide, or in Spam or Trash (`shows`), is in no row (the Codex code review).
+ */
+function byMail(placed: readonly PlacedItem[], shows: (p: PlacedItem) => boolean, now: number): readonly PlacedItem[] {
+  const mails = new Map<number, { p: PlacedItem; row: DatedRow }[]>();
+  let shared = false;
+  for (const p of placed) {
+    const row = questionOf(p);
+    if (!row) continue;
+    const list = mails.get(row.messageId);
+    if (!list) {
+      mails.set(row.messageId, [{ p, row }]);
+      continue;
+    }
+    list.push({ p, row });
+    shared = true;
+  }
+  if (!shared) return placed;
+  const leads = new Map<PlacedItem, Logical[]>();
+  const folded = new Set<PlacedItem>();
+  for (const all of mails.values()) {
+    if (all.length < 2) continue;
+    const asks = all.flatMap(({ p, row }) => {
+      const who = repliesTo(row.text);
+      return who === null || !shows(p) ? [] : [{ p, row, who }];
+    });
+    asks.sort((a, b) => Number(b.row.dated) - Number(a.row.dated) || (a.row.dated ? a.row.dueAt - b.row.dueAt : 0) || a.row.item - b.row.item || a.row.id - b.row.id);
+    for (const [i, a] of asks.entries()) {
+      if (folded.has(a.p)) continue;
+      const row = [a];
+      // (one person to all of them: "Bruno" is never both Bruno Prado and Bruno García)
+      for (const b of asks.slice(i + 1)) if (!folded.has(b.p) && row.every((x) => sameWhom(x.who, b.who)) && oneReply(a, b, now)) row.push(b);
+      for (const b of row.slice(1)) folded.add(b.p);
+      if (row.length > 1) leads.set(a.p, row.slice(1).map((b) => b.p.item));
+    }
+  }
+  return placed.flatMap((p) => (folded.has(p) ? [] : leads.has(p) ? [{ ...p, with: leads.get(p)! }] : [p]));
+}
+
+/** `b` answered with `a`, which leads: the same sender's, no deadline of its own, put off alike, and in view alike. */
+function oneReply(a: { p: PlacedItem; row: DatedRow }, b: { p: PlacedItem; row: DatedRow }, now: number): boolean {
+  const [x, y] = [a.row, b.row];
+  const sameMoment = x.dueDay === y.dueDay && x.dueAt === y.dueAt && x.timed === y.timed && (x.partOfDay ?? null) === (y.partOfDay ?? null);
+  const sameLater = (x.deferredUntil ?? null) === (y.deferredUntil ?? null);
+  // (put off together they come back together, whatever day each waits under)
+  const awayTogether = sameLater && (x.deferredUntil ?? 0) > now && !shownNow(b.p);
+  const sameView = shownNow(a.p) ? shownNow(b.p) : awayTogether || (a.p.at.group === b.p.at.group && a.p.at.day === b.p.at.day);
+  return x.senderKey === y.senderKey && (!y.dated || sameMoment) && sameLater && sameView;
 }
 
 /**
@@ -442,7 +509,7 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
   const said = new Map<number, number>();
   // plan 215: and those a non-plan item of theirs is placed in anywhere, Coming up included
   const anywhere = new Set<number>();
-  for (const placedItem of items) {
+  for (const placedItem of byMail(items, (p) => f.live(p.item.lead.row.threadId) && !f.visibility?.item(p.item).hide, f.now)) {
     const { item, with: others } = placedItem;
     let { at } = placedItem;
     let { lead } = item;
@@ -457,7 +524,9 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
     const plan = lead.source === "dated" && datedGroup(lead.row.kind) === "plans";
     noteSaid(said, item, lead, at);
     // (every member's conversation: a merged row stands for each of them, Codex code review 2, #6)
-    if (!plan) for (const e of item.entries) anywhere.add(e.row.threadId);
+    // (plan 537, the Codex code review: and what each other thing the row says stands for, wherever else it was asked)
+    const stands = others ? [item, ...others].flatMap((l) => l.entries) : item.entries;
+    if (!plan) for (const e of stands) anywhere.add(e.row.threadId);
     // plan 249: hidden by the user's words, after its conversation is counted as represented (no waiting row says it instead)
     const seen = f.visibility?.item(item);
     if (seen?.hide) continue;
@@ -483,8 +552,9 @@ export function projectRows(items: readonly PlacedItem[], f: Pick<ProjectionFact
     }
     // (fields set as they apply, not spread: this runs over the 1,000-item bound on every read)
     const row: Placed = { id: item.id, threadId: lead.row.threadId, group: at.group, day: at.day, why, dueAt: why.dueAt ?? lead.row.dueAt, came };
-    if (seen?.first) row.first = true;
-    if (o.counted) row.messages = item.entries.flatMap((e) => (e.source === "dated" ? [e.row.messageId] : []));
+    // (plan 537: a mail's questions were each placed, so the words know them; a reply's other promises weren't)
+    if (seen?.first || (seen && lead.source === "dated" && others?.some((l) => f.visibility!.item(l).first))) row.first = true;
+    if (o.counted) row.messages = stands.flatMap((e) => (e.source === "dated" ? [e.row.messageId] : []));
     // (plan 210, iteration 4, revision 8: someone waits on a promise broken with a live day, in the list and the count alike;
     // iteration 5, revision 6: needed today, it's Today's own, a thing to do now; needed ahead, Waiting on you's, overdue)
     const broken = at.group === "today" && lead.source === "promise" ? promiseBroken(lead.row, f.now) : null;

@@ -32,7 +32,7 @@ function fromToday(i: TodayItem): AgentNeed {
     case "reminder":
       return { ...base, kind: "reminder", what: null, who: null, since: null };
     default:
-      return { ...base, kind: "dated", what: w.text ?? null, who: sender, since: w.came ?? null };
+      return { ...base, kind: "dated", what: [w.text, ...(w.with ? (i.also ?? []).map((a) => a.text) : [])].filter(Boolean).join("; ") || null, who: sender, since: w.came ?? null };
   }
 }
 

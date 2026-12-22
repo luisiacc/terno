@@ -43,6 +43,12 @@ describe("a person's row (plan 397 §5: the phone's, in the desktop's words)", (
     expect(itemParts(row.item).label).toBe("To do");
   });
 
+  it("plan 537: everything its Done takes is said, never only the first", () => {
+    const item = renewal({ text: "Answer Gonzalo about Friday", with: [{ source: "dated", id: 32, revision: 0 }] });
+    (item as Extract<PersonItem, { kind: "today" }>).item.also = [{ kind: "ask", text: "Answer Gonzalo about which number to call", dueDay: "2026-11-26", dueAt: NOW, timed: false, dated: false }];
+    expect(itemParts(item).text).toBe("Answer Gonzalo about Friday. Also: Answer Gonzalo about which number to call");
+  });
+
   it("waits by the calendar", () => {
     expect(waited(NOW - 3 * 3_600_000, NOW).text).toBe("Today");
     expect(waited(NOW - 20 * 86_400_000, NOW).text).toBe("2 weeks");

@@ -1,6 +1,6 @@
 import type { ItemPublication } from "./item-publication";
 import { AiError, fitTheirMail, theirsBudget, THEIRS_ANSWERING_CHARS, THEIRS_OWED_MAX, THEIRS_PROMPT_VERSION, THEIRS_TEXT_CHARS, FOLLOWUP_ANSWERING_CHARS, FOLLOWUP_OPEN_MAX, FOLLOWUP_OWN_CHARS, FOLLOWUP_PROMPT_VERSION, FOLLOWUP_REQUESTS_MAX, fitSentMail, followupBudget, type AiTasks, type SentMailResult } from "@terno/ai";
-import { inAccountScope, outOfAllInbox, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
+import { inAccountScope, outOfAllInbox, type AccountScope, addressOnly, addressKey, automatedLevel, comesDue, dayKeyOf, dueCutoff, byUrgency, followupDue, lineRows, theirDue, THEIRS_ITEM, NUDGE_DEFAULT, followupWakeAt, normalizeText, promiseOver, readCorpus, refKey, replyAnswers, replyRecipients, repliesTo, SCAN_DAYS, SCAN_MESSAGES_MAX, SCAN_PROMISE_OVERDUE_MS, SCAN_WAIT_STALE_MS, validFollowupDate, withNeeds, withoutQuotes, followupNotice, type AiErrorKind, type DatedRow, type FollowupRow, type FollowupsSnapshot, type MailNotice, type ThreadSummary } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import { RpcError, type AppSettings } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
@@ -89,8 +89,18 @@ const norm = (text: string) => normalizeText(text).replace(/\s+/g, " ").trim();
  */
 const HOLDS = /\b(?:get back to|let (?:you|him|her|them|us) know|circle back|i(?:'|’)?ll (?:check|look into|think about|find out|see)|let me (?:check|see|look|think|find out|confirm)|te (?:aviso|digo|confirmo|contesto|respondo|cuento)|le (?:aviso|digo|confirmo|contesto|respondo)|(?:lo|la) (?:reviso|veo|pienso|consulto))\b/u;
 const DELIVERS = /\b(?:send|share|forward|attach|pay|sign|submit|book|bring|deliver|transfer|wire|upload|mand\w*|envi\w*|compart\w*|pag\w*|firm\w*|llev\w*|transfier\w*|reserv\w*)\b/u;
+/**
+ * Plan 537: words that give the answer later, beside `HOLDS` and `DELIVERS`: telling them, wherever in the sentence ("… and
+ * text you the number"), or finding it out ("I'll decide", "te lo confirmo"). "I'll give you a call" gives none.
+ */
+const GIVES_LATER = /\b(?:(?:tell|text|give|e-?mail|message|write|ask|answer) (?:you|him|her|them|everyone)\b(?! a (?:call|ring))|(?:i(?:'|’)?ll|i will|i(?:'|’)?m going to|let me) (?:\w+ ){0,2}?(?:confirm|answer|reply|respond|find out|figure|decide|have)|[tl]es? (?:lo |la )?(?:paso|doy|dejo|escribo|confirmo|digo)|voy a (?:pasar|dar|dejar|escribir|decir|confirmar|avisar|contestar|responder|preguntar)|[tl]es? voy a (?:pasar|dar|dejar|escribir|decir|confirmar|avisar|contestar|responder|preguntar))/u;
+/** A number said whole ("5550 1234"), never a clock or a day: the thing asked is given, not promised. */
+const GIVES_NUMBER = /\d[\d\s().-]{2,}\d/u;
 /** One verdict a finish applies. */
 type Verdict = NonNullable<FollowupFinish["verdicts"]>[number];
+
+/** Whether these words answer now, promising no answer or thing for later. */
+const answersNow = (words: string): boolean => [HOLDS, DELIVERS, GIVES_LATER].every((later) => !later.test(normalizeText(words).toLowerCase()));
 
 export const onlyHolds = (quote: string): boolean => HOLDS.test(normalizeText(quote).toLowerCase()) && !DELIVERS.test(normalizeText(quote).toLowerCase());
 
@@ -295,13 +305,37 @@ function touches(quote: string, sentences: ReturnType<typeof sentencesOf>): Set<
 }
 // what any holding says, never the thing held ("get back to her", "check whether")
 const HOLDS_WORDS = new Set(["back", "check", "whether", "sure", "first"]);
+/** A promise's words past its verb: "call Bruno at 5:00 PM" and "which number to call" name nothing in common. */
+const afterVerb = (text: string): string => text.trim().replace(/^\S+\s*/u, "");
 /** Whether a holding promise and a request name a thing in common (names aside), as their texts say it. */
 function namesBoth(promise: string, request: string): boolean {
   const asked = namingWords(request, { names: false });
   return [...namingWords(promise, { names: false })].some((w) => asked.has(w) && !HOLDS_WORDS.has(w));
 }
 
-export function checkSentMail(result: SentMailResult, input: { ownText: string; recipients: readonly { label: string; name: string; email: string }[]; open: ReadonlyMap<string, FollowupRow>; requests?: ReadonlyMap<string, Pick<DatedRow, "id" | "revision"> & Partial<Pick<DatedRow, "senderKey" | "text" | "kind">>>; owed?: ReadonlyMap<string, FollowupRow>; trusted?: boolean; sentAt: number; nudgeAfterDays: number }): { rows: FollowupWrite[]; kept: { id: number; revision: number }[]; verdicts: Verdict[]; owedKept: { id: number; revision: number }[] } {
+/**
+ * Plan 537 (the owner's "Nos vemos hoy a las 5? A qué número te llamo?", answered "Sí … Te llamo al 5550 1234"): a promise holds one request
+ * (`answers`), and the store dropped any other whose verdict was that promise too, which then stayed a row, answered. The
+ * link goes to a thing to do before a question (`repliesTo`), then to the soonest day. Another that only asked to be written
+ * back to and that the reply answers now (`done`: its words send, tell or check nothing later) is fulfilled; the rest come
+ * after it, for the store as before. One that another promise only holds (`held`) gets the link last.
+ */
+function onePromiseEach(verdicts: Verdict[], requests: ReadonlyMap<number, Partial<Pick<DatedRow, "text" | "dated" | "dueAt">>>, done: ReadonlySet<number>, held: (v: Verdict) => boolean): Verdict[] {
+  const asksOnly = (v: Verdict) => repliesTo(requests.get(v.request.id)?.text ?? "") !== null;
+  const day = (v: Verdict) => (requests.get(v.request.id)?.dated ? (requests.get(v.request.id)!.dueAt ?? Infinity) : Infinity);
+  const holder = new Map<number, Verdict>();
+  for (const v of verdicts) {
+    if (v.verdict !== "promise") continue;
+    const h = holder.get(v.item);
+    if (!h || (held(h) !== held(v) ? held(h) : asksOnly(h) !== asksOnly(v) ? asksOnly(h) : day(v) < day(h))) holder.set(v.item, v);
+  }
+  const shares = (v: Verdict) => v.verdict === "promise" && holder.get(v.item) !== v;
+  if (!verdicts.some(shares)) return verdicts;
+  const answered = (v: Verdict) => v.verdict === "promise" && holder.get(v.item)!.request.id !== v.request.id && asksOnly(v) && done.has(v.request.id);
+  return [...verdicts.filter((v) => !shares(v)), ...verdicts.filter(shares).map((v): Verdict => (answered(v) ? { request: v.request, verdict: "fulfilled" } : v))];
+}
+
+export function checkSentMail(result: SentMailResult, input: { ownText: string; recipients: readonly { label: string; name: string; email: string }[]; open: ReadonlyMap<string, FollowupRow>; requests?: ReadonlyMap<string, Pick<DatedRow, "id" | "revision"> & Partial<Pick<DatedRow, "senderKey" | "text" | "kind" | "dated" | "dueAt">>>; owed?: ReadonlyMap<string, FollowupRow>; trusted?: boolean; sentAt: number; nudgeAfterDays: number }): { rows: FollowupWrite[]; kept: { id: number; revision: number }[]; verdicts: Verdict[]; owedKept: { id: number; revision: number }[] } {
   const own = norm(input.ownText);
   const byLabel = new Map(input.recipients.map((r) => [r.label, r]));
   // plan 161, real models: Haiku names who it means ("Arjun Ramírez") where the prompt asks for a label ("r1"). A name
@@ -335,7 +369,10 @@ export function checkSentMail(result: SentMailResult, input: { ownText: string; 
   const sentences = sentencesOf(input.ownText);
   // a done verdict's sentences, by its request (the second morning: where a holding promise in them holds it instead)
   const doneIn = new Map<number, Set<number>>();
-  const verdicts = (result.answers ?? []).flatMap((a): Verdict[] => {
+  // plan 537: the requests the model said are done now, in words that are a promise's and that answer now (the Codex code
+  // review: "I'll send you the slip and the bus number Friday" gives no number)
+  const doneByPromise = new Set<number>();
+  let verdicts = (result.answers ?? []).flatMap((a): Verdict[] => {
     const request = input.requests?.get(a.label);
     if (!request || a.verdict === "unknown") return [];
     const pieces = ownPieces(a.evidence, input.ownText);
@@ -360,11 +397,16 @@ export function checkSentMail(result: SentMailResult, input: { ownText: string; 
     // plan 210 (iteration 4, the Codex review's revision 4): a promise that only holds it is stored with it, whatever the
     // model called it ("holding" kept, no longer dropped); a "holding" whose words also send or sign something links nothing
     if (promise && onlyHolds(promise.quote!)) return [{ request: shown, verdict: "holding" as const, item: promise.item }];
+    if (promise && a.verdict === "fulfilled" && answersNow([promise.quote!, ...said].join(" ")) && (GIVES_NUMBER.test(said.join(" ")) || !(request.text !== undefined && namesBoth(afterVerb(promise.text), request.text)))) {
+      doneByPromise.add(request.id);
+      doneIn.set(request.id, new Set(pieces.flatMap((p) => [...touches(p, sentences)])));
+    }
     if (promise) return a.verdict === "holding" ? [] : [{ request: shown, verdict: "promise" as const, item: promise.item }];
     if (a.verdict !== "fulfilled") return [];
     doneIn.set(request.id, new Set(pieces.flatMap((p) => [...touches(p, sentences)])));
     return [{ request: shown, verdict: "fulfilled" as const }];
   });
+  const asked = new Map([...(input.requests?.values() ?? [])].map((r) => [r.id, r]));
   /**
    * Plan 210 (the second morning, Priya's offsite): a reply that holds the question in the words it was "done" with ("My gut
    * says Sonoma too, but let me check … I'll get back to you") never does it: a "done" on a request from the person this
@@ -374,14 +416,17 @@ export function checkSentMail(result: SentMailResult, input: { ownText: string; 
    * working Thursday": the head count is done).
    */
   const holding = rows.filter((r) => r.kind === "promise" && r.quote && onlyHolds(r.quote) && !verdicts.some((v) => v.verdict !== "fulfilled" && v.item === r.item));
-  const asked = new Map([...(input.requests?.values() ?? [])].map((r) => [r.id, r]));
-  for (const [i, v] of verdicts.entries()) {
-    if (v.verdict !== "fulfilled") continue;
+  const heldBy = (v: Verdict): FollowupWrite | undefined => {
     const request = asked.get(v.request.id);
     const from = request?.senderKey;
     const said = doneIn.get(v.request.id);
     const qualifies = (r: FollowupWrite) => [...touches(r.quote!, sentences)].some((n) => said?.has(n)) || (request?.text !== undefined && namesBoth(r.text, request.text));
-    const held = holding.find((r) => (from === undefined || (r.personEmail != null && addressKey(r.personEmail) === from)) && qualifies(r));
+    return holding.find((r) => (from === undefined || (r.personEmail != null && addressKey(r.personEmail) === from)) && qualifies(r));
+  };
+  // plan 537: first, so one a holding promise qualifies is held below, never answered
+  verdicts = onePromiseEach(verdicts, asked, doneByPromise, (v) => doneByPromise.has(v.request.id) && heldBy(v) !== undefined);
+  for (const [i, v] of verdicts.entries()) {
+    const held = v.verdict === "fulfilled" ? heldBy(v) : undefined;
     if (!held) continue;
     verdicts[i] = { request: v.request, verdict: "holding", item: held.item };
     holding.splice(holding.indexOf(held), 1);

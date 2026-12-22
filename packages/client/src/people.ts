@@ -1,6 +1,6 @@
 import { inAllInbox, isPersonRequest, orderPeopleOpen, personItemAhead, personItemBack, personItemSince, personKey, type PersonPin, type PinnedPerson, type PeopleIndexState, type PeopleList, type PeopleOpenOrder, type PeopleSearch, type PersonEntry, type PersonItem, type PersonOpen, type PeopleFilter } from "@terno/core";
 import { t } from "@terno/i18n";
-import { laterChoices, laterPresets, taskOf } from "./dated";
+import { alsoLine, laterChoices, laterPresets, taskOf } from "./dated";
 import { listDate } from "./format";
 import { todaySentence, todayWhen } from "./today-sentence";
 
@@ -16,7 +16,8 @@ const capital = (s: string): string => s.charAt(0).toLocaleUpperCase() + s.slice
  * "Waiting on you", "Owes you a reply", "Asked you") and what: the promise's words, the conversation's subject, the reply
  * you're owed, a request as What matters says it. Every kind in words (the owner, after rating round 4: a glyph alone
  * didn't say it). `task`: the words are the AI's for the item (plan 388: only those lose the person's name; a subject is
- * the conversation's own and stays as it is).
+ * the conversation's own and stays as it is). What else its Done takes (`TodayWhy.with`) is said too, as What matters' row
+ * says it (plan 537, the Codex code review).
  */
 export function itemParts(item: PersonItem): { label: string; text: string; task: boolean } {
   if (item.kind === "awaiting") {
@@ -25,9 +26,11 @@ export function itemParts(item: PersonItem): { label: string; text: string; task
   }
   const { why, thread } = item.item;
   const subject = thread.subject?.trim() || t("common.noSubject");
-  if (why.kind === "promise") return { label: t("people.kind.promise"), text: capital(why.text?.trim() || subject), task: Boolean(why.text?.trim()) };
+  const also = why.with ? (item.item.also ?? []).map((a) => alsoLine(a)).join(" · ") : "";
+  const all = (text: string) => (also ? `${text}${/[.!?…]$/u.test(text) ? " " : " · "}${also}` : text);
+  if (why.kind === "promise") return { label: t("people.kind.promise"), text: all(capital(why.text?.trim() || subject)), task: Boolean(why.text?.trim()) };
   if (why.kind === "waiting") return { label: t("people.kind.waiting"), text: subject, task: false };
-  return { label: t(isPersonRequest(why.item?.kind) ? "people.kind.asked" : "people.kind.todo"), text: todaySentence(item.item), task: why.kind === "dated" && Boolean(why.text?.trim()) };
+  return { label: t(isPersonRequest(why.item?.kind) ? "people.kind.asked" : "people.kind.todo"), text: all(todaySentence(item.item)), task: why.kind === "dated" && Boolean(why.text?.trim()) };
 }
 
 const DAY = 86_400_000;

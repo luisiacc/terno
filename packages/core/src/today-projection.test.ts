@@ -271,6 +271,92 @@ describe("duplicates and related details", () => {
   });
 });
 
+describe("one mail's questions, one row (plan 537)", () => {
+  // Bruno: "Nos vemos hoy a las 5? A qué número te llamo?"
+  const mail = { messageId: 70, threadId: 7, arrivedAt: at(2026, 11, 18, 9), senderKey: "bruno@x.test" };
+  const meet = (more: Partial<DatedRow> = {}) => dated("respond", "2026-11-18", { ...mail, item: 0, text: "Answer Bruno about meeting today at 5:00 PM", ...more });
+  const number = (more: Partial<DatedRow> = {}) => dated("ask", null, { ...mail, item: 1, text: "Answer Bruno about which number to call", ...more });
+  const ids = (rows: DatedRow[], more: Partial<ProjectionFacts> = {}) => projectToday(facts({ dated: rows, ...more })).rows.map((r) => r.id);
+
+  it("the owner's: one to do, the dated one leading; the other its Also line, named for its acts, never a member", () => {
+    const [ask, today] = [number(), meet()];
+    const f = facts({ dated: [ask, today], waiting: [{ id: 7, lastDate: mail.arrivedAt, hasSent: true, waitingSince: mail.arrivedAt }] });
+    const { rows, counts } = projectToday(f);
+    expect(rows.map((r) => [r.id, r.group, r.part])).toEqual([[`dated:${today.id}`, "today", undefined]]);
+    expect(rows[0]!.why.with).toEqual([{ source: "dated", id: ask.id, revision: 0 }]);
+    expect(rows[0]!.why.members).toBeUndefined();
+    expect(rows[0]!.also).toMatchObject([{ kind: "ask", text: ask.text, dated: false }]);
+    expect(counts).toEqual({ missed: 0, today: 1, waiting: 0, overdue: 0 });
+    expect(projectToday(f, { count: true }).counts).toEqual(counts);
+  });
+
+  it("each is its own item: with one answered, the other is the row", () => {
+    const ask = number();
+    expect(ids([ask])).toEqual([`dated:${ask.id}`]);
+    // two undated questions, in the mail's order; named whole and by the first name
+    const [first, second] = [number({ item: 0 }), number({ item: 1, text: "Tell Bruno Prado if you're coming" })];
+    expect(ids([second, first])).toEqual([`dated:${first.id}`]);
+  });
+
+  it("two rows: another mail, person or sender, a thing to do, two deadlines, one put off, one not yet shown, an event's to confirm, the user's words'", () => {
+    const two = (a: DatedRow, b: DatedRow) => expect(ids([a, b])).toHaveLength(2);
+    two(meet(), number({ messageId: 71 }));
+    two(meet(), number({ text: "Answer Marta about which number to call" }));
+    two(meet(), number({ senderKey: "marta@x.test" }));
+    two(meet(), number({ text: "Send Bruno the contract" }));
+    two(meet(), dated("respond", "2026-11-20", { ...mail, item: 1, early: true, text: "Tell Bruno which number to call" }));
+    two(meet(), dated("respond", "2026-11-18", { ...mail, item: 1, text: "Tell Bruno which number to call" }, "17:00"));
+    two(meet(), number({ confirms: 5 }));
+    two(meet(), number({ id: -3 }));
+    // put off with Later: shown again on its own day, never under the row it left
+    const later = number({ deferredUntil: at(2026, 11, 19, 9) });
+    expect(projectToday(facts({ dated: [meet(), later] })).rows[0]!.also).toBeUndefined();
+    // a day still under Coming up never takes the question asked now with it
+    const far = dated("respond", "2026-12-20", { ...mail, item: 0, text: "Answer Bruno about the January trip" });
+    const now = number();
+    expect(projectToday(facts({ dated: [far, now] })).rows.find((r) => r.group === "today")?.id).toBe(`dated:${now.id}`);
+  });
+
+  it("the Codex code review: one the user's words hide is in no row, whichever it is; one they put first brings the row up", () => {
+    const [ask, today] = [number(), meet()];
+    const words = (hides: number | null, first: number | null = null) => ({ item: (l: { lead: { row: { id: number } } }) => ({ hide: l.lead.row.id === hides, first: l.lead.row.id === first }), waiting: () => ({ hide: false, first: false }) });
+    const f = (v: ReturnType<typeof words>) => facts({ dated: [ask, today], visibility: v as unknown as ProjectionFacts["visibility"] });
+    for (const [hidden, left] of [[today, ask], [ask, today]] as const) {
+      const { rows } = projectToday(f(words(hidden.id)));
+      expect(rows.map((r) => [r.id, r.also, r.why.with])).toEqual([[`dated:${left.id}`, undefined, undefined]]);
+      const { counts } = projectToday(f(words(hidden.id)), { count: true });
+      expect(counts.today + counts.waiting).toBe(1);
+    }
+    const other = dated("respond", "2026-11-18", { threadId: 9, arrivedAt: mail.arrivedAt - 1 });
+    expect(projectToday(facts({ dated: [other, ask, today], visibility: words(null, ask.id) as unknown as ProjectionFacts["visibility"] })).rows[0]!.id).toBe(`dated:${today.id}`);
+  });
+
+  it("the Codex code review: a reply's two promises beside the user's words: only what was placed is asked about", () => {
+    const at9 = at(2026, 11, 18, 9);
+    const two = [0, 1].map((item) => promise(at9, { messageId: 44, item, personEmail: "bruno@x.test", personName: "Bruno", text: `promise ${item}` }));
+    const lead = `promise:${two[0]!.id}`;
+    const visibility = { item: (l: { id: string }) => { if (l.id !== lead) throw new Error("never placed"); return { hide: false, first: false }; }, waiting: () => ({ hide: false, first: false }) };
+    expect(projectToday(facts({ promises: two, visibility: visibility as unknown as ProjectionFacts["visibility"] })).rows.map((r) => [r.id, r.also?.length])).toEqual([[lead, 1]]);
+  });
+
+  it("the Codex code review: one name for two people joins one of them; put off together they stay one row, each day of its own", () => {
+    const [bare, prado, garcia] = [number({ item: 0, text: "Answer Bruno about the call" }), number({ item: 1, text: "Answer Bruno Prado about the number" }), number({ item: 2, text: "Answer Bruno García about the room" })];
+    expect(ids([bare, prado, garcia])).toEqual([`dated:${bare.id}`, `dated:${garcia.id}`]);
+    const back = at(2026, 11, 19, 9);
+    const [friday, ask] = [meet({ dueDay: "2026-11-20", dueAt: at(2026, 11, 20, 23), deferredUntil: back }), number({ deferredUntil: back })];
+    const { rows } = projectToday(facts({ dated: [friday, ask] }));
+    expect(rows.map((r) => [r.id, r.group, r.why.with?.map((w) => w.id)])).toEqual([[`dated:${friday.id}`, "comingUp", [ask.id]]]);
+  });
+
+  it("the Codex code review: a question asked again in another mail is counted for both mails, in one row", () => {
+    const [ask, today] = [number(), meet()];
+    const again = number({ messageId: 71, threadId: 8, sameAs: `dated:${ask.id}` });
+    const { counts, counted } = projectToday(facts({ dated: [ask, today, again] }), { count: true, counted: true });
+    expect(counts).toEqual({ missed: 0, today: 1, waiting: 0, overdue: 0 });
+    expect([...counted!.messages].sort()).toEqual([70, 71]);
+  });
+});
+
 describe("one reply, one row (plan 210, iteration 4)", () => {
   // Diego: "el verde lo calibro con el perfil de la imprenta… el jueves te los mando": two promises of one reply to Valeria
   const reply = (more: Partial<FollowupRow>[]) => more.map((m, item) => promise(at(2026, 11, 19, 9), { messageId: 43, item, personEmail: "Valeria@CafeOrigen.mx", personName: "Valeria", ...m }));

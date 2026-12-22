@@ -114,7 +114,8 @@ export interface TodayWhy {
   /**
    * Plan 210 (iteration 4, "one reply, one row"): the other promises of this reply to its person, each its own item (its own
    * duplicates, its own request), at the revisions shown: the row's Done, Remove and Later name them with its own, all or
-   * none. Not `members`: the reader keeps each a line of its own, and an act on one of them alone leaves the row
+   * none. Not `members`: the reader keeps each a line of its own, and an act on one of them alone leaves the row. Plan 537:
+   * a mail's other questions, on the row of the one that leads them, alike
    */
   with?: ItemSeen[];
 }

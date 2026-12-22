@@ -1,3 +1,4 @@
+import type { ItemSeen } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { DatedRef, TodayTask } from "@terno/client/dated";
 import { SAID, shortened, taskSaid, waitingSaid } from "@terno/client/dated";
@@ -13,13 +14,14 @@ export * from "@terno/client/dated";
 /**
  * Done, Remove and Later (plan 204 §5, after the panel; the acts themselves @terno/client's, plan 375), each with Undo that puts the exact item back, as follow-ups'
  * act. Today reloads on the backend's `todayChanged`. `left`: the Today row it took out of the list (after the second
- * panel round), which its Undo puts back selected, and a failure brings back.
+ * panel round), which its Undo puts back selected, and a failure brings back. `others`: its mail's other questions the row
+ * shows (plan 537).
  */
-export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: "done" | "dismiss" | "later", until?: number, left?: LeftRows): Promise<Acted> {
+export async function actOnDated(item: Pick<DatedRef, "id" | "revision"> & { text?: string | null }, action: "done" | "dismiss" | "later", until?: number, left?: LeftRows, others?: readonly ItemSeen[]): Promise<Acted> {
   // its words now, before the act's reload replaces them
   const text = item.text;
   try {
-    const run = await datedAct(client, item, action, until);
+    const run = await datedAct(client, item, action, until, others);
     // plan 210 (iteration 4, the owner; iteration 5 narrows it): after Remove, once, the snack offers to hide that kind from that sender
     const offer = action === "dismiss" ? await muteOfferAction(item.id) : undefined;
     return { undo: said(action, text, run, "dated.undo", left, offer) };
@@ -46,7 +48,7 @@ async function actOnWaiting(task: Extract<TodayTask, { kind: "waiting" }>, actio
 
 /** The same three on a Today row's task: a promise through follow-ups' act (its revision, its Undo), in Today's words. */
 export async function actOnTask(task: TodayTask, action: "done" | "dismiss" | "later", at?: number, left?: LeftRows): Promise<Acted> {
-  if (task.kind === "dated") return actOnDated({ ...task.item, text: task.text }, action, at, left);
+  if (task.kind === "dated") return actOnDated({ ...task.item, text: task.text }, action, at, left, task.with);
   // plan 215: a conversation waiting on you, its own act (plan 216: Remove too, off What matters only)
   if (task.kind === "waiting") return actOnWaiting(task, action, at, left);
   try {

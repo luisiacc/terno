@@ -2224,8 +2224,9 @@ export function createHandlers(b: Backend): Handlers {
     },
     // plan 204: renderer only; none of these is in MCP_ALLOWED
     // plan 210 (iteration 2): an item is acted on with every item it's the same thing as, all or none (What matters' one act)
-    "dated.act": async ({ id, revision, action, until }) => {
-      const { undoId } = await b.today.act([{ source: "dated", id, revision }], action, until);
+    // (plan 537) a mail's questions in one row: the others it shows go with it
+    "dated.act": async ({ id, revision, action, until, with: others }) => {
+      const { undoId } = await b.today.act([{ source: "dated", id, revision }, ...(others ?? [])], action, until);
       // plan 249: an item the user's words brought, by its negative id
       if (id < 0) {
         const wanted = await b.store.whatMatters.wanted.get(-id);

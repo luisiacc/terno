@@ -277,6 +277,14 @@ export function useFeedTarget(threadId: number): readonly ItemRef[] {
 }
 const NO_TARGET: readonly ItemRef[] = [];
 
+/** Plan 537: what else the feed's open row says and acts on (its mail's other questions, its reply's other promises), while it's this conversation's. */
+export function useFeedBeside(threadId: number): readonly ItemRef[] {
+  const opened = useFeedRow((s) => s.opened);
+  const row = useToday((s) => (opened === null ? undefined : s.rows.find((r) => r.id === opened)));
+  const today = useApp((s) => s.today);
+  return (today && row?.threadId === threadId && row.entry?.why.with) || NO_TARGET;
+}
+
 /**
  * Plan 216: the feed's open row while it's this conversation's waiting row: what the reader's card leads with. Its `task` is
  * there while the row is the backend's; one held after an act elsewhere (words only) has none, and the card shows nothing for it.

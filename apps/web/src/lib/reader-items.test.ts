@@ -26,8 +26,8 @@ const draft = dated({ id: 1, text: "Send Jess your draft" });
 const board = dated({ id: 2, kind: "event", text: "Board meeting", dueAt: at(24, 8), timed: true });
 const script = promise({ id: 9, text: "send Jess the script" });
 const nudge = promise({ id: 10, kind: "awaiting", text: "" });
-const read = (o: { target?: ItemRef[]; dated?: DatedRow[]; followups?: FollowupRow[]; waiting?: boolean } = {}) =>
-  readerItems({ dated: o.dated ?? [draft, board], followups: o.followups ?? [], target: o.target ?? [], waiting: o.waiting ?? false, now: NOW });
+const read = (o: { target?: ItemRef[]; beside?: ItemRef[]; dated?: DatedRow[]; followups?: FollowupRow[]; waiting?: boolean } = {}) =>
+  readerItems({ dated: o.dated ?? [draft, board], followups: o.followups ?? [], target: o.target ?? [], beside: o.beside, waiting: o.waiting ?? false, now: NOW });
 const keys = (r: ReturnType<typeof read>) => [r.top?.key, ...r.others.map((o) => o.key)];
 
 describe("the reader's one line (plan 210, iteration 3, Codex revision 10)", () => {
@@ -52,6 +52,13 @@ describe("the reader's one line (plan 210, iteration 3, Codex revision 10)", () 
     expect(r.top?.source).toBe("promise");
     expect(readerLine(r.top!, NOW)).toBe("Due today\u00a0·\u00a0You told Jess you’d send the script");
     expect(readerLine(r.others[0]!, NOW)).toBe("Saturday 8:00 AM\u00a0·\u00a0Board meeting");
+  });
+
+  it("plan 537: the open row's other questions are lines of their own, put off with it or not", () => {
+    const back = NOW + 3_600_000;
+    const [meet, number] = [dated({ id: 1, text: "Answer Jess about meeting", deferredUntil: back }), dated({ id: 2, kind: "ask", text: "Answer Jess about which number to call", dated: false, deferredUntil: back })];
+    expect(keys(read({ dated: [meet, number], target: [{ source: "dated", id: 1 }], beside: [{ source: "dated", id: 2 }] }))).toEqual(["dated:1", "dated:2"]);
+    expect(keys(read({ dated: [meet, number], target: [{ source: "dated", id: 1 }] }))).toEqual(["dated:1"]);
   });
 
   it("plan 355 (iteration 4): one put off with Later is off the card till it's back, unless the feed opened it", () => {

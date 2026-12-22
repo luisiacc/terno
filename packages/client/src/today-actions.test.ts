@@ -31,6 +31,12 @@ describe("What matters' acts, on every host (plan 375)", () => {
     ]);
   });
 
+  it("plan 537: a mail's other questions its row shows are named with it", async () => {
+    const { rpc, calls } = fake();
+    await taskAct(rpc, { kind: "dated", item, when: null, due: null, dueAt: 0, with: [{ source: "dated", id: 31, revision: 4 }] }, "done");
+    expect(calls).toEqual([["dated.act", { id: 30, revision: 2, action: "done", with: [{ source: "dated", id: 31, revision: 4 }] }]]);
+  });
+
   it("no Undo when the act has none", async () => {
     expect(await taskAct(fake(null).rpc, { kind: "dated", item, when: null, due: null, dueAt: 0 }, "done")).toBeNull();
   });

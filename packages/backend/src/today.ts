@@ -1416,7 +1416,8 @@ export class TodayService {
       if (!item || r.group === "comingUp") return [];
       const members = r.why.members ?? [{ source: "dated" as const, id: item.id }];
       if (members.some((m) => m.source === "promise") || !members.some((m) => open.has(m.id))) return [];
-      return [{ source: "dated" as const, id: item.id, revision: item.revision }];
+      // plan 537: with its mail's other questions the row shows, as its Done names them
+      return [[{ source: "dated" as const, id: item.id, revision: item.revision }, ...(r.why.with ?? [])]];
     });
     const now = this.b.now();
     const done = { state: "done", closedReason: "user", closedAt: now } as const;
@@ -1425,13 +1426,13 @@ export class TodayService {
       for (const seen of ending) {
         // (a row at a time, each its own write: a sweep's thousand never hold the backend past a slice)
         await this.b.yieldTurn();
-        if (isWantedId(seen.id)) {
-          const before = await this.writeWanted([seen], done);
+        if (isWantedId(seen[0]!.id)) {
+          const before = await this.writeWanted(seen, done);
           if (before) into.wanted.push(before);
           closed ||= !!before;
           continue;
         }
-        const before = await this.actRow([seen], "done", undefined, now, async ({ datedNow, promisesNow }) => {
+        const before = await this.actRow(seen, "done", undefined, now, async ({ datedNow, promisesNow }) => {
           if (promisesNow.length) return false;
           const threads = await store.threads.summaries([...new Set(datedNow.map((r) => r.threadId))]);
           return threads.every((t) => t.inInbox === false);

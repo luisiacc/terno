@@ -1,4 +1,4 @@
-import type { DigestItem, FollowupRow, NotNewsletter, RemindPreset } from "@terno/core";
+import type { DigestItem, FollowupRow, ItemSeen, NotNewsletter, RemindPreset } from "@terno/core";
 import { t } from "@terno/i18n";
 import { laterChoices, taskSaid, type DatedRef, type TodayTask } from "./dated";
 import type { RpcLike } from "./rpc";
@@ -14,8 +14,9 @@ import { reminderDated } from "./when";
 export type TaskAction = "done" | "dismiss" | "later";
 export type UndoRun = () => Promise<void>;
 
-export async function datedAct(rpc: RpcLike, item: Pick<DatedRef, "id" | "revision">, action: TaskAction, until?: number): Promise<UndoRun | null> {
-  const { undoId } = await rpc.call("dated.act", { id: item.id, revision: item.revision, action, ...(until !== undefined ? { until } : {}) });
+/** `others`: its mail's other questions its row shows (plan 537), acted on with it. */
+export async function datedAct(rpc: RpcLike, item: Pick<DatedRef, "id" | "revision">, action: TaskAction, until?: number, others: readonly ItemSeen[] = []): Promise<UndoRun | null> {
+  const { undoId } = await rpc.call("dated.act", { id: item.id, revision: item.revision, action, ...(until !== undefined ? { until } : {}), ...(others.length ? { with: others.map((o) => ({ source: "dated" as const, id: o.id, revision: o.revision })) } : {}) });
   return undoId === null ? null : () => rpc.call("dated.undo", { undoId }).then(() => undefined);
 }
 
@@ -48,7 +49,7 @@ export async function waitingAct(rpc: RpcLike, task: Extract<TodayTask, { kind: 
 }
 
 export function taskAct(rpc: RpcLike, task: TodayTask, action: TaskAction, at?: number): Promise<UndoRun | null> {
-  if (task.kind === "dated") return datedAct(rpc, task.item, action, at);
+  if (task.kind === "dated") return datedAct(rpc, task.item, action, at, task.with);
   if (task.kind === "waiting") return waitingAct(rpc, task, action, at);
   return promiseAct(rpc, task, action, at);
 }

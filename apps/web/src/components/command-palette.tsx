@@ -229,8 +229,12 @@ function ItemHeading({ words }: { words: string }) {
   );
 }
 
-/** A feed row's words, as the feed says them; a history line or a held row has no task, so none. */
-const rowWords = (row: FeedRow | undefined): string | null => (row?.entry ? todaySentence(row.entry) : null);
+/**
+ * A feed row's words, as the feed says them, with what else its acts take (plan 537: `TodayWhy.with`); a history line or a
+ * held row has no task, so none.
+ */
+const rowWords = (row: FeedRow | undefined): string | null =>
+  row?.entry ? [todaySentence(row.entry), ...(row.entry.why.with && row.task?.also ? [row.task.also] : [])].join(" ") : null;
 
 /** The reader's chosen item, in the feed's words: a promise of yours as "You said you'd …", an alert as the email's word. */
 const readerWords = (item: ReaderItem): string => historySentence({ kind: item.source === "dated" ? item.row.kind : "promise", text: readerText(item), thread: { subject: "" } as ThreadSummary });

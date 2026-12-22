@@ -34,7 +34,7 @@ import {
 } from "../ai";
 import { FOLLOWUP_REPLY_MAX, type FollowupRow, type FollowupsSetting, type FollowupsSnapshot } from "../followups";
 import { PEOPLE_FILTER_ACCOUNTS_MAX, PEOPLE_LAST_MAX, PEOPLE_PINNED_MAX, PEOPLE_WITHIN, peoplePins, PERSON_CONVERSATIONS_MAX, type PeopleIndexState, type PeopleList, type PeopleSearch, type PersonPage, type PeoplePinEdit, type PersonPin } from "../people-view";
-import type { DatedRow, DatedSetting } from "../dated";
+import { DATED_ITEMS_MAX, type DatedRow, type DatedSetting } from "../dated";
 import { HANDOFF_ITEMS_MAX, type Handoff, type HandoffItem } from "../handoff";
 import type { DatedMute, MuteOffer } from "../dated-mutes";
 import { PREFERENCES_TEXT_MAX, type WhatMattersPreferences } from "../preferences";
@@ -1970,7 +1970,10 @@ export const contract = {
   /** plan 210 (iteration 2): one promise of yours whatever its state (a history line opened: its closed promise) */
   "followups.get": m<{ row: FollowupRow | null }>()(z.object({ id })),
   /** plan 204: Done, Dismiss and Later on a dated item, each with an exact Undo; never MCP */
-  "dated.act": m<{ undoId: string | null; row: DatedRow | null }>()(z.object({ id: datedId, revision: z.number().int().min(0), action: z.enum(["done", "dismiss", "later"]), until: z.number().int().optional() })),
+  /** plan 537: `with`, its mail's other questions its row shows (`TodayWhy.with`), acted on with it, all or none */
+  "dated.act": m<{ undoId: string | null; row: DatedRow | null }>()(
+    z.object({ id: datedId, revision: z.number().int().min(0), action: z.enum(["done", "dismiss", "later"]), until: z.number().int().optional(), with: z.array(z.object({ source: z.literal("dated"), id, revision: z.number().int().min(0) })).max(DATED_ITEMS_MAX).optional() }),
+  ),
   "dated.undo": m<{ ok: true }>()(z.object({ undoId: z.string().min(1).max(64) })),
   /**
    * Plan 210 (iteration 4, Change…): a dated item's or a promise's new day (`day`, local) and, when `time` ("HH:MM"), its

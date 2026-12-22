@@ -39,6 +39,8 @@ export interface ReaderInput {
   followups: readonly FollowupRow[];
   /** the feed's open row's items, its lead first; empty when the feed has none of this conversation open */
   target: readonly ItemRef[];
+  /** plan 537: what else the open row says and its acts take (`TodayWhy.with`): each a line of its own, shown though put off */
+  beside?: readonly ItemRef[];
   /** plan 216: the feed's open row is this conversation's waiting row (a person waiting isn't an item: the row is its own) */
   waiting: boolean;
   now: number;
@@ -50,8 +52,9 @@ const WAITING: ReaderItems = { ...NONE, waiting: "top" };
 /** A promise of yours still to keep: open, or due (follow-ups' "it's time"). */
 const openPromise = (r: FollowupRow): boolean => r.state === "open" || r.state === "due";
 
-export function readerItems({ dated, followups, target, waiting, now }: ReaderInput): ReaderItems {
+export function readerItems({ dated, followups, target, beside = [], waiting, now }: ReaderInput): ReaderItems {
   const targetKeys = new Set(target.map(refKey));
+  const opened = new Set([...targetKeys, ...beside.map(refKey)]);
   const items: ReaderItem[] = [];
   // plan 210 (iteration 4, design point 2): a request an open promise of yours answers is that promise's line, never a
   // line of its own ("Also in this conversation"): the feed's rule (`withoutAnswered`), a history line's closed one aside
@@ -61,7 +64,7 @@ export function readerItems({ dated, followups, target, waiting, now }: ReaderIn
   const putOff = (until: number | null | undefined) => until != null && until > now;
   for (const row of dated) {
     if (!shown.has(row.id) && !targetKeys.has(refKey({ source: "dated", id: row.id }))) continue;
-    if (row.state === "open" && putOff(row.deferredUntil) && !targetKeys.has(refKey({ source: "dated", id: row.id }))) continue;
+    if (row.state === "open" && putOff(row.deferredUntil) && !opened.has(refKey({ source: "dated", id: row.id }))) continue;
     const ref = { source: "dated", id: row.id } as const;
     const at = conversationItem(row, now);
     // a closed one only as what a history line names; one over (a plan ended) not at all
@@ -77,7 +80,7 @@ export function readerItems({ dated, followups, target, waiting, now }: ReaderIn
     const ref = { source: "promise", id: row.id } as const;
     const open = openPromise(row);
     if (!open && !targetKeys.has(refKey(ref))) continue;
-    if (open && putOff(row.deferredUntil) && !targetKeys.has(refKey(ref))) continue;
+    if (open && putOff(row.deferredUntil) && !opened.has(refKey(ref))) continue;
     const day = promiseDay(row, now);
     items.push({ key: refKey(ref), ref, open, missed: open && day.dated && now >= dueCutoff(dayKeyOf(day.dueAt), day.part), dueAt: day.dueAt, source: "promise", row });
   }

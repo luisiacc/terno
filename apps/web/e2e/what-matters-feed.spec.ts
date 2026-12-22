@@ -842,6 +842,37 @@ async function dated(server: DevServerFixture, key: string, from: string, row: {
   await store.dated.finish({ messageId: m.id, threadId: m.thread_id, fromScan: true, rows: [{ kind: row.kind, item: 0, text: row.text, quote: `${row.text}.`, dueDay: day, dueAt: ask ? arrived : at.getTime(), timed: row.hour !== undefined, dated: !ask, actAt: act, ...(row.early ? { early: true } : {}) }], settled: [], now: E2E_NOW, model: "demo", provider: "fake", promptVersion: 1, clearGeneration: store.dated.clearGeneration() });
 }
 
+test("plan 537: one mail's two questions are one row, said whole in the palette; Done takes both, Undo brings both back", async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, dev);
+  const store = server.backend.store;
+  const arrived = E2E_NOW - HOUR;
+  await store.sync.ingest([message(server, "bruno", { name: "Bruno Prado", email: "bruno@people.test" }, "Friday", "Meet today at 5? Which number do I call?", arrived, { isRead: false, inInbox: true })], { applyFilters: false, now: E2E_NOW, classifier: null });
+  const m = sqlDb(store).get<{ id: number; thread_id: number }>("SELECT id, thread_id FROM messages WHERE provider_msg_id = 'bruno'")!;
+  await store.dated.marks.queueScan([m.id], E2E_NOW);
+  const end = new Date(E2E_NOW);
+  end.setHours(23, 59, 0, 0);
+  const day = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, "0")}-${String(end.getDate()).padStart(2, "0")}`;
+  const row = (item: number, kind: "respond" | "ask", text: string, quote: string) => ({ kind, item, text, quote, dueDay: day, dueAt: kind === "ask" ? arrived : end.getTime(), timed: false, dated: kind !== "ask", actAt: arrived });
+  const rows = [row(0, "respond", "Answer Bruno about meeting today at 5:00 PM", "Meet today at 5?"), row(1, "ask", "Answer Bruno about which number to call", "Which number do I call?")];
+  await store.dated.finish({ messageId: m.id, threadId: m.thread_id, fromScan: true, rows, settled: [], now: E2E_NOW, model: "m", provider: "p", promptVersion: 1, clearGeneration: store.dated.clearGeneration() });
+  server.backend.today.changed();
+  await fresh(page);
+  await page.getByTestId("nav-today").click();
+  const both = "Answer Bruno about meeting today at 5:00 PM. Also: Answer Bruno about which number to call";
+  const bruno = openLine(page, "Answer Bruno");
+  await expect(bruno).toHaveCount(1, { timeout: 15_000 });
+  await expect(bruno).toContainText(both);
+  await bruno.click();
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByTestId("palette-item")).toHaveText(both);
+  await page.keyboard.press("Escape");
+  await bruno.click({ button: "right" });
+  await page.getByTestId("menu-dated-done").click();
+  await expect(bruno).toHaveCount(0);
+  await page.keyboard.press("ControlOrMeta+z");
+  await expect(bruno).toContainText(both);
+});
+
 test("plan 210 (iteration 3), as plan 324's list: the lead says missed, today and waiting; Waiting on you after Today's own; Coming up is a pill, its rows under it", async ({ app: page, server }) => {
   await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, dev);
   await dated(server, "water", "City Water", { kind: "pay", text: "Pay the water bill", days: -2 });

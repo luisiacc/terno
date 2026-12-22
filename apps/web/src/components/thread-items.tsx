@@ -16,7 +16,7 @@ import { client } from "~/rpc/connection";
 import { addItemToCalendar, calendarItemOf } from "~/calendar/from-mail";
 import { getApp, useApp } from "~/state/app";
 import { useFollowups } from "~/state/followups";
-import { forgetDone, noteDone, useDoneHere, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
+import { forgetDone, noteDone, useDoneHere, useFeedBeside, useFeedRow, useFeedTarget, useFeedWaiting, useReaderChoice, type FeedRow } from "~/state/today";
 import { AI_CARD, AI_INSET } from "./ai-card";
 import type { ItemActs } from "./item-actions";
 import { TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskText, TaskTick, TaskTickSpace, type TaskRowState } from "./task-row";
@@ -48,6 +48,7 @@ export function useReaderItems(detail: ThreadDetail): ReaderModel {
   const datedOn = useApp((s) => aiAllowed(s, detail.thread.accountId) && s.settings?.dated?.enabled === true) && !hidden;
   const promisesOn = useApp((s) => followupsOffered(s, detail.thread.accountId)) && !hidden;
   const target = useFeedTarget(threadId);
+  const beside = useFeedBeside(threadId);
   const waitingRow = useFeedWaiting(threadId);
   // the open row's identity (a waiting row has no items: its own id)
   const targetKey = waitingRow ? waitingRow.id : target.map(refKey).join(" ");
@@ -94,6 +95,7 @@ export function useReaderItems(detail: ThreadDetail): ReaderModel {
     dated: datedOn && readNow ? read.rows : [],
     followups: promisesOn ? [...(followups ?? []), ...(closedRow ? [closedRow] : [])] : [],
     target,
+    beside,
     waiting: waitingRow !== null,
     now: Date.now(),
   });
