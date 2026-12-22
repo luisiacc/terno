@@ -123,3 +123,11 @@ Nine findings, all fixed.
 
 - iPhone 26.1 simulator, Release: the Inbox (rows and cards), Archive, Follow-ups, Drafts, Folders, People, Search with marks, the newsletters, Ask empty and answered, its history, a swipe open, the Inbox menu, a long-press preview, a conversation (plain); most in one of light or dark, the Inbox and Ask in both. Fun mode off: the Inbox, Ask and What matters plain.
 - Not looked at: To sort (the sample mail suggests nothing), Android for the pages added here, iOS before 26. **Still owed: a real phone's scrolling, now for the long lists too.**
+
+### Scrolling, measured (2026-12-21)
+
+Fun mode on and off in turn, Release builds, sample mail.
+
+- iPhone 26.1 simulator, each page scrolled at 2400 pt/s for 6 s, the main thread's work timed per frame: What matters, the Inbox (rows, cards), Archive, People, Folders, Search, the newsletters, Ask. 60 fps held; a typical frame 0.5–1.6 ms, the same on and off. The rare frame over 8.3 ms comes as often without Fun mode; Folders' are at the two offsets where iOS folds its large title.
+- Android 16 emulator on the Mac's GPU, flings through the Inbox and People: about 1 late frame in 200, on and off alike. Before, on the emulator's own software drawing (`-gpu auto`, no window), about 40 % were late on and 34 % off: only its graphics step differed, by about 2 ms in 22. This settles the earlier, inconclusive measure. The pages added in this part looked right there too (the Inbox, People, Archive, light).
+- **Still owed: a real phone**, an older Android above all, as neither of these has a phone's graphics chip.
