@@ -11,6 +11,7 @@ import { snack } from "~/lib/snack";
 import { spaceKey } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
+import { actWhile } from "./calendar-act";
 import type { DisplayCalendar } from "./calendar-groups";
 
 export const canImport = (c: DisplayCalendar) => c.writable && (c.source === "local" || c.simulated === true);
@@ -55,7 +56,7 @@ export function useCalendarImport(calendars: readonly DisplayCalendar[], chooseD
     if (busy || !text || !target || pending?.space !== space) return;
     setBusy(true);
     try {
-      const result = await client.call("calendar.import", { calendarId: target.id, ics: text });
+      const result = await actWhile(client.call("calendar.import", { calendarId: target.id, ics: text }), (r) => r.added > 0);
       snack(importFeedback(result, target.label));
     } catch (e) {
       snack.error(e instanceof Error ? e.message : String(e));

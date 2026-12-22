@@ -440,7 +440,14 @@ test.describe("calendar", () => {
       await page.getByTestId("calendar-toggle-sidebar").click();
       await expect(page.getByTestId("calendar-pending-update")).toContainText("Invitations not sent");
       const pending = page.getByTestId("calendar-pending-update");
+      // its room opens and closes with its event's card (plan 536): none is left, above the calendars either
+      const room = pending.locator("xpath=../..");
+      const under = async () => (await page.locator("#calendar-list-heading").boundingBox())!.y;
+      const open = await under();
       await pending.press("Enter");
+      await expect(pending).toBeHidden();
+      expect(await room.evaluate((el) => el.getBoundingClientRect().height)).toBe(0);
+      expect(await under()).toBeLessThan(open - 40);
       await expect(invites).toHaveAttribute("data-state", "unsent");
       // Simulate Escape in the gap between hiding the opener and focusing the inspector.
       await page.getByTestId("calendar-inspector-close").evaluate((el) => { el.focus(); el.blur(); });
@@ -527,6 +534,24 @@ test.describe("calendar", () => {
       await page.getByTestId("calendar-inspector-close").click();
       await expect(page.getByTestId("calendar-pending-update")).toBeVisible();
       await shot(page, "pending");
+      // dragged, it has no card open: its row stays
+      await page.evaluate(() => {
+        const row = { least: Infinity };
+        Object.assign(window, { row });
+        const room = document.querySelector("[data-testid=calendar-pending-update]")!.parentElement!.parentElement!;
+        const look = () => { row.least = Math.min(row.least, room.getBoundingClientRect().height); if (!document.querySelector("[data-testid=calendar-inspector]")) requestAnimationFrame(look); };
+        look();
+      });
+      const whole = await room.evaluate((el) => el.getBoundingClientRect().height);
+      const moved = events.filter({ hasText: "Design review" }).first();
+      await moved.scrollIntoViewIfNeeded();
+      const from = (await moved.boundingBox())!;
+      await page.mouse.move(from.x + 20, from.y + 8);
+      await page.mouse.down();
+      await page.mouse.move(from.x + 20, from.y + 48, { steps: 4 });
+      await page.mouse.up();
+      await expect(page.getByTestId("snack-message")).toContainText("Moved to");
+      expect(await page.evaluate(() => (window as unknown as { row: { least: number } }).row.least)).toBeCloseTo(whole);
       await page.getByTestId("calendar-pending-update").click();
       await shot(page, "send-update");
       await expect(invites).toHaveAttribute("data-state", "changed");
@@ -1477,7 +1502,7 @@ test("what's done to events by the pointer is seen: they glide, fade and land, a
     const animate = Element.prototype.animate;
     Element.prototype.animate = function (...args) {
       const { id } = (args[1] ?? {}) as KeyframeAnimationOptions;
-      if (/^calendar-(glide|arrive|leave|lift|land)$/.test(id ?? "")) log.push(id!.slice(9) + ":" + (this.textContent?.match(/Weekly|Lunch|Next/)?.[0] ?? ""));
+      if (/^calendar-(glide|arrive|leave|lift|land)$/.test(id ?? "") && (this as HTMLElement).style.position !== "fixed") log.push(id!.slice(9) + ":" + (this.textContent?.match(/Weekly|Lunch|Next/)?.[0] ?? ""));
       return animate.apply(this, args);
     };
   });
@@ -1524,6 +1549,7 @@ test("what's done to events by the pointer is seen: they glide, fade and land, a
   await moves();
   await page.getByTestId("snack-action").click();
   await expect.poll(moves).toEqual(["glide:Lunch"]);
+  await expect(page.getByTestId("snack-message")).toHaveCount(0);
   await drag("Lunch", -1, 0);
   await expect(page.getByTestId("snack-message")).toContainText("Moved to");
   const away = await place("Lunch");
@@ -1589,6 +1615,161 @@ test("what's done to events by the pointer is seen: they glide, fade and land, a
   await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
   await box.click();
   await expect(block("Lunch")).toHaveCount(0);
+  expect(await moves()).toEqual([]);
+});
+
+test("a new event settles, a hold fills, the card fades, neighbours make room, and an import arrives (plan 536)", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 75 }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  const save = (title: string, day: number) => rpc.invoke("calendar.save", { draft: { calendarId, title, allDay: false,
+    start: { kind: "zoned", local: `2026-10-${day}T16:00`, zone: "UTC" }, end: { kind: "zoned", local: `2026-10-${day}T18:00`, zone: "UTC" } } }, dev);
+  await save("Alpha", 21);
+  await save("Beta", 22);
+  // (over midnight, its evening out of sight)
+  await rpc.invoke("calendar.save", { draft: { calendarId, title: "Epsilon", allDay: false,
+    start: { kind: "zoned", local: "2026-10-23T04:00", zone: "UTC" }, end: { kind: "zoned", local: "2026-10-23T15:45", zone: "UTC" } } }, dev);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-time-grid");
+  const block = (name: string) => grid.getByTestId("calendar-event").filter({ hasText: name });
+  await block("Alpha").scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const log: string[] = [];
+    Object.assign(window, { moves: () => log.splice(0) });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const { id } = (args[1] ?? {}) as KeyframeAnimationOptions;
+      if (/^calendar-(?!opening)/.test(id ?? "")) log.push(id!.slice(9) + ":" + ((this as HTMLElement).style.position === "fixed" ? "card" : this.textContent?.match(/Alpha|Beta|Gamma|Delta|Epsilon|New event/)?.[0] ?? ""));
+      return animate.apply(this, args);
+    };
+  });
+  const moves = () => page.evaluate(() => (window as unknown as { moves(): string[] }).moves());
+  const settled = () => page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.id.startsWith("calendar-")).map((a) => a.finished)).then(() => {}));
+  const card = page.getByTestId("calendar-inspector");
+  const close = page.getByTestId("calendar-inspector-close");
+  const alpha = (await block("Alpha").boundingBox())!;
+  const column = (await grid.getByTestId("calendar-day-column").nth(1).boundingBox())!;
+  const free = { x: column.x + 30, y: alpha.y + 220 };
+
+  // closed by the pointer the card fades, a copy that nothing finds; by a key, or on the way to another event, it doesn't
+  await block("Alpha").click();
+  await expect(card).toBeVisible();
+  await close.click();
+  await expect(card).toHaveCount(0);
+  expect(await moves()).toEqual(["leave:card"]);
+  await settled();
+  await expect(page.locator("body > [aria-hidden][inert]", { hasText: "Alpha" })).toHaveCount(0);
+  await block("Beta").click();
+  await expect(card).toBeVisible();
+  await block("Alpha").click();
+  await expect(page.getByRole("dialog", { name: "Alpha" })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCount(0);
+  expect(await moves()).toEqual([]);
+
+  // a press fills its box as long as it's held; let go it leaves; dragged, it's a time being chosen
+  const box = page.getByTestId("calendar-create-time");
+  const fill = box.locator("[data-hold]");
+  await page.mouse.move(free.x, free.y);
+  await page.mouse.down();
+  expect(await fill.evaluate((el) => el.getAnimations()[0]!.effect!.getTiming().duration)).toBe(1500);
+  await page.mouse.up();
+  await expect(box).toHaveCount(0);
+  expect(await moves()).toEqual(["hold:", "leave:"].map((m) => expect.stringContaining(m)));
+  await page.mouse.down();
+  await page.mouse.move(free.x, free.y + 60, { steps: 4 });
+  await expect(fill).toHaveCSS("opacity", "0");
+  await page.mouse.up();
+  const ghost = page.getByTestId("calendar-ghost");
+  await expect(ghost).toBeVisible();
+  // (its box was there already: nothing comes in. Let go, it leaves with its card)
+  expect(await moves()).toEqual([expect.stringContaining("hold:")]);
+  // (for the whole day it has no place in the hours)
+  await detail(page, "when");
+  await page.getByTestId("calendar-all-day").click();
+  await expect(ghost).toHaveCount(0);
+  await page.getByTestId("calendar-all-day").click();
+  await expect(ghost).toBeVisible();
+  await moves();
+  await close.click();
+  await expect(ghost).toHaveCount(0);
+  expect((await moves()).sort()).toEqual(["leave:New event", "leave:card"]);
+
+  // made where nothing was drawn it comes in; added, there's always one of the two, and the saved one lands
+  await page.mouse.dblclick(free.x, free.y);
+  await expect(ghost).toBeVisible();
+  expect(await moves()).toContain("arrive:New event");
+  await page.getByTestId("calendar-title").fill("Gamma");
+  await page.evaluate(() => {
+    const seen = { least: 9 };
+    Object.assign(window, { seen });
+    const at = "[data-testid=calendar-time-grid] :is([data-testid=calendar-ghost], [data-testid=calendar-event])";
+    const look = () => {
+      seen.least = Math.min(seen.least, [...document.querySelectorAll(at)].filter((el) => el.textContent!.includes("Gamma")).length);
+      if (document.querySelector("[data-testid=calendar-inspector]")) requestAnimationFrame(look);
+    };
+    look();
+  });
+  await card.getByTestId("calendar-keep").click();
+  await expect(block("Gamma")).toBeVisible();
+  await expect(card).toHaveCount(0);
+  expect(await page.evaluate(() => (window as unknown as { seen: { least: number } }).seen.least)).toBe(1);
+  expect((await moves()).sort()).toEqual(["land:Gamma", "leave:card"]);
+
+  // dropped on one that starts then, both go to half the column; Undo gives it back
+  const beta = (await block("Beta").boundingBox())!;
+  await page.mouse.move(beta.x + 20, beta.y + 12);
+  await page.mouse.down();
+  await page.mouse.move(beta.x + 20 - column.width, beta.y + 12, { steps: 6 });
+  await page.mouse.up();
+  await expect(page.getByTestId("snack-message")).toContainText("Moved to");
+  // (each once: the save that follows finds them on their way)
+  expect((await moves()).filter((m) => !m.startsWith("lift")).sort()).toEqual(["glide:Alpha", "glide:Beta", "land:Beta"]);
+  await settled();
+  expect((await block("Alpha").boundingBox())!.width).toBeLessThan(alpha.width * 0.6);
+  await page.getByTestId("snack-action").click();
+  await expect.poll(async () => (await moves()).sort()).toEqual(["glide:Alpha", "glide:Beta"]);
+  await settled();
+  expect(await block("Alpha").boundingBox()).toEqual(alpha);
+
+  // a file of events: they come in, though it isn't a change to one that was drawn
+  const ics = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//x//y//EN", "BEGIN:VEVENT", "UID:delta@example.com", "DTSTAMP:20261001T000000Z", "DTSTART:20261023T160000Z", "DTEND:20261023T170000Z", "SUMMARY:Delta", "END:VEVENT", "END:VCALENDAR"].join("\r\n");
+  await page.evaluate((text) => {
+    const data = new DataTransfer();
+    data.items.add(new File([text], "delta.ics", { type: "text/calendar" }));
+    const at = document.querySelector("[data-testid=calendar-hours]")!;
+    for (const type of ["dragover", "drop"]) at.dispatchEvent(new DragEvent(type, { bubbles: true, cancelable: true, dataTransfer: data }));
+  }, ics);
+  await page.getByRole("dialog").getByRole("button", { name: "Import events" }).click();
+  await expect(block("Delta")).toBeVisible();
+  expect(await moves()).toEqual(["arrive:Delta"]);
+
+  // an event with nothing to ask is deleted from its menu without its card
+  await page.evaluate(() => {
+    const cards = { seen: 0 };
+    Object.assign(window, { cards });
+    new MutationObserver(() => { if (document.querySelector("[data-testid=calendar-inspector]")) cards.seen++; }).observe(document.body, { childList: true, subtree: true });
+  });
+  await block("Delta").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(block("Delta")).toHaveCount(0);
+  await expect.poll(moves).toEqual(["leave:Delta"]);
+  expect(await page.evaluate(() => (window as unknown as { cards: { seen: number } }).cards.seen)).toBe(0);
+
+  // motion reduced: no fill, no copy
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await page.mouse.move(free.x, free.y + 100);
+  await page.mouse.down();
+  await expect(box).toBeVisible();
+  await expect(fill).toBeHidden();
+  await page.mouse.up();
+  await block("Alpha").click();
+  await close.click();
+  await expect(card).toHaveCount(0);
   expect(await moves()).toEqual([]);
 });
 

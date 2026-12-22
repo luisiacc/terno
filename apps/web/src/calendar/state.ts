@@ -17,7 +17,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { mailHidden, useApp } from "~/state/app";
-import { actBegan, actOver } from "./calendar-act";
+import { actBegan, actOver, dropping } from "./calendar-act";
 
 
 /** the day at the top of List, while it's shown: the title and the small month follow it (plan 529) */
@@ -162,14 +162,13 @@ useEditing.subscribe(({ editing }, previous) => {
 
 export const useInvitationCheck = create<{ id: number; calendarId: number } | null>(() => null);
 
-/** Plan 535: what changes events that are drawn. (A new one isn't here: its block is where it will be already.) */
-const changes = (method: string, params: unknown) =>
-  method === "calendar.undo" || method === "calendar.delete" || (method === "calendar.save" && (params as { id?: number }).id !== undefined);
+/** Plan 535: what changes events that are drawn. */
+const changes = (method: string) => method === "calendar.undo" || method === "calendar.delete" || method === "calendar.save";
 
 const editing = calendarEditing({
   rpc: {
     call: (method, params) => {
-      if (changes(method, params)) actBegan();
+      if (changes(method)) actBegan();
       return client.call(method, params);
     },
     on: (event, listener) => client.on(event, listener),
@@ -210,7 +209,7 @@ export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, c
 /** (a drop is where the pointer put it: the act before it isn't its own) */
 export const retime: typeof editing.retime = (...drop) => {
   actOver();
-  return editing.retime(...drop);
+  return dropping(() => editing.retime(...drop));
 };
 
 /** (an event moved while it was asked about goes back) */

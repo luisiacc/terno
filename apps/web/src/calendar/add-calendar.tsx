@@ -10,11 +10,15 @@ import { Input } from "@terno/ui/components/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Check, ExternalLink } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
 import { useId, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { openLink } from "~/lib/open-link";
+import { DrawnTick } from "~/components/drawn-tick";
+import { openedByKey } from "~/lib/input-way";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
+import { actWhile } from "./calendar-act";
 import type { DisplayCalendar } from "./calendar-groups";
 import { accountCalendars, calendarsOffered, connectionHint, useCalendarConnection } from "./connect";
 import { useCalendar } from "./state";
@@ -64,6 +68,8 @@ function AccountRow({ account }: { account: Account }) {
   const has = accountCalendars(account.id, state, offered, account.syncState?.authRequired);
   const { busy, connect } = useCalendarConnection(account.id);
   const [error, setError] = useState("");
+  // brought in from here, by the pointer: said as it's done (plan 536)
+  const [pressed, setPressed] = useState(false);
   const name = account.displayName.trim() || account.email;
   const email = name.toLowerCase() === account.email.toLowerCase() ? null : account.email;
   const says = busy ? t("settings.calendar.connect.waiting")
@@ -71,6 +77,7 @@ function AccountRow({ account }: { account: Account }) {
   const id = useId();
   const add = async () => {
     setError("");
+    setPressed(!openedByKey());
     try {
       await connect();
     } catch (e) {
@@ -90,7 +97,10 @@ function AccountRow({ account }: { account: Account }) {
     {has.kind === "add" || has.kind === "signIn" ? <Button size="sm" variant="outline" loading={busy} aria-describedby={id} onClick={() => void add()}>
       {t(button)}
     </Button> : <span role="status" className="flex shrink-0 items-center gap-1.5 text-xs text-muted-foreground [&_svg]:size-[1.15em]">
-      {has.kind === "here" ? <><Check aria-hidden />{t("calendar.manage.count", { count: has.count })}</>
+      {has.kind === "here" ? <>
+        {pressed ? <DrawnTick className="text-success-ink" /> : <Check aria-hidden />}
+        <span className={cn(pressed && "transition-opacity duration-base ease-motion starting:opacity-0")}>{t("calendar.manage.count", { count: has.count })}</span>
+      </>
         : has.kind === "reading" ? <><Spinner aria-hidden />{t("calendar.manage.reading")}</>
         : has.kind !== "waiting" && t(has.kind === "later" ? "calendar.manage.later" : "calendar.manage.local")}
     </span>}
@@ -165,7 +175,7 @@ function Subscribe({ start, parents, field, setBusy, close, ...form }: StepProps
   const submit = async () => {
     setBusy(true);
     try {
-      await client.call("calendar.subscribe", { parentId: id, url });
+      await actWhile(client.call("calendar.subscribe", { parentId: id, url }));
       close();
     } catch (e) {
       setBusy(false);

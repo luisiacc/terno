@@ -19,7 +19,7 @@ import { grown, HOUR_PX, offHours, openingMinute, placeBlocks, type Placed } fro
 import { useWorkingDays } from "./free-times";
 import { useDateReturn } from "./date-return";
 import { eventMenuProps } from "./event-menu";
-import { land, lift } from "./event-motion";
+import { drawnByPress, fillHold, land, letGo, lift } from "./event-motion";
 import { useApp } from "~/state/app";
 import { openedByKey } from "~/lib/input-way";
 import { isMac } from "~/lib/select";
@@ -42,6 +42,8 @@ type Drag = { pointerId: number; y: number; moved: boolean } & (
   | { kind: "resize"; instance: CalendarInstance; minutes: number }
 );
 
+const startFill = (el: HTMLElement | null) => { if (el) fillHold(el, HOLD_MS); };
+
 const minutesOf = (ms: number) => {
   const d = new Date(ms);
   return d.getHours() * 60 + d.getMinutes();
@@ -49,7 +51,13 @@ const minutesOf = (ms: number) => {
 
 /** The new event being named in the inspector, as a block where it will be (it isn't kept until it has a title). */
 function useFreshBlock(calendars: readonly CalendarInfo[]): { fresh: CalendarInstance | null; suggested: CalendarInstance | null } {
-  const draft = useEditing((s) => (s.editing && !s.editing.event && !s.editing.draft.allDay ? s.editing.draft : null));
+  // Saved, it's an event no read has brought yet: its preview stays until one does, so there's always one of the two (plan 536).
+  const session = useEditing((s) => s.editing?.session);
+  const id = useEditing((s) => s.editing?.event?.id);
+  const [made, setMade] = useState<number | null>(null);
+  const brought = useCalendar((s) => made !== null && made === session && id !== undefined && s.instances.some((i) => i.eventId === id));
+  if (session !== undefined && id === undefined ? made !== session : made !== null && (made !== session || brought)) setMade(id === undefined ? session ?? null : null);
+  const draft = useEditing((s) => (s.editing && !s.editing.draft.allDay && (!s.editing.event || (made === s.editing.session && !brought)) ? s.editing.draft : null));
   const suggestion = useSuggestion(useEditing((s) => (s.editing?.event ? null : s.editing)));
   return useMemo(() => ({ fresh: blockOf(draft), suggested: suggestion && draft && blockOf({ ...draft, ...suggestion }) }), [draft, suggestion, calendars]);
   function blockOf(draft: CalendarEventDraft | null): CalendarInstance | null {
@@ -141,7 +149,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
       holdOpened.current = true;
       setDrag(null);
       const startMs = snapped(held.day, held.from);
-      void newEvent({ startMs, endMs: startMs + 15 * MIN });
+      void newEvent({ startMs, endMs: startMs + 15 * MIN, onOpen: drawnByPress });
     }, HOLD_MS);
     const clearHold = () => {
       if (timer !== null) window.clearTimeout(timer);
@@ -232,8 +240,11 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
     if (!d || d.pointerId !== e.pointerId) return;
     setDrag(null);
     if (d.kind === "create") {
-      if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) return void (d.nearby ? openInstance(d.nearby) : leaveEditing());
-      return void newEvent({ startMs: snapped(d.day, d.from), endMs: snapped(d.day, d.to) });
+      if (Math.abs(d.y - e.clientY) <= CLICK_SLOP) {
+        letGo(columns.current?.querySelector<HTMLElement>("[data-testid=calendar-create-time]"));
+        return void (d.nearby ? openInstance(d.nearby) : leaveEditing());
+      }
+      return void newEvent({ startMs: snapped(d.day, d.from), endMs: snapped(d.day, d.to), onOpen: drawnByPress });
     }
     if (!d.moved) return void openInstance(d.instance);
     if (!writable(d.instance)) return;
@@ -331,7 +342,8 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 )}
                 {perDay[index]!.map((item) => (
                   <Block
-                    key={`${item.instance.eventId}:${item.instance.occurrenceKey}`}
+                    // (a single event's key is its time: moved, it's still the same block)
+                    key={item.instance.recurring ? eventKey(item.instance) : item.instance.eventId}
                     item={item} day={d}
                     wide={wide} past={item.instance.endMs <= now}
                     color={color(item.instance)} calendarName={byId.get(item.instance.calendarId)?.name}
@@ -342,10 +354,12 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                   />
                 ))}
                 {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" lifted item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
-                {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected={!suggested} faint={!!suggested} ghost writable={false} onDown={() => {}} />)}
+                {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" fresh item={whole(item)} wide={wide} color={color(fresh)} selected={!suggested} faint={!!suggested} ghost writable={false} onDown={() => {}} />)}
                 {suggested && dayLayout([suggested], d, minMinutes).map((item) => <Block key="suggested" testId="calendar-suggested" item={whole(item)} wide={wide} color={color(suggested)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === d && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-0.5 z-20 truncate rounded-sm border border-dashed border-ring bg-background bg-linear-to-r from-primary/10 to-primary/10 px-1.5 text-xs leading-4 font-medium tabular-nums" style={{ top: (drag.from / 60) * HOUR_PX, height: Math.max(18, ((drag.to - drag.from) / 60) * HOUR_PX) }} data-testid="calendar-create-time">
+                    {/* how much longer to hold; a drag needs no hold */}
+                    {!drag.nearby && <span data-hold ref={startFill} className={cn("absolute inset-0 -z-10 bg-primary/20 transition-opacity duration-fast in-data-[motion=off]:hidden", drag.moved && "opacity-0")} />}
                     {spanText({ startMs: snapped(d, drag.from), endMs: snapped(d, drag.to), allDay: false })}
                   </div>
                 )}
@@ -390,7 +404,7 @@ const bandPast = (i: CalendarInstance, now: number) => (i.allDay ? dateDay(i.end
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, lifted, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; /** the one the pointer holds */ lifted?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, lifted, fresh, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; /** the one the pointer holds */ lifted?: boolean; /** a new event's */ fresh?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 60;
   const exact = item.height * HOUR_PX / 60;
@@ -418,6 +432,7 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
       data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
       data-lifted={lifted || undefined}
+      data-fresh={fresh ? i.startMs : undefined}
       data-faint={dragging || faint || undefined}
       aria-description={ghost ? undefined : calendarName}
       onPointerDown={(e) => onDown(e, i)}

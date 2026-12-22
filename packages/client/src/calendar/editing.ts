@@ -624,8 +624,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
       await host.engine.refresh();
     } catch (e) {
       host.error(messageOf(e));
+      updateSession(editing.session, (s) => (s.editing?.background ? { editing: { ...s.editing, background: false } } : {}));
       // (refused because it was made repeating elsewhere: the opening learns it, and asks which ones next time)
-      void rereadOpen(editing);
+      void rereadOpen(get().editing?.session === editing.session ? get().editing! : editing);
     }
   };
 
@@ -682,7 +683,9 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
           return;
         }
         host.engine.select({ eventId: i.eventId, occurrenceKey: i.occurrenceKey });
-        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: action === "open", ...opening }, scopeAsk: null });
+        // deleted with nothing to ask, its card doesn't open to close again (plan 536)
+        const background = action === "delete" && !place.recurring && !invited(place.event);
+        set({ editing: { ...place, draft: draftOf(place.event), fresh: false, keyboard: action === "open", ...(background && { background }), ...opening }, scopeAsk: null });
         if (action === "delete") await deleteEditing(undefined, undefined, i);
       });
     },

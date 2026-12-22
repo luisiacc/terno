@@ -42,6 +42,12 @@ it("one press connects the account, and its row says how many came", async () =>
   await act(async () => useCalendar.setState({ state: state("granted", [{ id: 1, accountId: 1, source: "google" }, { id: 2, accountId: 1, source: "google" }]) }));
   expect(row().textContent).toContain("2 calendars");
   expect(row().querySelector("button")).toBeNull();
+  // plan 536: brought in here, the tick draws itself; the next time it's only there
+  expect(row().querySelector(".drawn-tick")).not.toBeNull();
+  await act(async () => root.render(null));
+  await act(async () => root.render(<AddCalendars first="accounts" parent={undefined} parents={[]} accounts={accounts} close={() => {}} finalFocus={() => null} />));
+  expect(row().textContent).toContain("2 calendars");
+  expect(row().querySelector(".drawn-tick")).toBeNull();
 });
 
 it("a refusal is said in its row, with Try again", async () => {

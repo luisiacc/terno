@@ -6,7 +6,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
 import { useNoticeAside } from "./notice-aside";
-import { restingRect } from "./event-motion";
+import { cardGoes, restingRect } from "./event-motion";
 import { cardTop } from "./placement";
 import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, useMoving, type Editing } from "./state";
 
@@ -150,6 +150,10 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     popup.current = el;
     setCard(el);
   }, [popup]);
+  // closed, not gone to another event (plan 536): heard before React takes the card away
+  useLayoutEffect(() => useEditing.subscribe((s, was) => {
+    if (was.editing && !was.editing.background && (!s.editing || s.editing.background)) cardGoes(popup.current);
+  }), [popup]);
   const notice = useNoticeAside(card, placement);
   const [top, setTop] = useState(FLOAT_INSET);
   useLayoutEffect(() => {
