@@ -16,9 +16,8 @@ test.describe("the mark", () => {
     const mark = dialog.getByTestId("first-run-mark");
     await expect(mark).toBeVisible();
     await expect(mark).toHaveAttribute("aria-hidden", "true");
-    // drawn in the design's text color, not a fixed brand color
-    const [fill, color] = await mark.evaluate((el) => [getComputedStyle(el.querySelector("rect:last-of-type")!).fill, getComputedStyle(el).color]);
-    expect(fill).toBe(color);
+    // plan 541: in the dawn's colors (its gradient is there to be drawn: a url() that finds nothing paints nothing)
+    expect(await mark.evaluate((el) => el.querySelector(/#([^")]+)/.exec(getComputedStyle(el.querySelector("rect:last-of-type")!).fill)![0].replace(/:/g, "\\:"))?.tagName)).toBe("radialGradient");
   });
 
   for (const mode of ["light", "dark"] as const) {

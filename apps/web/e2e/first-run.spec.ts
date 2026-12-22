@@ -27,6 +27,8 @@ const dots = (page: Page) => page.getByTestId("first-run-dots").locator("span");
 async function goTo(page: Page, to: string) {
   for (let i = 0; i < 5 && (await step(page).getAttribute("data-step")) !== to; i++) await page.getByTestId("first-run-continue").click();
   await expect(step(page)).toHaveAttribute("data-step", to);
+  // plan 541: what travelled there has arrived
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.id === "setup-step").length)).toBe(0);
 }
 
 test.describe("first-run setup", () => {
@@ -142,7 +144,7 @@ test.describe("first-run setup", () => {
     await expect(page.getByTestId("first-run-design-lumen")).toHaveAttribute("aria-checked", "true");
 
     // Light and Dark are the appearance itself: the app and the picture switch together
-    await expect(page.getByTestId("first-run-look-system")).toHaveAttribute("aria-pressed", "true");
+    await expect(page.getByTestId("first-run-look-system")).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("first-run-look-dark").click();
     await expect(page.locator("html")).toHaveClass(/\bdark\b/);
     await expect(preview(page)).toHaveAttribute("data-mode", "dark");
@@ -207,7 +209,7 @@ test.describe("first-run setup", () => {
     for (const [id, to] of [["first-run-look-light", "theme-card-github-light"], ["first-run-look-dark", "theme-card-dracula"]] as const) {
       await page.getByTestId(id).click();
       await expect(page.getByTestId(to)).toHaveAttribute("aria-checked", "true");
-      await page.getByTestId("first-run-look-dark").focus();
+      await page.getByTestId("first-run-design-atelier").focus();
       await page.keyboard.press("Tab");
       await expect(page.getByTestId(to)).toBeFocused();
     }
@@ -646,8 +648,8 @@ async function tabOn(page: Page, joined?: boolean) {
   const facts = await tab.evaluate((el) => {
     let box = el.parentElement;
     while (box && getComputedStyle(box).overflowY !== "auto") box = box.parentElement;
-    // the pane beside the column: the dialog's second column
-    const pane = box!.closest("[data-testid=first-run]")!.lastElementChild as HTMLElement;
+    // the pane beside the column
+    const pane = box!.closest("[data-testid=first-run]")!.querySelector<HTMLElement>("[data-testid=first-run-pane]")!;
     const ink = (sel: string) => getComputedStyle(el.parentElement!.querySelector(sel)!.querySelector("[data-name]")!).color;
     return {
       joined: el.hasAttribute("data-joined"),
@@ -773,8 +775,10 @@ test.describe("first-run setup: trying it (plan 501)", () => {
   test("too narrow for a picture, the words stand alone and ask for no press; what happens next sits under the account's form", async ({ app: page }) => {
     await page.setViewportSize({ width: 700, height: 900 });
     await open(page);
-    await expect(step(page)).toContainText("43 unread emails");
-    await expect(preview(page)).toBeHidden();
+    await expect(step(page)).toContainText("The email app is free");
+    // no picture, so nothing is said of one
+    await expect(step(page)).not.toContainText("43 unread emails");
+    await expect(preview(page)).toHaveCount(0);
     await goTo(page, "matters");
     await expect(step(page)).not.toContainText("Try it");
     await page.evaluate(() => localStorage.setItem("terno:first-run", "account"));
@@ -1483,5 +1487,128 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     await page.getByTestId("first-run-pro-ask").click();
     expect(await slides).toBe(0);
     await tabOn(page, true);
+  });
+});
+
+// Plan 541: setup is the window, opens on the dawn through Terno's T, once, and what a step shares with the next goes there.
+test.describe("first-run setup: its opening (plan 541)", () => {
+  test.use({ backendOptions: { empty: true, ownerClaims: true, pro: true }, design: null, reducedMotion: "no-preference" });
+  const opening = (page: Page) => page.getByTestId("setup-opening");
+  const playing = (page: Page, id: string) => page.evaluate((name) => document.getAnimations().filter((a) => a.id === name).length, id);
+  /** as on a new install; `held`: a move named so stops at its start, until `release` */
+  async function fresh(page: Page, held?: "setup-opening" | "setup-step") {
+    await page.addInitScript(() => {
+      const own = Element.prototype.animate;
+      Element.prototype.animate = function (this: Element, ...args: Parameters<typeof own>) {
+        const a = own.apply(this, args);
+        if (a.id === sessionStorage.getItem("held")) a.pause();
+        return a;
+      };
+    });
+    await page.evaluate((name) => {
+      sessionStorage.setItem("held", name ?? "");
+      if (name !== "setup-step") localStorage.removeItem("terno:first-run");
+    }, held);
+    await page.reload();
+  }
+  const release = (page: Page) =>
+    page.evaluate(() => {
+      sessionStorage.setItem("held", "");
+      for (const a of document.getAnimations()) if (a.id.startsWith("setup-")) a.finish();
+    });
+
+  test("a new install opens on it, over the whole window, with the first step focused under it; Esc ends it and not the setup; a reload doesn't bring it back", async ({ app: page }) => {
+    await fresh(page, "setup-opening");
+    await expect(opening(page)).toBeVisible();
+    // Windows drops a dialog by half its buttons' band: this one is the window
+    await page.evaluate(() => document.documentElement.style.setProperty("--dialog-shift", "26px"));
+    const window = page.viewportSize()!;
+    for (const part of [opening(page), step(page)]) expect(await part.boundingBox()).toEqual({ x: 0, y: 0, ...window });
+    await expect(step(page).getByRole("heading").first()).toBeFocused();
+    await expect(opening(page)).toHaveAttribute("aria-hidden", "true");
+    // begun as it starts: closed halfway, or in another window, it isn't seen again
+    expect(await page.evaluate(() => localStorage.getItem("terno:first-run"))).toBe("welcome");
+    await page.keyboard.press("Escape");
+    await expect(opening(page)).toHaveCount(0);
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    expect(await playing(page, "setup-opening")).toBe(0);
+    await page.reload();
+    await expect(step(page)).toBeVisible();
+    await expect(opening(page)).toHaveCount(0);
+  });
+
+  test("a press ends it, and presses nothing under it; ⌘, goes to Settings, and setup comes back at its first step", async ({ app: page }) => {
+    await fresh(page, "setup-opening");
+    await expect(opening(page)).toBeVisible();
+    const box = (await page.getByTestId("first-run-continue").boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    await expect(opening(page)).toHaveCount(0);
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+
+    await fresh(page, "setup-opening");
+    await expect(opening(page)).toBeVisible();
+    await page.keyboard.press("ControlOrMeta+,");
+    await expect(page.getByTestId("tab-account")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    await expect(opening(page)).toHaveCount(0);
+  });
+
+  test("left alone it ends by itself and leaves nothing; with motion off it's never there", async ({ app: page, server }) => {
+    await fresh(page);
+    await expect(opening(page)).toBeVisible();
+    await expect(opening(page)).toHaveCount(0);
+    expect(await playing(page, "setup-opening")).toBe(0);
+    await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
+    await fresh(page, "setup-opening");
+    await expect(step(page)).toBeVisible();
+    await expect(opening(page)).toHaveCount(0);
+    expect(await page.evaluate(() => localStorage.getItem("terno:first-run"))).toBe("welcome");
+  });
+
+  test("Continue: the app's picture, the mark and the button leave from where they were, and arrive with nothing left; Back halfway goes on from there", async ({ app: page }) => {
+    await fresh(page, "setup-step");
+    await expect(step(page)).toBeVisible();
+    const parts = { picture: preview(page), mark: page.getByTestId("first-run-mark"), button: page.getByTestId("first-run-continue") };
+    const places = async () => Object.fromEntries(await Promise.all(Object.entries(parts).map(async ([name, part]) => { const b = (await part.boundingBox())!; return [name, [b.x, b.y, b.width].map(Math.round)] as const; })));
+    // scrolled to its end, what the first step showed leaves as it was
+    await preview(page).getByRole("listbox").focus();
+    await page.keyboard.press("End");
+    const from = await places();
+    await parts.button.click();
+    await expect(step(page)).toHaveAttribute("data-step", "matters");
+    const near = (a: Record<string, number[]>, b: Record<string, number[]>) => Object.entries(a).flatMap(([k, v]) => v.map((n, i) => Math.abs(n - b[k]![i]!))).every((d) => d <= 1);
+    expect(near(await places(), from)).toBe(true);
+    // what wasn't there comes in: it isn't laid over what goes
+    expect(await page.getByTestId("first-run-back").evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+    expect(await page.evaluate(() => Math.max(...[...document.querySelectorAll("[data-setup-ghost] [role=listbox]")].map((el) => el.scrollTop)))).toBeGreaterThan(0);
+
+    // halfway, Back: from where they are, and only this step's side fading
+    await page.evaluate(() => { for (const a of document.getAnimations()) if (a.id === "setup-step") a.currentTime = 100; });
+    const halfway = await places();
+    expect(near(halfway, from)).toBe(false);
+    await page.getByTestId("first-run-back").click();
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    expect(near(await places(), halfway)).toBe(true);
+    await expect(page.locator("[data-setup-ghost]").filter({ hasText: "Terno is an email app" })).toHaveCount(0);
+    await release(page);
+    await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
+    expect(near(await places(), from)).toBe(true);
+  });
+
+  test("the look is chosen by picture: arrows go through the modes, each in its own colors", async ({ app: page }) => {
+    await open(page);
+    await goTo(page, "look");
+    const modes = page.getByTestId("first-run-look-mode");
+    await expect(modes.getByRole("radio")).toHaveCount(3);
+    await page.getByTestId("first-run-look-system").focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByTestId("first-run-look-light")).toHaveAttribute("aria-checked", "true");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.locator("html")).toHaveClass(/\bdark\b/);
+    // the Light tile stays light in a dark window
+    const ground = (id: string) => page.getByTestId(id).locator("[data-theme]").first().evaluate((el) => getComputedStyle(el).backgroundColor);
+    expect(await ground("first-run-look-light")).not.toBe(await ground("first-run-look-dark"));
+    await expect(page.getByTestId("first-run-layout-split")).toHaveAccessibleName(/Split/);
   });
 });

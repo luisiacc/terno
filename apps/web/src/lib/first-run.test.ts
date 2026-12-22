@@ -9,7 +9,7 @@ let offered = true;
 vi.mock("~/lib/ai", () => ({ todayOffered: () => offered }));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {} } }));
 
-const { confirmsPurchase, BOUGHT_KEY, landAfterPurchase, moveSetup, noteCheckout, passOffer, previewSetup, setClickSounds, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
+const { beginOpening, confirmsPurchase, BOUGHT_KEY, endOpening, landAfterPurchase, moveSetup, noteCheckout, passOffer, previewSetup, setClickSounds, STEP_KEY, useSetup, WITHOUT_PRO_KEY } = await import("./first-run");
 const { NO_ATTEMPT } = await import("./connect-attempt");
 const { getApp, setApp } = await import("~/state/app");
 
@@ -17,10 +17,34 @@ const LOOK = { layout: "split", design: "lumen", theme: "system", lightTheme: "g
 
 beforeEach(() => {
   localStorage.setItem(STEP_KEY, "done");
-  useSetup.setState({ place: "done", open: false, attempt: NO_ATTEMPT, withoutPro: false, preview: false, restore: null });
+  useSetup.setState({ place: "done", opening: false, open: false, attempt: NO_ATTEMPT, withoutPro: false, preview: false, restore: null });
   setApp({ settings: { ...LOOK, uiSounds: false, density: "comfortable" } as never });
   updateAppearance.mockClear();
   call.mockClear();
+});
+
+describe("plan 541: the opening", () => {
+  it("begun, setup has begun: stored at once, so a reload or another window doesn't see it again; its end asks for nothing more", () => {
+    localStorage.removeItem(STEP_KEY);
+    useSetup.setState({ place: "welcome", opening: true });
+    beginOpening();
+    expect(localStorage.getItem(STEP_KEY)).toBe("welcome");
+    expect(useSetup.getState().opening).toBe(true);
+    endOpening();
+    expect(useSetup.getState().opening).toBe(false);
+    // seen in another window: not here
+    useSetup.setState({ opening: true });
+    window.dispatchEvent(new StorageEvent("storage", { key: STEP_KEY }));
+    expect(useSetup.getState()).toMatchObject({ opening: false, place: "welcome" });
+  });
+
+  it("the setup's preview shows it too, and stores nothing", () => {
+    previewSetup();
+    expect(useSetup.getState().opening).toBe(true);
+    endOpening();
+    expect(useSetup.getState()).toMatchObject({ opening: false, preview: true });
+    expect(localStorage.getItem(STEP_KEY)).toBe("done");
+  });
 });
 
 describe("the setup's preview", () => {

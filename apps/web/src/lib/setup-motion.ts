@@ -12,8 +12,10 @@ import { motionToken } from "~/lib/flash";
  * - `layout`: copies of the old panes fade over the new ones. To List, the list opens from the width it had; to Split, the
  *   old list closes to the new width and the reader slides in. The rows and the reader come in once the old are mostly gone.
  * - `pro`: the old example fades, the new one rising a little.
+ * - `step` (plan 541): from one step to the next, what both have goes from its place on one to its place on the other (the
+ *   mark, Continue, the app's picture), while the old words fade as a copy. The first step's parts cross the window: 400 ms.
  */
-export type SetupMove = "lines" | "layout" | "pro";
+export type SetupMove = "lines" | "layout" | "pro" | "step";
 
 /** as --motion-setup (globals.css), which Pro's tab slides on */
 const MS = 240;
@@ -23,7 +25,7 @@ const IN = { duration: MS * 0.75, delay: MS * 0.25 };
 
 /** what plays on each picture's own parts: a second choice meanwhile takes over from where they are. (Copies aren't in it:
  * each fades to its end and goes, whatever comes after it.) */
-const running = new WeakMap<HTMLElement, { kind: SetupMove; animations: Animation[] }[]>();
+const running = new WeakMap<HTMLElement, { kind: SetupMove; animations: Animation[]; ghosts: HTMLElement[] }[]>();
 
 const motionOn = () => motionMs() > 0 && document.documentElement.dataset.motion !== "off" && !document.documentElement.classList.contains("motion-paused");
 
@@ -158,7 +160,68 @@ const pro: Kind = (scope) => {
   };
 };
 
-const KINDS: Record<SetupMove, Kind> = { lines, layout, pro };
+const TRAVEL = { duration: 400 };
+/** what travels, by name; its place is the picture's own where it has one (a panel leaves room around it) */
+const gliders = (scope: HTMLElement) =>
+  new Map(
+    parts(scope, "[data-setup-glide]").map((el) => {
+      const box = (el.querySelector("[data-setup-surface]") ?? el).getBoundingClientRect();
+      return [el.dataset.setupGlide!, { el, box, own: el.getBoundingClientRect() }];
+    }),
+  );
+/** drawn at `own`, its part at `from` lands on `to`: a picture keeps its shape, so its width says how much larger */
+const onto = (own: DOMRect, from: DOMRect, to: DOMRect) => ({ transformOrigin: `${from.left - own.left}px ${from.top - own.top}px`, transform: `translate(${to.left - from.left}px, ${to.top - from.top}px) scale(${to.width / from.width})` });
+const inPlace = ({ transformOrigin }: { transformOrigin: string }) => ({ transformOrigin, transform: "none" });
+
+/** what comes with a side of setup: all of it but what travels there, in the largest pieces that hold nothing that does */
+const arriving = (side: HTMLElement): HTMLElement[] =>
+  ([...side.children] as HTMLElement[]).flatMap((el) => (el.matches("[data-setup-glide]") ? [] : el.querySelector("[data-setup-glide]") ? arriving(el) : [el]));
+
+const step: Kind = (scope) => {
+  const before = gliders(scope);
+  /** a copy of a whole side of setup, controls and all: nothing may take it for them; scrolled as it was, once it's in */
+  const copy = (el: HTMLElement) => {
+    const ghost = ghostOf(el, boxIn(scope, el, scaleOf(scope)));
+    const copies = ghost.querySelectorAll<HTMLElement>("*");
+    const scrolled = [...el.querySelectorAll<HTMLElement>("*")].flatMap((x, i) => (x.scrollTop ? [[copies[i]!, x.scrollTop] as const] : []));
+    for (const x of [ghost, ...copies]) x.removeAttribute("data-testid");
+    return { ghost, settle: () => scrolled.forEach(([x, top]) => (x.scrollTop = top)) };
+  };
+  const olds = parts(scope, "[data-setup-leaves]").map((el) => {
+    const { ghost, settle } = copy(el);
+    // what travels isn't in what fades
+    for (const part of ghost.querySelectorAll<HTMLElement>("[data-setup-glide]")) part.style.visibility = "hidden";
+    return { ghost, settle, ground: el.dataset.setupLeaves === "ground" };
+  });
+  const last = before.get("picture");
+  const picture = last && copy(last.el);
+  return (play, add) => {
+    const now = gliders(scope);
+    // (under what travels, which passes over them; the ground, last in the document, goes under the words)
+    for (const { ghost, settle, ground } of olds) {
+      add(ghost, scope, "first");
+      settle();
+      play(ghost, [{ opacity: 1 }, { opacity: 0 }], ground ? TRAVEL : OUT);
+    }
+    for (const el of parts(scope, "[data-setup-leaves=ground]")) play(el, [{ opacity: 0 }, { opacity: 1 }], TRAVEL);
+    for (const side of parts(scope, "[data-setup-leaves='']")) for (const el of arriving(side)) play(el, [{ opacity: 0 }, { opacity: 1 }], IN);
+    for (const [name, { el, box, own }] of now) {
+      const was = before.get(name);
+      if (!was?.box.width || !box.width) continue;
+      const from = onto(own, box, was.box);
+      play(el, [from, inPlace(from)], TRAVEL);
+      if (name !== "picture" || !picture) continue;
+      // what it showed goes along with it, fading into what it shows
+      const to = onto(was.own, was.box, box);
+      add(picture.ghost, scope);
+      picture.settle();
+      play(picture.ghost, [inPlace(to), to], TRAVEL);
+      play(picture.ghost, [{ opacity: 1 }, { opacity: 0 }], OUT);
+    }
+  };
+};
+
+const KINDS: Record<SetupMove, Kind> = { lines, layout, pro, step };
 
 /**
  * Runs `update` (a choice, applied synchronously: the appearance's optimistic commit, or local state) as a move of
@@ -172,9 +235,14 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
   const play = KINDS[kind](scope);
   const last = running.get(scope) ?? [];
   const kept = last.filter((m) => kind === "lines" && m.kind !== "lines");
-  for (const m of last) if (!kept.includes(m)) for (const a of m.animations) a.cancel();
+  for (const m of last) {
+    if (kept.includes(m)) continue;
+    for (const a of m.animations) a.cancel();
+    // a side of setup that was fading is where it's going now
+    if (kind === "step") for (const ghost of m.ghosts) ghost.remove();
+  }
   flushSync(update);
-  const move = { kind, animations: [] as Animation[] };
+  const move = { kind, animations: [] as Animation[], ghosts: [] as HTMLElement[] };
   running.set(scope, [...kept, move]);
   const copies = new Map<HTMLElement, Animation[]>();
   play(
@@ -185,6 +253,7 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
     },
     (ghost, into, at) => {
       copies.set(ghost, []);
+      move.ghosts.push(ghost);
       if (at === "first") into.prepend(ghost);
       else into.append(ghost);
     },

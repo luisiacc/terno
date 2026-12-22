@@ -151,6 +151,8 @@ export function App() {
   const dialog = useApp((s) => s.dialog);
   const fresh = useApp((s) => s.ready && s.accounts.length === 0 && !s.owner && !s.demo);
   const setup = useShowsSetup(fresh) && ready;
+  // plan 541: on an install whose setup was never begun, no empty app shows before its opening
+  const unopened = useSetup((s) => s.opening) && !ready;
   const many = useApp((s) => s.scope !== null || s.checked.size >= 2);
   const composing = useApp((s) => s.compose !== null);
   // plan 182: a new message just sent, in its pane through its Undo window
@@ -231,7 +233,7 @@ export function App() {
       {/* plan 475: under Calendar, Mail stays laid out (its place, scroll and drafts as they were) but isn't painted or reachable;
           transparent too, since a part that sets its own visibility (the sidebar's folds when open) would show through a
           translucent window (macOS's) */}
-      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", list ? "app-panes-list" : "app-panes", calendarShown && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
+      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", list ? "app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
         {/* plan 158: the first Tab stop, seen only then: past the sidebar, straight to the mail (while the list is what shows) */}
         {!covered && <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
           {t("list.skipTo")}

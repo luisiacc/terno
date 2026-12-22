@@ -6,7 +6,7 @@ import { t } from "@terno/i18n";
 import { SceneSwatch } from "../sidebar-scene";
 
 /** a custom theme's full token map, set through React's style (CSSOM), never as CSS text; a built-in's is its [data-theme] */
-const ownTokens = (theme: Theme) => (theme.id.startsWith(CUSTOM_PREFIX) ? (Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) as React.CSSProperties) : undefined);
+export const ownTokens = (theme: Theme) => (theme.id.startsWith(CUSTOM_PREFIX) ? (Object.fromEntries(THEME_TOKENS.map((k) => [`--${k}`, theme.tokens[k]])) as React.CSSProperties) : undefined);
 
 /**
  * A live mini-mock of the app in a theme, as wide as its card: sidebar, three rows (one

@@ -48,6 +48,7 @@ export function PreviewSurface({ width, height, design, theme, base, mode, class
     <div ref={frame} className="relative flex size-full items-center justify-center" aria-hidden={live ? undefined : true} inert={!live}>
       <div
         {...data}
+        data-setup-surface=""
         data-design={design.id}
         data-font={fontPaint(design)["data-font"]}
         data-theme={base}

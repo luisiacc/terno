@@ -54,6 +54,8 @@ function readPlace(): SetupPlace {
 interface SetupState {
   /** where the setup is: the step every window shows, or done */
   place: SetupPlace;
+  /** plan 541: the opening is due (setup never begun on this install, or its preview), until it's over (`endOpening`) */
+  opening: boolean;
   /**
    * Plan 297 rev. 1: up until it has closed. Adding the first account makes the install no longer fresh (the backend
    * announces the account before the form hears back), which would otherwise take the setup down before it ends itself.
@@ -87,7 +89,7 @@ type PreviewedField = (typeof PREVIEWED)[number];
  * Settings) picks up where the last one left, the form's late answer included, and another window's step or end reaches
  * this one. Read once at start; never from storage on a render.
  */
-export const useSetup = create<SetupState>(() => ({ place: readPlace(), open: false, attempt: NO_ATTEMPT, withoutPro: readWithoutPro(), preview: false, sounds: null, restore: null }));
+export const useSetup = create<SetupState>(() => ({ place: readPlace(), opening: read(STEP_KEY) === null, open: false, attempt: NO_ATTEMPT, withoutPro: readWithoutPro(), preview: false, sounds: null, restore: null }));
 
 /** The setup is over the window: the real one until it has closed, or its preview. */
 export const setupShown = (): boolean => {
@@ -167,7 +169,18 @@ export function previewSetup(): void {
   const settings = getApp().settings;
   if (s.open || s.preview || !settings) return;
   const restore = Object.fromEntries(PREVIEWED.map((k) => [k, settings[k]])) as Pick<AppSettings, PreviewedField>;
-  useSetup.setState({ preview: true, place: "welcome", sounds: settings.uiSounds, restore });
+  useSetup.setState({ preview: true, place: "welcome", opening: true, sounds: settings.uiSounds, restore });
+}
+
+/** The opening has begun, or won't be seen (motion off): so has setup, and a reload or another window comes to its first step. */
+export function beginOpening(): void {
+  const { preview, place } = useSetup.getState();
+  if (!preview && read(STEP_KEY) === null) write(STEP_KEY, place);
+}
+
+export function endOpening(): void {
+  beginOpening();
+  if (useSetup.getState().opening) useSetup.setState({ opening: false });
 }
 
 export function moveSetup(place: SetupPlace): void {
@@ -175,7 +188,7 @@ export function moveSetup(place: SetupPlace): void {
   if (s.preview) {
     if (place !== "done" && place !== "account") return void useSetup.setState({ place });
     // a preview's end puts back where the real setup was, as stored, and the look it had (it never reaches the account)
-    useSetup.setState({ place: readPlace(), preview: false, sounds: null, restore: null });
+    useSetup.setState({ place: readPlace(), opening: false, preview: false, sounds: null, restore: null });
     if (s.restore) void updateAppearance(s.restore);
     return;
   }
@@ -187,7 +200,8 @@ export function moveSetup(place: SetupPlace): void {
 if (typeof window !== "undefined") {
   window.addEventListener("storage", (e) => {
     if (useSetup.getState().preview) return;
-    if (e.key === STEP_KEY || e.key === null) useSetup.setState({ place: readPlace() });
+    // (begun there: its opening was seen there)
+    if (e.key === STEP_KEY || e.key === null) useSetup.setState({ place: readPlace(), opening: false });
     if (e.key === WITHOUT_PRO_KEY || e.key === null) useSetup.setState({ withoutPro: readWithoutPro() });
   });
 }

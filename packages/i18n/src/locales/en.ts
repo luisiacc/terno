@@ -1661,8 +1661,6 @@ const en = {
   "firstRun.welcome.descriptionWeb": "Use it with the Gmail you already have.",
   "firstRun.welcome.noteWeb": "The email app is free and keeps your mailbox in this browser. Until you turn AI on, no AI reads your mail.",
   "firstRun.welcome.morning": "Here’s an ordinary morning: 43 unread emails.",
-  "firstRun.welcome.morningText": "A few need a payment, an answer or a decision from you. The rest can wait.",
-  "firstRun.welcome.ai": "Terno’s AI can pick out those few for you.",
   "firstRun.welcome.note": "The email app is free and keeps your mailbox on your Mac. The AI is optional, part of Terno Pro, the paid plan. Until you turn it on, no AI reads your mail.",
   "firstRun.welcome.notePlain": "The email app is free and keeps your mailbox on your Mac. Until you turn AI on, no AI reads your mail.",
   "firstRun.matters.title": "“What matters” shows only the email that needs you",

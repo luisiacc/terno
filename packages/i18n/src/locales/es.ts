@@ -1645,8 +1645,6 @@ const es = {
   "firstRun.welcome.descriptionWeb": "Úsala con el Gmail que ya tienes.",
   "firstRun.welcome.noteWeb": "La app de correo es gratis y guarda tu buzón en este navegador. Mientras no actives la IA, ninguna IA lee tu correo.",
   "firstRun.welcome.morning": "Esta es una mañana normal: 43 correos sin leer.",
-  "firstRun.welcome.morningText": "Unos pocos necesitan un pago, una respuesta o una decisión tuya. Los demás pueden esperar.",
-  "firstRun.welcome.ai": "La IA de Terno puede encontrarte esos pocos.",
   "firstRun.welcome.note": "La app de correo es gratis y guarda tu buzón en tu Mac. La IA es opcional, parte de Terno Pro, el plan de pago. Mientras no la actives, ninguna IA lee tu correo.",
   "firstRun.welcome.notePlain": "La app de correo es gratis y guarda tu buzón en tu Mac. Mientras no actives la IA, ninguna lee tu correo.",
   "firstRun.matters.title": "«Lo importante» muestra solo los correos que te necesitan",

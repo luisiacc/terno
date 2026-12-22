@@ -49,14 +49,17 @@ function replyShown(sample: SampleMailbox, { open, reply }: Tour): Shown | null 
   return { threadId: thread.id, phase: "ready", text: body ?? "", row };
 }
 
-/** A picture and the line under it, in the space the picture had to itself. */
-function Framed({ hint, live, className, children }: { hint: string; live?: boolean; className?: string; children: React.ReactNode }) {
+/** A picture and the line under it, in the space the picture had to itself; with a `lead`, both over it (a picture that rises from the window's edge, plan 541). */
+function Framed({ hint, live, lead, className, children }: { hint: string; live?: boolean; lead?: string; className?: string; children: React.ReactNode }) {
   return (
-    <div className={cn("flex size-full flex-col gap-3", className)}>
+    <div className={cn("flex size-full gap-3", lead ? "flex-col-reverse" : "flex-col", className)}>
       <div className="min-h-0 flex-1">{children}</div>
-      <p role={live ? "status" : undefined} className="shrink-0 text-center text-xs text-muted-foreground" data-testid="first-run-hint">
-        {hint}
-      </p>
+      <div className="flex shrink-0 flex-wrap justify-center gap-x-1 text-center text-xs text-muted-foreground">
+        {lead && <p className="font-medium text-foreground">{lead}</p>}
+        <p role={live ? "status" : undefined} data-testid="first-run-hint">
+          {hint}
+        </p>
+      </div>
     </div>
   );
 }
@@ -66,13 +69,13 @@ function Framed({ hint, live, className, children }: { hint: string; live?: bool
  * through "What matters". Always in Split, the layout that shows an email beside its line. Its state is its own
  * (lib/setup-tour.ts): no store and no backend hears a press.
  */
-export function SetupTour({ ai, sample, className, ...picture }: { ai: boolean; design: DesignDefinition; theme: Theme; base: string; mode: ThemeMode; density: AppSettings["density"]; previewLines: AppSettings["previewLines"]; sample: SampleMailbox; ask: boolean; className?: string }) {
+export function SetupTour({ ai, lead, sample, className, ...picture }: { ai: boolean; /** said over the picture, before its hint (the first step's) */ lead?: string; design: DesignDefinition; theme: Theme; base: string; mode: ThemeMode; density: AppSettings["density"]; previewLines: AppSettings["previewLines"]; sample: SampleMailbox; ask: boolean; className?: string }) {
   const [tour, press] = useReducer((now: Tour, to: TourPress) => pressTour(now, to, sample), null, () => startTour(ai ? "matters" : "inbox", sample));
   const now = useMemo(() => Date.now(), []);
   const shown = useMemo(() => (ai ? replyShown(sample, tour) : null), [ai, sample, tour]);
   const hint = tourHint(tour, { ai, answers: answersOf(sample, tour.open) !== null });
   return (
-    <Framed hint={t(HINT[hint])} live className={className}>
+    <Framed hint={t(HINT[hint])} live lead={lead} className={className}>
       <div
         className="size-full"
         data-testid="first-run-tour"
