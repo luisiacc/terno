@@ -11,12 +11,12 @@ export const showsPressed = (pressed: boolean): boolean => pressed && Platform.O
 
 /**
  * Plan 397 §1: the phone's small controls, drawn once. `Pill` is the quiet outlined pill (What matters' Earlier, Try
- * Again); `filled` is the tinted one (a reader's answer, Go to Inbox). `Loading` is the system's spinner in the middle
+ * Again); `filled` is the tinted one (a reader's answer, Go to Inbox); `strong`, the one of two that acts (plan 540). `Loading` is the system's spinner in the middle
  * of a screen, named for VoiceOver, on the page's ground (`ground`: a list's own, plan 454).
  */
-export function Pill({ label, icon, onPress, filled = false, expanded, disabled = false }: { label: string; icon?: IconName; onPress: () => void; filled?: boolean; expanded?: boolean; disabled?: boolean }) {
+export function Pill({ label, icon, onPress, filled = false, strong = false, expanded, disabled = false }: { label: string; icon?: IconName; onPress: () => void; filled?: boolean; strong?: boolean; expanded?: boolean; disabled?: boolean }) {
   const p = usePalette();
-  const ink = filled ? p.accent : expanded ? p.ink : p.ink2;
+  const ink = strong ? p.onAccent : filled ? p.accent : expanded ? p.ink : p.ink2;
   return (
     <Pressable
       accessibilityRole="button"
@@ -27,7 +27,7 @@ export function Pill({ label, icon, onPress, filled = false, expanded, disabled 
       {...ripple(p)}
       style={({ pressed }) => [
         filled ? styles.filled : styles.pill,
-        filled ? { backgroundColor: showsPressed(pressed) ? p.hair : p.fill } : { borderColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : "transparent" },
+        filled ? { backgroundColor: showsPressed(pressed) ? p.hair : p.fill } : strong ? { borderColor: p.accent, backgroundColor: p.accent, opacity: showsPressed(pressed) ? 0.6 : 1 } : { borderColor: p.hair, backgroundColor: showsPressed(pressed) ? p.fill : "transparent" },
         disabled && styles.disabled,
       ]}
     >

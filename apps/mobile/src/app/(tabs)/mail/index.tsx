@@ -19,6 +19,7 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, PEOPLE_ROUTE, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
+import { NotifyCard } from "../../../ui/notify-ask";
 import { barTitled, seeThroughBar } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { InboxTitle } from "../../../ui/inbox-title";
@@ -136,10 +137,15 @@ const PillList = memo(function PillList({ pill, reads, arriving, active }: { pil
   const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...(pill === "promotions" ? { tab: "promotions" as const, part: "main" as const } : { part: pill }) } }), [pill, reads]);
   const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...(pill === "promotions" ? { gmailTab: "promotions" } : { inboxPart: pill }) }), [pill, reads]);
   const label = t(pill === "main" ? "view.inbox" : pill === "newsletters" ? "mobile.mail.newsletters" : pill === "promotions" ? "view.tab.promotions" : "mobile.mail.all");
-  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? CONNECTION : null} active={active} showsNew />;
+  return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? TOP : null} active={active} showsNew />;
 });
 
-const CONNECTION = <ConnectionLine />;
+const TOP = (
+  <>
+    <ConnectionLine />
+    <NotifyCard on="mail" />
+  </>
+);
 
 const styles = StyleSheet.create({
   page: { flex: 1 },

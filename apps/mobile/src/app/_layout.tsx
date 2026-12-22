@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter } from "expo-router";
+import { DarkTheme, DefaultTheme, Stack, ThemeProvider, useRouter, type Href } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
@@ -14,10 +14,12 @@ import { useNoticeOpen } from "../lib/notice-open";
 import { landsOnMail, welcomeShown } from "../lib/sign-in";
 import { onboardingRecord } from "../host/onboarding-record";
 import { noticeOpen } from "../host/phone-notices";
+import { notifyRecord } from "../host/notify-record";
+import { stepAsks } from "../lib/notify-ask";
+import { useNotifyPermission } from "../lib/notify-permission";
 import { mailbox } from "../rpc";
 import { palettes, usePalette } from "../theme";
 import { MenuSheetHost } from "../ui/action-sheet";
-import { NotifyAsk } from "../ui/notify-ask";
 import { StoreWatch } from "../ui/store-watch";
 import { SpaceProvider } from "../lib/space";
 import { ComposerHost } from "../ui/composer";
@@ -121,11 +123,14 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
   useEffect(() => {
     if (boot && !welcome) onboardingRecord.note({ mailShown: true });
   }, [boot, welcome]);
+  const { permission } = useNotifyPermission();
   useEffect(() => {
     if (!landsOnMail(landing, welcome, accounts)) return;
     onLanded();
     router.navigate("/mail");
-  }, [welcome, accounts, landing, onLanded, router]);
+    // plan 540 stage 1: the first account's mail is on its way; its notifications are asked about over it
+    if (stepAsks({ record: notifyRecord.read(), permission })) router.push("/notify" as Href);
+  }, [welcome, accounts, landing, onLanded, router, permission]);
   // plan 381 §4: a notification's tap, once yours is on the screen
   useNoticeOpen(noticeOpen, which, accounts, welcome, boot?.settings.hideAi === true, boot?.settings.calendarEnabled === true);
   if (!boot) return <Opening />;
@@ -136,6 +141,7 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
           <Stack.Screen name="(tabs)" />
           {/* Settings (plan 397 §6, design 09): a page sheet over everything, with its own stack */}
           <Stack.Screen name="settings" options={{ presentation: "modal", ...(reduced ? { animation: "none" } : {}) }} />
+          <Stack.Screen name="notify" options={{ presentation: "fullScreenModal", gestureEnabled: false, ...(reduced ? { animation: "none" } : {}) }} />
           {/* plan 400: Settings' Show Setup Again, the onboarding's steps over everything, as Welcome shows them */}
           <Stack.Screen name="setup" options={{ presentation: "fullScreenModal", ...(reduced ? { animation: "none" } : {}) }} />
         </Stack.Protected>
@@ -145,8 +151,6 @@ function Screens({ which, landing, onLanded }: { which: Which; landing: boolean;
         </Stack.Protected>
       </Stack>
       {!welcome && <ComposerHost />}
-      {/* plan 381 §5: notifications offered at a calm moment, yours only */}
-      {!welcome && which === "mail" && <NotifyAsk />}
     </>
   );
 }
