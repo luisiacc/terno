@@ -1,0 +1,122 @@
+# 531. The small event card
+
+## Request
+
+> for the event card being too large, what would be the proposal(with poctures)
+
+Three were drawn: A, a small card beside the event; B, a side panel; C, a bar at the foot of the week. The owner's answer:
+
+> lets build the small card
+
+What A promised, in words and in its picture: 300 px wide and about 228 px tall at rest; one line for each thing, the same
+lines in the same order for every event; click a line to change it there, and the one open before it closes; no "Changes
+save as you go" and no Done; Delete, Email guests, and repeat and availability in a ⋯ menu; the calendar's name a small line
+under the title, clicked to move the event.
+
+## What exists
+
+`inspector.tsx` (648 lines) draws the card in `EventPopover` (400 px). Plan 491 gave it sections that open in place, one at a
+time (`useEventForm.section`). What makes it large and uneven: a line of its own for the calendar and the buttons; the date
+and the time on two lines; meeting link and location as two sections; a section only while it has something, behind "Add
+details" with four icons; a reminder line only while there is one, and the reminders again in the options; a footer always.
+Guests in a real Google or Outlook calendar are a plain list, with "Guests and rooms" as a button after the notes. An event
+that can't be edited is drawn by another component (`EventDetails`), with other lines in another order.
+
+## Design
+
+**Shape.** 300 px (`w-75`). The head stays put: the title (16 px, semibold, click to rename, up to three lines), ⋯ and ×; under
+it the calendar, its dot and name, a quiet select where it can change. The lines scroll under it when they must.
+
+**Lines**, always in this order, each one icon, one text and at most one action:
+
+1. **When.** "Tue, Oct 20  12:00 – 12:45 PM". Wraps only where it has to (over midnight, two dates); a second small line when
+   the event was set in another time zone. Opens on all day, starts, ends (each a small label over a date and a time side by
+   side) and time zones. The length is beside "Ends".
+2. **Repeat and availability**, only when something is set (it repeats, shows as free, has travel time …) or while it is open:
+   its values, joined. ⋯ opens it.
+3. **Where.** One line for the call and the place: the call's mark and name with Join, then the place, quietly; a pin and
+   the place when there is no call; else "Add a place or call". Opens on both fields. `meeting` and `place` become one
+   section, `where`. A second, different call (the provider's own and a pasted one) keeps a line of its own.
+4. **Guests.** "2 guests  1 going, 1 maybe", one guest by name; else "Add guests". Opens on the answers and the field, or on the
+   list and "Guests and rooms" in a provider's calendar. Not there only where the calendar can't have guests.
+5. **Reminders.** "10 minutes before  and 2 more"; else "Add reminder". Opens on the reminders in place, with the short choices
+   when there are none: the picker over the card goes, and so does the second copy in the options.
+6. **Notes.** One line; else "Add notes". Opens on the field, and the links in it.
+
+"Open the email" follows for an event made from one. An empty line is quieter; none is hidden, so "Add details", its four
+icons and `extra` go. An open line has a chevron; the others show the hover wash only.
+
+**An event that can't be edited** has the same card and the same lines, without the empty ones and the edit controls; guests
+and notes still open, to be read. `EventDetails` goes; Day's panel keeps `EventFacts`.
+
+**⋯** (`DropdownMenu`): Repeat and availability · Email guests · Email guests with the time and place (the old checkbox) · Delete event.
+A new event has the first only. An event that can't be edited has the guests' two, or no ⋯.
+
+**Foot.** A new event: Add event. A saved one: only what invitations say, with Send. × or Esc or a click away closes, and what was
+typed is kept, as before.
+
+**Demo.** "Changes stay here and guests won't be notified" shows with the guests open, where it matters.
+
+**Opening a line doesn't move the ones above it** (plan 487). The card keeps its top and grows down, and scrolls inside at the
+window's foot. The room reserved under a late event is measured again for the smaller card.
+
+### Code
+
+The card is split along what it does, so that `inspector.tsx` composes and holds the editing rules only:
+
+- `card-line.tsx`: a line that opens, and one that doesn't: one geometry for both kinds of event.
+- `card-head.tsx`: title, calendar, ⋯, ×.
+- `card-questions.tsx`: new event's Add or Discard, whom to tell, which occurrences, the conflicts (moved as they are).
+- `card-guests.tsx`: `Guests` and `GuestRoles` (moved), and the line's words.
+- `card-where.tsx`: the call and the place.
+- `scheduling.tsx`: `Reminders` loses its picker. A whole number goes in the draft as it's typed (never lost to a click away),
+  and is saved when the field or the line is left, once for a repeating event.
+- `client/calendar/format`: `eventWhen` can give the short date.
+
+## Tests
+
+- Unit: the short date (one day, two, all day, another year, es).
+- e2e (`calendar.spec.ts`): the card's size at rest and with each line open; the same lines in the same order for a full event, an
+  empty one, a repeating one and one that can't be edited; a second line closes the first; the top stays; ⋯ does each of its
+  things; reminders typed then closed at once are kept, once per series; keys and focus through the lines and ⋯; axe in both
+  themes; Spanish fits. The existing flows move to the new lines.
+- `scheduling.spec.ts` for the event made from mail. Typecheck, lint, the five designs, screenshots in light and dark.
+
+## Performance
+
+Fewer nodes at rest than today, and nothing mounted until a line opens. No query added. No schema change.
+
+## Out of scope
+
+The phone, the right-click menu, Day's panel, the composer's scheduling. A new rating round (offered after).
+
+## Revisions after the Codex review of the plan
+
+- Reminders keep saving on leaving the field, not at each digit; a series asks once, as the line closes.
+- A new event's foot keeps Send invitations beside Add event.
+- An event that turned read only while something was typed keeps the fields, to copy from, not the read lines.
+- "Guests and rooms" is there without guests and without the right to change them, and what's typed in it outlives the line.
+- What ⋯ runs is checked again once the menu is gone: a field left for it can have asked which occurrences it changes.
+- With nothing set, closing "Repeat and availability" takes its line away: the focus goes back to ⋯.
+- Copy link, the old links kept in a location, and one autofocused field were kept; the three kinds of conflict stay apart.
+
+## Built (2026-12-21)
+
+At rest 300 × 236 px in Atelier (the picture said about 228): 32 px a line, 24 px for the calendar. A repeating event is one
+line taller. The picture's other promises hold as drawn.
+
+Found while moving the tests, each from the rewrite: `TimeField` told its caller whether the time is whole at every render, so
+a caller that keeps both ends in one object never rested (fixed in the field, `time-field.test.tsx`); a place without a call
+wasn't shown; Delete from ⋯ left the focus on ⋯ rather than on the question; removing a reminder dropped the focus.
+
+## Codex review of the code
+
+Seven findings, all fixed, each with a test that fails without its fix:
+
+1. A link of one's own beside a call kept in the location lost its field at the first letter retyped.
+2. A very long title of an event that can't be edited pushed its lines out of the card: three lines, whole on hover.
+3. A reminder begun as a mail, then the calendar changed to one that sends none, was never saved.
+4. An event with an end that isn't after its start, from a feed, couldn't open its notes.
+5. "Block this time on Google Calendar" was offered again after its line closed and opened.
+6. An Outlook event offered "Add guests" where they can only be looked up: "Guests and rooms".
+7. The links in the notes changed at each letter typed: they wait until the notes are left.

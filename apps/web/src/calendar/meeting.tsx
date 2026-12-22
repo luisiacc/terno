@@ -16,22 +16,23 @@ export function MeetingMark({ link }: { link: Link | null }) {
   return link?.provider ? <img className="size-4 shrink-0" alt="" src={marks[link.provider]} /> : <Link2 aria-hidden className="size-4 shrink-0 text-muted-foreground" />;
 }
 
-export function MeetingActions({ link }: { link: Link }) {
-  return <div className="flex shrink-0 items-center gap-1">
-    <Button size="sm" title={link.host} onClick={() => openLink(link.href)} data-testid="calendar-join">{t("calendar.link.join")}</Button>
-    <IconButton label={t("calendar.field.copyMeeting")} onClick={async () => {
-      try {
-        await navigator.clipboard.writeText(link.href);
-        snack.success(t("calendar.field.copiedMeeting"));
-      } catch { snack.error(t("calendar.menu.copyFailed")); }
-    }}><Copy aria-hidden /></IconButton>
-  </div>;
+export function MeetingJoin({ link }: { link: Link }) {
+  return <Button size="xs" variant="outline" title={link.host} onClick={() => openLink(link.href)} data-testid="calendar-join">{t("calendar.link.join")}</Button>;
+}
+
+export function MeetingCopy({ link }: { link: Link }) {
+  return <IconButton size="icon-xs" label={t("calendar.field.copyMeeting")} onClick={async () => {
+    try {
+      await navigator.clipboard.writeText(link.href);
+      snack.success(t("calendar.field.copiedMeeting"));
+    } catch { snack.error(t("calendar.menu.copyFailed")); }
+  }}><Copy aria-hidden /></IconButton>;
 }
 
 export function Meeting({ link, simulated }: { link: Link; simulated?: boolean }) {
   return <div className="flex min-h-9 items-center gap-3 text-sm">
     <MeetingMark link={link} />
     <span className="min-w-0 flex-1 truncate" title={link.host}>{simulated ? t("calendar.field.meetingDemo") : link.provider ?? link.host}</span>
-    {!simulated && <MeetingActions link={link} />}
+    {!simulated && <div className="flex shrink-0 items-center gap-1"><MeetingJoin link={link} /><MeetingCopy link={link} /></div>}
   </div>;
 }

@@ -384,6 +384,7 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
       data-timed-event={!ghost || undefined}
       data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
+      data-faint={dragging || faint || undefined}
       aria-description={ghost ? undefined : calendarName}
       onPointerDown={(e) => onDown(e, i)}
       onKeyDown={(e) => {
@@ -411,7 +412,7 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
         !!item.depth && !selected && "ring-1 ring-background",
         selected && "ring-1 ring-(--calendar-color)",
         i.myAnswer === "declined" && "line-through",
-        (dragging || faint) && "opacity-60",
+        "data-faint:opacity-60",
         ghost && "pointer-events-none z-20 shadow-menu",
         writable && !ghost ? "cursor-grab active:cursor-grabbing" : "cursor-default",
       )}

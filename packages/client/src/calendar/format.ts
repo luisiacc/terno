@@ -61,17 +61,17 @@ export function spanText(i: Pick<CalendarInstance, "startMs" | "endMs" | "allDay
 }
 
 /** Lead with the grid's clock. Keep the dates and times as scheduled too, including trips across zones. */
-export function eventWhen({ start, end, allDay }: Pick<CalendarEventDraft, "start" | "end" | "allDay">) {
+export function eventWhen({ start, end, allDay }: Pick<CalendarEventDraft, "start" | "end" | "allDay">, dayText = dayLong) {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const first = partsOf(start);
   const last = partsOf(allDay ? lastDayOf(end) : end);
   if (allDay) {
-    const date = dayLong(+dayOf(first.date));
-    return { date: first.date === last.date ? date : date + " – " + dayLong(+dayOf(last.date)), time: t("calendar.allDay") };
+    const date = dayText(+dayOf(first.date));
+    return { date: first.date === last.date ? date : date + " – " + dayText(+dayOf(last.date)), time: t("calendar.allDay") };
   }
   const from = instantOfTime(start, zone), to = instantOfTime(end, zone);
-  const date = dayLong(from);
-  const time = dayDate(from) === dayDate(to) ? spanText({ startMs: from, endMs: to, allDay }) : timeText(from) + " – " + dayLong(to) + ", " + timeText(to);
+  const date = dayText(from);
+  const time = dayDate(from) === dayDate(to) ? spanText({ startMs: from, endMs: to, allDay }) : timeText(from) + " – " + dayText(to) + ", " + timeText(to);
   const a = start.kind === "zoned" ? start.zone : zone;
   const b = end.kind === "zoned" ? end.zone : zone;
   if (a === zone && b === zone) return { date, time };

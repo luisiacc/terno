@@ -1,7 +1,5 @@
-import { formatAddressList, isValidEmail, type CalendarGuest } from "@terno/core";
+import { formatAddressList, isValidEmail, type Account, type CalendarGuest } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useState } from "react";
-import { Checkbox } from "@terno/ui/components/checkbox";
 import { Button } from "@terno/ui/components/button";
 import { ExternalLink, Mail } from "@terno/ui/icons";
 import { composeLanding } from "~/lib/compose";
@@ -30,29 +28,21 @@ export function SenderGuest({ messageId, threadId, add }: {
   </Button>;
 }
 
-export function AttendeeMail({ accountId, subject, guests, details }: { details: string; accountId: number; subject: string; guests: readonly CalendarGuest[] }) {
-  const accounts = useApp((s) => s.accounts);
-  const [include, toggle] = useState(false);
+/** Who a mail to the guests goes to: each once, never the user's own addresses. */
+export function guestAddresses(guests: readonly CalendarGuest[], accounts: readonly Pick<Account, "email">[]) {
   const seen = new Set(accounts.map((a) => a.email.toLowerCase()));
-  const addresses = guests.flatMap((guest) => {
+  return guests.flatMap((guest) => {
     const email = guest.email.trim().toLowerCase();
     if (!isValidEmail(email) || seen.has(email)) return [];
     seen.add(email);
     return [{ email, name: guest.name ?? "" }];
   });
-  if (!addresses.length) return null;
-  const compose = () => {
-    setSurface("mail");
-    void composeLanding("new", null, 0, () => ({ subject, ...(include && { bodyText: details }), toText: formatAddressList(addresses) }), accountId, { strictFrom: true });
-  };
-  return <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-    <Button variant="ghost" size="sm" className="-mx-2 self-start" data-testid="calendar-email-guests" onClick={compose}>
-      <Mail />{t("calendar.emailGuests")}
-    </Button>
-    <label className="flex items-center gap-1.5 text-xs text-muted-foreground">
-      <Checkbox checked={include} onCheckedChange={toggle} />{t("calendar.includeWhen")}
-    </label>
-  </div>;
+}
+
+/** A new mail to them in Mail, from the event's account; `details` goes in its body. */
+export function emailGuests(accountId: number, subject: string, to: ReturnType<typeof guestAddresses>, details?: string) {
+  setSurface("mail");
+  void composeLanding("new", null, 0, () => ({ subject, ...(details && { bodyText: details }), toText: formatAddressList(to) }), accountId, { strictFrom: true });
 }
 
 export function DocumentLinks({ notes }: { notes: string }) {

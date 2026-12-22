@@ -2,7 +2,7 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterAll, describe, expect, it } from "vitest";
-import { freeTimeText, openingTime, eventDetails, eventWhen, timeText, weekdayNarrow } from "./format";
+import { dayShort, freeTimeText, openingTime, eventDetails, eventWhen, timeText, weekdayNarrow } from "./format";
 
 it("keeps day periods consistent on event labels", () => {
   const at = +new Date(2027, 2, 3, 15, 5);
@@ -52,6 +52,8 @@ it("shows the grid time first, retains the original zone and ends all-day ranges
   expect(trip.time).toContain(new Date(Date.UTC(2027, 2, 1, zone === "UTC" ? 16 : 7)).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }).split(" ")[0]);
   const festival = eventWhen({ start: { kind: "date", date: "2027-03-01" }, end: { kind: "date", date: "2027-03-03" }, allDay: true });
   expect(festival.date).toMatch(/March 1.*March 2/);
+  // the event's card, 300 px wide, says its days short (plan 531)
+  expect(eventWhen({ start: { kind: "date", date: "2027-03-01" }, end: { kind: "date", date: "2027-03-03" }, allDay: true }, dayShort).date).toMatch(/^Mon, Mar 1.* – Tue, Mar 2/);
   expect(festival.time).toBe("All day");
 });
 

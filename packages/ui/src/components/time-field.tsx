@@ -1,7 +1,7 @@
 "use client"
 
 import { cn } from "cn"
-import { useEffect } from "react"
+import { useEffect, useEffectEvent } from "react"
 import {
   DateInput,
   DateSegment,
@@ -65,8 +65,10 @@ function TimeField<T extends TimeValue>({
   return locale ? <I18nProvider locale={locale}>{field}</I18nProvider> : field
 }
 
+// Said when it changes, not at each render: a caller that keeps what it hears and passes a new function would never rest.
 function Complete({ complete, onChange }: { complete: boolean; onChange?: (complete: boolean) => void }) {
-  useEffect(() => onChange?.(complete), [complete, onChange])
+  const report = useEffectEvent((value: boolean) => onChange?.(value))
+  useEffect(() => report(complete), [complete])
   return null
 }
 

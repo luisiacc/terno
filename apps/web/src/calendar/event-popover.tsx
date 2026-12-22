@@ -108,8 +108,8 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     if (!placement || waiting) return;
     const measure = () => {
       const rect = placement.anchor.getBoundingClientRect();
-      // Until the portal mounts, use the width of the 25rem card.
-      const width = expansion.popup.current?.offsetWidth || 25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+      // Until the portal mounts, use the card's own width.
+      const width = expansion.popup.current?.offsetWidth || 18.75 * parseFloat(getComputedStyle(document.documentElement).fontSize);
       // Keep short, concurrent Day blocks clickable whichever one opens first.
       const overlap = placement.anchor.contextElement?.hasAttribute("data-day-overlap") && rect.height < innerHeight / 3;
       // a List row runs the width of the page: beside it is the sidebar
@@ -148,7 +148,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     }
     if (current.editing?.session !== editing.session) return;
     const at = document.activeElement;
-    if (at?.closest("[data-slot=time-field]"))
+    if (at?.closest("[data-slot=time-field], [data-calendar-reminders]"))
       at.closest<HTMLElement>("[data-testid=calendar-inspector]")?.focus({ preventScroll: true });
     if (escape) escapeEditor();
     else if (!useEventForm.getState().deciding) void leaveEditing();
@@ -189,7 +189,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
         style={{ maxHeight: `min(100dvh - ${padding.top + padding.bottom}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
-        className="w-100 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]">
+        className="w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]">
         <PopoverArrow className="data-uncentered:invisible" />
         {children}
       </PopoverContent>

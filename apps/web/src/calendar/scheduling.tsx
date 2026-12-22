@@ -1,6 +1,5 @@
 // Plans 490–491. Stage complete scheduling changes in the event draft and save once per picker.
-import { cn } from "@terno/ui/lib/utils";
-import { useRef, useState, type ReactNode, type RefObject } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { alertLabel, dayOf, firstRepeatDate, partsOf, repeatChoiceOf, repeatChoices, repeatOfChoice, type RepeatChoice } from "@terno/client/calendar/draft";
 import { CALENDAR_ALERTS_MAX, type CalendarEventDraft, type CalendarRepeat } from "@terno/core";
 import { getLocale, t } from "@terno/i18n";
@@ -11,9 +10,12 @@ import { NumberField } from "@terno/ui/components/number-field";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { Radio, RadioGroup } from "@terno/ui/components/radio-group";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { Toggle } from "@terno/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { ChevronDown, Plus } from "@terno/ui/icons";
-import { ZoneEditor, zoneSummary } from "./zones";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
+import { CalendarClock, ChevronDown, Mail, Plus, Repeat as RepeatIcon } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
+import { durationLabel, ZoneEditor, zoneSummary } from "./zones";
 
 type Apply = (patch: Partial<CalendarEventDraft>) => void;
 type Props = { id: string; draft: CalendarEventDraft; writable: boolean; save: Apply };
@@ -29,9 +31,8 @@ export function Choice<V extends string>({ id, label, value, options, onChange, 
   );
 }
 
-function Picker({ id, label, summary, testId, children, wide, compact, anchor, onOpenChange }: {
-  compact?: boolean;
-  id: string; label: string; summary: string; testId: string; wide?: boolean; anchor?: RefObject<HTMLDivElement | null>; onOpenChange?: (open: boolean) => void; children: () => ReactNode;
+function Picker({ id, label, summary, testId, className, children, onOpenChange }: {
+  id: string; label: string; summary: string; testId: string; className?: string; onOpenChange?: (open: boolean) => void; children: () => ReactNode;
 }) {
   const [open, setOpen] = useState(false);
   const toggle = (next: boolean) => {
@@ -40,10 +41,10 @@ function Picker({ id, label, summary, testId, children, wide, compact, anchor, o
   };
   return (
     <Popover open={open} onOpenChange={toggle}>
-      <PopoverTrigger render={<Button id={id} size="sm" variant={compact ? "secondary" : "outline"} data-testid={testId} className={cn("w-full min-w-0 shrink justify-between font-normal", compact && "dark:inset-ring dark:inset-ring-input")} title={summary} />}>
+      <PopoverTrigger render={<Button id={id} size="sm" variant="outline" data-testid={testId} className={cn("w-full min-w-0 shrink justify-between", className)} title={summary} />}>
         <span className="truncate">{summary}</span><ChevronDown aria-hidden className="text-muted-foreground" />
       </PopoverTrigger>
-      <PopoverContent anchor={anchor} align="end" aria-label={label}
+      <PopoverContent align="end" aria-label={label}
         onKeyDownCapture={(e) => {
           // The closed combobox consumes Escape to clear its value. Here Escape dismisses the picker.
           if (e.key !== "Escape" || !(e.target instanceof HTMLInputElement) || !e.target.matches('[role="combobox"][aria-expanded="false"]')) return;
@@ -51,7 +52,7 @@ function Picker({ id, label, summary, testId, children, wide, compact, anchor, o
           e.stopPropagation();
           toggle(false);
         }}
-        className={`flex dark:ring-1 dark:ring-foreground/20 max-h-(--available-height) max-w-(--available-width) flex-col gap-3 overflow-y-auto p-3 text-sm ${wide ? "w-96" : "w-84"}`}>
+        className="flex dark:ring-1 dark:ring-foreground/20 max-h-(--available-height) w-84 max-w-(--available-width) flex-col gap-3 overflow-y-auto p-3 text-sm">
         <h3 className="font-medium">{label}</h3>
         {children()}
       </PopoverContent>
@@ -62,7 +63,7 @@ function Picker({ id, label, summary, testId, children, wide, compact, anchor, o
 type Batch = Props & { finish: () => void };
 
 export function TimeZones({ id, draft, writable, save, finish }: Batch) {
-  return <Picker id={id} label={t("calendar.field.zones")} testId="calendar-zones" summary={zoneSummary(draft)} onOpenChange={(open) => { if (!open) finish(); }}>
+  return <Picker id={id} label={t("calendar.field.zones")} testId="calendar-zones" className="font-normal" summary={zoneSummary(draft)} onOpenChange={(open) => { if (!open) finish(); }}>
     {() => <ZoneEditor draft={draft} writable={writable} stage={save} />}
   </Picker>;
 }
@@ -182,21 +183,36 @@ function reminderPatch(rows: Reminder[], google: boolean) {
   return { alerts, ...(google && { emailAlerts }) };
 }
 
-export function reminderSummary(draft: CalendarEventDraft) {
-  const count = (draft.alerts?.length ?? 0) + (draft.emailAlerts?.length ?? 0);
-  if (!count) return t("calendar.alert.add");
-  if (count > 1) return t("calendar.alert.summary", { count });
-  if (draft.emailAlerts?.length) return t("calendar.alert.email") + " · " + alertLabel(draft.emailAlerts[0]!);
-  return alertLabel(draft.alerts![0]!);
+/** The first reminder in words, and how many more; null without any. */
+export function reminderSummary({ alerts = [], emailAlerts = [] }: Pick<CalendarEventDraft, "alerts" | "emailAlerts">) {
+  const all = [...alerts.map(alertLabel), ...emailAlerts.map((m) => t("calendar.alert.email") + " · " + alertLabel(m))];
+  return all.length ? { first: all[0]!, more: all.length > 1 ? t("calendar.alert.more", { count: all.length - 1 }) : null, all } : null;
+}
+
+/** Its icon says it repeats, or, when it doesn't, that something about its time was set. */
+export const scheduleIcon = (draft: CalendarEventDraft, rule: string | null) => draft.repeat || (draft.repeat === undefined && rule) ? RepeatIcon : CalendarClock;
+
+/** What was set besides the time, in words: how it repeats, how it shows, the time around it, who sees it. */
+export function scheduleSummary(draft: CalendarEventDraft, rule: string | null, { local, graph }: { local: boolean; graph: boolean }) {
+  const { kind, before, after } = draft.protection ?? { kind: "busy" as const, before: 0, after: 0 };
+  const around = local && !draft.allDay;
+  return [
+    (draft.repeat || (draft.repeat === undefined && rule)) && repeatSummary(draft, rule),
+    draft.busy === false ? t("calendar.field.free") : local && kind !== "busy" && t(`calendar.field.${kind}`),
+    around && before > 0 && t("calendar.block.before") + " " + durationLabel(before),
+    around && after > 0 && t("calendar.block.after") + " " + durationLabel(after),
+    !graph && draft.visibility && draft.visibility !== "default" && t(`calendar.visibility.${draft.visibility}`),
+  ].filter(Boolean).join(" · ");
 }
 
 const reminderKey = ({ alerts, emailAlerts }: Pick<CalendarEventDraft, "alerts" | "emailAlerts">) =>
   JSON.stringify([alerts ?? [], emailAlerts ?? []]);
 
-export function Reminders({ id, draft, writable, save, google, graph, finish, compact = false, onToggle }: Props & { compact?: boolean; onToggle?: (open: boolean) => void; google: boolean; graph: boolean; finish: () => void }) {
+/** Open on the card (plan 531): each reminder a number, its unit and, in Google, whether it's a mail. */
+export function Reminders({ draft, writable, save, google, graph }: Omit<Props, "id"> & { google: boolean; graph: boolean }) {
   const max = graph ? 1 : CALENDAR_ALERTS_MAX;
   // Keep the user's units and row order while open, even when a save returns the two delivery methods separately.
-  const [local, setLocal] = useState<{ rows: Reminder[]; basis: string; pending: boolean } | null>(null);
+  const [local, setLocal] = useState<{ rows: Reminder[]; basis: string } | null>(null);
   const basis = reminderKey(draft);
   // Undo or sync replaces both the pending edit and the number fields' uncommitted text.
   const [revision, setRevision] = useState(0);
@@ -205,10 +221,9 @@ export function Reminders({ id, draft, writable, save, google, graph, finish, co
     setRevision(revision + 1);
   }
   const nextKey = useRef(CALENDAR_ALERTS_MAX);
-  const anchor = useRef<HTMLDivElement>(null);
   const focusFirst = useRef(false);
-  const empty = !draft.alerts?.length && !draft.emailAlerts?.length;
-  if (!writable && empty) return <output id={id} className="text-muted-foreground">{t("calendar.alert.empty")}</output>;
+  const root = useRef<HTMLDivElement>(null);
+  if (!writable && !draft.alerts?.length && !draft.emailAlerts?.length) return <span className="text-muted-foreground">{t("calendar.alert.empty")}</span>;
   const rows = local?.rows ?? [
     ...(draft.alerts ?? []).map((m, i) => reminder(m, false, i)),
     ...(draft.emailAlerts ?? []).map((m, i) => reminder(m, true, i + (draft.alerts?.length ?? 0))),
@@ -216,7 +231,7 @@ export function Reminders({ id, draft, writable, save, google, graph, finish, co
   const update = (next: Reminder[], complete = true) => {
     const change = complete && writable ? reminderPatch(next, google) : null;
     const key = change ? reminderKey(change) : basis;
-    setLocal({ rows: next, basis: key, pending: !complete });
+    setLocal({ rows: next, basis: key });
     if (change && key !== basis) save(change);
   };
   const patch = (key: number, change: Partial<Reminder>, complete = true) =>
@@ -229,67 +244,52 @@ export function Reminders({ id, draft, writable, save, google, graph, finish, co
     const minutes = [10, 30, 60, 1440, 0].find((m) => !rows.some((r) => !r.email && r.amount != null && r.amount * factors[r.unit] === m))!;
     update([...rows, reminder(minutes, false, nextKey.current++)]);
   };
-  const toggle = (open: boolean) => {
-    onToggle?.(open);
-    if (open) setLocal(null);
-    else if (local && writable) {
-      // Escape or an outside press can dismiss the number field before its blur commits.
-      if (local.pending) update(local.rows);
-      finish();
-    }
-  };
   const blank = rows.length === 1 && rows[0]!.amount === undefined;
-  const quickAdd = () => {
-    document.getElementById(id)?.focus({ preventScroll: true });
-    save({ alerts: [10] });
-    finish();
-  };
-  return <div ref={anchor} className={compact ? "flex min-w-0 max-w-1/2" : "flex w-full min-w-0 items-center gap-1"}>
-    <Picker wide={google} compact={compact} anchor={anchor} id={id} testId={compact ? "calendar-reminder-shortcut" : "calendar-alert"} summary={reminderSummary(draft)}
-      label={rows.length ? t("calendar.field.alert") : t("calendar.alert.time")} onOpenChange={toggle}>
-      {() => !rows.length ? <ReminderPresets choose={first} /> : <>
-        <div key={revision} className="flex flex-col gap-2" ref={(node) => {
-          if (node && focusFirst.current) {
-            focusFirst.current = false;
-            node.querySelector("input")?.select();
-          }
-        }}>
-          <span className="text-xs text-muted-foreground">{t("calendar.alert.time")}</span>
-          {rows.map((r, i) => <div key={r.key} className="flex items-center gap-2">
-            <NumberField className="w-16 shrink-0" steppers={false} format={{ useGrouping: false, maximumFractionDigits: 0 }} aria-label={t("calendar.alert.time")} disabled={!writable} min={0} allowOutOfRange value={r.amount ?? null}
-              commitOnEnter onValueChange={(amount) => patch(r.key, { amount }, false)}
-              onUnparsed={() => patch(r.key, { amount: null }, false)}
-              onValueCommitted={(amount) => patch(r.key, { amount })} />
-            <Choice<Unit> label={t("calendar.alert.unit")} disabled={!writable} value={r.unit}
-              options={(Object.keys(factors) as Unit[]).map((value) => ({ value, label: t(`calendar.alert.unit.${value}`, { count: r.amount ?? 0 }) }))}
-              onChange={(unit) => patch(r.key, { unit })} />
-            {google ? <Choice label={t("calendar.alert.type")} disabled={!writable} value={r.email ? "email" : "display"}
-              options={([ "display", "email" ] as const).map((v) => ({ value: v, label: t(`calendar.alert.${v}`) }))}
-              onChange={(v) => patch(r.key, { email: v === "email" })} /> : <span className="shrink-0 text-muted-foreground">{t("calendar.alert.display")}</span>}
-            {writable && <CloseButton label={t("calendar.alert.remove", { index: i + 1 })} onClick={() => update(rows.filter((row) => row.key !== r.key))} />}
-          </div>)}
-        </div>
-        {!blank && !reminderPatch(rows, google) && <p role="alert" className="text-xs text-destructive">{t("calendar.alert.limit")}</p>}
-        {writable && !blank && rows.length < max && <Button variant="ghost" size="sm" className="self-start" onClick={add}>
-          <Plus aria-hidden />{t("calendar.alert.add")}
-        </Button>}
-      </>}
-    </Picker>
-    {empty && !compact && <Button variant="ghost" size="sm" data-testid="calendar-alert-quick" title={alertLabel(10)} onClick={quickAdd}>
-      <Plus aria-hidden />{t("calendar.alert.quick")}
+  // `data-calendar-reminders`: leaving the card takes the number still being typed (`takeShown`).
+  // It holds the focus of a × that went with its reminder.
+  return <div ref={root} tabIndex={-1} className="flex flex-col gap-1.5 outline-none" data-calendar-reminders>
+    {!rows.length ? <ReminderPresets choose={first} /> : <div key={revision} className="flex flex-col gap-1.5" ref={(node) => {
+      if (node && focusFirst.current) {
+        focusFirst.current = false;
+        node.querySelector("input")?.select();
+      }
+    }}>
+      {rows.map((r, i) => <div key={r.key} className="flex items-center gap-1.5">
+        <NumberField className="w-14 shrink-0" steppers={false} format={{ useGrouping: false, maximumFractionDigits: 0 }} aria-label={t("calendar.alert.time")} disabled={!writable} min={0} allowOutOfRange value={r.amount ?? null}
+          commitOnEnter onValueChange={(amount) => patch(r.key, { amount }, false)}
+          onUnparsed={() => patch(r.key, { amount: null }, false)}
+          onValueCommitted={(amount) => patch(r.key, { amount })} />
+        <Choice<Unit> label={t("calendar.alert.unit")} disabled={!writable} value={r.unit}
+          options={(Object.keys(factors) as Unit[]).map((value) => ({ value, label: t(`calendar.alert.unit.${value}`, { count: r.amount ?? 0 }) }))}
+          onChange={(unit) => patch(r.key, { unit })} />
+        {google && <Tooltip>
+          <TooltipTrigger render={<Toggle size="sm" className="shrink-0 px-0 text-muted-foreground aria-pressed:text-foreground" aria-label={t("calendar.alert.byEmail")} disabled={!writable} pressed={r.email} onPressedChange={(email) => patch(r.key, { email })} />}>
+            <Mail aria-hidden />
+          </TooltipTrigger>
+          <TooltipContent>{t("calendar.alert.byEmail")}</TooltipContent>
+        </Tooltip>}
+        {writable && <CloseButton label={t("calendar.alert.remove", { index: i + 1 })} onClick={() => {
+          update(rows.filter((row) => row.key !== r.key));
+          root.current?.focus({ preventScroll: true });
+        }} />}
+      </div>)}
+    </div>}
+    {!blank && !reminderPatch(rows, google) && <p role="alert" className="text-xs text-destructive">{t("calendar.alert.limit")}</p>}
+    {writable && !blank && rows.length > 0 && rows.length < max && <Button variant="ghost" size="sm" className="-ml-2.5 self-start" onClick={add}>
+      <Plus aria-hidden />{t("calendar.alert.add")}
     </Button>}
   </div>;
 }
 
 function ReminderPresets({ choose }: { choose: (minutes?: number) => void }) {
-  return <>
+  return <div className="flex flex-col gap-1">
     <div className="grid grid-cols-4 gap-1.5">
       {[5, 10, 15, 30].map((minutes) => <Button key={minutes} variant="outline" size="sm" className="px-1" title={alertLabel(minutes)} onClick={() => choose(minutes)}>
         {t("calendar.field.elapsed", { count: minutes })}
       </Button>)}
     </div>
-    <Button variant="ghost" size="sm" className="-mx-1 justify-start" onClick={() => choose()}>
+    <Button variant="ghost" size="sm" className="-ml-2.5 self-start" onClick={() => choose()}>
       <Plus aria-hidden />{t("calendar.alert.custom")}
     </Button>
-  </>;
+  </div>;
 }

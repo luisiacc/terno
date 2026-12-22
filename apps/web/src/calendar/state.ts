@@ -105,8 +105,8 @@ export { wallOfZone } from "@terno/client/calendar/editing";
 export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
-export type EventSection = "when" | "meeting" | "place" | "guests" | "notes" | "options";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; extra?: boolean; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; editingReminder?: boolean; sending?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean }>(() => ({ title: false, section: null }));
+export type EventSection = "when" | "options" | "where" | "guests" | "reminders" | "notes";
+export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -124,10 +124,10 @@ export function suggestionFor(editing: Editing | null, minutes: number | undefin
   return quickEntry(draft.title, Date.now(), draft.start.kind === "zoned" ? draft.start.zone : Intl.DateTimeFormat().resolvedOptions().timeZone, minutes);
 }
 
-/** What the card shows is what's kept: a time still being typed, and the date a new event's title says. */
+/** What the card shows is what's kept: a time or a reminder still being typed, and the date a new event's title says. */
 function takeShown() {
   const field = document.activeElement;
-  if (field instanceof HTMLElement && field.closest("[data-slot=time-field]")) field.blur();
+  if (field instanceof HTMLElement && field.closest("[data-slot=time-field], [data-calendar-reminders]")) field.blur();
   const { section, timed } = useEventForm.getState();
   const suggestion = section === "when" ? null : suggestionFor(useEditing.getState().editing, useApp.getState().settings?.calendarDefaults?.duration, timed);
   // not an `edit`: that is the user typing again, which calls off the event they're leaving for

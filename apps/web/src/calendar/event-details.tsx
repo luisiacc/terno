@@ -1,6 +1,5 @@
-// Plan 483. An occurrence's own dates and wall times, with the last included day for all-day events.
+// Plan 483. What an event holds, to be read: Day's panel (the card has its own lines, plan 531).
 import { alertLabel } from "@terno/client/calendar/draft";
-import { eventWhen } from "@terno/client/calendar/format";
 import { meetingLink, type CalendarEventDraft, type CalendarEventView } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Meeting } from "./meeting";
@@ -13,22 +12,6 @@ function Row({ icon: Icon, label, children }: { icon: typeof MapPin; label: stri
     <Icon aria-hidden className="mt-0.5 size-[1.15em] shrink-0 text-muted-foreground" />
     <div className="min-w-0 flex-1 wrap-anywhere"><span className="sr-only">{label}</span>{children}</div>
   </div>;
-}
-
-export function EventDetails({ event, draft, simulated, headingId }: {
-  event: CalendarEventView; draft: CalendarEventDraft; simulated?: boolean; headingId: string;
-}) {
-  const { date, time, scheduled } = eventWhen(draft);
-  const status = [!event.busy && t("calendar.field.free"), event.visibility && event.visibility !== "default" && t(`calendar.visibility.${event.visibility}`)].filter(Boolean);
-  return <>
-    <div className="flex flex-col gap-1 border-b border-hairline pb-3 wrap-anywhere">
-      <h2 id={headingId} className="text-xl font-semibold" data-testid="calendar-detail-title">{draft.title || t("calendar.untitled")}</h2>
-      <p className="font-medium">{date}</p>
-      <p className="text-muted-foreground tabular-nums">{[time, ...status].join(" · ")}</p>
-      {scheduled && <p className="text-xs text-muted-foreground">{scheduled}</p>}
-    </div>
-    <EventFacts event={event} draft={draft} simulated={simulated} />
-  </>;
 }
 
 /** All of an event but its name and time: Day's panel says those itself. */

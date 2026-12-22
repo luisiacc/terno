@@ -20,6 +20,7 @@ import { useLayoutEffect, useRef, useState } from "react";
 import { client } from "~/rpc/connection";
 import type { DisplayCalendar } from "./calendar-groups";
 import { Choice } from "./scheduling";
+import { useEventForm } from "./state";
 import { snack } from "~/lib/snack";
 
 export function TeamTime({ event, google, renderStart }: {
@@ -267,9 +268,11 @@ export function ProtectTime({ event, calendars }: { event: CalendarEventView; ca
   const [open, show] = useState(false);
   const [target, select] = useState("");
   const [decline, setDecline] = useState(false);
-  const [pending, wait] = useState(false);
-  const [sent, accept] = useState(false);
   const status = event.protection?.kind;
+  // kept with the card, not here: its line can close and open again (plan 531)
+  const of = JSON.stringify([event.id, event.start, event.end, status]);
+  const block = useEventForm((s) => s.block?.of === of ? s.block : undefined);
+  const sent = !!block?.sent, pending = !!block && !sent;
   const eligible = calendars.filter((c) => c.source === "google" && !c.simulated && c.primary && c.writable);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const startMs = instantOfTime(event.start, zone), endMs = instantOfTime(event.end, zone);
@@ -278,15 +281,18 @@ export function ProtectTime({ event, calendars }: { event: CalendarEventView; ca
   const label = t("calendar.protect");
   const create = async () => {
     if (!destination || pending || sent) return;
-    wait(true);
+    const asked = { of, sent: false };
+    const now = (next?: typeof asked) => { if (useEventForm.getState().block === asked) useEventForm.setState({ block: next }); };
+    useEventForm.setState({ block: asked });
     try {
       await client.call("calendar.protect", { id: event.id, calendarId: destination.id, status, startMs, endMs, decline });
-      accept(true);
+      now({ of, sent: true });
       show(false);
       snack.success(t("calendar.providerAccepted"));
     } catch (error) {
+      now();
       snack.error(error instanceof Error ? error.message : t("calendar.scheduleUnavailable"));
-    } finally { wait(false); }
+    }
   };
   return <Popover open={open} onOpenChange={show}>
     <PopoverTrigger render={<Button size="sm" variant="ghost" className="-mx-2 self-start" disabled={sent} />}>{label}</PopoverTrigger>
