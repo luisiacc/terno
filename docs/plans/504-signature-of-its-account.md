@@ -44,6 +44,10 @@ blank; switching From shows it; a pick is remembered for that address.
 One local call on a pick, nothing at draft open. Out of scope: remembering separately for new messages and replies on a
 pick (Settings has both).
 
+The phone (owner, 2026-12-21): no "Create a signature…" in its composer. Its composer is a sheet over Settings, so that
+would need the editor in a sheet of its own; signatures start in Settings → Signatures there, and a pick in a draft gives
+one to its From.
+
 ## Codex code review
 
 Fixed: a message's own edited copy was cleared by "Create a signature…" (1); one account with aliases counts as several
