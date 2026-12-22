@@ -273,6 +273,7 @@ export const DEFAULT_SETTINGS: General = {
   dockBadge: true,
   // plan 475 §11: off until turned on (Settings → Calendar), on each device
   calendarEnabled: false,
+  addAccountCalendar: null,
   calendarDefaults: { calendarId: null, duration: 60, reminder: null, weekStart: null, zone: null },
   calendarWorkHours: {
     enabled: false,

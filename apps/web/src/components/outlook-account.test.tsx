@@ -105,6 +105,80 @@ describe("Add account (plan 259)", () => {
     expect(done).toHaveBeenCalledTimes(1);
   });
 
+  // plan 533
+  describe("Email, or Email + Calendar", () => {
+    const pressed = () => ["account-bring-mail", "account-bring-calendar"].map((id) => q(id)!.getAttribute("aria-checked"));
+    const having = (settings: object, devAi: object | null = {}) => setApp({ settings, devAi } as never);
+    afterEach(() => setApp({ settings: null, devAi: null }));
+
+    it("asked only where calendars are offered, and then every way in is asked for what's picked", async () => {
+      having({ calendarEnabled: true, addAccountCalendar: true }, null);
+      await render(<Form />);
+      expect(q("account-bring")).toBeNull();
+      await act(async () => q("connect-microsoft")!.click());
+      expect(calls.at(-1)!.params).toEqual({ syncWindowDays: 180 });
+      await settle(undefined, new Error("closed"));
+      await act(async () => having({ calendarEnabled: false, addAccountCalendar: null }));
+      expect(pressed()).toEqual(["true", "false"]);
+      await act(async () => q("account-bring-calendar")!.click());
+      expect(pressed()).toEqual(["false", "true"]);
+      // remembered at once, and what the sign-in asks for even before that's saved
+      expect(calls.at(-1)).toMatchObject({ method: "settings.update", params: { addAccountCalendar: true } });
+      for (const [card, calendar] of [["account-bring-calendar", { calendar: true }], ["account-bring-mail", {}]] as const) {
+        await act(async () => q(card)!.click());
+        for (const [id, method] of [["connect-gmail", "accounts.connectGmail"], ["connect-microsoft", "accounts.connectMicrosoft"]] as const) {
+          await act(async () => q(id)!.click());
+          expect(calls.at(-1)).toMatchObject({ method });
+          expect(calls.at(-1)!.params).toEqual({ syncWindowDays: 180, ...calendar });
+          await settle(undefined, new Error("closed"));
+        }
+      }
+      // a refusal that said to choose Email is gone once it's chosen
+      expect(q("add-account-error")).not.toBeNull();
+      await act(async () => q("account-bring-mail")!.click());
+      expect(q("add-account-error")).toBeNull();
+    });
+
+    it.each([["account-bring-calendar", { calendar: true }], ["account-bring-mail", {}]] as const)("the IMAP form is asked for it too (%s)", async (card, calendar) => {
+      having({ calendarEnabled: false, addAccountCalendar: null });
+      await render(<Form way="imap" />);
+      await act(async () => q(card)!.click());
+      await type(q<HTMLInputElement>("imap-email")!, "ana@icloud.com");
+      await type(q<HTMLInputElement>("imap-password")!, "invented");
+      await act(async () => q("imap-submit")!.click());
+      expect(calls.at(-1)).toMatchObject({ method: "accounts.addImap", params: { email: "ana@icloud.com", syncWindowDays: 180 } });
+      expect((calls.at(-1)!.params as { calendar?: boolean }).calendar).toBe((calendar as { calendar?: boolean }).calendar);
+    });
+
+    it("the one already picked, picked again, is remembered too; IMAP says its calendar is Terno's", async () => {
+      having({ calendarEnabled: false, addAccountCalendar: null });
+      await render(<Form way="imap" />);
+      expect(q("account-bring-imap")).toBeNull();
+      await act(async () => q("account-bring-mail")!.click());
+      expect(calls.map((c) => c.params)).toEqual([{ addAccountCalendar: false }]);
+      await act(async () => q("account-bring-calendar")!.click());
+      expect(q("account-bring-imap")!.textContent).toContain("kept in Terno");
+      // an address that connects with Microsoft instead brings its own
+      await type(q<HTMLInputElement>("imap-email")!, "ana@outlook.com");
+      expect(q("account-bring-imap")).toBeNull();
+    });
+
+    it("starts where it was left, or as Calendar is here when it was never picked", async () => {
+      for (const [settings, calendar] of [
+        [{ calendarEnabled: false, addAccountCalendar: null }, false],
+        [{ calendarEnabled: true, addAccountCalendar: null }, true],
+        [{ calendarEnabled: true, addAccountCalendar: false }, false],
+        [{ calendarEnabled: false, addAccountCalendar: true }, true],
+      ] as const) {
+        having(settings);
+        await render(<Form />);
+        expect(pressed()).toEqual([String(!calendar), String(calendar)]);
+        cleanup!();
+        cleanup = null;
+      }
+    });
+  });
+
   it("a refused Microsoft sign-in says so under the buttons", async () => {
     await render(<Form />);
     await act(async () => q("connect-microsoft")!.click());

@@ -72,6 +72,7 @@ import {
   PINS_MAX,
   VIEWS,
   type Account,
+  type ConnectedAccount,
   type Pin,
   type Reminder,
   type Category,
@@ -379,6 +380,8 @@ export interface AppSettings {
    * calendar sync or agent tools); on, the Mail · Calendar switch and the Terno calendar. Never synced to other devices.
    */
   calendarEnabled: boolean;
+  /** plan 533: Add account last brought in the calendar too, or the mail alone; null: never picked (as Calendar is here). Per device. */
+  addAccountCalendar: boolean | null;
   calendarDefaults: {
     calendarId: number | null;
     duration: number;
@@ -583,7 +586,7 @@ export interface MailboxExport {
   categories: Category[];
   filters: Filter[];
   /** plan 328: never this Mac's Contacts switch (per install); plans 423, 427, 454, 455, 530: nor the phone's row settings; plan 443: nor the sidebar's Accounts */
-  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneFunMode" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts" | "calendarWorkHours" | "calendarDefaults">;
+  settings: Omit<AppSettings, "phoneMailPush" | "devAi" | "contactPhotos" | "phonePreviewLines" | "phoneSenderLine" | "phoneListCards" | "phoneFunMode" | "phoneSwipeRight" | "phoneSwipeLeft" | "sidebarAccountsFolded" | "sidebarPinnedAccounts" | "calendarWorkHours" | "calendarDefaults" | "addAccountCalendar">;
   drafts: ExportedDraft[];
   /** plan 93 */
   snippets: Snippet[];
@@ -786,6 +789,7 @@ const settingsPatch = z.object({
   contactPhotos: z.literal(false).optional(),
   dockBadge: z.boolean().optional(),
   calendarEnabled: z.boolean().optional(),
+  addAccountCalendar: z.boolean().optional(),
   calendarDefaults: z.object({
     calendarId: id.nullable().optional(),
     duration: z.number().int().min(15).max(240).multipleOf(15).optional(),
@@ -1718,7 +1722,7 @@ export const contract = {
   /** plan 299: `revision`, only while the draft is at it (an agent's delete) */
   "drafts.delete": m<{ ok: true }>()(z.object({ id, generation: z.string().max(64).optional(), revision: z.number().int().positive().optional() })),
 
-  "accounts.addImap": m<Account>()(
+  "accounts.addImap": m<ConnectedAccount>()(
     z.object({
       email: z.string().email(),
       displayName: z.string().trim().max(200),
@@ -1728,12 +1732,15 @@ export const contract = {
       verify: z.boolean().default(true),
       /** plan 79: the days of mail asked for when connecting; absent: the General setting */
       syncWindowDays: syncWindow.optional(),
+      /** plan 533: with its calendar (Terno's own): Calendar goes on here */
+      calendar: z.boolean().optional(),
     }),
     { timeoutMs: 60_000 },
   ),
-  "accounts.connectGmail": m<Account>()(z.object({ syncWindowDays: syncWindow.optional() }).strict(), { timeoutMs: 300_000 }),
+  /** plan 533: `calendar` asks for the account's calendar in the same sign-in, and turns Calendar on here */
+  "accounts.connectGmail": m<ConnectedAccount>()(z.object({ syncWindowDays: syncWindow.optional(), calendar: z.boolean().optional() }).strict(), { timeoutMs: 300_000 }),
   /** plan 259: an Outlook mailbox through Microsoft's sign-in in the browser (desktop: the loopback) */
-  "accounts.connectMicrosoft": m<Account>()(z.object({ syncWindowDays: syncWindow.optional() }).strict(), { timeoutMs: 300_000 }),
+  "accounts.connectMicrosoft": m<ConnectedAccount>()(z.object({ syncWindowDays: syncWindow.optional(), calendar: z.boolean().optional() }).strict(), { timeoutMs: 300_000 }),
   /**
    * web: an access token from Google's token model (the page signs in); connects the mailbox or renews its token.
    * With `accountId` (plan 25: signing that account in again) the token must be that account's, else nothing changes.

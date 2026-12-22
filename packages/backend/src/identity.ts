@@ -326,10 +326,13 @@ async function signInAgain(b: Backend, account: Account, flow: AbortController, 
 
 /** Explicit credential changes retain one owner through preparation, durable commit and state publication. */
 /** A sign-in the provider refused (denied, or consent an administrator must give), as each provider's sign-in says it. */
-const CONSENT_REFUSALS: ReadonlySet<string> = new Set(["errors.google.denied", "errors.google.adminPolicy", "errors.microsoft.denied", "errors.microsoft.adminConsent", "errors.microsoft.consentRequired"]);
-function consentRefused(error: unknown): boolean {
+const DENIED: ReadonlySet<string> = new Set(["errors.google.denied", "errors.microsoft.denied"]);
+const BLOCKED: ReadonlySet<string> = new Set(["errors.google.adminPolicy", "errors.microsoft.adminConsent", "errors.microsoft.consentRequired"]);
+/** denied: the person said no; blocked: the provider or an organization didn't allow what was asked. */
+export function consentRefusal(error: unknown): "denied" | "blocked" | null {
   const key = error instanceof RpcError || error instanceof ProviderError ? error.i18n?.key : undefined;
-  return key !== undefined && CONSENT_REFUSALS.has(key);
+  if (key === undefined) return null;
+  return DENIED.has(key) ? "denied" : BLOCKED.has(key) ? "blocked" : null;
 }
 
 /** Plan 475: whether a sign-in's grant holds the calendar (Google's two scopes; Microsoft's Calendars.ReadWrite). */
@@ -383,7 +386,7 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
         // the calendar is refused here, so the next try asks for mail alone and mail comes back (Astra's stage 2 review #6)
         // adding an account's calendars, refused the same way: kept too, so its row still says why (plan 532); one already
         // connected keeps its grant
-        if (calendar && consentRefused(error) && !(ask?.required && b.calendar.remote.grantOf(accountId) === "granted")) await b.calendar.connected(accountId, false);
+        if (calendar && consentRefusal(error) !== null && !(ask?.required && b.calendar.remote.grantOf(accountId) === "granted")) await b.calendar.connected(accountId, false);
         throw error;
       }
       ({ grant, blob } = signed);

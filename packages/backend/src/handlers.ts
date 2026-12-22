@@ -10,6 +10,7 @@ import { BackendCore as Backend } from "./core";
 import { DEMO_CORPUS_REVISION_KEY } from "./demo";
 import { dismissOffer } from "./offer-dismissals";
 import { sinkChanges } from "./sync/changes";
+import { alreadyConnected, bringCalendar, keepCalendarGrant, refusedWithCalendar } from "./account-calendar";
 import { forgetSignInVersion, signInVersion, admitBrowserGoogle, beginSignIn, endSignIn, oauthAdmission, changeOwnerTo, gmailClaim, googleFlowActive, imapClaim, loginFailed, microsoftClaim, microsoftFlowActive, reconnectAccount, validateGoogleConnection, validateMicrosoftConnection } from "./identity";
 import { accountLabel } from "./account-label";
 import { agentNeeds } from "./agent-needs";
@@ -1740,10 +1741,11 @@ export function createHandlers(b: Backend): Handlers {
       // plan 321 §3: synced filters for this account resolve here now
       await b.categorySync.reresolveFilters().catch((error: unknown) => b.log("warn", "records sync: filters couldn't be resolved", error instanceof Error ? error.name : error));
       b.startAccount(added);
-      return (await b.accountViews([added]))[0]!;
+      const calendar = p.calendar ? { calendar: await bringCalendar(b, account.id, null) } : {};
+      return { ...(await b.accountViews([added]))[0]!, ...calendar };
     },
 
-    "accounts.connectGmail": async ({ syncWindowDays }) => {
+    "accounts.connectGmail": async ({ syncWindowDays, calendar }) => {
       // plan 123: the client this build carries; a build without one can't connect Google
       const oauth = await oauthClientFor(b, "google");
       if (!oauth) throw new RpcError("BAD_REQUEST", L("errors.google.noClient"));
@@ -1762,6 +1764,9 @@ export function createHandlers(b: Backend): Handlers {
         fetch: b.net.fetchFor("mail"),
         google,
         ...(nonce ? { nonce } : {}),
+        ...(calendar && { calendar }),
+      }).catch((error: unknown) => {
+        throw calendar ? refusedWithCalendar("google", error) : error;
       }).finally(() => google.close());
       googleFlowActive(b);
       validateGoogleConnection(result, "initial");
@@ -1772,7 +1777,7 @@ export function createHandlers(b: Backend): Handlers {
         throw new RpcError("BAD_REQUEST", L("errors.google.removedWhileConnecting", { email: result.email }));
       }
       const existing = (await store.accounts.list()).find((a) => a.email === result.email.toLowerCase());
-      if (existing) throw new RpcError("BAD_REQUEST", L("errors.alreadyConnected", { email: result.email }));
+      if (existing) throw alreadyConnected(b, existing, "google", calendar);
       const config: GmailAccountConfig & AccountPrefs = { senderName: result.name || result.email, googleSubject: result.sub!, googleClientId: oauth.clientId, ...(syncWindowDays !== undefined && { syncWindowDays }) };
       const blob = await b.secrets.seal("account:new:refreshToken", result.refreshToken, "signIn");
       const accounts = await store.accounts.list();
@@ -1795,6 +1800,7 @@ export function createHandlers(b: Backend): Handlers {
       });
       b.secrets.committed("write", `account:${account.id}:refreshToken`, "signIn");
       log.info("signin.stored", { provider: "google", encrypted: true, accountId: account.id });
+      const granted = calendar ? await keepCalendarGrant(b, account.id, "google", result.grantedScopes ?? []) : null;
       // the account it now shares a name with shows its address too
       for (const r of label.renames) await store.accounts.update(r.id, { displayName: r.displayName });
       await b.emitAccounts();
@@ -1808,11 +1814,11 @@ export function createHandlers(b: Backend): Handlers {
       b.startAccount(added);
       // plan 320: this address's Pro, from the sign-in itself (in the background: the mailbox is connected either way)
       if (nonce && result.idToken) void b.pro.signInWithProvider("google", result.idToken, result.email);
-      return (await b.accountViews([added]))[0]!;
+      return { ...(await b.accountViews([added]))[0]!, ...(granted !== null && { calendar: await bringCalendar(b, account.id, granted) }) };
     },
 
     // plan 259: Outlook over Microsoft Graph. Microsoft has no grant to revoke, so no removal waits on one here.
-    "accounts.connectMicrosoft": async ({ syncWindowDays }) => {
+    "accounts.connectMicrosoft": async ({ syncWindowDays, calendar }) => {
       const connect = b.options.providers.connectMicrosoft;
       if (!connect || !b.options.openExternal) throw new RpcError("UNAVAILABLE", L("errors.microsoft.needsDesktop"));
       // the app registration this build carries; a build without one can't connect Microsoft
@@ -1822,11 +1828,13 @@ export function createHandlers(b: Backend): Handlers {
       // plan 320 (owner, 2026-12-08): Terno's one-time value in the sign-in, so its ID token can show Pro for this address
       const nonce = await b.pro.providerNonce();
       const requests = await b.initialOAuthRequests("outlook", true);
-      const result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: b.abort.signal, fetch: b.net.fetchFor("mail"), requests, ...(nonce ? { nonce } : {}) }).finally(() => requests.close());
+      const result = await connect({ clientId: oauth.clientId, openExternal: b.options.openExternal, signal: b.abort.signal, fetch: b.net.fetchFor("mail"), requests, ...(nonce ? { nonce } : {}), ...(calendar && { calendar }) }).catch((error: unknown) => {
+        throw calendar ? refusedWithCalendar("microsoft", error) : error;
+      }).finally(() => requests.close());
       microsoftFlowActive(b);
       validateMicrosoftConnection(result);
       const existing = (await store.accounts.list()).find((a) => a.email === result.email.toLowerCase());
-      if (existing) throw new RpcError("BAD_REQUEST", L("errors.alreadyConnected", { email: result.email }));
+      if (existing) throw alreadyConnected(b, existing, "microsoft", calendar);
       const config: OutlookAccountConfig & AccountPrefs = { senderName: result.name || result.email, microsoftSubject: result.subject, microsoftClientId: oauth.clientId, tenant: result.tenant, ...(result.username && { microsoftUsername: result.username }), ...(syncWindowDays !== undefined && { syncWindowDays }) };
       const blob = await b.secrets.seal("account:new:refreshToken", result.refreshToken, "signIn");
       const accounts = await store.accounts.list();
@@ -1849,6 +1857,7 @@ export function createHandlers(b: Backend): Handlers {
       });
       b.secrets.committed("write", `account:${account.id}:refreshToken`, "signIn");
       log.info("signin.stored", { provider: "microsoft", encrypted: true, accountId: account.id });
+      const granted = calendar ? await keepCalendarGrant(b, account.id, "microsoft", result.grantedScopes ?? []) : null;
       for (const r of label.renames) await store.accounts.update(r.id, { displayName: r.displayName });
       await b.emitAccounts();
       if (claimed) await b.emitOwner();
@@ -1860,7 +1869,7 @@ export function createHandlers(b: Backend): Handlers {
       b.startAccount(added);
       // plan 320: this address's Pro, from the sign-in itself (in the background: the mailbox is connected either way)
       if (nonce && result.idToken) void b.pro.signInWithProvider("microsoft", result.idToken, result.email);
-      return (await b.accountViews([added]))[0]!;
+      return { ...(await b.accountViews([added]))[0]!, ...(granted !== null && { calendar: await bringCalendar(b, account.id, granted) }) };
     },
 
     "accounts.connectGmailToken": async ({ accessToken, expiresIn, accountId, syncWindowDays }) => {

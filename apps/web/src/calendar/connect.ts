@@ -3,9 +3,16 @@ import type { CalendarConnection, CalendarInfo } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
+import type { AppState } from "~/state/app";
 import { useCalendar } from "./state";
 
 export const PROVIDER_NAME: Readonly<Record<CalendarConnection["provider"], string>> = { google: "Google", outlook: "Microsoft" };
+
+/**
+ * Whether Google's and Outlook's calendars can be brought in: Google's permission waits on its review and Outlook's on a
+ * check against real accounts, so only in Dev mode until then (plan 475 §3). Add account, Add calendars and Settings ask here.
+ */
+export const calendarsOffered = (s: Pick<AppState, "devAi">): boolean => s.devAi !== null;
 
 /**
  * here: its calendars are in; reading: connected, its first read under way; waiting: that read met trouble, and Terno
@@ -18,11 +25,11 @@ export type AccountCalendars =
 
 export function accountCalendars(accountId: number, { calendars, connections }: {
   calendars: readonly Pick<CalendarInfo, "accountId" | "source" | "simulated">[]; connections: readonly CalendarConnection[];
-}, devMode: boolean, signedOut = false): AccountCalendars {
+}, offered: boolean, signedOut = false): AccountCalendars {
   // a subscription is kept beside the account's own, and a Terno calendar isn't its provider's
   const own = calendars.filter((c) => c.accountId === accountId && c.source !== "feed" && (c.source !== "local" || c.simulated));
   const connection = connections.find((c) => c.accountId === accountId);
-  if (connection && connection.grant !== "granted") return { kind: devMode ? "add" : "later" };
+  if (connection && connection.grant !== "granted") return { kind: offered ? "add" : "later" };
   if (connection && signedOut) return { kind: "signIn" };
   if (own.length || connection?.checkedAt) return { kind: "here", count: own.length };
   if (!connection) return { kind: "local" };

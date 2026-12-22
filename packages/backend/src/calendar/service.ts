@@ -562,6 +562,8 @@ export class CalendarService {
     const local = calendars.filter((c) => c.source === "local");
     const now = this.host.now();
     let made = false;
+    // two accounts of one address share its calendar: its id is the address's (plan 533)
+    const taken = new Set(local.filter((c) => c.accountId !== null).map((c) => c.syncId));
     for (const a of accounts) {
       if (a.kind !== "imap") continue;
       const syncId = ternoCalendarId(a.email);
@@ -571,7 +573,8 @@ export class CalendarService {
           made = true;
         }
       }
-      if (local.some((c) => c.primary && c.accountId === a.id)) continue;
+      if (taken.has(syncId) || local.some((c) => c.primary && c.accountId === a.id)) continue;
+      taken.add(syncId);
       const unbound = local.find((c) => c.accountId === null && c.syncId === syncId);
       if (unbound) await this.cal.updateCalendar(unbound.id, { accountId: a.id, now });
       else await this.cal.createCalendar({ syncId, accountId: a.id, source: "local", name: a.displayName.trim() || a.email, primary: true, zone: deviceZone(), position: local.length, now });

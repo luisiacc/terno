@@ -4,14 +4,16 @@ import { Input } from "@terno/ui/components/input";
 import { Label } from "@terno/ui/components/label";
 import { NumberField } from "@terno/ui/components/number-field";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@terno/ui/components/select";
+import { RadioCard, RadioGroup } from "@terno/ui/components/radio-group";
 import { SocialButton } from "@terno/ui/components/social-button";
-import { ArrowLeft, Mail } from "@terno/ui/icons";
+import { ArrowLeft, CalendarDays, Mail } from "@terno/ui/icons";
 import { unhandled, type SignInMethod } from "@terno/core";
 import { t } from "@terno/i18n";
 import { addRequest, adviceFor, EMPTY_IMAP_FORM, withEmail, withServer, type ImapForm, type ServerField } from "@terno/mail/imap-form";
 import { microsoftDomain, serversFor } from "@terno/mail/mail-servers";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@terno/ui/lib/utils";
+import { calendarsOffered } from "~/calendar/connect";
 import { NO_ATTEMPT, type ConnectAttempt, type ConnectPlace } from "~/lib/connect-attempt";
 import { hideFocusRing } from "~/lib/focus-ring";
 import { openLink } from "~/lib/open-link";
@@ -21,6 +23,7 @@ import { setApp, useApp } from "~/state/app";
 import { DesktopOnly } from "~/lib/web-parts";
 import { attemptError } from "~/lib/sign-in";
 import { windowChoices, windowLabel } from "~/lib/settings-values";
+import { updateSettings } from "~/lib/update-settings";
 
 const WEB = import.meta.env.VITE_TARGET === "web";
 
@@ -50,13 +53,15 @@ const intoView = (el: HTMLElement | null) => el?.scrollIntoView?.({ block: "near
 export interface AccountDraft {
   /** null: not chosen yet, the default sync window (read when the host has it) */
   picked: number | null;
+  /** plan 533: the calendar too; null: as it was picked last time (read when the host has it) */
+  calendar: boolean | null;
   /** plan 276: the ways in, or the IMAP form (the first run comes back to the step it left) */
   way: "choose" | "imap";
   /** plan 498: the phone's form as data: the servers typed by hand stay when the address changes */
   form: ImapForm;
 }
 
-export const EMPTY_ACCOUNT_DRAFT: AccountDraft = { picked: null, way: "choose", form: EMPTY_IMAP_FORM };
+export const EMPTY_ACCOUNT_DRAFT: AccountDraft = { picked: null, calendar: null, way: "choose", form: EMPTY_IMAP_FORM };
 
 export function AddAccountDialog() {
   const open = useApp((s) => s.dialog === "addAccount");
@@ -84,6 +89,39 @@ export function AddAccountDialog() {
   );
 }
 
+/** the account's own words once it's in: and its calendar's, when that was asked for (plan 533) */
+const connected = ({ email, calendar }: { email: string; calendar?: boolean }): string =>
+  t(calendar === undefined ? "account.connected" : calendar ? "account.connectedCalendar" : "account.connectedNoCalendar", { email });
+
+/**
+ * Plan 533 (the owner): what the account brings in, as two small cards; what's picked is where the next one starts.
+ * `ownKept`: the way in has no calendar to read, so it's one kept in Terno.
+ */
+function Bring({ calendar, ownKept, disabled, onPick }: { calendar: boolean; ownKept: boolean; disabled: boolean; onPick: (calendar: boolean) => void }) {
+  const label = useId();
+  const card = "h-16 min-w-0 flex-col items-center justify-center gap-1.5 px-2 text-sm [&_svg]:size-4.5 [&_svg]:text-muted-foreground data-checked:[&_svg]:text-foreground";
+  return (
+    <div className="grid gap-2">
+      <Label id={label}>{t("account.bring.label")}</Label>
+      <RadioGroup aria-labelledby={label} value={calendar} onValueChange={(v) => onPick(v as boolean)} onReselect={() => onPick(calendar)} disabled={disabled} className="grid grid-cols-2 gap-2" data-testid="account-bring">
+        <RadioCard value={false} className={card} data-testid="account-bring-mail">
+          <Mail aria-hidden />
+          {t("account.bring.mail")}
+        </RadioCard>
+        <RadioCard value={true} className={card} data-testid="account-bring-calendar">
+          <span aria-hidden className="flex items-center gap-1.5">
+            <Mail />
+            <CalendarDays />
+          </span>
+          {t("account.bring.calendar")}
+        </RadioCard>
+      </RadioGroup>
+      {/* never let someone wait for their iCloud events: IMAP carries mail alone */}
+      {ownKept && calendar && <p className="text-xs text-muted-foreground" data-testid="account-bring-imap">{t("account.bring.imap")}</p>}
+    </div>
+  );
+}
+
 interface FormProps {
   draft: AccountDraft;
   onDraft: (update: (d: AccountDraft) => AccountDraft) => void;
@@ -102,6 +140,12 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
   const imapHere = useApp((s) => s.host?.capabilities.imap ?? true);
   const generalWindow = useApp((s) => s.settings?.syncWindowDays ?? 180);
   const syncWindowDays = draft.picked ?? generalWindow;
+  // plan 533: until it's picked once, as Calendar is on this device; the web's Google sign-in is mail's alone
+  const offered = useApp(calendarsOffered) && !WEB;
+  const last = useApp((s) => s.settings?.addAccountCalendar ?? s.settings?.calendarEnabled ?? false);
+  const calendar = draft.calendar ?? last;
+  /** what every way in is asked for */
+  const asked = { syncWindowDays, ...(offered && calendar && { calendar: true }) };
   const form = draft.form;
   const way = draft.way;
   const { busy, from, error } = attempt;
@@ -115,6 +159,12 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
   const edit = (change: (form: ImapForm) => ImapForm) => onDraft((d) => ({ ...d, form: change(d.form) }));
   const server = (field: ServerField, text: string) => edit((f) => withServer(f, field, text));
   const setPicked = (picked: number) => onDraft((d) => ({ ...d, picked }));
+  const pickCalendar = (next: boolean) => {
+    // a refusal may have asked for just this change
+    onAttempt(NO_ATTEMPT);
+    onDraft((d) => ({ ...d, calendar: next }));
+    void updateSettings({ addAccountCalendar: next });
+  };
   const go = (next: AccountDraft["way"]) => {
     setMoved(true);
     onAttempt(NO_ATTEMPT);
@@ -138,8 +188,8 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
 
   const connect = async (method: BrowserMethod) => {
     switch (method) {
-    case "google": return WEB ? (await import("~/web/google")).connectGmailWeb(undefined, undefined, { syncWindowDays }) : client.call("accounts.connectGmail", { syncWindowDays });
-    case "microsoft": return client.call("accounts.connectMicrosoft", { syncWindowDays });
+    case "google": return WEB ? (await import("~/web/google")).connectGmailWeb(undefined, undefined, { syncWindowDays }) : client.call("accounts.connectGmail", asked);
+    case "microsoft": return client.call("accounts.connectMicrosoft", asked);
     default: return unhandled(method);
     }
   };
@@ -164,10 +214,10 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
   };
 
   const connectWith = (method: BrowserMethod, from: ConnectPlace = "buttons", domain: string | null = null) =>
-    run({ busy: method, from, domain, error: null }, async () => t("account.connected", { email: (await connect(method)).email }));
+    run({ busy: method, from, domain, error: null }, async () => connected(await connect(method)));
 
   const addImap = () =>
-    run({ ...NO_ATTEMPT, busy: "password" }, async () => t("account.connectedSyncing", { email: (await client.call("accounts.addImap", { ...addRequest(form), syncWindowDays })).email }));
+    run({ ...NO_ATTEMPT, busy: "password" }, async () => t("account.connectedSyncing", { email: (await client.call("accounts.addImap", { ...addRequest(form), ...asked })).email }));
 
   const failure = error && (
     <div ref={intoView} role="alert" className="text-xs leading-relaxed whitespace-pre-wrap [overflow-wrap:anywhere]" data-testid="add-account-error">
@@ -276,6 +326,7 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
 
   return (
     <>
+      {offered && <Bring calendar={calendar} ownKept={way === "imap" && !hint} disabled={busy !== null} onPick={pickCalendar} />}
       {/* asked once, for whichever way the account connects; it stays put while the steps change under it */}
       <div>
         <div className="flex items-center justify-between gap-3">

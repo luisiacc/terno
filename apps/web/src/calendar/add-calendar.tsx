@@ -16,7 +16,7 @@ import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import type { DisplayCalendar } from "./calendar-groups";
-import { accountCalendars, connectionHint, useCalendarConnection } from "./connect";
+import { accountCalendars, calendarsOffered, connectionHint, useCalendarConnection } from "./connect";
 import { useCalendar } from "./state";
 
 export const ownerName = (c: DisplayCalendar) => c.accountName ?? t("calendar.manage.local");
@@ -34,9 +34,9 @@ export function AddCalendars({ first, parent, parents, accounts, close, finalFoc
   const [busy, setBusy] = useState(false);
   const field = useRef<HTMLInputElement>(null);
   const start = parent ?? parents[0];
-  const devMode = useApp((s) => s.devAi !== null);
+  const offered = useApp(calendarsOffered);
   // the provider's question is said before it's asked, where there's one to ask
-  const asks = useCalendar((s) => accounts.some((a) => accountCalendars(a.id, s.state, devMode, a.syncState?.authRequired).kind === "add"));
+  const asks = useCalendar((s) => accounts.some((a) => accountCalendars(a.id, s.state, offered, a.syncState?.authRequired).kind === "add"));
   const shared = { start: start!, parents, busy, setBusy, field, close, back: first === "accounts" ? () => setStep("accounts") : null };
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
     <DialogContent className="sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={first === "create" ? () => field.current ?? true : undefined} finalFocus={finalFocus}>
@@ -59,9 +59,9 @@ export function AddCalendars({ first, parent, parents, accounts, close, finalFoc
 
 function AccountRow({ account }: { account: Account }) {
   const state = useCalendar((s) => s.state);
-  const devMode = useApp((s) => s.devAi !== null);
+  const offered = useApp(calendarsOffered);
   const connection = state.connections.find((c) => c.accountId === account.id);
-  const has = accountCalendars(account.id, state, devMode, account.syncState?.authRequired);
+  const has = accountCalendars(account.id, state, offered, account.syncState?.authRequired);
   const { busy, connect } = useCalendarConnection(account.id);
   const [error, setError] = useState("");
   const name = account.displayName.trim() || account.email;

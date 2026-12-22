@@ -1,10 +1,10 @@
 # Calendar provider release checks
 
-Calendar is off until enabled in Settings → Calendar on each device. The Google and Outlook connection buttons are available in Dev mode pending live verification. Ordinary mail sign-in stays independent of Calendar. [Plan 475](plans/475-calendar.md) records the scope decisions and implementation.
+Calendar is off on each device until it is enabled in Settings → Calendar, or an account is added with **Email + Calendar**, which turns it on. The Google and Outlook connection buttons are available in Dev mode pending live verification. Add account asks for the calendar only when the person picks **Email + Calendar** (plan 533, Dev mode too); **Email** asks for mail alone. [Plan 475](plans/475-calendar.md) records the scope decisions and implementation.
 
 ## Consent and review copy
 
-Use the existing Terno mail application registration for each provider. The permission strings below are the additional scopes requested when the person chooses **Connect** for an account in Settings → Calendar → Account calendars.
+Use the existing Terno mail application registration for each provider. The permission strings below are the additional scopes requested when the person chooses **Connect** for an account in Settings → Calendar → Account calendars, or **Email + Calendar** when adding the account (one consent for both).
 
 | Provider | Permission | Purpose |
 | --- | --- | --- |
@@ -13,13 +13,13 @@ Use the existing Terno mail application registration for each provider. The perm
 | Google | `https://www.googleapis.com/auth/calendar.events.freebusy` | Check shared availability for the guest and room addresses the organizer explicitly selects. Existing grants without this permission still support private Calendar sync. |
 | Microsoft | `Calendars.ReadWrite` (delegated) | Terno shows Outlook calendars and events, syncs edits in both directions and sends the user's meeting responses through Microsoft Graph. |
 
-The source lists are in [gmail-api.ts](../packages/mail/src/gmail-api.ts) and [microsoft-scopes.ts](../packages/mail/src/microsoft-scopes.ts). The English and Spanish privacy pages describe the separate consent, local copies and disconnect behavior. Publish and check both pages before referring reviewers to the change.
+The source lists are in [gmail-api.ts](../packages/mail/src/gmail-api.ts) and [microsoft-scopes.ts](../packages/mail/src/microsoft-scopes.ts). The English and Spanish privacy pages describe the calendar consent, local copies and disconnect behavior. Publish and check both pages before referring reviewers to the change.
 
 ## Demonstration and acceptance
 
 Use a clean test profile with synthetic events and consenting test recipients. Keep all addresses, codes, tokens and unrelated mail out of recordings. Repeat on Google, Outlook personal and Microsoft 365 work accounts. Record the build, platform, account type, date, results and any failure for each run.
 
-1. Add mail with Calendar off. Show mail working and the separate Calendar switch. Turn Calendar on, choose the test account and show the additional consent prompt. Decline it once and confirm that mail still works.
+1. Add mail with Calendar off. Show mail working and the separate Calendar switch. Turn Calendar on, choose the test account and show the additional consent prompt. Decline it once and confirm that mail still works. Then remove the account, turn Calendar off and add it with Email + Calendar: once allowing everything, once leaving the calendar unticked (Google), and once with an account whose organization blocks it. Mail comes in and Calendar goes on in the first two; the third says to choose Email.
 2. Connect successfully. Compare the primary calendar and another calendar with the provider. Toggle visibility, check colors and confirm a read-only calendar cannot be edited. This demonstrates the calendar-list permission.
 3. Create an event without guests in Terno. Verify it in the provider. Move it in the provider, return to Calendar and check the new time. Edit its title in Terno, check the provider and then delete it. This demonstrates event access.
 4. Check all-day dates, a series spanning a daylight-saving change, a moved occurrence and a cancelled occurrence. Compare the original and changed times in both directions. Only use actions offered for the selected event.

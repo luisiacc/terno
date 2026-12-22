@@ -157,6 +157,27 @@ describe("connecting an Outlook calendar (plan 475 stage 3)", () => {
     expect(t.graph.prefer.every((p) => p.includes('outlook.timezone="UTC"') && p.includes('IdType="ImmutableId"'))).toBe(true);
   });
 
+  it("an account added with its calendar: one sign-in, and the grant is kept before anything hears of the account (plan 533)", async () => {
+    const t = await setup();
+    await t.client.call("accounts.remove", { id: t.account.id });
+    await t.client.call("settings.update", { calendarEnabled: false });
+    t.connect.mockClear();
+    t.grant([...MAIL, CALENDAR]);
+    const starting: unknown[] = [];
+    const emit = t.backend.emitAccounts.bind(t.backend);
+    vi.spyOn(t.backend, "emitAccounts").mockImplementationOnce(async () => {
+      starting.push(...(await t.backend.store.accounts.list()).map((a) => t.backend.calendar.remote.grantOf(a.id)));
+      return emit();
+    });
+    const account = await t.client.call("accounts.connectMicrosoft", { calendar: true });
+    expect(account.calendar).toBe(true);
+    expect(starting).toEqual(["granted"]);
+    expect(t.connect).toHaveBeenCalledTimes(1);
+    expect(t.connect.mock.calls[0]![0]).toMatchObject({ calendar: true });
+    await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph" && c.accountId === account.id));
+    expect((await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph" && c.accountId === account.id)).toBe(true);
+  });
+
   it("a consent without the calendar changes nothing: the mail credential and account stay, and it says why in Microsoft's words", async () => {
     const t = await setup();
     const before = await t.secret();

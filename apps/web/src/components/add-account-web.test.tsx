@@ -10,6 +10,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+vi.hoisted(() => Object.assign(globalThis, { matchMedia: (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }) }));
 vi.stubEnv("VITE_TARGET", "web");
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on: () => () => {} } }));
 vi.mock("~/web/google", () => ({ preloadGoogle: async () => {}, connectGmailWeb: vi.fn() }));
@@ -43,9 +44,11 @@ const has = (host: HTMLElement, id: string) => host.querySelector(`[data-testid=
 it("the web's Add account offers Google and Other mail account, and no Microsoft hint", async () => {
   setLocale("en", en);
   // a host that could take IMAP, so the form (and where its hint would be) is drawn
-  setApp({ host: { kind: "web", capabilities: { imap: true, agents: false, backgroundSync: false, network: "any" } } } as never);
+  setApp({ host: { kind: "web", capabilities: { imap: true, agents: false, backgroundSync: false, network: "any" } }, devAi: {} } as never);
   await draw(<Form />, (host) => {
     expect([has(host, "connect-gmail"), has(host, "connect-microsoft"), has(host, "connect-imap"), has(host, "desktop-only-imap")]).toEqual([true, false, true, false]);
+    // plan 533: its Google sign-in is mail's alone
+    expect(has(host, "account-bring")).toBe(false);
   });
   await draw(<Form way="imap" />, (host) => {
     expect(has(host, "imap-email")).toBe(true);

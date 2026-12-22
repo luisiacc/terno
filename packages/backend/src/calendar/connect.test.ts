@@ -173,6 +173,86 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     expect(offered).toContain(2);
   });
 
+  // plan 533: Add account's Email + Calendar
+  describe("an account added with its calendar", () => {
+    const added = async (o: { granted?: string[]; on?: boolean }) => {
+      const t = await setup();
+      await t.client.call("accounts.remove", { id: t.account.id });
+      await t.client.call("settings.update", { calendarEnabled: o.on ?? false });
+      t.connect.mockClear();
+      t.grant(o.granted ?? [MAIL, ...CALENDAR]);
+      return t;
+    };
+    const settings = async (t: Awaited<ReturnType<typeof added>>) => (await t.client.call("app.bootstrap", {})).settings;
+
+    it.each([false, true])("one sign-in for both: Calendar goes on, every window hears it, and its calendars are read (Calendar on before: %s)", async (on) => {
+      const t = await added({ on });
+      const heard: boolean[] = [];
+      t.client.on("settings", (s) => heard.push(s.calendarEnabled));
+      const account = await t.client.call("accounts.connectGmail", { calendar: true });
+      expect(account).toMatchObject({ email: "sam@gmail.com", calendar: true });
+      expect(t.connect).toHaveBeenCalledTimes(1);
+      expect(t.connect.mock.calls[0]![0]).toMatchObject({ calendar: true });
+      expect((await settings(t)).calendarEnabled).toBe(true);
+      await until(async () => (await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "google" && c.accountId === account.id));
+      expect((await t.client.call("calendar.state", {})).calendars.map((c) => c.name)).toContain("Sam");
+      if (!on) await until(async () => heard.length > 0);
+      expect(heard.at(-1) ?? on).toBe(true);
+    });
+
+    it("mail allowed and the calendar not: the account is in, and says its calendar isn't; its row can be asked again", async () => {
+      const t = await added({ granted: [MAIL] });
+      const account = await t.client.call("accounts.connectGmail", { calendar: true });
+      expect(account.calendar).toBe(false);
+      expect((await t.client.call("calendar.state", {})).connections).toEqual([expect.objectContaining({ accountId: account.id, grant: "refused" })]);
+      expect(t.google.asked).toEqual([]);
+    });
+
+    it("an organization refusing both together adds nothing, and says to connect the mail alone; a person's own no stays theirs", async () => {
+      const t = await added({});
+      t.connect.mockImplementationOnce(async () => { throw new ProviderError(L("errors.google.adminPolicy"), false); });
+      await expect(t.client.call("accounts.connectGmail", { calendar: true })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Choose Email above") });
+      t.connect.mockImplementationOnce(async () => { throw new ProviderError(L("errors.google.denied"), false); });
+      await expect(t.client.call("accounts.connectGmail", { calendar: true })).rejects.toMatchObject({ message: "Google access was denied." });
+      const { accounts, settings: now } = await t.client.call("app.bootstrap", {});
+      expect([accounts, now.calendarEnabled]).toEqual([[], false]);
+    });
+
+    it("Calendar failing to come on never fails the account", async () => {
+      const t = await added({});
+      vi.spyOn(t.backend.settingsCommands, "update").mockRejectedValueOnce(new Error("disk"));
+      expect((await t.client.call("accounts.connectGmail", { calendar: true })).calendar).toBe(false);
+      expect((await t.client.call("app.bootstrap", {})).accounts).toHaveLength(1);
+    });
+
+    it("Email alone asks for mail's scopes and leaves Calendar as it was", async () => {
+      const t = await added({ granted: [MAIL] });
+      expect(await t.client.call("accounts.connectGmail", {})).not.toHaveProperty("calendar");
+      expect(t.connect.mock.calls[0]![0]).not.toHaveProperty("calendar");
+      expect((await settings(t)).calendarEnabled).toBe(false);
+    });
+
+    it("an account here already says where its calendars are added, unless they're in", async () => {
+      const t = await setup();
+      const again = () => t.client.call("accounts.connectGmail", { calendar: true });
+      await expect(again()).rejects.toMatchObject({ message: "sam@gmail.com is already connected. Add its calendars in Settings → Calendar." });
+      await t.client.call("calendar.connect", { accountId: t.account.id });
+      await expect(again()).rejects.toMatchObject({ message: "sam@gmail.com is already connected." });
+    });
+
+    it.each([false, true])("an IMAP account gets its Terno calendar before it says so; the same address added twice shares it (Calendar on before: %s)", async (on) => {
+      const t = await added({ on });
+      const server = { host: "imap.example.com", port: 993, secure: true, user: "ana@example.com" };
+      const add = () => t.client.call("accounts.addImap", { email: "ana@example.com", displayName: "Ana", imap: server, smtp: { ...server, host: "smtp.example.com", port: 465 }, password: "invented", calendar: true });
+      const account = await add();
+      expect(account.calendar).toBe(true);
+      const its = async () => (await t.client.call("calendar.state", {})).calendars.filter((c) => c.accountId !== null).map((c) => [c.source, c.accountId]);
+      expect(await its()).toEqual([["local", account.id]]);
+      expect((await add()).calendar).toBe(true);
+      expect(await its()).toEqual([["local", account.id]]);
+    });
+  });
+
   it("disconnecting removes the account's calendars here and forgets the grant; Calendar off refuses connecting", async () => {
     const t = await setup();
     await t.client.call("calendar.connect", { accountId: t.account.id });

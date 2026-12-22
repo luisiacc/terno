@@ -83,6 +83,11 @@ export interface Account {
   syncState: AccountSyncState;
 }
 
+/** An account just added (plan 533): whether its calendar was connected with it; absent: it wasn't asked for. */
+export interface ConnectedAccount extends Account {
+  calendar?: boolean;
+}
+
 /** What the user can change about an account (accounts.update). */
 export interface AccountPatch {
   /** Provider only. Never accepted by accounts.update. */

@@ -30,7 +30,7 @@ import { CalendarPalette } from "~/calendar/calendar-palette";
 import { CalendarDisclosure } from "~/calendar/disclosure";
 import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
-import { connectionHint, PROVIDER_NAME, useCalendarConnection } from "~/calendar/connect";
+import { calendarsOffered, connectionHint, PROVIDER_NAME, useCalendarConnection } from "~/calendar/connect";
 import { useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
@@ -323,8 +323,8 @@ function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
  * one already connected stays shown, to be disconnected.
  */
 export function ConnectionsGroup({ connections }: { connections: readonly CalendarConnection[] }) {
-  const devMode = useApp((s) => s.devAi !== null);
-  const shown = connections.filter((c) => devMode || c.grant === "granted");
+  const offered = useApp(calendarsOffered);
+  const shown = connections.filter((c) => offered || c.grant === "granted");
   if (!shown.length) return null;
   return (
     <SettingsGroup title={t("settings.calendar.accounts")} find="calendar.accounts" testId="calendar-connections">
