@@ -1782,17 +1782,35 @@ test("the card stands beside a low event, down to the last hour (plan 531)", asy
   await page.keyboard.press("Enter");
   const notice = page.getByTestId("calendar-surface").getByTestId("snack-message");
   await expect(notice).toHaveText("Added “Night train”");
+  // it stands beside the card, which stays where it was
   await expect.poll(async () => {
-    const [c, n] = [(await card.boundingBox())!, (await page.getByTestId("calendar-surface").getByTestId("snack-dock").boundingBox())!];
-    return c.y + c.height <= n.y;
-  }).toBe(true);
+    const [c, n] = [(await card.boundingBox())!, (await notice.locator("xpath=ancestor::*[@data-snack-card]").boundingBox())!];
+    return [c.y + c.height, n.x + n.width <= c.x || n.x >= c.x + c.width];
+  }).toEqual([988, true]);
   await shot(page, "low-notice");
   // gone, the card is beside its event again, whatever was opened before the save took the draft's foot
   await page.getByTestId("calendar-surface").getByTestId("snack-dock").getByRole("button", { name: "Dismiss" }).click();
   await expect(notice).toHaveCount(0);
   await expect.poll(async () => { const c = (await card.boundingBox())!; return c.y + c.height; }).toBe(988);
   await expect(card.locator("[data-slot=popover-arrow]")).toBeVisible();
-  // a notice that comes during a press moves the card after it, so the click lands
+  // nor when the card goes to a low event with the notice of a higher one still up
+  const events = page.getByTestId("calendar-event");
+  await page.mouse.dblclick(day.x + day.width / 2, 560);
+  await page.keyboard.type("Early tea");
+  await page.keyboard.press("Enter");
+  await expect(notice).toHaveText("Added “Early tea”");
+  await events.filter({ hasText: "Night train" }).click();
+  await expect(page.getByTestId("calendar-detail-title")).toHaveText("Night train");
+  await expect.poll(async () => {
+    const [c, n] = [(await card.boundingBox())!, (await notice.locator("xpath=ancestor::*[@data-snack-card]").boundingBox())!];
+    return [c.y + c.height, n.x + n.width <= c.x || n.x >= c.x + c.width];
+  }).toEqual([988, true]);
+  await page.getByTestId("calendar-surface").getByTestId("snack-dock").getByRole("button", { name: "Dismiss" }).click();
+  await expect(notice).toHaveCount(0);
+  // a page with no room beside the card: there it rises over the notice, but never between a press and its click
+  await page.setViewportSize({ width: 1000, height: 1000 });
+  await expect.poll(async () => { const c = (await card.boundingBox())!; return c.y + c.height; }).toBe(988);
+  // a notice that comes during a press leaves the card under it, so the click lands
   await page.getByTestId("calendar-detail-title").click();
   await page.keyboard.type(" home");
   const close = (await page.getByTestId("calendar-inspector-close").boundingBox())!;
@@ -2864,6 +2882,82 @@ test.describe("Google Calendar demo", () => {
         await shot(page, "card-es-" + name);
       }
     });
+  });
+
+  test("the card never shakes: a save, a reminder, all day or another calendar moves it at most one way (plan 531)", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 100 }, { clientId: "setup", origin: "dev" });
+    await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
+    await seedDemoCalendar(server.backend);
+    await fresh(page);
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await page.keyboard.press("Meta+2");
+    const card = page.getByTestId("calendar-inspector");
+    /** the card's box at every frame of an act and the half second after it */
+    const watch = async (act: () => Promise<unknown>) => {
+      const frames = await page.evaluateHandle(() => {
+        const seen: [x: number, y: number, height: number][] = [];
+        let on = true;
+        const look = () => {
+          const el = document.querySelector<HTMLElement>("[data-testid=calendar-inspector]");
+          const box = el?.getBoundingClientRect();
+          if (el && box) seen.push([box.x, box.y, el.offsetHeight]);
+          if (on) requestAnimationFrame(look);
+        };
+        requestAnimationFrame(look);
+        return () => { on = false; return seen; };
+      });
+      await act();
+      await page.waitForTimeout(500);
+      const seen = await frames.evaluate((stop) => stop());
+      const turns = [0, 1, 2].map((axis) => {
+        const steps = seen.slice(1).map((box, i) => box[axis as 0] - seen[i]![axis as 0]).filter((by) => Math.abs(by) > 1);
+        return steps.filter((by, i) => i > 0 && Math.sign(by) !== Math.sign(steps[i - 1]!)).length;
+      });
+      return { turns, moved: Math.round(seen.at(-1)![1] - seen[0]![1]), grew: seen.at(-1)![2] - seen[0]![2] };
+    };
+    const still = { turns: [0, 0, 0], moved: 0, grew: 0 };
+    const steady = expect.objectContaining({ turns: [0, 0, 0] });
+    // low in the window, over another event: it has the overlap to say, and no room under it
+    const opening = await watch(() => page.getByTestId("calendar-time-grid").getByRole("button", { name: /Dinner with Ana/ }).first().click());
+    expect(opening).toEqual(expect.objectContaining({ turns: [0, 0, 0], grew: 0 }));
+    await expect(page.getByTestId("calendar-conflict")).toContainText("Overlaps");
+    expect(await watch(() => page.getByTestId("calendar-section-reminders").click())).toEqual(steady);
+    expect(await watch(() => card.getByRole("button", { name: "5 min", exact: true }).click())).toEqual(still);
+    await expect(page.getByTestId("calendar-surface").getByTestId("snack-message")).toBeVisible();
+    expect(await watch(() => card.getByRole("button", { name: "Add reminder", exact: true }).last().click())).toEqual(steady);
+    // what's under the pointer doesn't drop away as the section gets shorter
+    expect(await watch(() => card.getByRole("button", { name: /^Remove/ }).first().click())).toEqual(expect.objectContaining({ turns: [0, 0, 0], moved: 0 }));
+    expect(await watch(() => card.getByRole("button", { name: /^Remove/ }).first().click())).toEqual(still);
+    expect(await watch(() => page.getByTestId("calendar-section-when").click())).toEqual(steady);
+    expect(await watch(() => page.getByTestId("calendar-all-day").click())).toEqual(steady);
+    expect(await watch(() => page.getByTestId("calendar-all-day").click())).toEqual(steady);
+    // in another calendar the event is another one, for a moment not in the grid
+    await page.getByTestId("calendar-calendar").click();
+    expect(await watch(() => page.getByRole("option").last().click())).toEqual(expect.objectContaining({ turns: [0, 0, 0], moved: 0 }));
+    // a new one is saved before the grid has it
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(card).toHaveCount(0);
+    const hours = (await page.getByTestId("calendar-hours").boundingBox())!;
+    const column = (await page.getByTestId("calendar-day-column").first().boundingBox())!;
+    const from = { x: column.x + column.width / 2, y: hours.y + hours.height * 0.8 };
+    await page.mouse.move(from.x, from.y);
+    await page.mouse.down();
+    await page.mouse.move(from.x, from.y + 40, { steps: 3 });
+    await page.mouse.up();
+    await expect(page.getByTestId("calendar-title")).toBeFocused();
+    const service = (server.backend as unknown as { calendar: { range(...args: unknown[]): Promise<unknown> } }).calendar;
+    const range = service.range;
+    service.range = async (...args) => {
+      await new Promise((done) => setTimeout(done, 150));
+      return range.apply(service, args);
+    };
+    try {
+      expect(await watch(async () => { await page.keyboard.type("Plan"); await page.keyboard.press("Enter"); })).toEqual(steady);
+    } finally {
+      service.range = range;
+    }
+    await expect(page.getByTestId("calendar-time-grid").getByRole("button", { name: /^Plan, / })).toBeVisible();
   });
 
   test("opens a simulated meeting with optional guests and mixed reminder types offline", async ({ app: page, server }) => {

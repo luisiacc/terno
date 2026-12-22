@@ -1,9 +1,10 @@
 // Plan 483. Day can show one occurrence twice. Keep the exact opener, even when Month closes its overflow list.
-import { useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
+import { useNoticeAside } from "./notice-aside";
 import { cardTop } from "./placement";
 import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, type Editing } from "./state";
 
@@ -64,6 +65,7 @@ export function useEventExpansion() {
   const popup = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const resting = useRef<number | null>(null);
+  const lift = useRef(0);
   const [limit, setLimit] = useState<string>();
   // Keep one baseline across section switches, even while two panels are animating.
   const expand = () => {
@@ -83,7 +85,7 @@ export function useEventExpansion() {
     resting.current = Math.min(resting.current, height);
     return height - resting.current;
   };
-  return { popup, body, limit, setLimit, growth, expand };
+  return { popup, body, limit, setLimit, growth, lift, expand };
 }
 
 export function EventPopover({ origin, editing, expansion, still, labelledBy, initialFocus, children }: {
@@ -92,16 +94,28 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
 }) {
   // Only retarget after a successful swap. A pending read must not move the old event's details.
   const [placement, setPlacement] = useState<ReturnType<typeof anchorFor> | null>(null);
+  const placed = useRef<{ at: string; id?: number; instances?: unknown }>({ at: "" });
   const instances = useCalendar((s) => s.instances);
   const view = useCalendar((s) => s.view);
   const date = !editing.event && editing.draft.start.kind === "date" ? editing.draft.start.date : null;
   const opening = useEventForm((s) => s.revealOpening);
+  const opened = useEventForm((s) => s.section !== null);
   // The destination's all-day band determines how many hours actually fit.
   const waiting = useCalendar((s) => !!opening && s.loading);
   useLayoutEffect(() => {
     if (waiting) return;
     // Saving replaces the preview. Changing view or refreshing can replace the occurrence button.
-    setPlacement(anchorFor(origin.current, editing, !!opening));
+    const next = anchorFor(origin.current, editing, !!opening);
+    const at = `${editing.session} ${view}`;
+    const id = editing.event?.id;
+    // Saved, or in another calendar, an event is another one: the card waits where it is until the grid is read again.
+    const was = placed.current;
+    if (next.fallback && id !== undefined && was.at === at && (was.id !== id || was.instances === instances)) {
+      placed.current = { at, id, instances };
+      return;
+    }
+    placed.current = { at, id };
+    setPlacement(next);
     if (opening) useEventForm.setState({ revealOpening: false });
   }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting, date]);
   // A move can replace the preview with a different anchor in the same form.
@@ -128,45 +142,30 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     if (placement.anchor.contextElement) observer.observe(placement.anchor.contextElement);
     return () => observer.disconnect();
   }, [placement, waiting, expansion.popup, view]);
-  const [padding, setPadding] = useState({ top: FLOAT_INSET, beside: FLOAT_INSET, under: 76 });
+  const [card, setCard] = useState<HTMLDivElement | null>(null);
+  const { popup } = expansion;
+  const attach = useCallback((el: HTMLDivElement | null) => {
+    popup.current = el;
+    setCard(el);
+  }, [popup]);
+  const notice = useNoticeAside(card, placement);
+  const [top, setTop] = useState(FLOAT_INSET);
   useLayoutEffect(() => {
     const head = document.querySelector<HTMLElement>("[data-testid=calendar-day-head]") ??
       document.querySelector<HTMLElement>("[data-testid=calendar-range]")?.parentElement;
-    const dock = document.querySelector<HTMLElement>("[data-testid=calendar-surface] [data-testid=snack-dock]");
-    // A notice can come between a press and its click, which would miss a card that moved.
-    let held = false;
-    const measure = () => {
-      if (held) return;
-      const top = Math.ceil(head?.getBoundingClientRect().bottom ?? FLOAT_INSET) + 6;
-      const notice = dock?.offsetHeight ? dock.offsetHeight + 24 : 0;
-      const foot = (room: number) => Math.max(FLOAT_INSET, Math.min(Math.max(room, notice), innerHeight - top - 240));
-      // Beside its event a card reaches the window's foot until a notice needs it. Under one, the notice's room is
-      // always kept, or its coming would flip the card over the event.
-      setPadding({ top, beside: foot(FLOAT_INSET), under: foot(76) });
-    };
+    const measure = () => setTop(Math.ceil(head?.getBoundingClientRect().bottom ?? FLOAT_INSET) + 6);
     measure();
     const observer = new ResizeObserver(measure);
     if (head) observer.observe(head);
-    if (dock) observer.observe(dock);
     observer.observe(document.documentElement);
-    const press = () => { held = true; };
-    const release = () => {
-      held = false;
-      requestAnimationFrame(measure);
-    };
-    addEventListener("pointerdown", press, true);
-    addEventListener("pointerup", release, true);
-    addEventListener("pointercancel", release, true);
-    return () => {
-      observer.disconnect();
-      removeEventListener("pointerdown", press, true);
-      removeEventListener("pointerup", release, true);
-      removeEventListener("pointercancel", release, true);
-    };
+    return () => observer.disconnect();
   }, [view]);
   if (waiting || !placement) return null;
-  const { popup, limit, growth } = expansion;
-  const foot = placement.fallback || below ? padding.under : padding.beside;
+  const { limit, growth, lift } = expansion;
+  // Beside its event a card reaches the window's foot. Under one, a notice's room is always kept, or its coming would
+  // flip the card over the event.
+  const room = Math.max(placement.fallback || below ? 76 : FLOAT_INSET, notice);
+  const foot = Math.max(FLOAT_INSET, Math.min(room, innerHeight - top - 240));
   const dismiss = (escape: boolean) => {
     const current = useEditing.getState();
     if (current.scopeAsk) {
@@ -198,16 +197,18 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
       dismiss(false);
     }}>
       <PopoverContent anchor={placement.anchor} sticky={!placement.fallback && !below} side={placement.fallback || below ? "bottom" : "right"} sideOffset={CARD_GAP} still={still} initialFocus={editing.fresh || editing.keyboard ? initialFocus : false} finalFocus={false}
-        ref={popup} collisionPadding={{ top: padding.top, bottom: foot, left: FLOAT_INSET, right: FLOAT_INSET }}
+        ref={attach} collisionPadding={{ top, bottom: foot, left: FLOAT_INSET, right: FLOAT_INSET }}
         alignOffset={({ side, anchor, positioner }) => {
           if (side !== "left" && side !== "right") return 0;
           const at = placement.anchor.getBoundingClientRect().top;
           const { height } = positioner;
-          const top = cardTop({ anchor: { top: at, height: anchor.height }, height, resting: height - growth(height),
-            reserve: editing.event?.writable === false ? 0 : SECTION_ROOM, top: padding.top, foot: innerHeight - foot, clear: innerHeight - FLOAT_INSET });
-          return top + height / 2 - at - anchor.height / 2;
+          const place = cardTop({ anchor: { top: at, height: anchor.height }, height, resting: height - growth(height), lift: opened ? lift.current : 0,
+            leaving: !!editing.event && !editing.recurring && editing.event.allDay !== !!editing.draft.allDay,
+            reserve: editing.event?.writable === false ? 0 : SECTION_ROOM, top, foot: innerHeight - foot, clear: innerHeight - FLOAT_INSET });
+          lift.current = place.lift;
+          return place.top + height / 2 - at - anchor.height / 2;
         }}
-        style={{ maxHeight: `min(100dvh - ${padding.top + foot}px, var(--available-height), ${limit ?? "90dvh"})` }}
+        style={{ maxHeight: `min(100dvh - ${top + foot}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
         className="w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]">

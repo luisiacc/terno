@@ -148,30 +148,40 @@ describe("the hours outside work (plan 529)", () => {
 describe("the card beside its block (plan 531)", () => {
   const place = { height: 280, resting: 280, reserve: 196, top: 100, foot: 1000 };
   const block = (top: number, height = 48) => ({ top, height });
+  const topOf = (at: Parameters<typeof cardTop>[0]) => cardTop(at).top;
   it("is centred on it, and higher only to keep room for a section", () => {
-    expect(cardTop({ ...place, anchor: block(300) })).toBe(184);
-    expect(cardTop({ ...place, anchor: block(650) })).toBe(524);
+    expect(topOf({ ...place, anchor: block(300) })).toBe(184);
+    expect(topOf({ ...place, anchor: block(650) })).toBe(524);
   });
   it("never ends above its block, however low", () => {
     for (let top = 100; top <= 940; top += 10) {
       for (const height of [12, 48, 96]) {
-        const bottom = cardTop({ ...place, anchor: block(top, height) }) + place.resting;
+        const bottom = topOf({ ...place, anchor: block(top, height) }) + place.resting;
         expect(bottom).toBeGreaterThanOrEqual(Math.min(place.foot, top + height));
         expect(bottom).toBeLessThanOrEqual(place.foot);
       }
     }
-    expect(cardTop({ ...place, anchor: block(800) })).toBe(568);
+    expect(topOf({ ...place, anchor: block(800) })).toBe(568);
   });
   it("opens downwards, then rises once it reaches the foot", () => {
-    expect(cardTop({ ...place, anchor: block(800), height: 400 })).toBe(568);
-    expect(cardTop({ ...place, anchor: block(800), height: 476 })).toBe(524);
+    expect(topOf({ ...place, anchor: block(800), height: 400 })).toBe(568);
+    expect(topOf({ ...place, anchor: block(800), height: 476 })).toBe(524);
+  });
+  it("stays risen as an open section gets shorter, as far as its block lets it, and comes back once it's closed", () => {
+    const { top, lift } = cardTop({ ...place, anchor: block(800), height: 520 });
+    expect(top).toBe(480);
+    expect(topOf({ ...place, anchor: block(800), height: 440, lift })).toBe(480);
+    expect(topOf({ ...place, anchor: block(800), height: 300, lift })).toBe(548);
+    expect(topOf({ ...place, anchor: block(800), height: 300, lift, leaving: true })).toBe(480);
+    expect(topOf({ ...place, anchor: block(800), height: 440 })).toBe(560);
+    expect(topOf({ ...place, anchor: block(800) })).toBe(568);
   });
   it("rises over a notice only when the notice would cover it", () => {
-    expect(cardTop({ ...place, anchor: block(800), foot: 940, clear: 1000 })).toBe(568);
-    expect(cardTop({ ...place, anchor: block(940), foot: 940, clear: 1000 })).toBe(660);
+    expect(topOf({ ...place, anchor: block(800), foot: 940, clear: 1000 })).toBe(568);
+    expect(topOf({ ...place, anchor: block(940), foot: 940, clear: 1000 })).toBe(660);
   });
   it("stays under the day headings beside an early or a very long block", () => {
-    expect(cardTop({ ...place, anchor: block(100) })).toBe(100);
-    expect(cardTop({ ...place, anchor: block(-400, 1000) })).toBe(100);
+    expect(topOf({ ...place, anchor: block(100) })).toBe(100);
+    expect(topOf({ ...place, anchor: block(-400, 1000) })).toBe(100);
   });
 });

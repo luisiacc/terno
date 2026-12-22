@@ -282,8 +282,9 @@ export function Reminders({ draft, writable, save, google, graph }: Omit<Props, 
 }
 
 function ReminderPresets({ choose }: { choose: (minutes?: number) => void }) {
-  return <div className="flex flex-col gap-1">
-    <div className="grid grid-cols-4 gap-1.5">
+  // as tall as the one reminder that takes its place
+  return <div className="flex flex-col gap-1.5">
+    <div className="grid h-8 grid-cols-4 items-center gap-1.5">
       {[5, 10, 15, 30].map((minutes) => <Button key={minutes} variant="outline" size="sm" className="px-1" title={alertLabel(minutes)} onClick={() => choose(minutes)}>
         {t("calendar.field.elapsed", { count: minutes })}
       </Button>)}

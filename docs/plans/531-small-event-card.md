@@ -157,3 +157,26 @@ is beside its event but its corner has no room for the arrow.
 - The words not shown are `visibility: hidden`, so the line's name for a screen reader is the one on screen.
 - The Codex review: how the last line was opened is kept once for the card, not by each line, so a key that opens one line
   closes the other at once too.
+
+## The card never shakes (2026-12-21, the owner)
+
+> clicking on the reminder button makes the entire popover shake for some milisecnds weirdly, same as removing it, fix this
+> and other behaviour that could cause that as well
+
+Recorded frame by frame over every act in the card, high and low in the window. Found, and what each does now:
+
+- **Every save** cleared "Overlaps …" and asked again, twice: 52 px gone and back, twice, in a tenth of a second.
+  `EventConflict` keeps what it said until the new answer, and asks by what the times say, not by their objects.
+- **Opening** an overlapping event grew the card a moment after it showed. The events on screen answer at once
+  (`conflictAmong`); the whole answer, from every calendar, follows.
+- **A notice** pushed a low card up. The card stays, and the notice stands beside it (`notice-aside.ts`), staying there as
+  the card closes. Only a page too narrow for both still lifts the card. This replaces the press-and-click guard above.
+- **Another calendar** makes the event another one, and **a new event's first save** makes it one: for up to 50 ms it isn't
+  in the grid, and the card flew to New event and back. It waits where it is.
+- **A section getting shorter** let a low card drop, away from the pointer. It stays risen while a section is open, as far
+  as its event lets it, and comes down as the section closes. All day waits for the event to move, then goes once.
+- The reminder choices are as tall as the reminder that takes their place.
+
+The Codex review: a card waits only until the grid is read again, so one whose event left the week doesn't stay there; the
+notice moves aside too when the card goes to another event; the press-and-click guard is back for a page too narrow for
+both; and All day on a repeating event, which asks first, doesn't hold the card.

@@ -132,19 +132,34 @@ export function closedDays(days: readonly AvailabilityDay[], slots: readonly Str
   return days.filter((d) => !d.off && !slots.some((s) => s.startMs >= d.startMs && s.startMs < d.endMs));
 }
 
-/** Only the saved occurrence is exempt. A sibling in the same series can be a real conflict. */
-export async function conflictingEvent(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
-  draft: Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection"> | CalendarEventDraft, eventId?: number, key?: string | null): Promise<Conflict | undefined> {
-  if (draft.busy === false || !calendars.length || !daysAway({ allDay: !!draft.allDay, protection: draft.protection })) return undefined;
+type Timed = Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection">;
+
+/** The stretch a draft takes, with the time kept around it, and the meeting alone; undefined when it can't clash. */
+function stretchOf(draft: Timed, zone: string): { at: Stretch; actual: Stretch } | undefined {
+  if (draft.busy === false || !daysAway({ allDay: !!draft.allDay, protection: draft.protection })) return undefined;
   const actualStart = instantOfTime(draft.start, zone);
   const actualEnd = instantOfTime(draft.end, zone);
   const start = actualStart - (draft.allDay ? 0 : draft.protection?.before ?? 0) * MINUTE_MS;
   const end = actualEnd + (draft.allDay ? 0 : draft.protection?.after ?? 0) * MINUTE_MS;
-  if (!(start < end)) return undefined;
-  const { startMs: fromMs, endMs: toMs } = paddedRange(start, end);
+  return start < end ? { at: { startMs: start, endMs: end }, actual: { startMs: actualStart, endMs: actualEnd } } : undefined;
+}
+
+/** What's in a draft's way among events already read. Only the saved occurrence is exempt: a sibling in the same series
+ * can be a real conflict. */
+export function conflictAmong(hits: readonly CalendarInstance[], calendars: readonly CalendarInfo[], zone: string, draft: Timed, eventId?: number, key?: string | null): Conflict | undefined {
+  const span = stretchOf(draft, zone);
+  if (!span) return undefined;
+  const ids = new Set(calendars.map((c) => c.id));
+  return conflictIn(hits.filter((hit) => ids.has(hit.calendarId) && daysAway(hit) && !(hit.eventId === eventId && (key == null || hit.occurrenceKey === key))), zone, span.at, span.actual);
+}
+
+export async function conflictingEvent(rpc: RpcLike, calendars: readonly CalendarInfo[], zone: string,
+  draft: Timed | CalendarEventDraft, eventId?: number, key?: string | null): Promise<Conflict | undefined> {
+  const span = calendars.length ? stretchOf(draft, zone) : undefined;
+  if (!span) return undefined;
+  const { startMs: fromMs, endMs: toMs } = paddedRange(span.at.startMs, span.at.endMs);
   if (toMs - fromMs > CALENDAR_RANGE_MAX_MS) return undefined;
-  const hits = await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) });
-  return conflictIn(hits.filter((hit) => daysAway(hit) && !(hit.eventId === eventId && (key == null || hit.occurrenceKey === key))), zone, { startMs: start, endMs: end }, { startMs: actualStart, endMs: actualEnd });
+  return conflictAmong(await rpc.call("calendar.range", { fromMs, toMs, calendarIds: calendars.map((c) => c.id) }), calendars, zone, draft, eventId, key);
 }
 
 /** The event most in the way of a stretch, and how many are. `actual`: the meeting alone, without the time kept around it. */

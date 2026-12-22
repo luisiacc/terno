@@ -145,15 +145,22 @@ export interface CardPlace {
   foot: number;
   /** the foot with no notice there: a notice moves only a card it would cover */
   clear?: number;
+  /** how far over its place a section has made the card rise: it stays up while one is open, so what's clicked in it doesn't
+   * drop away as the section gets shorter */
+  lift?: number;
+  /** the block is about to go elsewhere (all day): the card waits for it where it is */
+  leaving?: boolean;
 }
 
 /** The top of a card beside its block: centred on it, or higher to keep the reserve, but its foot never above the block's.
  * It opens downwards, and rises only once it has reached the foot. */
-export function cardTop({ anchor, height, resting, reserve, top, foot, clear = foot }: CardPlace): number {
+export function cardTop({ anchor, height, resting, reserve, top, foot, clear = foot, lift = 0, leaving }: CardPlace): { top: number; lift: number } {
   const center = anchor.top + anchor.height / 2;
   // at least the arrow, clear of the card's round corner
   const under = Math.min(resting / 2, Math.max(24, anchor.height / 2));
   const rest = Math.max(center + under - resting, Math.min(center - resting / 2, clear - reserve - resting));
   // a whole pixel, or a half one rounds either way as the card grows
-  return Math.round(Math.max(top, Math.min(rest, foot - height)));
+  const risen = leaving ? rest - lift : Math.max(rest - lift, center + under - height);
+  const place = Math.round(Math.max(top, Math.min(rest, risen, foot - height)));
+  return { top: place, lift: Math.max(0, rest - place) };
 }
