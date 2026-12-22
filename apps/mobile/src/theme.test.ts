@@ -3,7 +3,7 @@ import { expect, it, vi } from "vitest";
 import { falloff, FLAT_BAR_FADE } from "./light-falloff";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
-const { fields, palettes } = await import("./theme");
+const { fields, onField, palettes } = await import("./theme");
 
 it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay apart from it, in both modes", () => {
   for (const p of Object.values(palettes)) {
@@ -60,3 +60,28 @@ it.each([["iOS's glass bar", { w: 402, h: 874, from: GLASS_BAR, fade: 0 }], ["a 
     }
   },
 );
+
+it.each(["blue", "ask"] as const)("plan 530: a page on the field holds its words at AA where they're drawn straight on the %s light, on its fills and pressed", (glow) => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const over = (top: string, alpha: number, under: string) => "#" + rgb(top).map((c, i) => Math.round(c * alpha + rgb(under)[i]! * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+  const glaze = (top: string, under: string) => over(top.slice(0, 7), parseInt(top.slice(7) || "ff", 16) / 255, under);
+  for (const scheme of ["light", "dark"] as const) {
+    const [p, f] = [onField[scheme], fields[scheme]];
+    // the middle of each light, where it's strongest, and the plain ground
+    for (const l of [null, ...f[glow]]) {
+      const ground = l ? over(l.color, l.strength, f.base) : f.base;
+      for (const surface of [ground, glaze(p.fill, ground)])
+        for (const name of ["ink", "inkRead", "ink2", "byline", "snippet", "sentence", "danger", "accent"] as const) expect(contrast(p[name], surface), `${scheme} ${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      // a card's own ground, and a search's mark, are opaque
+      expect(contrast(p.star, ground), `${scheme} star on ${ground}`).toBeGreaterThanOrEqual(3);
+    }
+  }
+});
+
+it("plan 530: on the field only what lets the light through differs from the plain palette, and a bar's ground is opaque", () => {
+  for (const scheme of ["light", "dark"] as const) {
+    const [plain, lit] = [palettes[scheme], onField[scheme]];
+    expect(Object.keys(lit).filter((k) => lit[k as keyof typeof lit] !== plain[k as keyof typeof plain]).sort()).toEqual(expect.arrayContaining(["bg", "canvas", "field", "fill", "ground", "snippet"]));
+    expect([plain.field, plain.ground, lit.bg, lit.ground]).toEqual([null, plain.bg, "transparent", fields[scheme].base]);
+  }
+});

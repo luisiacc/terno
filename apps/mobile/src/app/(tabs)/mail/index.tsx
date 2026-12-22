@@ -19,10 +19,11 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, PEOPLE_ROUTE, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
-import { barTitled } from "../../../ui/bar-title";
+import { barTitled, seeThroughBar } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { InboxTitle } from "../../../ui/inbox-title";
-import { listGround, useListCards } from "../../../ui/list-look";
+import { GLASS } from "../../../ui/glass";
+import { barGround, listGround, useListCards } from "../../../ui/list-look";
 import { MailboxMenu } from "../../../ui/mailbox-menu";
 import { PillTabs } from "../../../ui/pill-tabs";
 import { ThreadList } from "../../../ui/thread-list";
@@ -44,6 +45,8 @@ export default function Inbox() {
   // plan 454: the bar, the pills and the lists on one ground, the canvas under cards
   const cards = useListCards();
   const ground = listGround(p, cards);
+  // plan 530: on the field iOS's bar is see-through, and the page keeps clear of it
+  const under = p.field !== null && GLASS;
   // the pills' unread, by the lists' own rules (plan 419, Codex review 3)
   const parts = useRpc("counts.inboxParts", boot ? scope.reads : null, ["counts", "changed"]).data;
   // Promotions is a pill where the backend reads it as one (Astra's review, 8); until it answers, by the same rule here
@@ -82,10 +85,10 @@ export default function Inbox() {
   const openMenu = useCallback(() => setMenu(true), []);
   return (
     <>
-      <Stack.Screen options={barTitled(title, p, ground)} />
+      <Stack.Screen options={under ? seeThroughBar(title, p, p.ground, false) : barTitled(title, p, barGround(p, cards))} />
       <InboxTitle title={title} scope={scope.label} open={menu} onPress={openMenu} />
       <HeaderActions search compose={compose} settings />
-      <View style={[styles.page, { backgroundColor: ground }]}>
+      <View style={[styles.page, { backgroundColor: ground, paddingTop: under ? header : 0 }]}>
         {pills.length > 1 && <PillTabs tabs={pills} chosen={pill} onChoose={choose} label={title} cards={cards} />}
         {shown.map((x) => (
           <View key={`${key}:${x}`} style={[styles.page, x !== pill && styles.hidden]}>

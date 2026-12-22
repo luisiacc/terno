@@ -8,7 +8,7 @@ vi.mock("./glass", () => ({ get GLASS() { return h.glass; } }));
 const { barTitled, plainBar, seeThroughBar } = await import("./bar-title");
 
 it("plan 530: a page shows under its bar only where the bar is glass; elsewhere the bar is flat, in the page's ground", () => {
-  const p = { bg: "white" } as never;
+  const p = { bg: "white", ground: "white" } as never;
   expect(seeThroughBar("What matters", p, "field", true)).toMatchObject({ headerTransparent: true, headerStyle: undefined, scrollEdgeEffects: { top: "hard" } });
   // set as the list comes, never before there's one to set it on
   expect(seeThroughBar("What matters", p, "field", false)).toMatchObject({ scrollEdgeEffects: { top: "automatic" } });

@@ -33,10 +33,11 @@ import { Answer, Trail, Working } from "../../../ui/ask-answer";
 import { AskBack } from "../../../ui/ask-back";
 import { AskIcon } from "../../../ui/ask-icon";
 import { askField, FIELD_PAD, OptionRow, QuestionBubble, SourceRow } from "../../../ui/ask-rows";
-import { barTitled } from "../../../ui/bar-title";
+import { barTitled, seeThroughBar } from "../../../ui/bar-title";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions, HeaderClose, type HeaderAction } from "../../../ui/header-actions";
 import { presentNotice } from "../../../ui/held-send";
+import { GLASS } from "../../../ui/glass";
 import { Icon } from "../../../ui/icon";
 import { Loading, Pill, ripple, showsPressed } from "../../../ui/kit";
 import { overlayStack } from "../../../ui/overlay-stack";
@@ -62,7 +63,7 @@ export default function AskTab() {
   return (
     <>
       {/* no words in the bar (owner, plan 438): its buttons on the page's own color; the title still names Back */}
-      <Stack.Screen options={barTitled(title, p)} />
+      <Stack.Screen options={p.field && GLASS ? seeThroughBar(title, p, p.ground, false) : barTitled(title, p)} />
       {Platform.OS === "ios" ? <AskBack>{page}</AskBack> : page}
     </>
   );
@@ -414,6 +415,7 @@ function AskPage() {
   const data = useMemo((): ListItem[] => (items.length ? [...items, ROOM] : items), [items]);
   const keyboard = useKeyboardShown();
   const reduced = useReduceMotion();
+  const under = p.field !== null && GLASS;
   const empty = state.turns.length === 0 && !state.running && !state.error && !state.notice && !state.choice && !state.landing;
   // plan 448: the field while a choice is open: an address it takes, or (otherwise) something else to ask
   const choiceField = state.choice ? (state.choice.choice.allowEmail ? (state.choice.choice.options.length ? "orAddress" : "address") : "ask") : null;
@@ -422,7 +424,9 @@ function AskPage() {
       {!empty && <HeaderClose onPress={close} />}
       {/* no initials in Ask's bar (owner, plan 438): Settings is on the other tabs */}
       <HeaderActions actions={actions} />
-      <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={header}>
+      {/* plan 530: under a see-through bar the page starts at the top of the screen, and keeps clear of the bar itself */}
+      <View style={[styles.page, { paddingTop: under ? header : 0 }]}>
+      <KeyboardAvoidingView style={[styles.page, { backgroundColor: p.bg }]} behavior={Platform.OS === "ios" ? "padding" : undefined} keyboardVerticalOffset={under ? 0 : header}>
         <FlashList
           ref={list}
           contentInsetAdjustmentBehavior="automatic"
@@ -459,7 +463,7 @@ function AskPage() {
         <View>
           {toEnd && !empty && (
             <Animated.View entering={reduced ? undefined : FadeIn.duration(90)} exiting={reduced ? undefined : FadeOut.duration(90)} pointerEvents="box-none" style={styles.toEndOver}>
-              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.toEnd")} hitSlop={8} onPress={goToEnd} style={({ pressed }) => [styles.toEnd, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg, borderColor: p.hair }]}>
+              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.toEnd")} hitSlop={8} onPress={goToEnd} style={({ pressed }) => [styles.toEnd, { backgroundColor: showsPressed(pressed) ? p.fill : p.ground, borderColor: p.hair }]}>
                 <Icon name="down" size={16} color={p.ink2} />
               </Pressable>
             </Animated.View>
@@ -480,6 +484,7 @@ function AskPage() {
           />
         </View>
       </KeyboardAvoidingView>
+      </View>
     </>
   );
 }
@@ -636,7 +641,7 @@ const Composer = memo(function Composer({ conversation, bottom, first, running, 
           style={({ pressed }) => [askField.send, { backgroundColor: running ? p.ink : can ? p.accent : p.hair }, (stopping || showsPressed(pressed)) && styles.sendPressed]}
         >
           {/* Stop in ink, not the accent: it ends something, it sends nothing (Neon's review) */}
-          {running ? <View style={[styles.stopMark, { backgroundColor: p.bg }]} /> : <Icon name="send" size={16} color={can ? p.onAccent : p.ink2} />}
+          {running ? <View style={[styles.stopMark, { backgroundColor: p.ground }]} /> : <Icon name="send" size={16} color={can ? p.onAccent : p.ink2} />}
         </Pressable>
       </View>
     </View>

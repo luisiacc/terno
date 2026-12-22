@@ -54,7 +54,9 @@ export function SwipeRow(props: { id: number | string; leading?: SwipeAct | null
 function Swiped({ leading, trailing, more, inset = 0, glass = false, children }: { leading?: SwipeAct | null; trailing?: SwipeAct | null; more?: (() => void) | null; inset?: number; glass?: boolean; children: ReactNode }) {
   const p = usePalette();
   const reduced = useReduceMotion();
-  const Buttons = glass ? CutSide : Side;
+  // see-through, on What matters' panel or on the field itself (plan 530)
+  const clear = glass || !!p.field;
+  const Buttons = clear ? CutSide : Side;
   const x = useSharedValue(0);
   const start = useSharedValue(0);
   const width = useSharedValue(0);
@@ -199,7 +201,7 @@ function Swiped({ leading, trailing, more, inset = 0, glass = false, children }:
       )}
       <GestureDetector gesture={pan}>
         {/* opaque under the finger: the buttons show only where the row has moved off them (on glass they're cut there: `CutSide`) */}
-        <Animated.View style={[moved, !glass && { backgroundColor: p.bg }]}>
+        <Animated.View style={[moved, !clear && { backgroundColor: p.bg }]}>
           {children}
           {open && <Pressable accessible={false} style={StyleSheet.absoluteFill} onPress={shut} />}
         </Animated.View>

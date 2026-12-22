@@ -8,7 +8,7 @@ import { useBoot } from "../../../lib/boot";
 import { namedReads, useMailScope } from "../../../lib/mail-scope";
 import { folderOfParam, type MailboxParams } from "../../../routes";
 import { usePalette } from "../../../theme";
-import { groundOptions, listGround, useListCards } from "../../../ui/list-look";
+import { barGround, groundOptions, useListCards } from "../../../ui/list-look";
 import { ThreadList } from "../../../ui/thread-list";
 import { ConnectionLine } from "../../../ui/connection-line";
 import { HeaderActions } from "../../../ui/header-actions";
@@ -51,7 +51,7 @@ export default function Mailbox() {
   const arriving = inbox && boot && inboxArriving(scope.accounts, accountId) ? t("firstSync.title") : undefined;
   return (
     <>
-      <Stack.Screen options={{ title, ...groundOptions(listGround(p, cards)) }} />
+      <Stack.Screen options={{ title, ...groundOptions(barGround(p, cards)) }} />
       <HeaderActions compose={{ accountId }} />
       {outside ? null : <ThreadList source={source} tab="mail" label={title} empty={t(inbox ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={<ConnectionLine />} />}
     </>

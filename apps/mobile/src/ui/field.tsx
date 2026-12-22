@@ -4,18 +4,35 @@ import Animated, { ReduceMotion, useAnimatedStyle, useSharedValue, withTiming } 
 import Svg, { Defs, LinearGradient, RadialGradient, Rect, Stop } from "react-native-svg";
 import { useBoot } from "../lib/boot";
 import { FALLOFF, FLAT_BAR_FADE, warms, warmthOf, type Lit } from "../light-falloff";
-import { fieldOf, metrics, usePalette, type FieldLight } from "../theme";
+import { fieldOf, metrics, OnField, usePalette, type FieldLight } from "../theme";
 import { GLASS } from "./glass";
 import { useReduceMotion, useSolidGrounds } from "./reduce-motion";
 
 /**
- * Plan 530: whether What matters glows ("Fun mode", Settings → Appearance, off by default). Not while the system is asked
+ * Plan 530: whether the pages glow ("Fun mode", Settings → Appearance, off by default). Not while the system is asked
  * for solid grounds or more contrast: the page is then the plain one, and the choice is kept.
  */
 export function useFunMode(): boolean {
   const on = useBoot()?.settings.phoneFunMode ?? false;
   const solid = useSolidGrounds();
   return on && !solid;
+}
+
+/**
+ * A page on the field in Fun mode (Mail's lists, Ask, People, the newsletters): its own words and rows, in the palette
+ * that lets the light through (`usePalette`), over a still field. No warm light: that one means late, and only What
+ * matters says so. Off, the page as it is. `glow`: Ask's has the AI's violet in it.
+ */
+export function FieldPage({ glow, children }: { glow: "blue" | "ask"; children: ReactNode }) {
+  const fun = useFunMode();
+  return (
+    <OnField.Provider value={fun}>
+      <View style={styles.page}>
+        {children}
+        {fun && <Ground lights={glow} />}
+      </View>
+    </OnField.Provider>
+  );
 }
 
 /** the warm light coming or going: within the app's motion cap. Reduce Motion is asked live, not Reanimated's at launch */
@@ -28,7 +45,6 @@ const WARM = { duration: 100, reduceMotion: ReduceMotion.Never };
  * It goes after the page's list and is drawn behind it (`BEHIND`).
  */
 export const LightField = memo(function LightField({ late, space, moves }: { late: number | null; space: string; moves: boolean }) {
-  const field = fieldOf(usePalette());
   const reduced = useReduceMotion();
   const warmth = warmthOf(late ?? 0);
   const shown = useSharedValue(warmth);
@@ -40,6 +56,26 @@ export const LightField = memo(function LightField({ late, space, moves }: { lat
     shown.value = eased ? withTiming(warmth, WARM) : warmth;
   }, [shown, warmth, late, space, moves, reduced]);
   const warm = useAnimatedStyle(() => ({ opacity: shown.value }));
+  const field = fieldOf(usePalette());
+  return (
+    <Ground lights="blue">
+      {(size) => (
+        <Animated.View style={[StyleSheet.absoluteFill, warm]}>
+          <Lights lights={field.warm} {...size} />
+        </Animated.View>
+      )}
+    </Ground>
+  );
+});
+
+interface Size {
+  width: number;
+  height: number;
+}
+
+/** The field itself, behind the page before it: its ground, its still lights, and what `children` draws over them */
+function Ground({ lights, children }: { lights: "blue" | "ask"; children?: (size: Size) => ReactNode }) {
+  const field = fieldOf(usePalette());
   // the page's own size, the window's until it's known
   const win = useWindowDimensions();
   const [size, setSize] = useState({ width: win.width, height: win.height });
@@ -51,10 +87,8 @@ export const LightField = memo(function LightField({ late, space, moves }: { lat
       onLayout={({ nativeEvent: { layout } }) => setSize((was) => (was.width === layout.width && was.height === layout.height ? was : { width: layout.width, height: layout.height }))}
       style={[StyleSheet.absoluteFill, BEHIND, { backgroundColor: field.base }]}
     >
-      <Lights lights={field.blue} {...size} />
-      <Animated.View style={[StyleSheet.absoluteFill, warm]}>
-        <Lights lights={field.warm} {...size} />
-      </Animated.View>
+      <Lights lights={field[lights]} {...size} />
+      {children?.(size)}
       {/* a flat bar ends in the ground's own color: the light comes in under it, with no line where it starts */}
       {!GLASS && (
         <Svg width={size.width} height={FLAT_BAR_FADE} style={styles.top}>
@@ -69,7 +103,7 @@ export const LightField = memo(function LightField({ late, space, moves }: { lat
       )}
     </View>
   );
-});
+}
 
 /**
  * Behind the views before it. iOS: by depth, as `zIndex` would make it the page's first view, where the tab bar and the
@@ -118,6 +152,7 @@ export function PanelCell({ first, last, children }: { first: boolean; last: boo
 const RADIUS = 24;
 const EDGE = StyleSheet.hairlineWidth;
 const styles = StyleSheet.create({
+  page: { flex: 1 },
   top: { position: "absolute", top: 0, left: 0 },
   cell: { marginHorizontal: metrics.gutter, borderCurve: "continuous", overflow: "hidden" },
   first: { borderTopLeftRadius: RADIUS, borderTopRightRadius: RADIUS },

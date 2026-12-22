@@ -245,12 +245,10 @@ describe("Settings → Appearance → Fun mode (plan 530)", () => {
     }
   });
 
-  it("isn't drawn while AI is hidden, by either half of it, and comes back as it was", () => {
+  it("is there with AI hidden too, as Mail glows: it can always be turned off", () => {
     for (const hidden of [{ hideAi: true }, { ai: { hidden: true } }]) {
       boot(true, hidden);
-      expect(row()).toBeUndefined();
+      expect(row()!.props.accessory.on).toBe(true);
     }
-    boot(true);
-    expect(row()!.props.accessory.on).toBe(true);
   });
 });

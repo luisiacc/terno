@@ -5102,7 +5102,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.settings.cards": "Mostrar como tarjetas",
   "mobile.settings.cards.hint": "Cada conversación en una tarjeta propia, con espacio entre ellas.",
   "mobile.settings.fun": "Modo divertido",
-  "mobile.settings.fun.hint": "Una experiencia con más color: Lo importante brilla en tonos cálidos cuando algo va tarde, y en azul tranquilo cuando ya no te queda nada.",
+  "mobile.settings.fun.hint": "Una experiencia con más color, con una luz suave detrás de tus listas.",
   "mobile.settings.sender": "Remitente",
   "mobile.settings.sender.above": "Arriba",
   "mobile.settings.sender.below": "Abajo",

@@ -76,6 +76,10 @@ export type Palette = {
   aiPill: string;
   /** Terno's app icon's blue (brand/terno-icon.svg), the same in both modes: the tile under the white mark on Welcome */
   brand: string;
+  /** the page's own color, always opaque: a flat bar's, and what floats over the page */
+  ground: string;
+  /** plan 530: the field of light this page is drawn on (Fun mode), its surfaces see-through; null on a plain page */
+  field: Field | null;
   /** category and account marks, c1…c8 */
   marks: readonly string[];
   /** a person's avatar: their color as ink on a faint tint of it (owner, 2026-12-10) */
@@ -84,6 +88,8 @@ export type Palette = {
 
 const light: Palette = {
   bg: "#ffffff",
+  ground: "#ffffff",
+  field: null,
   grouped: "#f6f5f2",
   cell: "#ffffff",
   canvas: "#f1f0ec",
@@ -122,6 +128,8 @@ const light: Palette = {
 
 const dark: Palette = {
   bg: "#171717",
+  ground: "#171717",
+  field: null,
   grouped: "#101010",
   cell: "#202020",
   canvas: "#0d0d0d",
@@ -178,6 +186,8 @@ export interface FieldLight {
 export interface Field {
   base: string;
   blue: readonly FieldLight[];
+  /** Ask's: the blue, and the AI's violet across from it */
+  ask: readonly FieldLight[];
   warm: readonly FieldLight[];
   panel: string;
   /** the panel's rim, and the hairlines between its rows */
@@ -194,6 +204,10 @@ export const fields: { light: Field; dark: Field } = {
       { color: "#3a86ff", x: 1, y: 0.2, r: 0.6, strength: 0.13 },
       { color: "#3a86ff", x: 0, y: 0.8, r: 0.6, strength: 0.16 },
     ],
+    ask: [
+      { color: "#3a86ff", x: 1, y: 0.2, r: 0.6, strength: 0.13 },
+      { color: "#7a5cf0", x: 0, y: 0.8, r: 0.6, strength: 0.15 },
+    ],
     warm: [{ color: "#f0813f", x: 0.1, y: 0, r: 0.6, strength: 0.24 }],
     panel: "#ffffffa6",
     edge: "#ffffffd9",
@@ -206,12 +220,25 @@ export const fields: { light: Field; dark: Field } = {
       { color: "#2a62bd", x: 1, y: 0.25, r: 0.6, strength: 0.34 },
       { color: "#2a62bd", x: 0, y: 0.8, r: 0.6, strength: 0.42 },
     ],
+    ask: [
+      { color: "#2a62bd", x: 1, y: 0.25, r: 0.6, strength: 0.34 },
+      { color: "#5a3fc0", x: 0, y: 0.8, r: 0.6, strength: 0.42 },
+    ],
     warm: [{ color: "#b04a1c", x: 0.1, y: -0.08, r: 0.6, strength: 0.65 }],
     panel: "#22252b66",
     edge: "#ffffff1f",
     hair: "#ffffff17",
     pressed: "#0000004d",
   },
+};
+
+/**
+ * The palettes of a page on the field (plan 530): the page and its fills let the light through, and the inks that were
+ * near AA's edge on plain paper take a step toward the ink (theme.test.ts holds them over the light at its brightest).
+ */
+export const onField: { light: Palette; dark: Palette } = {
+  light: { ...light, bg: "transparent", canvas: "transparent", ground: fields.light.base, field: fields.light, pill: "#c9dcf8", fill: "#ffffffb3", rowHair: fields.light.hair, hair: "#1d1c1a24", snippet: light.byline, sentence: light.byline, danger: "#a93224" },
+  dark: { ...dark, bg: "transparent", canvas: "transparent", ground: fields.dark.base, field: fields.dark, fill: "#262a32b3", rowHair: fields.dark.hair, snippet: "#a8a8a8", danger: "#ff8586" },
 };
 
 /** The phone's shared measures (Neon's review, 10): rows, faces and the bars every screen sits between. */
@@ -246,12 +273,16 @@ export function useScheme(): "light" | "dark" {
   return useContext(LockedScheme) ?? (system === "dark" ? "dark" : "light");
 }
 
+/** Plan 530: whether this part of the app is drawn on the field (`FieldPage`) */
+export const OnField = createContext(false);
+
 export function usePalette(): Palette {
-  return useScheme() === "dark" ? dark : light;
+  const scheme = useScheme();
+  return (useContext(OnField) ? onField : palettes)[scheme];
 }
 
 /** the field that goes with this palette, for a component that has the palette already */
-export const fieldOf = (p: Palette): Field => (p === dark ? fields.dark : fields.light);
+export const fieldOf = (p: Palette): Field => p.field ?? (p === dark ? fields.dark : fields.light);
 
 /** A category's or account's mark in this palette (CATEGORY_COLORS' order is the marks' c1…c8) */
 export const markOf = (p: Palette, color: unknown): string => p.marks[CATEGORY_COLORS.indexOf(categoryColor(color))] ?? p.ink2;

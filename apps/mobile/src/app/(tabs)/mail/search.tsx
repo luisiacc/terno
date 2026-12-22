@@ -7,7 +7,7 @@ import { useSpace } from "../../../lib/space";
 import { useSettled } from "../../../lib/use-settled";
 import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
-import { groundOptions, listGround, useListCards } from "../../../ui/list-look";
+import { barGround, groundOptions, useListCards } from "../../../ui/list-look";
 import { ThreadList } from "../../../ui/thread-list";
 
 /**
@@ -26,7 +26,7 @@ export default function Search() {
   const navigation = useNavigation();
   const p = usePalette();
   // plan 454: the results on the canvas under cards
-  const ground = listGround(p, useListCards());
+  const ground = barGround(p, useListCards());
   const [query, setQuery] = useState("");
   const q = query.trim();
   // plan 382 §6: a search in a space looks in its accounts

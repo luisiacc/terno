@@ -16,7 +16,7 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
   const [pressed, setPressed] = useState(false);
   return (
     <Pressable
-      {...(glass ? ripple({ hair: fieldOf(p).pressed }, "under") : ripple(p))}
+      {...(glass || p.field ? ripple({ hair: fieldOf(p).pressed }, "under") : ripple(p))}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={busy ? { busy } : undefined}

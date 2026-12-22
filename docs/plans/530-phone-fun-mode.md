@@ -1,4 +1,6 @@
-# Plan 530: Fun mode, a What matters that glows, on the phone
+# Plan 530: Fun mode, pages that glow, on the phone
+
+First built for What matters alone. The last part, "Everywhere it fits", widens it and holds where the two differ.
 
 ## The request
 
@@ -91,3 +93,16 @@ Twelve points, all taken; where they change the design above, this holds.
 ## Its words
 
 The owner, 2026-12-21: "lets have it say something about more colorful experience". The hint is now "A more colorful experience: What matters glows warm when something is late, and calm blue once you’re clear."
+
+## Everywhere it fits
+
+The owner, 2026-12-21, after seeing the Inbox stay plain: "yes of course we need the fun mode in the inbox too obviously and everywhere that fits, including the ask ai".
+
+- **Lit**: every page of the three tabs: the Inbox, mailboxes, Search, Drafts, Folders, Follow-ups, To sort, People, a person, the newsletters, Ask and its history.
+- **Plain**: a conversation (mail is read on plain paper), Settings, the composer, sheets and menus.
+- **The lights**: blue. Ask's has the AI's violet with it. The warm light stays What matters' alone: it means late. Only that page has the glass panel; long lists keep their hairlines, straight on the light.
+- **One place decides**: `TabStack` wraps each lit route in `FieldPage`, which draws the field behind the page and provides `OnField`; `usePalette()` then answers with `onField`, the palette whose page grounds are clear and whose fills let the light through. Screens don't ask about Fun mode. `ground` is the opaque color for what must hide what's under it, `field` says a page is lit.
+- **Bars**: the two roots with their own title (the Inbox, Ask) are see-through on iOS's glass, the list starting under them.
+- **Swipes**: on the field any row is see-through, so it cuts its buttons as What matters' rows do.
+- **The switch** shows with AI hidden too: Mail glows, so it must be possible to turn it off. Its hint names no page: "A more colorful experience, with soft light behind your lists."
+- **Tests**: every on-field tone at AA over the blue and Ask's lights, in both modes; which routes are lit; a lit page's palette and field, on and off; the switch with AI hidden.

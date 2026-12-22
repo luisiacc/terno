@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { act, createElement, type ReactNode } from "react";
+import { act, createElement, useContext, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -29,7 +29,7 @@ vi.mock("react-native-reanimated", async () => {
 });
 vi.mock("react-native-svg", () => ({ default: () => null, Defs: () => null, LinearGradient: () => null, RadialGradient: () => null, Rect: () => null, Stop: () => null }));
 vi.mock("../lib/boot", () => ({ useBoot: () => (h.fun === undefined ? null : { settings: { phoneFunMode: h.fun } }) }));
-vi.mock("../theme", () => ({ usePalette: () => ({}), fieldOf: () => ({ base: "base", blue: [{ x: 0, y: 0, r: 1 }], warm: [{ x: 0, y: 0, r: 0.5 }], panel: "panel", edge: "edge" }), metrics: { gutter: 20 } }));
+vi.mock("../theme", async () => ({ OnField: (await import("react")).createContext(false), usePalette: () => ({}), fieldOf: () => ({ base: "base", blue: [{ x: 0, y: 0, r: 1 }], ask: [{ x: 0, y: 0, r: 1 }], warm: [{ x: 0, y: 0, r: 0.5 }], panel: "panel", edge: "edge" }), metrics: { gutter: 20 } }));
 vi.mock("./glass", () => ({ GLASS: true }));
 vi.mock("./reduce-motion", async () => {
   const { useState } = await import("react");
@@ -41,7 +41,8 @@ vi.mock("./reduce-motion", async () => {
   return { useReduceMotion, useSolidGrounds: () => h.solid };
 });
 
-const { LightField, PanelCell, useFunMode } = await import("./field");
+const { FieldPage, LightField, PanelCell, useFunMode } = await import("./field");
+const { OnField } = await import("../theme");
 
 let root: Root;
 beforeEach(() => {
@@ -69,6 +70,19 @@ describe("useFunMode", () => {
     h.solid = false;
     expect(read()).toBe(true);
   });
+});
+
+it("a page on the field: its words take the field's palette and the light comes after them; off, neither", () => {
+  let lit: boolean | null = null;
+  const Words = () => ((lit = useContext(OnField)), null);
+  const page = () => act(() => root.render(createElement(FieldPage, { glow: "ask", children: createElement(Words) })));
+  const grounds = () => h.cells.filter((s) => Object.assign({}, ...([s].flat(4).filter(Boolean) as Style[])).backgroundColor === "base").length;
+  h.fun = false;
+  page();
+  expect([lit, grounds()]).toEqual([false, 0]);
+  h.fun = true;
+  page();
+  expect([lit, grounds() > 0]).toEqual([true, true]);
 });
 
 describe("the warm light", () => {

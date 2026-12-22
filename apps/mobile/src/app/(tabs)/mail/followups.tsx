@@ -13,7 +13,7 @@ import { usePalette } from "../../../theme";
 import { Empty } from "../../../ui/empty";
 import { HeaderActions } from "../../../ui/header-actions";
 import { Loading } from "../../../ui/kit";
-import { groundOptions, listGround, useListCards } from "../../../ui/list-look";
+import { barGround, groundOptions, listGround, useListCards } from "../../../ui/list-look";
 import { ThreadRow } from "../../../ui/thread-row";
 
 /**
@@ -35,7 +35,7 @@ export default function Followups() {
   useLeaveWhen(boot !== null && !shown);
   return (
     <>
-      <Stack.Screen options={{ title: t("followups.title"), ...groundOptions(ground) }} />
+      <Stack.Screen options={{ title: t("followups.title"), ...groundOptions(barGround(p, cards)) }} />
       <HeaderActions compose={{ accountId: scope.accountId }} />
       {!data && !error ? (
         <Loading label={t("followups.title")} ground={ground} />
