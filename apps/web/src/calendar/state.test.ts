@@ -243,8 +243,40 @@ describe("plan 475 stage 6: Astra's review, in the inspector", () => {
     useEditing.setState((s) => ({ editing: { ...s.editing!, draft: { ...s.editing!.draft, guests: [{ email: "ana@example.org", name: null }, { email: "cy@example.org", name: null }] } } }));
     await saveEditing();
     expect(saved[1]).toMatchObject({ guests: [{ email: "ana@example.org" }, { email: "cy@example.org" }] });
+    const snack = useSnack.getState();
+    useApp.setState((s) => ({ surface: "calendar", settings: { ...s.settings!, calendarEnabled: true } }));
     await sendInvites();
     expect(told).toEqual([{ id: 7, revision: "r7" }]);
+    // the card is still open: its foot says it, never a snack as well
+    expect(useEventForm.getState()).toMatchObject({ sending: false, told: true });
+    expect(useSnack.getState()).toBe(snack);
+    // off in Mail there's no card to say it
+    useApp.setState({ surface: "mail" });
+    await sendInvites();
+    expect(JSON.stringify(useSnack.getState())).toContain("Sending");
+    fake.handlers["calendar.tellGuests"] = async () => ({ sent: 0 });
+    await sendInvites();
+    // nobody to tell: no confirmation, the snack says why
+    expect(useEventForm.getState().told).toBe(false);
+    expect(JSON.stringify(useSnack.getState())).toContain("Its guests already have it as it is.");
+    // refused, nothing was told
+    fake.handlers["calendar.tellGuests"] = async () => { throw new Error("no"); };
+    await sendInvites();
+    expect(useEventForm.getState().told).toBe(false);
+  });
+
+  it("guests told as the card was left for another event: the snack says it", async () => {
+    let answer!: () => void;
+    const e = invited(7, "A", [{ email: "ana@example.org", name: null }]);
+    fake.handlers["calendar.tellGuests"] = () => new Promise((resolve) => { answer = () => resolve({ sent: 1 }); });
+    useEditing.setState({ editing: { event: e, occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(e)), guests: [{ email: "ana@example.org", name: null }] }, fresh: false, session: 94e6 }, scopeAsk: null });
+    const sending = sendInvites();
+    await vi.waitFor(() => expect(answer).toBeTypeOf("function"));
+    useEditing.setState((s) => ({ editing: { ...s.editing!, event: invited(8, "B", []), session: 95e6 } }));
+    answer();
+    await sending;
+    expect(JSON.stringify(useSnack.getState())).toContain("Sending the invitation to 1 guest");
+    expect(useEventForm.getState().told).toBeFalsy();
   });
 });
 

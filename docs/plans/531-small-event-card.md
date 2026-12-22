@@ -204,3 +204,22 @@ The Codex review: a close that couldn't save left the event marked as wanted, so
 added an event past a wrong address; and the footer still asked for a title once the last guest was gone. Not taken: a time
 half typed is saved as it last was when the card is left, as with a title; and one occurrence of an untitled series, given a
 title of its own, sends the series' invitation as New event.
+
+## Send says how it went, where it was pressed (2026-12-22, the owner)
+
+> when i click this, there should be a subtle animation that's nice where it dissappears and shows a confirmation feedback
+> inlined.
+
+- The card's foot is its own component (`card-foot.tsx`). Pressed, Send update (or Send invitations, Send again) and its note
+  lift and blur away in `--motion-fast`. "Sending…" comes up in their place, on the card's icon column, and becomes a tick that
+  draws itself and "Update sent to 2 guests".
+- **It says only what's true.** "Sent" waits for the mail server. A message that failed, or an edit after sending, brings the
+  note and its button back.
+- What left keeps its room, hidden, so the card never changes height (above).
+- The bottom notice said the same at the same time: it now speaks only when the card was left before the guests were told.
+- `DrawnTick` keeps the code chip's timing (plan 72), multiples of `--motion` past the 100 ms cap: a rare moment the owner
+  asked for. Everything else is within the cap. Sent with the keyboard, or with motion off, it's all there at once.
+
+The Codex review: a confirmation is over for good once the event changes (undoing the change brought it back, and it took the
+caret after a keyboard send); leaving for Mail before the guests were told said nothing at all; a send with nobody to tell
+showed the tick; the last guest's "Invitations sent to 0 guests"; and the spinner stops as it goes.

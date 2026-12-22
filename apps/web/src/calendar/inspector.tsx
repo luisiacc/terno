@@ -9,6 +9,7 @@ import { AlarmClock, CalendarDays, Mail, NotepadText, Repeat, Users } from "@ter
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useApp } from "~/state/app";
+import { CardFoot } from "./card-foot";
 import { GuestAnswers, GuestRoles, Guests, GuestsText } from "./card-guests";
 import { CardCalendar, CardHead, CardMenu, CardTitle, PlainTitle } from "./card-head";
 import { CARD_LINE, CardLine, LineIcon, LineSwap, LineText } from "./card-line";
@@ -26,7 +27,7 @@ import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popov
 import { When } from "./event-when";
 import { openThreadFromCalendar } from "./from-mail";
 import { Reminders, reminderSummary, scheduleIcon, scheduleSummary } from "./scheduling";
-import { deleteEditing, edit, leaveEditing, saveEditing, sendInvites, useEditing, useEventForm, useScopedCalendars, watchInvites, type EventSection } from "./state";
+import { deleteEditing, edit, leaveEditing, saveEditing, useEditing, useEventForm, useScopedCalendars, watchInvites, type EventSection } from "./state";
 import { useSuggestion } from "./suggested";
 import { ProtectTime, TeamTime } from "./team-time";
 import { useEventDestinations } from "./use-event-destinations";
@@ -47,7 +48,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const moreRef = useRef<HTMLButtonElement>(null);
   const optionsRef = useRef<HTMLButtonElement>(null);
   const headingId = useId();
-  const { section, deciding, invalidGuest, incompleteGuest, sending, titleNeeded } = useEventForm();
+  const { section, deciding, invalidGuest, titleNeeded } = useEventForm();
   const [complete, setComplete] = useState({ start: true, end: true });
   const ops = editing?.event?.invites?.ops.join(" ") ?? "";
   useEffect(() => watchInvites(ops ? ops.split(" ") : []), [ops]);
@@ -86,10 +87,10 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   // A guest can still be in the input. Keep the same footer across blur and the resulting save.
   const canSend = guestsShown && home?.source === "local" && !home.simulated;
   const organizer = canSend && accounts.find((a) => a.id === sender)?.email.toLowerCase();
-  const hasRecipients = canSend && draft.guests?.some((g) => g.email.toLowerCase() !== organizer);
+  const recipients = canSend ? (draft.guests ?? []).filter((g) => g.email.toLowerCase() !== organizer) : [];
   const savedState = event?.invites?.state;
   const inviteState = canSend && savedState === "sent" && guestsChanged ? "changed" :
-    savedState === "unsent" || !savedState ? (hasRecipients ? "unsent" : null) : savedState;
+    savedState === "unsent" || !savedState ? (recipients.length ? "unsent" : null) : savedState;
   const sendable = canSend && (inviteState === "unsent" || inviteState === "changed" || event?.invites?.again);
 
   const invalid = endBeforeStart(draft);
@@ -115,7 +116,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
     useEventForm.setState({ deciding: false });
     void leaveEditing(true);
   };
-  const untitled = titleNeeded && sendable && !blocked && !draft.title.trim();
+  const untitled = !!(titleNeeded && sendable) && !blocked && !draft.title.trim();
   const line = (name: EventSection) => ({
     testId: name === "options" ? "calendar-options" : `calendar-section-${name}`,
     open: active === name, disabled: locked, onOpenChange: (open: boolean) => change(open ? name : null),
@@ -212,21 +213,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
         </button>}
         {event && !writable && home?.writable && provider && <p className="px-2 pt-1 text-xs text-muted-foreground" data-testid="calendar-provider-readonly">{t(event.meeting ? "calendar.providerMeeting" : "calendar.providerReadonly", { provider })}</p>}
       </div>
-      {writable && !deciding && !scopeAsk && (!event || inviteState || sendable) && (
-        <div className="flex max-h-[30dvh] shrink-0 flex-wrap items-center justify-end gap-2 overflow-auto border-t border-hairline px-4 py-2">
-          {untitled ? <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-destructive" role="alert" data-testid="calendar-title-needed">{t("calendar.invites.titleNeeded")}</p>
-            : inviteState && <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-muted-foreground" data-testid="calendar-invites" data-state={inviteState} role={inviteState === "failed" || inviteState === "uncertain" || inviteState === "partial" ? "alert" : "status"}>
-            {inviteState === "sent" ? t("calendar.invites.state.sent", { from: event?.invites?.from ?? "" }) : t(`calendar.invites.state.${inviteState}`)}
-          </p>}
-          {sendable && <Button size="sm" disabled={blocked || incompleteGuest || sending}
-            // Keep the chip field expanded until click. Send saves it, a cancelled press leaves it focused.
-            data-testid="calendar-send-invites" onMouseDown={(e) => e.preventDefault()} onClick={() => void sendInvites()}>
-            {t(inviteState === "changed" ? "calendar.invites.sendUpdate" : inviteState === "unsent" ? "calendar.invites.send" : "calendar.invites.sendAgain")}
-          </Button>}
-          {!event && <Button size="sm" variant={sendable ? "outline" : "default"} disabled={blocked || sending}
-            data-testid="calendar-keep" onMouseDown={(e) => e.preventDefault()} onClick={keep}>{t("calendar.addEvent")}</Button>}
-        </div>
-      )}
+      <CardFoot key={`foot-${editing.session}`} shown={writable && !deciding && !scopeAsk} fresh={!event} state={inviteState} from={event?.invites?.from ?? ""}
+        guests={recipients.length} sendable={!!sendable} untitled={untitled} blocked={blocked} keep={keep} />
     </EventPopover>
   );
 }

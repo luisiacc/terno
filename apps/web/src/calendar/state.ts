@@ -16,7 +16,7 @@ import { openedByKey } from "~/lib/input-way";
 import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
-import { useApp } from "~/state/app";
+import { mailHidden, useApp } from "~/state/app";
 
 
 /** the day at the top of List, while it's shown: the title and the small month follow it (plan 529) */
@@ -106,7 +106,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "options" | "where" | "guests" | "reminders" | "notes";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** the last Send went out: the card's foot says so */ told?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
 
 /** an event is being dragged to another time: its card steps aside, so where it's going can be seen */
 export const useMoving = create<{ moving: boolean }>(() => ({ moving: false }));
@@ -205,12 +205,14 @@ export async function sendInvites() {
     requestAnimationFrame(() => document.querySelector<HTMLElement>("[data-testid=calendar-title]")?.focus({ preventScroll: true }));
     return;
   }
-  useEventForm.setState({ sending: true });
+  useEventForm.setState({ sending: true, told: false });
+  const here = () => useEditing.getState().editing?.session === session;
+  let told = false;
   try {
     takeShown();
-    await editing.sendInvites();
+    told = await editing.sendInvites(() => here() && mailHidden());
   } finally {
-    if (useEditing.getState().editing?.session === session) useEventForm.setState({ sending: false });
+    if (here()) useEventForm.setState({ sending: false, told });
   }
 }
 

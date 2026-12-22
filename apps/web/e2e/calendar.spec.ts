@@ -458,10 +458,17 @@ test.describe("calendar", () => {
       await field.fill(organizer!.email);
       await expect(send, "only the organizer").toHaveCount(0);
       await field.fill("ana@example.org");
+      const foot = page.getByTestId("calendar-card-foot");
+      const height = (await foot.boundingBox())!.height;
       await send.click();
-      await expect(page.getByTestId("snack-message")).toHaveText("Sending the invitation to 1 guest");
+      // the foot says how it went, in the button's place: no snack as well, and it keeps its height
       await expect(invites).toHaveAttribute("data-state", "sent");
-      await expect(page.getByTestId("calendar-send-invites")).toHaveCount(0);
+      await expect(invites).toHaveRole("status");
+      await expect(invites).toContainText("Invitation sent to 1 guest");
+      await expect(send).toBeHidden();
+      await expect(page.getByTestId("snack-message").filter({ hasText: "Sending" })).toHaveCount(0);
+      expect((await foot.boundingBox())!.height).toBe(height);
+      await shot(page, "invitation-sent");
       await page.getByTestId("calendar-locked").click();
       await expect(page.getByText(/Its guests were invited/)).toBeVisible();
       await page.keyboard.press("Escape");
@@ -505,8 +512,9 @@ test.describe("calendar", () => {
       await page.mouse.move(0, 0);
       await page.mouse.up();
       await expect(invites).toHaveAttribute("data-state", "changed");
-      await page.getByTestId("calendar-send-invites").click();
+      await send.click();
       await expect(invites).toHaveAttribute("data-state", "sent");
+      await expect(invites).toContainText("Update sent to 7 guests");
       await expect(page.getByTestId("calendar-guest-answers")).toContainText("bob@example.org");
       await shot(page, "invites");
       await axeBothModes(page, "[data-testid=calendar-inspector]");
@@ -522,11 +530,20 @@ test.describe("calendar", () => {
       await page.getByTestId("calendar-pending-update").click();
       await shot(page, "send-update");
       await expect(invites).toHaveAttribute("data-state", "changed");
+      // sent with a key, focus goes to what's said in the button's place, and an edit brings the button back
+      await send.press("Enter");
+      await expect(invites).toHaveAttribute("data-state", "sent");
+      await expect(invites).toBeFocused();
+      await page.getByTestId("calendar-edit").click();
+      await title.fill("Design review, moved again");
+      await title.press("Enter");
+      await expect(send).toBeVisible();
+      await expect(invites).toHaveAttribute("data-state", "changed");
       await more(page, "calendar-delete");
       await expect(page.getByTestId("calendar-tell")).toBeVisible();
       await shot(page, "invites-delete");
       await page.getByTestId("calendar-tell-yes").click();
-      await expect(page.getByTestId("snack-message")).toHaveText("Deleted “Design review, moved”. Telling its guests.");
+      await expect(page.getByTestId("snack-message")).toHaveText("Deleted “Design review, moved again”. Telling its guests.");
       await expect(events.filter({ hasText: "Design review" })).toHaveCount(0);
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
     });

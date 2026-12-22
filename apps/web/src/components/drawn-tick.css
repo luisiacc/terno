@@ -1,0 +1,23 @@
+/*
+ * A tick that draws itself in as it mounts: a thing done, said once. It keeps the code chip's timing (plan 72), the one
+ * place motion ran past the 100 ms cap: multiples of --motion, so 50 and 100 scale it and Motion Off turns it off.
+ */
+.drawn-tick {
+  transition-property: opacity, scale;
+  transition-duration: calc(var(--motion) * 4);
+  transition-timing-function: var(--motion-ease-spring);
+}
+.drawn-tick path {
+  stroke-dasharray: 1;
+  stroke-dashoffset: 0;
+  transition: stroke-dashoffset calc(var(--motion) * 3) cubic-bezier(0.33, 1, 0.68, 1) calc(var(--motion) * 0.6);
+}
+@starting-style {
+  .drawn-tick {
+    opacity: 0;
+    scale: 0.6;
+  }
+  .drawn-tick path {
+    stroke-dashoffset: 1;
+  }
+}

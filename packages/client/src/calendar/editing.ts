@@ -105,7 +105,8 @@ export interface CalendarEditing {
   answerScope(scope: CalendarScope): Promise<unknown>;
   answerTell(tell: boolean): Promise<void>;
   cancelScope(): void;
-  sendInvites(): Promise<void>;
+  /** The open event's guests told; whether any message went out. `heard`: what shows the event says so itself, no snack. */
+  sendInvites(heard?: () => boolean): Promise<boolean>;
   watchInvites(ops: readonly string[]): () => void;
   /** the open event read again (the calendars changed: a provider's copy came in, an edit met a conflict) */
   rereadOpen(): Promise<void>;
@@ -792,31 +793,34 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
      * Stage 6: Send invitations (or Send update) for the open event: what's typed is saved first, then the account sends it.
      * The event is read again, its state now as sent.
      */
-    async sendInvites() {
+    async sendInvites(heard = () => false) {
       const asked = get().editing;
-      if (!asked || !(await saveEditing())) return;
+      if (!asked || !(await saveEditing())) return false;
       const editing = get().editing;
       // the opening Send was pressed in, as its save left it: another opened meanwhile is never the one sent (Astra's #2)
-      if (!editing || editing.session !== asked.session) return;
+      if (!editing || editing.session !== asked.session) return false;
       const event = editing.event;
-      if (!event?.invites) return;
+      if (!event?.invites) return false;
       // the guests as the user approved them when they pressed Send: a save that brought back one they never saw (added in
       // another window meanwhile) sends nothing, and shows it here to look over (verification #3)
       const approved = new Set((asked.draft.guests ?? []).map((g) => g.email.trim().toLowerCase()));
       if ((draftOf(event).guests ?? []).some((g) => !approved.has(g.email.toLowerCase()))) {
         host.error(t("calendar.invites.changedElsewhere"));
-        return;
+        return false;
       }
+      let told = false;
       try {
         const update = event.invites.state === "changed";
         // the revision shown: one changed elsewhere since is refused, and shown again here to look over (Astra's #3)
         const { sent } = await host.rpc.call("calendar.tellGuests", { id: event.id, revision: event.invites.revision });
-        host.said(sent ? t(update ? "calendar.invites.updateSent" : "calendar.invites.sentSnack", { count: event.attendees.length }) : t("calendar.invites.nothing"));
+        told = sent > 0;
+        if (!told || !heard()) host.said(sent ? t(update ? "calendar.invites.updateSent" : "calendar.invites.sentSnack", { count: event.attendees.length }) : t("calendar.invites.nothing"));
       } catch (e) {
         host.error(messageOf(e));
       }
       await rereadOpen(editing);
       await host.engine.refresh();
+      return told;
     },
 
     /** Stage 6: the open event read again when a message of its last send leaves the outbox, or fails there. */
