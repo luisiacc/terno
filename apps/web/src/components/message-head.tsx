@@ -43,14 +43,14 @@ export function Recipients({ m, className }: { m: { to: readonly Address[]; cc: 
 }
 
 /**
- * Plan 538: what a header says (who, when) stays; an address and a rare control show where the pointer or the keyboard
+ * Plan 539: what a header says (who, when) stays; an address and a rare control show where the pointer or the keyboard
  * is. Faded, never removed: its place is kept (nothing shifts) and a screen reader still reads it. Inside a `group/mh`.
  * A touch screen has no hover: there it's always shown (task-row's rule).
  */
 export const REVEAL = "opacity-0 transition-opacity duration-fast group-hover/mh:opacity-100 group-has-[:focus-visible]/mh:opacity-100 pointer-coarse:opacity-100";
 
 /**
- * The address beside a named sender: on the header's hover or keyboard focus (plan 538), or `shown` where it's the thing
+ * The address beside a named sender: on the header's hover or keyboard focus (plan 539), or `shown` where it's the thing
  * to check (a send in its Undo window: which account it goes from). A sender without a name shows the address as the name.
  */
 export function SenderAddress({ from, shown = false }: { from: Address; shown?: boolean }) {
@@ -62,7 +62,7 @@ export function SenderAddress({ from, shown = false }: { from: Address; shown?: 
  * An open message's header: the avatar, who wrote it (the address beside a name, on hover), to whom. One family for a
  * message and for one still in its Undo window (plan 182): `trailing` is the date (and the chevron), or the window's status.
  */
-export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipientsClass, address }: { from: Address; to: readonly Address[]; cc: readonly Address[]; bcc?: readonly Address[]; icon: boolean; person: boolean; trailing: ReactNode; recipientsClass?: string; /** plan 538: always, not on hover */ address?: "shown" }) {
+export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipientsClass, address }: { from: Address; to: readonly Address[]; cc: readonly Address[]; bcc?: readonly Address[]; icon: boolean; person: boolean; trailing: ReactNode; recipientsClass?: string; /** plan 539: always, not on hover */ address?: "shown" }) {
   const name = from.name || from.email;
   return (
     <>

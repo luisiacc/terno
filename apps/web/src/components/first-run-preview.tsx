@@ -377,7 +377,7 @@ function Reader({ design, sample, thread, tour }: { design: DesignDefinition; sa
                   <div className="flex min-h-(--avatar-sender) min-w-0 flex-1 flex-col justify-center">
                     <span className="flex items-baseline gap-2">
                       <span className="type-sender-name min-w-0 truncate">{from.name}</span>
-                      {/* plan 538: the reader's at rest: the address only on hover */}
+                      {/* plan 539: the reader's at rest: the address only on hover */}
                       <SenderAddress from={from} />
                       {date}
                     </span>

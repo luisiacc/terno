@@ -432,7 +432,7 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
                 trailing={<>
                   {checking && <SchedulingWait />}
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular"><span aria-hidden>{date}</span><span className="sr-only">{full}</span></span>
-                  {/* plan 538: an open one's on hover; a folded row keeps its chevron (plan 158: without it, it didn't read as one that opens) */}
+                  {/* plan 539: an open one's on hover; a folded row keeps its chevron (plan 158: without it, it didn't read as one that opens) */}
                   {!solo && <Disclosure open className={REVEAL} />}
                 </>}
               />
@@ -949,7 +949,7 @@ function Welcome() {
 
 /**
  * The account a conversation is in, as the sidebar marks it: its diamond and its name. Information, so no chip (those can
- * be removed). Plan 538: one known only by its address (no name, or the address as its name: account-label.ts) shows its
+ * be removed). Plan 539: one known only by its address (no name, or the address as its name: account-label.ts) shows its
  * diamond alone, the address in its tooltip, reached by Tab too.
  */
 export function ThreadAccount({ account }: { account: Pick<Account, "color" | "displayName" | "email"> }) {
@@ -978,7 +978,7 @@ export function ThreadAccount({ account }: { account: Pick<Account, "color" | "d
 
 /**
  * How many messages, and all of them open or folded at once. The count gives way first where the reader is narrow.
- * Plan 538: on the header's hover or when Tab reaches it (⇧E always), at the chips line's end, out of the line that
+ * Plan 539: on the header's hover or when Tab reaches it (⇧E always), at the chips line's end, out of the line that
  * wraps: never an empty line of its own, nothing moves when it shows. Centred on the first line, as Hide follow-ups.
  */
 function MessageCount({ count, fold, chipped }: { count: number; fold: Fold; chipped: boolean }) {
@@ -989,7 +989,7 @@ function MessageCount({ count, fold, chipped }: { count: number; fold: Fold; chi
       <span aria-hidden className="@max-[560px]:hidden">·</span>
       <Tooltip>
         {/* the "N more messages" row's glyph: the same act, for all of them, so it reads as a control, not as the count beside it */}
-        <TooltipTrigger render={<Button variant="link-secondary" size="xs" onClick={fold.toggleAll} data-testid="expand-all" className="gap-1 font-normal text-foreground-soft hover:text-foreground [&_svg]:size-3.5" />}><Layers aria-hidden />{/* plan 538: narrow, its glyph alone (named), so the room it keeps never squeezes the chips */}<span className="@max-[560px]:sr-only">{label}</span></TooltipTrigger>
+        <TooltipTrigger render={<Button variant="link-secondary" size="xs" onClick={fold.toggleAll} data-testid="expand-all" className="gap-1 font-normal text-foreground-soft hover:text-foreground [&_svg]:size-3.5" />}><Layers aria-hidden />{/* plan 539: narrow, its glyph alone (named), so the room it keeps never squeezes the chips */}<span className="@max-[560px]:sr-only">{label}</span></TooltipTrigger>
         <TooltipContent className="flex items-center gap-2">
           {label}
           <Shortcut keys="shift+e" />
@@ -1094,7 +1094,7 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
 }
 
 /**
- * Plan 538: a category chip's ×, in its dot's place on the chip's hover or keyboard focus (BOARDUI.md's deviations): at
+ * Plan 539: a category chip's ×, in its dot's place on the chip's hover or keyboard focus (BOARDUI.md's deviations): at
  * rest the chip is its dot and its name, and nothing moves when the × comes. The 16 px slot pulls in its extra 4 px on
  * both sides, so the dot and the name stay where a bare dot puts them.
  */
@@ -1139,7 +1139,7 @@ function MessageDate({ ms, className }: { ms: number; className?: string }) {
 }
 
 // a narrow reader keeps the mail's first line high: less around a smaller subject (plan 160: every pane title's gap)
-// plan 538: its hover shows the message count (MessageCount)
+// plan 539: its hover shows the message count (MessageCount)
 const HEADER = cn(PANE_TITLE_AFTER, "group/rh");
 
 /** The subject, chips and (Lumen, one message) sender above the conversation: the design arranges the same parts, and the mail starts soon after them. */

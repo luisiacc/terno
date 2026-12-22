@@ -24,7 +24,7 @@ it("the line says names only; anyone by name, or several, have everyone's addres
   expect(html({ to: [hidden], cc: [] })).not.toContain("tooltip-trigger");
 });
 
-it("plan 538: a named sender's address waits for the header's hover or Tab; one without a name is the name, once", () => {
+it("plan 539: a named sender's address waits for the header's hover or Tab; one without a name is the name, once", () => {
   const html = (from: { name: string; email: string }, shown?: boolean) => renderToStaticMarkup(<SenderAddress from={from} shown={shown} />);
   // faded, not removed: in place and still read
   expect(html(ana)).toContain("ana@x.io");

@@ -942,7 +942,7 @@ test("Undo send (plans 158, 182): the reply shows at once where its copy will be
     await expect(held).toBeInViewport();
     // where a message has its date: Undo send, its border the countdown
     await expect(held.getByTestId("held-undo")).toHaveAccessibleName("Undo send");
-    // plan 538: the account it goes from shows, unhovered (Undo is there to check it)
+    // plan 539: the account it goes from shows, unhovered (Undo is there to check it)
     await page.mouse.move(1, 1);
     await expect.poll(() => held.getByTestId("sender-address").evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
     await expect(held.getByTestId("held-undo").getByTestId("countdown-ring")).toBeVisible();

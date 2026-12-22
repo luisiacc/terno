@@ -524,7 +524,7 @@ test.describe("the engine's suggestions and auto adds in the UI", () => {
       const mark = badge.getByRole("button", { name: /Terno added it to Facturas: same sender as 12 conversations in Facturas/ });
       await mark.focus();
       await expect(page.getByTestId("category-reasons")).toContainText("Terno added it to Facturas");
-      // plan 538: the × takes the dot's place on the chip's hover (or Tab), and the chip keeps its size
+      // plan 539: the × takes the dot's place on the chip's hover (or Tab), and the chip keeps its size
       const remove = badge.getByRole("button", { name: "Not Facturas" });
       const shown = (l: Locator) => l.evaluate((el) => getComputedStyle(el).opacity);
       const dot = badge.locator("[data-slot=category-dot]");

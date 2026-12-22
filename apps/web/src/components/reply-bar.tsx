@@ -15,7 +15,7 @@ export const DRAFT_SURFACE = "rounded-xl bg-(--draft-bg) [box-shadow:0_0_0_1px_v
 export const REPLY_BAR_EDGE = "not-data-[state=open]:[box-shadow:0_0_0_1px_var(--border),var(--draft-shadow)]";
 
 const ghost = "text-foreground-soft hover:text-foreground [&_svg]:text-muted-foreground hover:[&_svg]:text-foreground";
-/** plan 538: the account it answers from and its key, where the pointer or the keyboard is: the composer's From says it once open */
+/** plan 539: the account it answers from and its key, where the pointer or the keyboard is: the composer's From says it once open */
 // the whole bar's: Reply all and Forward are replies from the same account
 const reveal = "opacity-0 transition-opacity duration-fast group-hover/rb:opacity-100 group-has-[:focus-visible]/rb:opacity-100 pointer-coarse:opacity-100";
 

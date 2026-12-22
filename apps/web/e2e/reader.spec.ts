@@ -919,7 +919,7 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
       await page.keyboard.press("Enter");
       await expect(closed).toHaveAttribute("aria-expanded", "true");
     });
-    await scenario("plan 538: at rest the header says names; an address, the count and an open message's chevron come where the pointer or Tab is, and nothing moves", async () => {
+    await scenario("plan 539: at rest the header says names; an address, the count and an open message's chevron come where the pointer or Tab is, and nothing moves", async () => {
       const opacity = (l: Locator) => l.evaluate((el) => getComputedStyle(el).opacity);
       const open = page.getByTestId("message").last();
       const address = open.getByTestId("sender-address");
