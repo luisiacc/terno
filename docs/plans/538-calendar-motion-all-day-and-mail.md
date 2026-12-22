@@ -93,4 +93,4 @@ Nine findings, all fixed:
 - An all-day preview let go of fades where it was, though its row goes with it.
 
 Tests: each has one, but the noted row. In one run, before these fixes and with other work on the machine, "the card never
-shakes" (plan 531) turned once as a new event was saved; it hasn't in the 19 runs since.
+shakes" (plan 531) turned once as a new event was saved; it hasn't in the 18 runs since.
