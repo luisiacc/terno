@@ -71,6 +71,7 @@ describe("the Microsoft scopes Terno asks for (plans 259, 475)", () => {
         }
       }
     }
-    expect([...found]).toEqual([['"Calendars.ReadWrite"', ["packages/mail/src/microsoft-scopes.ts"]]]);
+    // (the privacy policy names it for people to read)
+    expect(new Map(found)).toEqual(new Map([['"Calendars.ReadWrite"', ["packages/mail/src/microsoft-scopes.ts"]], ["`Calendars.ReadWrite`", ["apps/site/src/copy/en.ts", "apps/site/src/copy/es.ts"]]]));
   });
 });

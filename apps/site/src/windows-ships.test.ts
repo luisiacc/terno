@@ -10,7 +10,7 @@ import { en, enWindows } from "./copy/en";
 import { es, esWindows } from "./copy/es";
 import { POLICY_DATES, withWindows } from "./copy/windows";
 
-vi.mock("./windows", async (original) => ({ ...(await original<typeof import("./windows")>()), WINDOWS_STORE: { productId: "9NTERNOTEST1", since: "2026-12-20" } }));
+vi.mock("./windows", async (original) => ({ ...(await original<typeof import("./windows")>()), WINDOWS_STORE: { productId: "9NTERNOTEST1", since: "2026-12-31" } }));
 
 const { COPY } = await import("./copy");
 const { render, routes, staticTextFiles } = await import("./entry-server");
@@ -166,8 +166,8 @@ describe("plan 367: once Windows ships", () => {
     expect(text("/privacy/")).toContain("to tell that person Terno is ready for the platform they chose");
     expect(text("/es/privacy/")).toContain("en todos los sistemas donde funciona (Mac, Windows y Linux)");
     expect(text("/es/privacy/")).toContain("Hasta diciembre de 2026 el sitio tuvo también una lista de espera");
-    for (const path of ["/privacy/", "/terms/"]) expect(text(path), path).toContain("Last updated: December 20, 2026");
-    for (const path of ["/es/privacy/", "/es/terms/"]) expect(text(path), path).toContain("Última actualización: 20 de diciembre de 2026");
+    for (const path of ["/privacy/", "/terms/"]) expect(text(path), path).toContain("Last updated: December 31, 2026");
+    for (const path of ["/es/privacy/", "/es/terms/"]) expect(text(path), path).toContain("Última actualización: 31 de diciembre de 2026");
     for (const path of ["/terms/", "/es/terms/"]) expect(text(path), path).not.toMatch(/waitlist|lista de espera/i);
   });
 });

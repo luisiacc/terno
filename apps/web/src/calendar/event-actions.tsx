@@ -1,4 +1,5 @@
-import { formatAddressList, isValidEmail, type Account, type CalendarGuest } from "@terno/core";
+import { ownAddresses } from "@terno/client/compose-fields";
+import { formatAddressList, type CalendarGuest } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { ExternalLink, Mail } from "@terno/ui/icons";
@@ -9,7 +10,7 @@ import { useApp } from "~/state/app";
 import { windowAccounts } from "~/lib/spaces";
 import { useThreads } from "~/state/threads";
 import { useMailEvent } from "./from-mail";
-import { senderGuest } from "./sender-guest";
+import { senderGuest, type guestAddresses } from "./sender-guest";
 
 // Reuse the message already open in Mail. Never fetch a hidden account or invite on conversion.
 export function SenderGuest({ messageId, threadId, add }: {
@@ -19,24 +20,13 @@ export function SenderGuest({ messageId, threadId, add }: {
   const accounts = useApp((s) => s.accounts);
   const id = threadId ?? pendingThread;
   const detail = useThreads((s) => id === null ? undefined : s.details.get(id));
-  const guest = detail && senderGuest(detail, messageId, accounts.map((a) => a.email), windowAccounts());
+  const guest = detail && senderGuest(detail, messageId, ownAddresses(accounts), windowAccounts());
   if (!guest) return null;
   const { email } = guest;
   return <Button type="button" variant="ghost" size="sm" className="max-w-full self-start" data-testid="calendar-add-sender"
     title={email} onClick={() => add(guest)}>
     <Mail /><span className="truncate">{t("calendar.addSender", { email })}</span>
   </Button>;
-}
-
-/** Who a mail to the guests goes to: each once, never the user's own addresses. */
-export function guestAddresses(guests: readonly CalendarGuest[], accounts: readonly Pick<Account, "email">[]) {
-  const seen = new Set(accounts.map((a) => a.email.toLowerCase()));
-  return guests.flatMap((guest) => {
-    const email = guest.email.trim().toLowerCase();
-    if (!isValidEmail(email) || seen.has(email)) return [];
-    seen.add(email);
-    return [{ email, name: guest.name ?? "" }];
-  });
 }
 
 /** A new mail to them in Mail, from the event's account; `details` goes in its body. */

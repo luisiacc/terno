@@ -12,9 +12,9 @@ import { useSpace, type SpaceView } from "./space";
 /**
  * Plan 381 §4: where a notification's tap lands in yours. A conversation opens in the Mail tab's stack (Back: the Inbox);
  * a burst, its account's Inbox (plan 238), or all accounts' when the account is gone or none is named (plan 419);
- * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own); an old one tapped
- * once AI is hidden (plan 505), Mail, the tab there is; an event's alert,
- * the Calendar tab on its day while Calendar is on here (plan 475), else What matters.
+ * the morning brief and promises come due, What matters (the phone has no Follow-ups list of its own); an event's alert,
+ * the Calendar tab on its day while Calendar is on here (plan 475), else What matters. With AI hidden (plan 505), Mail in
+ * What matters' place, which isn't there.
  */
 export function noticeHref(target: NoticeTarget, noAi = false, calendarOn = false): Href {
   switch (target.to) {
@@ -27,7 +27,7 @@ export function noticeHref(target: NoticeTarget, noAi = false, calendarOn = fals
     case "followups":
       return noAi ? "/mail" : "/";
     case "calendar":
-      return calendarOn ? (calendarHref(target.day) as Href) : "/";
+      return calendarOn ? (calendarHref(target.day) as Href) : noAi ? "/mail" : "/";
   }
 }
 

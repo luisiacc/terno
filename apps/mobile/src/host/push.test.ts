@@ -5,7 +5,7 @@ afterEach(() => { vi.useRealTimers(); });
 
 function setup() {
   const port = { pushDone: vi.fn() };
-  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal): Promise<"idle" | "updated" | "failed"> => "updated"), posted: vi.fn(async () => true) };
+  const host = { active: vi.fn(() => false), which: vi.fn((): "demo" | "mail" => "mail"), pull: vi.fn(async (_signal: AbortSignal): Promise<"idle" | "updated" | "failed"> => "updated"), alerts: vi.fn(async (_ms: number) => true), posted: vi.fn(async () => true) };
   const wakes = phoneWakes(port, host);
   const push = (age = 0) => wakes.push({ id: "one", kind: "sync", at: Date.now() - age });
   return { port, host, wakes, push };
@@ -41,6 +41,18 @@ it.each(["idle", "failed", "updated"] as const)("settles notices before reportin
   await wakes.push({ id: "mail", kind: "mail", at: Date.now() - 10000 });
   expect(host.posted).toHaveBeenCalledWith(1000);
   expect(port.pushDone).toHaveBeenCalledWith("mail", result);
+});
+
+it("plan 475: a mail check's push hands the Calendar's alerts to iOS before its notices settle, whatever comes of it; a sync's doesn't", async () => {
+  const { host, port, push, wakes } = setup();
+  const mail = () => wakes.push({ id: "mail", kind: "mail", at: Date.now() });
+  await mail();
+  expect(host.alerts.mock.invocationCallOrder[0]!).toBeLessThan(host.posted.mock.invocationCallOrder[0]!);
+  host.alerts.mockRejectedValueOnce(new Error("iOS refused"));
+  await mail();
+  await push();
+  expect(host.alerts).toHaveBeenCalledTimes(2);
+  expect(port.pushDone.mock.calls).toEqual([["mail", "updated"], ["mail", "updated"], ["one", "updated"]]);
 });
 
 it("counts startup against expiry and aborts work when the screen takes over", async () => {

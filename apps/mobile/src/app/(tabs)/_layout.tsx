@@ -23,7 +23,7 @@ const feltTabs = ({ navigation, route }: { navigation: Parameters<typeof tabPres
  * was (Search is in the Mail bar, People in the Mail menu). On Android a Material navigation bar in the page's own colors
  * (plan 384 §4): the selected tab's ink on a quiet indicator, not Material's lavender.
  *
- * Plan 505: with AI hidden there's only Mail, so no bar either. Turning it over (in Settings, over the tabs) starts the
+ * Plan 505: with AI hidden there's only Mail, so no bar either (unless Calendar is on: Mail and it). Turning it over (in Settings, over the tabs) starts the
  * tabs again, as the system's tab bar needs: Mail at its Inbox.
  */
 export default function Tabs() {
@@ -36,7 +36,7 @@ export default function Tabs() {
   return (
     <NativeTabs
       tintColor={p.tab}
-      hidden={covered || noAi}
+      hidden={covered || (noAi && !calendarOn)}
       backgroundColor={p.bg}
       indicatorColor={p.fill}
       rippleColor={p.hair}

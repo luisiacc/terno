@@ -370,6 +370,10 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await expect(line).not.toContainText("Check the time");
     await expect(line.getByTestId("scheduling-row")).toHaveCount(1);
     expect((await rpc.invoke("calendar.range", { fromMs: at(0, 0), toMs: at(30, 0) }, dev)).filter((e) => e.title === "Rehearsal")).toEqual([]);
+    // AI hidden while its reading shows (plan 505): the line is the rules' again
+    await rpc.invoke("settings.update", { hideAi: true }, dev);
+    await expect(page.getByText(/6:30\sAM\s–\s5:00\sPM/)).toHaveCount(0);
+    await rpc.invoke("settings.update", { hideAi: false }, dev);
     ai.forTask = forTask;
   });
 

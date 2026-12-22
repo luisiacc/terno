@@ -47,7 +47,7 @@ export function toV13(path: string): void {
 export function assertUpgradeSchema(db: Db): void {
   assert.equal(db.all<{ name: string }>("PRAGMA table_info(categories)").some((column) => column.name === "show_in_inbox"), true);
   assert.deepEqual(db.all<{ name: string }>("PRAGMA index_info(threads_category_counts)").map((column) => column.name),
-    ["id", "unread_count"]);
+    ["id", "in_inbox", "unread_count"]);
   const index = db.get<{ type: string; tbl_name: string; sql: string }>("SELECT type, tbl_name, sql FROM sqlite_master WHERE name = 'threads_category_counts'");
   assert.equal(index?.type, "index");
   assert.equal(index?.tbl_name, "threads");

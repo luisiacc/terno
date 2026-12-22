@@ -54,6 +54,8 @@ describe("plan 381 §4: a tap's destination", () => {
     expect(noticeHref({ to: "calendar", day }, false, true)).toEqual({ pathname: "/calendar", params: { day: String(new Date(2027, 2, 4).getTime()) } });
     expect(noticeHref({ to: "calendar" }, false, true)).toEqual({ pathname: "/calendar", params: {} });
     expect(noticeHref({ to: "calendar", day }, false, false)).toBe("/");
+    // What matters isn't there while AI is hidden (plan 505)
+    expect(noticeHref({ to: "calendar", day }, true, false)).toBe("/mail");
     expect(noticeSpace({ to: "calendar", day }, { ids: [1], offered: [] })).toBeUndefined();
   });
 });

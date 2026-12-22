@@ -501,6 +501,11 @@ export class DevicesService {
       const engine = this.records();
       void engine?.reconnected();
       if (engine && !engine.pushConfirmed && !engine.pendingPull) void engine.pull();
+      // the Terno calendar's too (plan 475): what waited goes now; a first pull that failed offline is asked again, since
+      // until one lands the mail engine's seq says nothing to it
+      const calendar = this.calendarRecords();
+      void calendar?.reconnected();
+      if (calendar && calendar.seq < 0 && !calendar.pendingPull) void calendar.pull();
     }
   }
 

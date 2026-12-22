@@ -1,3 +1,4 @@
+import { POST_MS } from "./background";
 import type { LifecyclePort, PhonePush } from "./lifecycle-native";
 import type { Which } from "./mailbox";
 
@@ -5,6 +6,8 @@ interface WakeHost {
   active(): boolean;
   which(): Which;
   pull(signal: AbortSignal, kind: PhonePush["kind"], left: () => number): Promise<"updated" | "idle" | "failed">;
+  /** plan 475: the Calendar's alerts handed to iOS as the check left the calendar (BackgroundDeps'), waited for up to `ms` */
+  alerts(ms: number): Promise<boolean>;
   posted(ms: number): Promise<boolean>;
 }
 
@@ -23,6 +26,8 @@ export function phoneWakes(port: Pick<LifecyclePort, "pushDone">, host: WakeHost
       let result: "updated" | "idle" | "failed" = "failed";
       try {
         const complete = await host.pull(stop.signal, event.kind, left);
+        // a cold launch for a push never went behind other apps, where they're handed otherwise; the notices keep their time
+        if (event.kind === "mail" && !stop.signal.aborted && !host.active() && host.which() === "mail") await host.alerts(Math.max(POST_MS / 2, left() - POST_MS)).catch(() => {});
         if (stop.signal.aborted || host.active() || host.which() !== "mail") result = "idle";
         else if (event.kind === "sync" && complete !== "updated") result = complete;
         else if (left() > 0 && await host.posted(left())) result = complete;

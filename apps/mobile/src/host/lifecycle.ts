@@ -88,6 +88,7 @@ export function installLifecycle(): void {
       }
       return updated;
     },
+    alerts: (ms) => alerts.checked(ms),
     posted: (ms) => attention.posted(ms),
   });
   port.addListener("phonePush", (e) => void wakes.push(e));

@@ -1071,6 +1071,21 @@ describe("plan 475 stage 5: the Terno calendar's records on an engine of their o
     await vi.waitFor(() => expect(lane.state.pulls).toBeGreaterThan(0));
   });
 
+  it("the network back: the calendar's engine is retried as the mail's is, and asks again for a first pull that failed", async () => {
+    const lane = memoryCalendar();
+    const { n } = await paired({}, { n: lane.calendar });
+    const calendar = n.devices.calendarRecords()!;
+    await calendar.settled();
+    const reconnected = vi.spyOn(calendar, "reconnected").mockResolvedValue();
+    const pull = vi.spyOn(calendar, "pull").mockResolvedValue(undefined as never);
+    n.devices.reconnected();
+    expect(reconnected).toHaveBeenCalledOnce();
+    expect(pull).not.toHaveBeenCalled();
+    vi.spyOn(calendar, "seq", "get").mockReturnValue(-1);
+    n.devices.reconnected();
+    expect(pull).toHaveBeenCalledOnce();
+  });
+
   it("Codex revision 6: Calendar off here, an event changed on another device, on again with mail syncing all along: the change arrives", async () => {
     const oCal = memoryCalendar();
     const nCal = memoryCalendar({ on: false });

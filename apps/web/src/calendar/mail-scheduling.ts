@@ -5,7 +5,7 @@ import { conversationInvitationKey } from "@terno/client/invitations";
 import { anotherText, NO_SCHEDULING, scheduling, schedulingLine, spanIn, yesText, type CheckedTime, type SchedulingState } from "@terno/client/scheduling";
 import { parseAddressList, type MessageDetail, type SchedulingView, type TimeOption } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect } from "react";
+import { useEffect, useRef } from "react";
 import { create } from "zustand";
 import { controllerFor } from "~/components/composer/controller";
 import { composeLanding } from "~/lib/compose";
@@ -79,6 +79,13 @@ export function useSchedulingRead(threadId: number, messages: readonly MessageDe
   const space = useApp((s) => (on ? spaceKey(s) : null));
   const key = on ? schedulingKey(messages) : null;
   useEffect(() => (key === null ? undefined : engine.watch(threadId, key)), [threadId, key, space]);
+  // AI turned off while it shows (the account's switch, or hidden: plan 505): what it read goes, for what the rules say
+  const ai = useApp((s) => on && messages.some((m) => schedulingAiOffered(s, m.accountId)));
+  const had = useRef(ai);
+  useEffect(() => {
+    if (had.current && !ai) engine.refresh();
+    had.current = ai;
+  }, [ai]);
   const at = useScheduling((s) => s.byThread.get(threadId)?.view.messageId ?? null);
   return key === null ? null : at;
 }
