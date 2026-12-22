@@ -34,3 +34,10 @@ The web build, typecheck, lint, 307 focused unit tests and all nine Calendar and
 The separate add-from-email end-to-end case also passed. An Electron sweep of every whole switch width from 108 to 136 px found no clipping of Calendario in the six built-in styles.
 
 The Calendar rating on e19a9b4a8 did not pass. Across five screens, 311 scores were below 9. Claude's weekly limit left five reports missing. The Lumen and Relief reviews preferred less emphasis on the active switch. After looking at the small-window shots, we kept the label and contrasting fill to make the current view immediately identifiable. The selected segment is 28 px high like Today. The other findings concern the wider Calendar experience, including event readability and focus restoration.
+
+## The whole row on one line (2026-12-22)
+
+The owner, on Calendar with its sidebar hidden: the buttons beside the switch "needs to be aligned with the toggle button
+and that row, aligned center so it looks more polished". Only the switch was lifted to the window buttons' line, so the
+sidebar button, Today, the arrows and the rest sat 4 px under it. The bar that holds the switch is lifted now
+(`WINDOW_BUTTON_LINE`), not the switch. With the sidebar open Calendar's bar stays level with Mail's.

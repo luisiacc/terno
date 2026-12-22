@@ -1,5 +1,5 @@
 // Plan 477: one title bar for both surfaces. The shell's 4 px top inset puts the pane bar's center 4 px
-// below the Mac's window buttons. Lift the switch alone, including in the compact inspector's toolbar.
+// below the Mac's window buttons: a row holding the switch is lifted whole, so everything in it is on their line.
 import { isCharacterBinding, shortcutsFor, type Surface } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -14,12 +14,15 @@ import { isMac } from "~/lib/select";
 import { shownSurface, useApp } from "~/state/app";
 import { setSurface } from "./state";
 
+/** A pane bar that holds the switch: its contents center on the Mac's window buttons. */
+export const WINDOW_BUTTON_LINE = "in-[.is-mac]:pb-2";
+
 export function SidebarTitleBar({ children }: { children?: ReactNode }) {
   const enabled = useApp((s) => s.settings?.calendarEnabled === true);
   return (
     <>
       {enabled && (
-        <div className="drag-region flex h-(--pane-bar) shrink-0 items-center px-(--sidebar-pad) in-[.is-mac]:justify-end in-[.is-mac]:pr-2 in-[.is-mac]:pl-21">
+        <div className={cn("drag-region flex h-(--pane-bar) shrink-0 items-center px-(--sidebar-pad) in-[.is-mac]:justify-end in-[.is-mac]:pr-2 in-[.is-mac]:pl-21", WINDOW_BUTTON_LINE)}>
           <SurfaceSwitch />
         </div>
       )}
@@ -87,7 +90,7 @@ export function SurfaceSwitch() {
       aria-label={t("calendar.surface.switch")}
       value={[surface]}
       onValueChange={([next], { event }) => { if (next === "mail" || next === "calendar") choose(next, event); }}
-      className="no-drag sidebar-ground @container/switch w-34 max-w-full shrink-0 gap-0.5 rounded-lg bg-sidebar-accent p-0.5 in-[.is-mac]:-translate-y-1"
+      className="no-drag sidebar-ground @container/switch w-34 max-w-full shrink-0 gap-0.5 rounded-lg bg-sidebar-accent p-0.5"
       data-testid="surface-switch"
     >
       {(["mail", "calendar"] as const).map((value) => {

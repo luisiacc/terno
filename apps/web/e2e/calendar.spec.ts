@@ -805,6 +805,13 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await expect(page.getByTestId("calendar-main").getByTestId("surface-mail")).toBeVisible();
   expect((await hours.boundingBox())!.width).toBeGreaterThan(width);
   await shot(page, "wide-week");
+  // on a Mac the whole bar is on the window buttons' line, not only the switch (plan 477)
+  await page.evaluate(() => document.documentElement.classList.add("is-mac"));
+  for (const id of ["surface-switch", "calendar-toggle-sidebar", "calendar-today", "calendar-prev", "calendar-next", "calendar-range", "calendar-views", "calendar-new"]) {
+    const box = (await page.getByTestId("calendar-main").getByTestId(id).boundingBox())!;
+    expect(Math.abs(box.y + box.height / 2 - 26), id).toBeLessThanOrEqual(0.75);
+  }
+  await page.evaluate(() => document.documentElement.classList.remove("is-mac"));
   await sidebar.click();
   await expect(hours).toHaveJSProperty("scrollTop", 285);
   await page.evaluate(() => {

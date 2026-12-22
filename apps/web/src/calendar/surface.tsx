@@ -32,7 +32,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
-import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
+import { SidebarTitleBar, SurfaceSwitch, WINDOW_BUTTON_LINE } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, PanelLeft, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -289,7 +289,7 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
   return (
     <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
-        <div className="drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1">
+        <div className={cn("drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1", !sidebar && WINDOW_BUTTON_LINE)}>
           {!sidebar && <div className="shrink-0 in-[.is-mac]:pl-18"><SurfaceSwitch /></div>}
           <div className="no-drag flex items-center gap-1">
             <IconButton label={t(sidebar ? "calendar.hideSidebar" : "calendar.showSidebar")} onClick={toggleSidebar} aria-expanded={sidebar} data-testid="calendar-toggle-sidebar">
