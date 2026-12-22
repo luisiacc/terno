@@ -1076,3 +1076,16 @@ After that round, the narrow Month layout gives a title its own line and puts ti
 - Calendar-specific SQLite, IndexedDB and recurrence performance tests passed. The calendar migration passed its time budget. The packaged older-mailbox migration and memory checks passed.
 - The full `pnpm test:all` run failed. It started before the final fixes, and its browser retry reused the earlier build. The focused runs above cover the updated Calendar code. Five remaining unit failures concern the site's pricing, design counts, preview files and localization scan. The other browser failures were print focus, the Pro offer and multi-selection. Packaged native reload and inline reply timing also failed. Fifteen performance assertions failed on retry across mail and store workloads. The machine was busy, including other checks during parts of the run.
 - The packaged warm-start gate requires under 1,000 ms. Its best time was 1,065 ms and the isolated retry on that package reached 1,042 ms. The package predates the final edits. A comparison against an unchanged build on an idle machine is still needed to attribute the difference.
+
+## Landed on main (2026-12-21)
+
+Rebased onto main at `d1e8b290b`. The calendar's SQLite step is 107 (main took 102–106) and its IndexedDB version 54, so a mailbox opened with an earlier Calendar test build can't be opened by this one; nothing shipped has that shape.
+
+Codex reviewed where the two sides met. What it changed:
+- The phone's tab bar stays while Calendar is on and AI is hidden (plan 505), and an old alert tapped with both off opens Mail.
+- A mail push's check hands the Calendar's alerts to iOS, as the scheduled refresh does.
+- A line the AI read goes back to the rules' when AI is turned off or hidden while it shows.
+- The network back retries the calendar's records too, its first pull included.
+- An address an account sends as is never offered or mailed as a guest.
+
+Calendar's Ask, which uses no AI, stays when AI is hidden, without AI's mark. Still owed: a check against real Google and Outlook accounts, and the UI rating of the small event card (plan 531).
