@@ -253,6 +253,16 @@ export const BACKGROUND_SETTLE_MS = 4000;
  */
 export const BACKGROUND_DRAIN_MS = 5000;
 
+/** One background check: the accounts it caught up, with when each one's pass began, and whether it brought mail */
+interface MailGrant {
+  task: Promise<{ finished: boolean }>;
+  checked: Map<number, number>;
+  inserted: boolean;
+}
+
+/** Plan 540: this check's pass of the account began after the hint, so what the hint is about was there to find. */
+const heard = (grant: MailGrant, accountId: number, hint: MailHint) => (grant.checked.get(accountId) ?? -Infinity) >= hint.at;
+
 /** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` or `signal` aborts (iOS's time is up) */
 async function within<T>(work: Promise<T>, by: number, signal?: AbortSignal): Promise<T | undefined> {
   if (signal?.aborted) return undefined;
@@ -1212,6 +1222,7 @@ export class BackendCore {
       yieldTurn: () => this.platform.yield(),
       // plan 273: with What matters first, what it counts
       whatMatters: (arrivals) => this.today.noticeVerdict(arrivals),
+      ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const }),
     });
     this.gate.onChange((changes) => this.switchesChanged(changes));
     this.ready = this.init();
@@ -1748,27 +1759,28 @@ export class BackendCore {
    * go on until the app is suspended, and finish on the next wake or in front. Never the Pro account's records or a join:
    * those are for the screen (plan 370 §3).
    */
-  private mailGrant?: { task: Promise<{ finished: boolean }>; checked: Set<number>; inserted: boolean };
+  private mailGrant?: MailGrant;
 
-  async backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean; updated?: boolean }> {
+  async backgroundCheck(o: { until: number; signal?: AbortSignal; hint?: MailHint }, done?: ReadonlyMap<number, number>): Promise<{ finished: boolean; updated?: boolean }> {
     const running = this.mailGrant;
     if (running) {
       const result = await within(running.task, o.until, o.signal);
       if (!result || o.signal?.aborted) return { finished: false };
-      const covered = !o.hint || (!o.hint.renew && o.hint.accounts.every((a) => running.checked.has(a.accountId)));
+      const covered = !o.hint || (!o.hint.renew && o.hint.accounts.every((a) => heard(running, a.accountId, o.hint!)));
       if (result.finished && covered) return this.finishGrant(o, running, true);
       if (performance.now() + BACKGROUND_DRAIN_MS + BACKGROUND_SETTLE_MS >= o.until) return { finished: false };
-      return this.backgroundCheck(o);
+      // the check that ran did the others: this one is for what the hint names
+      return this.backgroundCheck(o, result.finished ? running.checked : undefined);
     }
-    const checked = new Set<number>();
-    const grant = this.mailGrant = { task: this.checkMail(o).finally(() => { this.mailGrant = undefined; }), checked, inserted: false };
+    const grant: MailGrant = this.mailGrant = { task: this.checkMail(o, done).finally(() => { this.mailGrant = undefined; }), checked: new Map(), inserted: false };
     const result = await grant.task;
     return this.finishGrant(o, grant, result.finished);
   }
 
-  private async finishGrant(o: { hint?: MailHint; signal?: AbortSignal }, grant: { checked: Set<number>; inserted: boolean }, finished: boolean) {
+  private async finishGrant(o: { hint?: MailHint; signal?: AbortSignal }, grant: MailGrant, finished: boolean) {
     if (!o.hint) return { finished };
-    const ids = o.hint.accounts.filter((a) => grant.checked.has(a.accountId)).map((a) => a.id);
+    const { hint } = o;
+    const ids = hint.accounts.filter((a) => heard(grant, a.accountId, hint)).map((a) => a.id);
     if (ids.length && !o.signal?.aborted) await o.hint.ack(ids).catch(() => {});
     return { finished: finished && (!o.hint.accounts.length || ids.length > 0), updated: grant.inserted };
   }
@@ -1780,7 +1792,7 @@ export class BackendCore {
     }, signal);
   }
 
-  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: MailHint }): Promise<{ finished: boolean }> {
+  private async checkMail(o: { until: number; signal?: AbortSignal; hint?: MailHint }, done?: ReadonlyMap<number, number>): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
     const signal = o.signal;
@@ -1810,8 +1822,10 @@ export class BackendCore {
     const owned: number[] = [];
     if (this.connectivity.online) {
       const imap: { id: number; lastSyncAt: number }[] = [];
+      const requested = new Set(o.hint?.accounts.map((a) => a.accountId));
       for (const account of await this.store.accounts.list()) {
         if (this.stopped) break;
+        if (done?.has(account.id) && !requested.has(account.id)) continue;
         // one waiting out a retry or a cooldown keeps its own time (a frozen timer that's overdue fires as the app wakes)
         const retryAt = this.connectivity.retryAt(account.id);
         if (this.connectivity.pending(account.id) && retryAt !== null && retryAt > this.now()) continue;
@@ -1819,13 +1833,16 @@ export class BackendCore {
         if (status.signInRequired) continue;
         // a pass already running (the launch's own) is waited for, not followed by another (Neon's review, 3)
         const running = this.syncing.get(account.id);
-        if (running) passes.push(running.catch(() => {}));
+        // plan 540: a hint is about mail a pass already under way may have missed: another follows that one
+        if (running && requested.has(account.id)) {
+          if (account.kind === "imap") owned.push(account.id);
+          passes.push(running.catch(() => {}).then(() => this.stopped || signal?.aborted ? undefined : this.syncAccount(account.id, undefined, { signal: behind.signal })).catch(() => {}));
+        } else if (running) passes.push(running.catch(() => {}));
         // the last time a check took it, too: a pass the settle cut keeps its old lastSyncAt (Codex code review 7)
         else if (account.kind === "imap") imap.push({ id: account.id, lastSyncAt: Math.max(status.project().lastSyncAt ?? 0, this.behindAdmitted.get(account.id) ?? 0) });
         else passes.push(this.syncAccount(account.id).catch(() => {}));
       }
       // a TLS connect and a login take a second or two each: a few accounts a check, the least recently checked first
-      const requested = new Set(o.hint?.accounts.map((a) => a.accountId));
       for (const { id } of imap.sort((a, b) => Number(requested.has(b.id)) - Number(requested.has(a.id)) || a.lastSyncAt - b.lastSyncAt).slice(0, BACKGROUND_IMAP_ACCOUNTS)) {
         owned.push(id);
         this.behindAdmitted.set(id, this.now());
@@ -3723,6 +3740,7 @@ export class BackendCore {
     // plan 451: the pass's steps and its one end, for `sync.details` (an end not said below is settled with the run)
     const traced = this.syncTrace.begin(accountId, o.quick === true);
     const work = async () => {
+      const began = performance.now();
       traced.step("status");
       captureRetry?.check();
       // before the provider: a provider made from older credentials never passes for the new ones (Codex code review #1)
@@ -3985,7 +4003,7 @@ export class BackendCore {
         else await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
         traced.say("ok");
         if (!firstChunk) this.mailHere(accountId);
-        if (!o.quick && caughtUp && !o.signal?.aborted) this.mailGrant?.checked.add(accountId);
+        if (!o.quick && caughtUp && !o.signal?.aborted) this.mailGrant?.checked.set(accountId, began);
         // the card hears the end too (a sync done: nothing left to show)
         // (only an account that showed some: a regular poll sends nothing)
         if (progress !== null || before?.syncState.progress) this.server.emit("syncProgress", { accountId, progress: kept });

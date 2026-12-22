@@ -14,7 +14,7 @@ function person(id: number, o: Partial<ArrivalRow> = {}): ArrivalRow {
 }
 
 /** A fake clock and timers, a fake store answering from `rows`, and the host's calls. */
-function setup(o: { settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
+function setup(o: { announces?: "whatMatters"; settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
   // plan 273: What matters' verdict, as the test sets it (`shown` false: it isn't shown, null)
   const whatMatters = { shown: true, counted: new Set<number>(), reading: new Set<number>(), asked: [] as number[][], hold: null as Promise<void> | null };
   const filters = { body: o.bodyFilter ?? false };
@@ -48,6 +48,7 @@ function setup(o: { settings?: Record<string, unknown>; host?: boolean; rows?: M
     emit: (n) => emitted.push(n),
     publishCounts: () => void published++,
     now: () => now,
+    ...(o.announces && { announces: o.announces }),
     whatMatters: async (arrivals) => {
       whatMatters.asked.push(arrivals.map((m) => m.id));
       // read when asked, as the store's reads are: what changes while it's on its way isn't in it (Codex code review #2)
@@ -543,6 +544,27 @@ describe("notifications", () => {
 });
 
 describe("plan 273: with What matters first, a notice is for what it counts", () => {
+  it("plan 540: on the phone it decides whatever opens first, and what waits for its reader outlives a change of that; the badge keeps the setting", async () => {
+    const t = setup({ announces: "whatMatters", rows: new Map([[1, person(1)], [2, person(2)]]) });
+    await t.attention.refresh();
+    t.whatMatters.reading.add(2);
+    t.attention.prime(1);
+    const pass = t.attention.beginPass(1);
+    pass.add([1, 2]);
+    pass.end();
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices).toEqual([]);
+    t.app.firstScreen = "inbox";
+    await t.attention.refresh();
+    t.whatMatters.reading.clear();
+    t.whatMatters.counted.add(2);
+    t.attention.readerLooked(2);
+    await t.advance(NOTICE_GAP_MS);
+    expect(t.notices.map((n) => n.subject)).toEqual(["Subject 2"]);
+    t.attention.counts({ ...counts(4), today: 9 } as Counts);
+    expect(t.badges).toEqual([4]);
+  });
+
   /** the reported mail: LinkedIn's job alert, Gmail Important, in Updates, bulk with no List-Id, never written to */
   const alert = (id: number) => person(id, { fromName: "LinkedIn Job Alerts", fromEmail: "jobalerts-noreply@linkedin.com", written: false, isBulk: true, gmailLabels: '["IMPORTANT","CATEGORY_UPDATES","INBOX"]' });
 

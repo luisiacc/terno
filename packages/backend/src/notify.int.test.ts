@@ -8,7 +8,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import { dayKeyOf, type MailNotice } from "@terno/core";
-import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { createMemoryTransportPair, type HostInfo, RpcClient } from "@terno/core/rpc";
 import { createAccount, sqlDb, type IncomingMessage } from "@terno/db";
 import type { ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -58,7 +58,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { host?: HostInfo; catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -71,6 +71,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     cipher: plaintextCipher,
     providers: extra.providers ?? scripted(passes),
     autoSync: extra.autoSync ?? false,
+    ...(extra.host && { host: extra.host }),
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     ...(extra.away && { away: true }),
     ...(extra.phone && { watchPhone: () => () => {} }),
@@ -256,7 +257,8 @@ describe("plan 335: a verification code through a real pass", () => {
 
 describe("plan 273: with What matters first, notifications follow it", () => {
   const ASK = "¿Me mandas el presupuesto antes del viernes?";
-  it("Gmail's Important job alert says nothing, a person waiting on you is said, a bill due today once the reader finds it; the Inbox first, plan 41's rule", async () => {
+  // plan 540: the phone goes by What matters with no opening screen chosen, and whatever the Mac chose since
+  it.each([false, true])("Gmail's Important job alert says nothing, a person waiting on you is said, a bill due today once the reader finds it; the Inbox first, plan 41's rule (the phone: %s, What matters' still)", async (phone) => {
     const today = new Date();
     const dueWords = today.toLocaleDateString("en-US", { month: "long", day: "numeric" });
     const billText = `Your electricity bill of $54.20 is due on ${dueWords}.`;
@@ -291,10 +293,11 @@ describe("plan 273: with What matters first, notifications follow it", () => {
       undefined,
       false,
       ai,
+      phone ? { host: { kind: "mobile", capabilities: { imap: true, agents: false, backgroundSync: true, network: "browser" } } } : {},
     );
     const accountId = createAccount(sqlDb(t.backend.store), { kind: "gmail", email: ME, displayName: "Me", color: "brown" }).id;
     await t.client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
-    await t.client.call("settings.update", { firstScreen: "whatMatters" });
+    if (!phone) await t.client.call("settings.update", { firstScreen: "whatMatters" });
     await t.backend.start();
     await t.backend.syncAccount(accountId);
     await settle(t.backend);
@@ -312,7 +315,7 @@ describe("plan 273: with What matters first, notifications follow it", () => {
     await t.client.call("settings.update", { firstScreen: "inbox" });
     await t.backend.syncAccount(accountId);
     await settle(t.backend);
-    expect(t.notices.map((x) => x.subject)).toEqual(["Presupuesto", "Your bill", "Acme is hiring"]);
+    expect(t.notices.map((x) => x.subject)).toEqual(phone ? ["Presupuesto", "Your bill"] : ["Presupuesto", "Your bill", "Acme is hiring"]);
   });
 });
 
@@ -530,7 +533,7 @@ describe("plan 381: a background check on the phone", () => {
     const stop = new AbortController();
     const scheduled = backend.backgroundCheck({ until: until(), signal: stop.signal });
     const ack = vi.fn(async () => {});
-    const pushed = backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId: ids[3]!, id: "fourth" }], renew: false, ack } });
+    const pushed = backend.backgroundCheck({ until: until(), hint: { at: performance.now(), accounts: [{ accountId: ids[3]!, id: "fourth" }], renew: false, ack } });
     if (expired) stop.abort();
     expect((await scheduled).finished).toBe(!expired);
     expect((await pushed).finished).toBe(true);
@@ -547,9 +550,56 @@ describe("plan 381: a background check on the phone", () => {
     const ack = vi.fn(async () => {});
     await Promise.all([
       backend.backgroundCheck({ until: until() }),
-      backend.backgroundCheck({ until: until(), hint: { accounts: [{ accountId, id: "one" }], renew: false, ack } }),
+      backend.backgroundCheck({ until: until(), hint: { at: performance.now(), accounts: [{ accountId, id: "one" }], renew: false, ack } }),
     ]);
     expect(sync).toHaveBeenCalledOnce();
+    expect(ack).toHaveBeenCalledWith(["one"]);
+  });
+
+  it.each(["gmail", "imap"] as const)("plan 540: mail that comes during a check is fetched before its hint is acknowledged (%s)", async (kind) => {
+    const events: string[] = [];
+    const finish: (() => void)[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: (ctx) => ({
+      async verify() {},
+      async sync() {
+        events.push("sync " + ctx.account.email);
+        if (ctx.account.email === ME && finish.length < 1) await new Promise<void>((resolve) => finish.push(resolve));
+      },
+      async execute() {}, async close() {},
+    }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const make = (email: string) => createAccount(sqlDb(backend.store), { kind, email, displayName: "Me", color: "brown" }).id;
+    const accountId = make(ME);
+    make("other@example.com");
+    await backend.start();
+    const first = backend.backgroundCheck({ until: until() });
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    const ack = vi.fn(async () => void events.push("ack"));
+    const pushed = backend.backgroundCheck({ until: until(), hint: { at: performance.now(), accounts: [{ accountId, id: "later" }], renew: false, ack } });
+    finish[0]!();
+    await first;
+    expect(await pushed).toMatchObject({ finished: true });
+    // the other account was done a moment ago: not asked again
+    expect(events.filter((e) => e !== "sync other@example.com")).toEqual(["sync " + ME, "sync " + ME, "ack"]);
+    expect(events.filter((e) => e === "sync other@example.com")).toHaveLength(1);
+  });
+
+  it("plan 540: a pass the launch had under way is followed by another for the account a hint names", async () => {
+    const finish: (() => void)[] = [];
+    const sync = vi.fn(async () => {
+      if (!finish.length) await new Promise<void>((resolve) => finish.push(resolve));
+    });
+    const providers: ProviderRegistry = { ...scripted([]), create: () => ({ async verify() {}, sync, async execute() {}, async close() {} }) };
+    const { backend } = await setup([], undefined, false, undefined, { providers, away: true });
+    const accountId = createAccount(sqlDb(backend.store), { kind: "gmail", email: ME, displayName: "Me", color: "brown" }).id;
+    await backend.start();
+    void backend.syncAccount(accountId);
+    await vi.waitFor(() => expect(finish).toHaveLength(1));
+    const ack = vi.fn(async () => {});
+    const check = backend.backgroundCheck({ until: until(), hint: { at: performance.now(), accounts: [{ accountId, id: "one" }], renew: false, ack } });
+    setTimeout(finish[0]!, 20);
+    expect(await check).toMatchObject({ finished: true });
+    expect(sync).toHaveBeenCalledTimes(2);
     expect(ack).toHaveBeenCalledWith(["one"]);
   });
 

@@ -25,6 +25,8 @@ const postWake = ({ client, session }: ShareAccess, body: MailWakeRequest, signa
   client.post(MAIL_WAKE_PATH, body, mailWakeResponse, { session }, signal);
 
 export interface MailHint {
+  /** when the server said so (performance.now): only a pass that starts later is sure to find what it's about */
+  at: number;
   accounts: { accountId: number; id: string }[];
   renew: boolean;
   ack(ids: string[]): Promise<unknown>;
@@ -39,7 +41,8 @@ export async function resolveMailHint(store: MailStore, ready: () => Promise<Mai
     if (error instanceof CloudRequestError && [401, 403, 410].includes(error.status)) return {};
     return null;
   });
-  if (!response) return { accounts: [], renew: false, ack: async () => {} };
+  const at = performance.now();
+  if (!response) return { at, accounts: [], renew: false, ack: async () => {} };
   if (!("hints" in response) || !response.hints?.length) return null;
   const ids = new Map((await store.accounts.list()).map((a) => [link.engine.mailHandle(a), a.id]));
   const accounts = response.hints.flatMap(({ id, holds }) => {
@@ -47,7 +50,7 @@ export async function resolveMailHint(store: MailStore, ready: () => Promise<Mai
     return accountId === undefined ? [] : [{ id, accountId }];
   });
   if (!accounts.length) return null;
-  return { accounts, renew: !!response.renew, ack: (ids) => postWake(link.access, { op: "ack", ids }, AbortSignal.timeout(1200)) };
+  return { at, accounts, renew: !!response.renew, ack: (ids) => postWake(link.access, { op: "ack", ids }, AbortSignal.timeout(1200)) };
 }
 
 /** Desktop IMAP has already committed this slice. Never announce a backfill, another folder or filtered mail. */

@@ -68,7 +68,7 @@ export default function General() {
             ))}
         </Section>
         {/* plan 381 §5: yours only (the sample mail notifies nothing), where the phone can notify */}
-        {which === "mail" && lifecycleNative() && <Notifications settings={s} lead={leadScreen(s.firstScreen, todayOffered({ devAi: boot.devAi ?? null, settings: s, accounts: boot.accounts }))} permission={permission} request={request} change={change} />}
+        {which === "mail" && lifecycleNative() && <Notifications settings={s} matters={todayOffered({ devAi: boot.devAi ?? null, settings: s, accounts: boot.accounts })} permission={permission} request={request} change={change} />}
         <Section title={t("mobile.settings.reading")} note={s.remoteImages === "always" ? t("settings.general.remoteImages.hintOn") : t("settings.general.remoteImages.hint")}>
           <Row first label={t("settings.general.remoteImages")} accessory={{ kind: "switch", on: s.remoteImages === "always", onChange: (on) => change({ remoteImages: on ? "always" : "ask" }) }} />
         </Section>
@@ -81,9 +81,10 @@ export default function General() {
  * Notifications (plan 381 §5): the switch, sender and subject, and the app icon's number, with the phone's words. iOS's
  * permission comes first: not yet asked, turning it on asks; refused, one line says where to allow it, with Open Settings.
  */
-function Notifications({ settings: s, lead, permission, request, change }: {
+function Notifications({ settings: s, matters, permission, request, change }: {
   settings: NonNullable<ReturnType<typeof useBoot>>["settings"];
-  lead: ReturnType<typeof leadScreen>;
+  /** What matters is shown: it decides what's announced on the phone (plan 540), whichever screen the Mac opens on */
+  matters: boolean;
   permission: ReturnType<typeof useNotifyPermission>["permission"];
   request: ReturnType<typeof useNotifyPermission>["request"];
   change: (patch: SettingsChange) => void;
@@ -98,7 +99,8 @@ function Notifications({ settings: s, lead, permission, request, change }: {
     if (next && permission === "notDetermined" && (await request()) === "denied") return;
     change({ notifications: next });
   };
-  const hint = lead === "whatMatters" ? t("mobile.settings.notify.hintWhatMatters") : t("mobile.settings.notify.hint");
+  const lead = leadScreen(s.firstScreen, matters);
+  const hint = matters ? t("mobile.settings.notify.hintWhatMatters") : t("mobile.settings.notify.hint");
   return (
     <>
       <Section title={t("settings.general.notifications")} note={denied ? t("mobile.settings.notify.denied") : hint}>

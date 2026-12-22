@@ -13,7 +13,8 @@
  * Plan 273: which mail is worth one follows the first screen, as the badge
  * does. With What matters first and shown, it's mail What matters counts
  * (`whatMatters`); mail its reader hasn't read yet waits for that reading.
- * Otherwise plan 41's importance.
+ * Otherwise plan 41's importance. Plan 540: on the phone What matters is the first tab, so wherever it's shown it decides
+ * there, whatever the Mac opens on; the badge keeps following the setting.
  *
  * Plan 335: mail carrying a verification code is said at once in a notice of its own (no gather, no gap), whatever
  * either rule says, and never as mail too.
@@ -72,6 +73,8 @@ export interface AttentionOptions {
   timers?: { setTimeout(fn: () => void, ms: number): unknown; clearTimeout(handle: unknown): void; now(): number };
   /** plan 273: What matters' verdict, asked only while it's the first screen */
   whatMatters?: WhatMattersVerdict;
+  /** plan 540: the screen whose rule says which mail is announced here, whatever the setting (the phone's); absent: the first screen's */
+  announces?: FirstScreen;
 }
 
 /** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing). */
@@ -156,7 +159,7 @@ export class Attention {
     const s = await readAttention(this.o.store);
     this.dockBadge = s.dockBadge;
     // plan 273: what waits for What matters' reader was kept by its rule: another first screen lets it go
-    if (s.firstScreen !== this.firstScreen) {
+    if (s.firstScreen !== this.firstScreen && !this.o.announces) {
       this.reading.clear();
       this.policy++;
     }
@@ -269,7 +272,7 @@ export class Attention {
     for (let tries = 0; tries < JUDGE_TRIES; tries++) {
       seq = this.looks;
       const policy = this.policy;
-      whatMatters = this.firstScreen === "whatMatters" && this.o.whatMatters ? await this.o.whatMatters(fresh.map((m) => ({ id: m.id, threadId: m.threadId }))) : null;
+      whatMatters = (this.o.announces ?? this.firstScreen) === "whatMatters" && this.o.whatMatters ? await this.o.whatMatters(fresh.map((m) => ({ id: m.id, threadId: m.threadId }))) : null;
       if (policy === this.policy && !fresh.some((m) => !whatMatters?.counted.has(m.id) && this.lookedSince(m.id, seq))) break;
     }
     for (const m of fresh) {
