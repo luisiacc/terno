@@ -45,6 +45,9 @@ describe("WCAG AA in every built-in theme", () => {
     expect(src).toContain("dark:data-checked:bg-[color-mix(in_srgb,var(--primary)_32%,var(--primary-foreground))]");
     expect(src).not.toMatch(/depth-thumb-dark|depth-track/);
     expect(src).toMatch(/data-unchecked:bg-\(--switch-off\)/);
+    // dark's off switch is hollow: the 3:1 token draws its edge, a text ink its thumb
+    expect(src).toContain("dark:data-unchecked:border-(--switch-off) dark:data-unchecked:bg-transparent");
+    expect(src).toContain("dark:data-unchecked:bg-muted-foreground");
     // the on track is the primary alone: no lit gradient over it, which the pairs above can't see (Codex's code review)
     expect(src).not.toMatch(/data-checked:(bg-linear|from-highlight)/);
   });

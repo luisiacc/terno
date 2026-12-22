@@ -2,6 +2,7 @@
  * Plan 475: Settings → Calendar. Use Calendar (off by default, this device's own), and while it's on: each calendar (its
  * name, whether it shows) and an .ics file to add to one. Turning it off hides Calendar and keeps every event.
  */
+import { Switch } from "@terno/ui/components/switch";
 import { CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/components/collapsible";
 import { workTime, workWeek } from "~/calendar/working-hours";
 import { Choice } from "~/calendar/scheduling";
@@ -27,7 +28,6 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ComponentPr
 import { CalendarManagement, canAdd, type CalendarAction } from "~/calendar/calendar-management";
 import { CalendarPalette } from "~/calendar/calendar-palette";
 import { CalendarDisclosure } from "~/calendar/disclosure";
-import { EdgedSwitch } from "~/calendar/edged-switch";
 import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
 import { useCalendar, useCalendarState } from "~/calendar/state";
@@ -79,7 +79,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
     <div data-testid="calendar-tab">
       <SettingsGroup>
         <SettingsRow find="calendar.use" label={t("settings.calendar.use")} hint={t("settings.calendar.hint")} testId="calendar-use-row">
-          {(a) => <><SwitchState on={settings.calendarEnabled} /><EdgedSwitch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
+          {(a) => <><SwitchState on={settings.calendarEnabled} /><Switch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
         </SettingsRow>
       </SettingsGroup>
       {settings.calendarEnabled && (
@@ -173,7 +173,7 @@ function WorkingHours({ hours, update }: { hours: CalendarWorkHours; update: Set
   return (
     <SettingsGroup testId="working-hours">
       <SettingsRow find="calendar.hours" label={t("calendar.findHours")} hint={t("settings.calendar.hoursHint")}>
-        {(a) => <><SwitchState on={hours.enabled} /><EdgedSwitch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} /></>}
+        {(a) => <><SwitchState on={hours.enabled} /><Switch {...a} checked={hours.enabled} onCheckedChange={(enabled) => void update({ calendarWorkHours: { enabled } })} /></>}
       </SettingsRow>
       {hours.enabled && <Unfold>
         <CollapsibleTrigger className="rounded-md py-2.5 text-sm" data-testid="edit-work-week">
@@ -258,7 +258,7 @@ function CalendarItem({ calendar: c, color, account, manage }: {
       {(a) => (
         <>
           <span aria-hidden className="text-xs text-muted-foreground">{t(c.visible ? "calendar.shown" : "calendar.hidden")}</span>
-          <EdgedSwitch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
+          <Switch {...a} aria-labelledby={undefined} aria-label={t("settings.calendar.show", { name: c.label })} checked={c.visible} onCheckedChange={(visible) => void client.call("calendar.updateCalendar", { id: c.id, visible })} />
           <DropdownMenu>
             <DropdownMenuTrigger render={<IconButton ref={more} size="icon-sm" className="-me-1.5" label={t("settings.calendar.more", { name: c.label })} data-testid={`calendar-more-${c.id}`}><Ellipsis /></IconButton>} />
             <DropdownMenuContent align="end" className="w-60" data-testid="calendar-item-menu" finalFocus={() => {

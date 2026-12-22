@@ -158,3 +158,10 @@ What raters still name most:
 4. Times are written three ways (9:30, 9:30a, 9:30 – 9:45 AM).
 5. The days outside the month are barely dimmed; the switches in dark Settings barely tell on from off.
 6. Icons with no words: time zones, calendar sets, the padlock, Add details' four.
+
+## The owner's answer to the round (2026-12-21)
+
+- Keyboard marks and small windows aren't pursued: findings 1 and 3 above are closed.
+- No colored stripe on an event's left edge: the fill alone says whose calendar it is.
+- In dark, a switch that's off is hollow, with a light knob; one that's on keeps its filled track. Two filled greys read
+  alike. It's the shared `Switch`, so every switch in the app follows, and Calendar's own `EdgedSwitch` is gone.

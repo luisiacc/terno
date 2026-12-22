@@ -411,7 +411,7 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
         "group/block @container/block absolute flex flex-col rounded-sm text-left text-xs leading-3.5 outline-none focus-visible:ring-2 focus-visible:ring-ring",
         !short && "overflow-hidden",
         short ? "justify-center py-0" : "py-0.75",
-        pixels < 3 ? "border-0" : outlined || dragging ? (narrow ? "ps-1.25 pe-0.25" : "ps-1.75 pe-0.75") : narrow ? "ps-1.5 pe-0.5" : "ps-2 pe-1",
+        pixels < 3 ? "border-0" : outlined || dragging ? (narrow ? "ps-0.75 pe-0.25" : "ps-1.25 pe-0.75") : narrow ? "ps-1 pe-0.5" : "ps-1.5 pe-1",
         // the fill sits on the grid's own ground, so neither the hour lines nor an event under it show through
         outlined || dragging ? "border border-dashed border-(--calendar-color) bg-background text-foreground" : calendarFill(!!past && !selected),
         !!item.depth && !selected && "ring-1 ring-background",
@@ -424,7 +424,6 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
       style={{ ...calendarPaint(color), top: Math.min(item.top * HOUR_PX / 60 - above, 24 * HOUR_PX - 1) + gap, height: Math.max(1, pixels - gap * 2), left: `calc(${item.left}% + 2px)`, width: `calc(${item.width}% - 4px)` }}
     >
       {short && !ghost && <span aria-hidden className="absolute inset-x-0" style={{ top: -reach.above - gap, bottom: -reach.below - gap }} />}
-      <span aria-hidden className={cn("pointer-events-none absolute inset-y-0.5 start-0.5 w-0.75 rounded-full bg-(--calendar-color)", outlined && "opacity-60")} data-event-rail="" />
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>

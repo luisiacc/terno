@@ -28,9 +28,15 @@ const wcag = (page: Page, root: string) => new AxeBuilder({ page }).setLegacyMod
 async function knobContrast(control: Locator): Promise<number> {
   return control.evaluate((el) => {
     const ctx = Object.assign(document.createElement("canvas"), { width: 1, height: 1 }).getContext("2d", { willReadFrequently: true })!;
-    const rgb = (c: string) => { ctx.fillStyle = "#fff"; ctx.fillRect(0, 0, 1, 1); ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+    const paint = (c: string) => { ctx.fillStyle = c; ctx.fillRect(0, 0, 1, 1); return [...ctx.getImageData(0, 0, 1, 1).data]; };
+    // over what's under the switch: dark's off track is clear
+    paint("#fff");
+    const under: string[] = [];
+    for (let n: Element | null = el; n; n = n.parentElement) under.unshift(getComputedStyle(n).backgroundColor);
+    const track = under.map(paint).at(-1)!;
+    const knob = paint(getComputedStyle(el.querySelector("[data-slot=switch-thumb]")!).backgroundColor);
     const lum = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
-    const [a, b] = [lum(rgb(getComputedStyle(el.querySelector("[data-slot=switch-thumb]")!).backgroundColor)), lum(rgb(getComputedStyle(el).backgroundColor))];
+    const [a, b] = [lum(knob), lum(track)];
     return (Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05);
   });
 }
@@ -44,7 +50,9 @@ async function trackContrast(control: Locator): Promise<number> {
     for (let n = el.parentElement; n; n = n.parentElement) under.unshift(getComputedStyle(n).backgroundColor);
     for (const c of under) paint(c);
     const menu = [...ctx.getImageData(0, 0, 1, 1).data];
-    paint(getComputedStyle(el).backgroundColor);
+    // dark's off track is hollow: its edge is what shows
+    const { backgroundColor, borderTopColor } = getComputedStyle(el);
+    paint(backgroundColor === "rgba(0, 0, 0, 0)" ? borderTopColor : backgroundColor);
     const track = [...ctx.getImageData(0, 0, 1, 1).data];
     const lum = (c: number[]) => { const [r, g, b] = c.slice(0, 3).map((v) => { const x = v / 255; return x <= 0.03928 ? x / 12.92 : ((x + 0.055) / 1.055) ** 2.4; }); return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!; };
     const [a, b] = [lum(track), lum(menu)];

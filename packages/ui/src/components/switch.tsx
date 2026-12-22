@@ -19,6 +19,8 @@ function Switch({
         "data-checked:shadow-(--depth-switch-on)",
         // plan 208: the design's depth: off, a track sunk into the surface (flat: no shadow); its fill the 3:1 track in every design
         "data-unchecked:shadow-(--depth-switch-off)",
+        // dark (owner, 2026-12-21): two filled greys read alike, so off is hollow, that same 3:1 token as its edge
+        "dark:data-unchecked:border-(--switch-off) dark:data-unchecked:bg-transparent",
         className
       )}
       {...props}
@@ -26,8 +28,9 @@ function Switch({
       <SwitchPrimitive.Thumb
         data-slot="switch-thumb"
         // BoardUI's thumb (plan 125): white in both modes, lit from the top, over a two-layer contact shadow; its chip a
-        // small embossed dot, the primary when on; its shadow the design's (plan 208). Dark mode keeps the grey thumb at 3:1 on the track.
-        className="pointer-events-none relative block rounded-full dark:data-checked:bg-none dark:data-checked:bg-[color-mix(in_srgb,var(--primary)_32%,var(--primary-foreground))] bg-card bg-linear-to-b from-card from-45% to-muted shadow-(--depth-thumb) ring-0 transition-transform group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0 dark:data-unchecked:to-card after:absolute after:inset-0 after:m-auto after:opacity-(--depth-thumb-chip) after:size-1.5 after:rounded-full after:bg-input after:shadow-[inset_0_0.5px_1px_var(--shadow-color)] dark:data-unchecked:after:bg-muted-foreground/50 data-checked:after:bg-primary group-data-[size=sm]/switch:after:size-1"
+        // small embossed dot, the primary when on; its shadow the design's (plan 208). Dark mode keeps the grey thumb at 3:1 on the
+        // on track, a light one in the hollow off track, and no dot, which blurred the two.
+        className="pointer-events-none relative block rounded-full dark:data-checked:bg-none dark:data-checked:bg-[color-mix(in_srgb,var(--primary)_32%,var(--primary-foreground))] bg-card bg-linear-to-b from-card from-45% to-muted shadow-(--depth-thumb) ring-0 transition-transform group-data-[size=default]/switch:size-4 group-data-[size=sm]/switch:size-3 group-data-[size=default]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=sm]/switch:data-checked:translate-x-[calc(100%-2px)] group-data-[size=default]/switch:data-unchecked:translate-x-0 group-data-[size=sm]/switch:data-unchecked:translate-x-0 dark:data-unchecked:bg-none dark:data-unchecked:bg-muted-foreground dark:after:hidden after:absolute after:inset-0 after:m-auto after:opacity-(--depth-thumb-chip) after:size-1.5 after:rounded-full after:bg-input after:shadow-[inset_0_0.5px_1px_var(--shadow-color)] data-checked:after:bg-primary group-data-[size=sm]/switch:after:size-1"
       />
     </SwitchPrimitive.Root>
   )
