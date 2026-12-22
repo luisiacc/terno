@@ -99,8 +99,9 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const shown = suggestion && active !== "when" ? { ...draft, ...suggestion } : draft;
   const locked = !!scopeAsk && (scopeAsk.action !== "save" || !!editing.drop || !!scopeAsk.saving);
   const change = (next: EventSection | null) => {
-    // what can't be changed here has nothing to put right first
-    if (locked || (writable && (incomplete || invalid || guestError || where.badLink))) return;
+    // what's typed is put right before its line closes; an event that came with a wrong end still opens every line
+    const unfinished = writable && (active === "when" ? incomplete || invalid : active === "guests" ? !!guestError : where.badLink);
+    if (locked || unfinished) return;
     if (next) expansion.expand();
     // a repeating event's reminders are saved once, when their line closes
     if (section === "reminders") finish();

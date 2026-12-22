@@ -30,7 +30,7 @@ export function ReadLines({ event, draft, simulated, open, change, team }: {
       action={<WhereAction where={where} simulated={simulated} copy />} />}
     {where.second && <SecondCall where={where} />}
     {(event.attendees.length > 0 || event.organizer || team) && <CardLine {...line("guests")} keepMounted={!!team} icon={<LineIcon icon={Users} />}
-      text={<GuestsText guests={event.attendees} attendees={event.attendees} organizer={event.organizer} />}>
+      text={<GuestsText guests={event.attendees} attendees={event.attendees} organizer={event.organizer} empty={t("calendar.team")} />}>
       <GuestAnswers attendees={event.attendees} organizer={event.organizer} />{team}
     </CardLine>}
     {reminders && <CardLine testId="calendar-section-reminders" icon={<LineIcon icon={AlarmClock} />} text={<LineText whole>{reminders.all.join(", ")}</LineText>} />}

@@ -2704,14 +2704,23 @@ test.describe("Google Calendar demo", () => {
     await scenario("one that can't be edited opens its notes whatever its dates say, and a long title leaves room for them", async () => {
       const service = server.backend.calendar;
       const event = service.event;
+      const day = { kind: "date" as const, date: "2026-10-22" };
       service.event = async (...params) => {
         const found = await event.apply(service, params);
-        return found && { ...found, title: "Studio ".repeat(150), notes: "Bring the samples", end: found.start };
+        return found && { ...found, title: "Studio ".repeat(150), notes: "Bring the samples", allDay: true, start: day, end: day };
       };
       try {
         await page.getByRole("button", { name: /Team offsite/ }).first().click();
         await detail(page, "notes");
         await expect(card.getByText("Bring the samples")).toBeInViewport({ ratio: 1 });
+        await close();
+        // one of the user's own, imported so: every line opens, the time's too, which then waits to be put right
+        await open(/Product workshop/);
+        await detail(page, "notes");
+        await detail(page, "when");
+        await expect(card.getByRole("alert")).toContainText("The end is before the start");
+        await page.getByTestId("calendar-section-notes").click();
+        await expect(page.getByTestId("calendar-section-when")).toHaveAttribute("aria-expanded", "true");
       } finally {
         service.event = event;
       }
@@ -3434,6 +3443,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   const event = service.event.bind(service);
   let outlook = false;
   let existing = false;
+  let writable = true;
   const checks: Parameters<typeof service.schedules>[0][] = [];
   const updates: Parameters<typeof service.organize>[0][] = [];
   service.state = async () => {
@@ -3446,7 +3456,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
   };
   service.event = async (...args) => {
     const row = await event(...args);
-    return row && { ...row, canInvite: false, organizerRevision: outlook ? undefined : "original", attendees: existing ? [{ email: "maya@example.org", name: null, answer: "accepted" }] : [] };
+    return row && { ...row, canInvite: false, writable, organizerRevision: outlook ? undefined : "original", attendees: existing ? [{ email: "maya@example.org", name: null, answer: "accepted" }] : [] };
   };
   service.schedules = async (query) => {
     checks.push(query);
@@ -3600,10 +3610,16 @@ test("availability checks stay separate from organizer changes", async ({ app: p
     await server.backend.server.invoke("settings.update", { language: "es" }, dev);
     await fresh(page);
     await page.keyboard.press("Meta+2");
-    await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
     // nobody can be added from here: the line doesn't offer it
-    await expect(page.getByTestId("calendar-section-guests")).toHaveText("Invitados y salas");
-    await page.getByTestId("calendar-inspector-close").click();
+    for (const change of [true, false]) {
+      writable = change;
+      await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
+      await expect(page.getByTestId("calendar-section-guests")).toHaveText("Invitados y salas");
+      await expect(page.getByTestId("calendar-more-actions")).toHaveCount(change ? 1 : 0);
+      await page.getByTestId("calendar-inspector-close").click();
+      await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+    }
+    writable = true;
     existing = true;
     await page.getByTestId("calendar-main").getByTestId("find-time").click();
     await expect(options.getByTestId("time-option").first()).toBeInViewport();

@@ -120,3 +120,7 @@ Seven findings, all fixed, each with a test that fails without its fix:
 5. "Block this time on Google Calendar" was offered again after its line closed and opened.
 6. An Outlook event offered "Add guests" where they can only be looked up: "Guests and rooms".
 7. The links in the notes changed at each letter typed: they wait until the notes are left.
+
+A second round confirmed them and found two more of the kind, fixed the same way: an imported event of one's own with an end that
+isn't after its start opened no line at all, its time included (what's wrong now holds only the line it's on); and an Outlook event
+that can't be edited still said "Add guests".
