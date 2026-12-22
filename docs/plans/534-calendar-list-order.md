@@ -17,7 +17,7 @@ The owner, 2026-12-22, over Calendar's sidebar (Freelance, iCloud and Personal a
 
 - **Drag a row, as in Mail.** An account (its row, or the row that stands for it when it has the one calendar) moves among accounts, its calendars with it. A calendar moves within its account's own calendars, or within "Shared and subscribed". A calendar of no account ("Calendar") moves among the accounts. Checking a calendar, folding an account and the right-click menu work as before: a drag's click is swallowed.
 - **One order.** The accounts here are in Mail's order, and moving one here moves it in Mail too. Calendars' order is this device's, like which are shown and like the accounts' order.
-- **The primary calendar can be moved.** It's first until then: a provider's list puts it there when it's first read, and one read before this change is put there by the next read, unless ordered since.
+- **The primary calendar can be moved.** It's first until the user puts the calendars in order.
 - **Every list of calendars follows**: Settings → Calendar, the event's calendar picker, Ask, the phone. The backend's `calendar.state` is in the shown order, so nobody sorts it again.
 - **Colors and "(2)" stay with their calendar**: given out by id, not by place.
 
