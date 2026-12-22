@@ -919,6 +919,48 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
       await page.keyboard.press("Enter");
       await expect(closed).toHaveAttribute("aria-expanded", "true");
     });
+    await scenario("plan 538: at rest the header says names; an address, the count and an open message's chevron come where the pointer or Tab is, and nothing moves", async () => {
+      const opacity = (l: Locator) => l.evaluate((el) => getComputedStyle(el).opacity);
+      const open = page.getByTestId("message").last();
+      const address = open.getByTestId("sender-address");
+      const count = page.getByTestId("message-count");
+      const folded = page.locator("[data-testid=message-toggle][aria-expanded=false]").first();
+      await page.mouse.move(1, 1);
+      await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
+      await expect.poll(() => opacity(address)).toBe("0");
+      await expect.poll(() => opacity(count)).toBe("0");
+      await expect.poll(() => opacity(open.getByTestId("message-disclosure"))).toBe("0");
+      // a folded one keeps its chevron: without it, it didn't read as one that opens (plan 158)
+      await expect.poll(() => opacity(folded.getByTestId("message-disclosure"))).toBe("1");
+      // and screen readers still hear the address
+      await expect(address).toHaveText(/@/);
+      const subject = await page.getByTestId("reader-subject").boundingBox();
+      await open.locator("[data-reader-head]").first().hover();
+      await expect.poll(() => opacity(address)).toBe("1");
+      await expect.poll(() => opacity(open.getByTestId("message-disclosure"))).toBe("1");
+      await page.getByTestId("reader-subject").hover();
+      await expect.poll(() => opacity(count)).toBe("1");
+      expect(await page.getByTestId("reader-subject").boundingBox()).toEqual(subject);
+      // Tab reaches Expand all, and it shows
+      await page.mouse.move(1, 1);
+      await page.getByTestId("action-forward").focus();
+      for (let i = 0; i < 8 && !(await page.getByTestId("expand-all").evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+      await expect(page.getByTestId("expand-all")).toBeFocused();
+      await expect.poll(() => opacity(count)).toBe("1");
+      // an account known only by its address: its diamond alone, the address in its tooltip, on hover or Tab
+      const ctx = { clientId: "setup", origin: "dev" as const };
+      const account = (await store.accounts.list())[0]!;
+      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: account.email.toUpperCase() }, ctx);
+      const mark = page.getByTestId("reader-account");
+      await expect(mark).toHaveAccessibleName(`In ${account.email}`);
+      await expect(mark).toHaveText("");
+      await page.getByTestId("action-forward").focus();
+      for (let i = 0; i < 4 && !(await mark.evaluate((el) => el === document.activeElement)); i++) await page.keyboard.press("Tab");
+      await expect(mark).toBeFocused();
+      await expect(page.locator("[data-slot=tooltip-content][data-open]")).toHaveText(account.email);
+      await server.backend.server.invoke("accounts.update", { id: account.id, displayName: account.displayName }, ctx);
+      await expect(mark).toContainText(account.displayName);
+    });
     await scenario("my own sent mail, as Terno writes it: the quote is behind the same toggle as plain text's", async () => {
       const account = (await store.accounts.list())[0]!;
       const me = { name: "Luis", email: account.email };

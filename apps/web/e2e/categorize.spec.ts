@@ -524,7 +524,15 @@ test.describe("the engine's suggestions and auto adds in the UI", () => {
       const mark = badge.getByRole("button", { name: /Terno added it to Facturas: same sender as 12 conversations in Facturas/ });
       await mark.focus();
       await expect(page.getByTestId("category-reasons")).toContainText("Terno added it to Facturas");
-      await badge.getByRole("button", { name: "Not Facturas" }).click();
+      // plan 538: the × takes the dot's place on the chip's hover (or Tab), and the chip keeps its size
+      const remove = badge.getByRole("button", { name: "Not Facturas" });
+      await page.mouse.move(1, 1);
+      await expect.poll(() => remove.evaluate((el) => getComputedStyle(el).opacity)).toBe("0");
+      const size = await badge.boundingBox();
+      await badge.hover();
+      await expect.poll(() => remove.evaluate((el) => getComputedStyle(el).opacity)).toBe("1");
+      expect(await badge.boundingBox()).toEqual(size);
+      await remove.click();
       await expect(badge).toHaveCount(0);
       await expect.poll(() => db.get("SELECT outcome FROM cls_decisions WHERE thread_id = ?", t)).toEqual({ outcome: "reverted" });
       expect(db.get("SELECT label, weight FROM cls_examples WHERE thread_id = ?", t)).toEqual({ label: -1, weight: 3 });

@@ -1,6 +1,6 @@
 import { renderToStaticMarkup } from "react-dom/server";
 import { expect, it } from "vitest";
-import { Recipients } from "./message-head";
+import { REVEAL, Recipients, SenderAddress } from "./message-head";
 
 const line = (m: Parameters<typeof Recipients>[0]["m"]) => renderToStaticMarkup(<Recipients m={m} />).replace(/<[^>]+>/g, "");
 const ana = { name: "Ana", email: "ana@x.io" };
@@ -22,4 +22,17 @@ it("the line says names only; anyone by name, or several, have everyone's addres
   expect(line({ to: [ana], cc: [{ name: "Bo", email: "bo@x.io" }] })).toBe("To: Ana · Cc: Bo");
   // an address alone is said once, on the line
   expect(html({ to: [hidden], cc: [] })).not.toContain("tooltip-trigger");
+});
+
+it("plan 538: a named sender's address waits for the header's hover or Tab; one without a name is the name, once", () => {
+  const html = (from: { name: string; email: string }, shown?: boolean) => renderToStaticMarkup(<SenderAddress from={from} shown={shown} />);
+  // faded, not removed: in place and still read
+  expect(html(ana)).toContain("ana@x.io");
+  expect(html(ana)).toContain(REVEAL);
+  // a send in its Undo window shows the account it goes from
+  expect(html(ana, true)).toContain("ana@x.io");
+  expect(html(ana, true)).not.toContain("opacity-0");
+  // no name, or the address as the name: the name column already says it
+  expect(html(hidden)).toBe("");
+  expect(html({ name: "ana@x.io", email: "ana@x.io" })).toBe("");
 });

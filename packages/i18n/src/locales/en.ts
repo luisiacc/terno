@@ -2248,6 +2248,7 @@ const en = {
   "codes.copied": "Copied {code}",
   "codes.sr": "Verification code {code}",
   "reader.account": "In {name} ({email})",
+  "reader.accountAddress": "In {email}",
   "reader.more": "More actions",
   "reader.markSpam": "Mark as spam",
   "reader.messageCount": { one: "# message", other: "# messages" },

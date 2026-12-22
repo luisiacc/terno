@@ -15,6 +15,7 @@ import { Button } from "@terno/ui/components/button";
 import { ButtonGroup, ButtonGroupItem } from "@terno/ui/components/button-group";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator, DropdownMenuShortcut, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Chip } from "@terno/ui/components/chip";
+import { CloseButton } from "@terno/ui/components/close-button";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { IconButton } from "@terno/ui/components/icon-button";
 import { SearchField } from "@terno/ui/components/search-field";
@@ -31,7 +32,7 @@ import { installScrollHairline } from "~/lib/scroll-hairline";
 import { cancelReaderScroll, keepComposerOnResize, keepInView, revealMessage } from "~/lib/reader-scroll";
 import { locateMessage } from "~/lib/flash";
 import { takeSent } from "~/lib/sent-reveal";
-import { OpenHead, Recipients } from "./message-head";
+import { OpenHead, REVEAL, Recipients, SenderAddress } from "./message-head";
 import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, SQUARE, tool, ToolbarDivider, useToolbarWords, WORDS } from "./reader-toolbar-parts";
 import { HeldMessages } from "./held-message";
 import { Expand } from "./expand";
@@ -374,7 +375,7 @@ function Reasons({ title, reasons, hint }: { title: string; reasons: Reason[]; h
 
 /** Who a message went to: "To: …" and, when there are any, "· Cc: …" (one truncated line). */
 /** That a header opens and closes: the quoted text's chevron, on the dates' edge. The button says it (aria-expanded). */
-const Disclosure = ({ open }: { open: boolean }) => <ChevronRight aria-hidden data-testid="message-disclosure" className={cn("size-3.5 shrink-0 self-center text-muted-foreground", open && "rotate-90")} />;
+const Disclosure = ({ open, className }: { open: boolean; className?: string }) => <ChevronRight aria-hidden data-testid="message-disclosure" className={cn("size-3.5 shrink-0 self-center text-muted-foreground", open && "rotate-90", className)} />;
 
 /** A long preview cut for what a screen reader says: a row's name is who, a taste and when, not the whole mail. */
 const previewFor = (snippet: string) => (snippet.length > 80 ? `${snippet.slice(0, 80).trimEnd()}…` : snippet);
@@ -431,7 +432,8 @@ const Message = memo(function Message({ m, threadId, expanded, onToggle, icons, 
                 trailing={<>
                   {checking && <SchedulingWait />}
                   <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular"><span aria-hidden>{date}</span><span className="sr-only">{full}</span></span>
-                  {!solo && <Disclosure open />}
+                  {/* plan 538: an open one's on hover; a folded row keeps its chevron (plan 158: without it, it didn't read as one that opens) */}
+                  {!solo && <Disclosure open className={REVEAL} />}
                 </>}
               />
             ) : (
@@ -945,8 +947,25 @@ function Welcome() {
   );
 }
 
-/** The account a conversation is in, as the sidebar marks it: its diamond and its name. Information, so no chip (those can be removed). */
+/**
+ * The account a conversation is in, as the sidebar marks it: its diamond and its name. Information, so no chip (those can
+ * be removed). Plan 538: one known only by its address (no name, or the address as its name: account-label.ts) shows its
+ * diamond alone, the address in its tooltip, reached by Tab too.
+ */
 export function ThreadAccount({ account }: { account: Pick<Account, "color" | "displayName" | "email"> }) {
+  const shown = account.displayName.trim();
+  if (!shown || shown.toLowerCase() === account.email.toLowerCase()) {
+    const label = t("reader.accountAddress", { email: account.email });
+    return (
+      <Tooltip>
+        {/* a few pixels of room around a 7 px mark to point at, the mark where it was */}
+        <TooltipTrigger render={<span data-testid="reader-account" role="img" tabIndex={0} aria-label={label} className="-m-1 inline-flex shrink-0 items-center rounded-sm p-1 outline-none focus-visible:ring-2 focus-visible:ring-ring" />}>
+          <AccountMark color={account.color} />
+        </TooltipTrigger>
+        <TooltipContent side="bottom" align="start">{account.email}</TooltipContent>
+      </Tooltip>
+    );
+  }
   const label = t("reader.account", { name: account.displayName || account.email, email: account.email });
   return (
     <span data-testid="reader-account" title={label} className="inline-flex min-w-0 items-center gap-1.5">
@@ -957,11 +976,15 @@ export function ThreadAccount({ account }: { account: Pick<Account, "color" | "d
   );
 }
 
-/** How many messages, and all of them open or folded at once. The count gives way first where the reader is narrow. */
-function MessageCount({ count, fold }: { count: number; fold: Fold }) {
+/**
+ * How many messages, and all of them open or folded at once. The count gives way first where the reader is narrow.
+ * Plan 538: on the header's hover or when Tab reaches it (⇧E always), at the chips line's end, out of the line that
+ * wraps: never an empty line of its own, nothing moves when it shows. Centred on the first line, as Hide follow-ups.
+ */
+function MessageCount({ count, fold, chipped }: { count: number; fold: Fold; chipped: boolean }) {
   const label = t(fold.allOpen ? "reader.collapseAll" : "reader.expandAll");
   return (
-    <span className="inline-flex items-center gap-1.5" data-testid="message-count">
+    <span className={cn("flex min-h-[inherit] shrink-0 items-center gap-1.5 opacity-0 transition-opacity duration-fast group-hover/rh:opacity-100 has-[:focus-visible]:opacity-100", chipped && "h-6")} data-testid="message-count">
       <span className="tabular @max-[560px]:hidden">{t("reader.messageCount", { count })}</span>
       <span aria-hidden className="@max-[560px]:hidden">·</span>
       <Tooltip>
@@ -997,7 +1020,6 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
     <div data-testid="thread-chips" className={cn("flex items-start gap-x-2.5 text-xs text-muted-foreground", className)}>
     <div className="flex min-h-[inherit] min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
       {account && <ThreadAccount account={account} />}
-      {detail.messages.length > 1 && <MessageCount count={detail.messages.length} fold={fold} />}
       {cats.map((c) => {
         // plan 282: a filing the box below explains has no mark of its own (the box says it, with its reasons)
         const explained = !!detail.putAway && stillPutAway(detail.putAway.at) && detail.putAway.detail.by === "terno" && detail.putAway.detail.categoryId === c.id;
@@ -1006,9 +1028,8 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
           <Chip
             key={c.id}
             data-testid="category-chip"
-            dot={<CategoryDot color={c.color as CategoryColor} />}
-            onRemove={() => void removeFromCategory(c.id, [thread.id])}
-            removeLabel={auto ? t("reader.category.notIt", { category: c.name }) : t("reader.category.remove", { category: c.name })}
+            className="group/chip"
+            dot={<RemoveDot color={c.color as CategoryColor} label={auto ? t("reader.category.notIt", { category: c.name }) : t("reader.category.remove", { category: c.name })} onRemove={() => void removeFromCategory(c.id, [thread.id])} />}
           >
             <span className="truncate">{c.name}</span>
             {auto && (
@@ -1066,8 +1087,23 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
         );
       })}
     </div>
+      {detail.messages.length > 1 && <MessageCount count={detail.messages.length} fold={fold} chipped={chipped} />}
       {followups.count > 0 && <FollowupsToggle {...followups} chipped={chipped} />}
     </div>
+  );
+}
+
+/**
+ * Plan 538: a category chip's ×, in its dot's place on the chip's hover or keyboard focus (BOARDUI.md's deviations): at
+ * rest the chip is its dot and its name, and nothing moves when the × comes. The 16 px slot pulls in its extra 4 px on
+ * both sides, so the dot and the name stay where a bare dot puts them.
+ */
+function RemoveDot({ color, label, onRemove }: { color: CategoryColor; label: string; onRemove: () => void }) {
+  return (
+    <span className="relative -mx-1 inline-flex size-4 shrink-0 items-center justify-center">
+      <CloseButton size="2xs" label={label} onClick={onRemove} data-testid="category-remove" className="peer absolute inset-0 opacity-0 transition-opacity duration-fast group-hover/chip:opacity-100 focus-reveal:opacity-100" />
+      <CategoryDot color={color} className="pointer-events-none transition-opacity duration-fast group-hover/chip:opacity-0 peer-focus-reveal:opacity-0" />
+    </span>
   );
 }
 
@@ -1102,7 +1138,8 @@ function MessageDate({ ms, className }: { ms: number; className?: string }) {
 }
 
 // a narrow reader keeps the mail's first line high: less around a smaller subject (plan 160: every pane title's gap)
-const HEADER = PANE_TITLE_AFTER;
+// plan 538: its hover shows the message count (MessageCount)
+const HEADER = cn(PANE_TITLE_AFTER, "group/rh");
 
 /** The subject, chips and (Lumen, one message) sender above the conversation: the design arranges the same parts, and the mail starts soon after them. */
 function ReaderHeader({ detail, account, cats, fold, followups }: { detail: ThreadDetail; account: Account | undefined; cats: Category[]; fold: Fold; followups: Followups }) {
@@ -1156,7 +1193,7 @@ function ReaderHeader({ detail, account, cats, fold, followups }: { detail: Thre
             <div className="flex min-h-(--avatar-sender) min-w-0 flex-1 flex-col justify-center">
               <span className="flex items-baseline gap-2">
                 <span className="type-sender-name min-w-0 truncate">{name}</span>
-                {name !== one.from.email && <span className="min-w-0 flex-1 basis-0 truncate text-xs has-[+[data-scheduling-wait]]:@max-[420px]:hidden text-muted-foreground">{one.from.email}</span>}
+                <SenderAddress from={one.from} />
                 {checking && <SchedulingWait />}
                 <MessageDate ms={one.date} className="ml-auto shrink-0 text-xs text-muted-foreground" />
               </span>

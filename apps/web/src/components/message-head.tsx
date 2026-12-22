@@ -43,10 +43,25 @@ export function Recipients({ m, className }: { m: { to: readonly Address[]; cc: 
 }
 
 /**
- * An open message's header: the avatar, who wrote it (the address beside a name), to whom. One family for a message and
- * for one still in its Undo window (plan 182): `trailing` is the date (and the chevron), or the window's status.
+ * Plan 538: what a header says (who, when) stays; an address and a rare control show where the pointer or the keyboard
+ * is. Faded, never removed: its place is kept (nothing shifts) and a screen reader still reads it. Inside a `group/mh`.
  */
-export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipientsClass }: { from: Address; to: readonly Address[]; cc: readonly Address[]; bcc?: readonly Address[]; icon: boolean; person: boolean; trailing: ReactNode; recipientsClass?: string }) {
+export const REVEAL = "opacity-0 transition-opacity duration-fast group-hover/mh:opacity-100 group-has-[:focus-visible]/mh:opacity-100";
+
+/**
+ * The address beside a named sender: on the header's hover or keyboard focus (plan 538), or `shown` where it's the thing
+ * to check (a send in its Undo window: which account it goes from). A sender without a name shows the address as the name.
+ */
+export function SenderAddress({ from, shown = false }: { from: Address; shown?: boolean }) {
+  if (!named(from)) return null;
+  return <span data-testid="sender-address" className={cn("min-w-0 flex-1 basis-0 truncate text-xs has-[+[data-scheduling-wait]]:@max-[420px]:hidden text-muted-foreground", !shown && REVEAL)}>{from.email}</span>;
+}
+
+/**
+ * An open message's header: the avatar, who wrote it (the address beside a name, on hover), to whom. One family for a
+ * message and for one still in its Undo window (plan 182): `trailing` is the date (and the chevron), or the window's status.
+ */
+export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipientsClass, address }: { from: Address; to: readonly Address[]; cc: readonly Address[]; bcc?: readonly Address[]; icon: boolean; person: boolean; trailing: ReactNode; recipientsClass?: string; /** plan 538: always, not on hover */ address?: "shown" }) {
   const name = from.name || from.email;
   return (
     <>
@@ -54,7 +69,7 @@ export function OpenHead({ from, to, cc, bcc, icon, person, trailing, recipients
       <span className="min-w-0 flex-1">
         <span className="flex items-baseline gap-2">
           <span className="type-sender-name min-w-0 truncate">{name}</span>
-          {from.name && <span className="min-w-0 flex-1 basis-0 truncate text-xs has-[+[data-scheduling-wait]]:@max-[420px]:hidden text-muted-foreground">{from.email}</span>}
+          <SenderAddress from={from} shown={address === "shown"} />
           {trailing}
         </span>
         <Recipients m={{ to, cc, bcc }} className={cn("mt-px", recipientsClass ?? "pr-8")} />

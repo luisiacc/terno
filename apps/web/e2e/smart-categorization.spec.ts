@@ -118,7 +118,7 @@ test.describe("smart categorization (plan 134)", () => {
     const chips = page.getByTestId("reader").getByTestId("category-chip");
     await expect(chips.filter({ hasText: "Certain" }).getByTestId("auto-mark")).toBeVisible();
     await expect(page.getByTestId("reader").getByTestId("suggestion-chip")).toHaveCount(0);
-    await chips.filter({ hasText: "Certain" }).getByRole("button", { name: /Certain/ }).last().click();
+    await chips.filter({ hasText: "Certain" }).getByRole("button", { name: "Not Certain" }).click();
     await expect(chips.filter({ hasText: "Certain" })).toHaveCount(0);
 
     await deliver(page, server, incoming(accountId, "Hushed picnic"));
