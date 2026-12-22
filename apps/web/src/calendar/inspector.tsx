@@ -1,5 +1,5 @@
 // Plans 491, 531. The event's card: a line for each thing, changed in place, one at a time, in the same autosave session.
-import { draftOf, strandedIn } from "@terno/client/calendar/editing";
+import { draftOf, onlyMoved, strandedIn } from "@terno/client/calendar/editing";
 import { endBeforeStart } from "@terno/client/calendar/draft";
 import { dayShort, eventWhen } from "@terno/client/calendar/format";
 import { CALENDAR_NOTES_MAX, calendarDescription, type CalendarEventDraft } from "@terno/core";
@@ -101,7 +101,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const active = where.badLink ? "where" : section;
   // a time read from the title shows where the time is, until it's taken or the fields are open
   const shown = suggestion && active !== "when" ? { ...draft, ...suggestion } : draft;
-  const locked = !!scopeAsk && (scopeAsk.action !== "save" || !!editing.drop || !!scopeAsk.saving);
+  const locked = !!scopeAsk && (scopeAsk.action !== "save" || onlyMoved(editing) || !!scopeAsk.saving);
   const change = (next: EventSection | null) => {
     // what's typed is put right before its line closes; an event that came with a wrong end still opens every line
     const unfinished = writable && (active === "when" ? incomplete || invalid : active === "guests" ? !!guestError : where.badLink);

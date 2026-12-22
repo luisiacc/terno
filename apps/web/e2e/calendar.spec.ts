@@ -1388,6 +1388,53 @@ test("a dropped event stays at the preview position on every frame until the ran
     await page.keyboard.press("Escape");
     await expect.poll(() => weekly.boundingBox()).toEqual(box);
   });
+
+  await scenario("a repeating event moves again while it asks which ones change, and the answer is for where it is then", async () => {
+    await page.keyboard.press("w");
+    const weekly = grid.getByTestId("calendar-event").filter({ hasText: "Weekly review" });
+    const scope = page.getByTestId("calendar-scope");
+    await expect(page.getByTestId("calendar-day-column")).toHaveCount(7);
+    const day = (await page.getByTestId("calendar-day-column").first().boundingBox())!.width;
+    const drag = async (dx: number, dy: number, what?: string, drop?: "Escape") => {
+      const box = (await weekly.boundingBox())!;
+      const [x, y] = [box.x + 30, box.y + 10];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + dx, y + dy, { steps: 4 });
+      const ghost = (await grid.getByTestId("calendar-ghost").boundingBox())!;
+      // the card steps aside while the event moves
+      const card = page.getByTestId("calendar-inspector");
+      if (await card.count()) await expect(card).toHaveCSS("opacity", "0");
+      if (what) await shot(page, what);
+      if (drop === "Escape") await page.keyboard.press("Escape");
+      await page.mouse.up();
+      return ghost;
+    };
+    const at = await weekly.boundingBox();
+    await drag(0, 48);
+    await expect(page.getByTestId("calendar-scope-this")).toBeFocused();
+    const moved = await drag(-day, 48, "moved-again");
+    await expect(page.getByTestId("calendar-scope-this")).toBeFocused();
+    expect(await weekly.boundingBox()).toEqual(moved);
+    await expect(page.getByTestId("calendar-section-when")).toContainText(/Wed, Oct 21.*3:00/);
+    await expect(page.getByTestId("calendar-inspector")).toBeInViewport({ ratio: 1 });
+    await shot(page, "moved-again-scope");
+    // Esc in the middle of a drag is the drag's: the event and its question stay
+    await drag(day, 0, undefined, "Escape");
+    await expect(scope).toBeVisible();
+    await expect(page.getByTestId("calendar-inspector")).toHaveCSS("opacity", "1");
+    expect(await weekly.boundingBox()).toEqual(moved);
+    // back where it was: nothing to ask, nothing saved
+    await drag(day, -96);
+    await expect(scope).toHaveCount(0);
+    expect(await weekly.boundingBox()).toEqual(at);
+    await drag(0, 48);
+    await expect(scope).toBeVisible();
+    await drag(0, 48);
+    await page.getByTestId("calendar-scope-this").click();
+    await expect(scope).toHaveCount(0);
+    await expect(page.getByTestId("snack-message")).toHaveText(/^Moved to .*3:00/);
+  });
 });
 
 test("Calendar switches events in place, with motion only for pointer input", { tag: "@design" }, async ({ app: page, server }) => {

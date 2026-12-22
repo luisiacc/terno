@@ -2,7 +2,7 @@
 // shown, the event being edited, the surface switch, and the commands the keys, the palette and the toolbar run. Every
 // change is one RPC; each that can be taken back registers an exact Undo (the event as it was, saved again).
 
-import { calendarEditing, NOT_EDITING, unsavedIn, type Editing, type EditingState } from "@terno/client/calendar/editing";
+import { calendarEditing, NOT_EDITING, onlyMoved, unsavedIn, type Editing, type EditingState } from "@terno/client/calendar/editing";
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { dayStart, viewRange, weekStartFor, type CalendarView } from "@terno/client/calendar/view";
@@ -107,6 +107,9 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "options" | "where" | "guests" | "reminders" | "notes";
 export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
+
+/** an event is being dragged to another time: its card steps aside, so where it's going can be seen */
+export const useMoving = create<{ moving: boolean }>(() => ({ moving: false }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -299,11 +302,13 @@ export function showOpening(startMs: number) {
 
 export function dismissCalendarQuestion() {
   const { scopeAsk, editing } = useEditing.getState();
-  if (scopeAsk?.action === "save" && !editing?.drop) {
+  if (scopeAsk?.action === "save" && editing && !onlyMoved(editing)) {
     if (scopeAsk.saving) return;
     // Resume editing without asking again on each blur. Close will ask for scope.
     useEventForm.setState({ deferScope: true });
-    useEditing.setState({ scopeAsk: null });
+    // (dragged too: the new time stays in the card, unsaved like the rest)
+    editing.drop?.finish(false);
+    useEditing.setState({ scopeAsk: null, editing: { ...editing, drop: undefined } });
     const card = document.querySelector<HTMLElement>("[data-testid=calendar-inspector]");
     const section = useEventForm.getState().section;
     const target = section === "options" ? "calendar-options" : "calendar-section-" + section;

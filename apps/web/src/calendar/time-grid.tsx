@@ -22,7 +22,7 @@ import { eventMenuProps } from "./event-menu";
 import { useApp } from "~/state/app";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
-import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing } from "./state";
+import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing, useMoving } from "./state";
 
 // A point event occupies one instant for collision detection. Target padding belongs to placement.
 const minMinutes = 1 / 60_000;
@@ -149,7 +149,12 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
       clearHold();
       setDrag(null);
     };
-    const escape = (e: KeyboardEvent) => { if (e.key === "Escape") cancel(); };
+    const escape = (e: KeyboardEvent) => {
+      if (e.key !== "Escape") return;
+      // the drag's alone: the card's question stays
+      e.stopPropagation();
+      cancel();
+    };
     // Capture loss targets document when a refresh removes the pressed block.
     const lost = (e: PointerEvent) => { if (e.pointerId === pointerId) cancel(); };
     document.addEventListener("lostpointercapture", lost, true);
@@ -162,6 +167,13 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
       window.removeEventListener("keydown", escape, true);
     };
   }, [held, pointerId]);
+
+  const moving = drag?.kind === "move" && drag.moved;
+  useLayoutEffect(() => {
+    if (!moving) return;
+    useMoving.setState({ moving });
+    return () => useMoving.setState({ moving: false });
+  }, [moving]);
 
   /** the day column and minute of the day under a pointer */
   const at = (e: { clientX: number; clientY: number }) => {

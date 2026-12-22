@@ -6,7 +6,7 @@ import en from "@terno/i18n/locales/en";
 import { describe, expect, it, vi } from "vitest";
 import { freeTimeText } from "./format";
 import { cell } from "../autosaved-list";
-import { calendarEditing, draftOf, NOT_EDITING, strandedIn, unsavedIn, type EditingState } from "./editing";
+import { calendarEditing, draftOf, NOT_EDITING, onlyMoved, strandedIn, unsavedIn, type EditingState } from "./editing";
 import { NO_CALENDAR, type CalendarShown } from "./engine";
 
 setLocale("en", en);
@@ -479,6 +479,109 @@ describe("actions on the occurrence under the pointer", () => {
     if (choice === "cancel") f.edit.cancelScope();
     else await f.edit.answerScope(choice);
     expect(finish).toHaveBeenCalledExactlyOnceWith(choice !== "cancel");
+  });
+
+  describe("dragged again while its question waits (plan 475)", () => {
+    const HOUR = 3_600_000;
+    const series = () => fixture({
+      "calendar.event": () => weekly,
+      "calendar.save": () => ({ event: weekly, undo: "u", occurrenceKey: target.occurrenceKey }),
+    });
+    const finish = (f: ReturnType<typeof fixture>, n: number) => f.previewDrop.mock.results[n]!.value.finish;
+    const saves = (f: ReturnType<typeof fixture>) => f.calls.filter(([m]) => m === "calendar.save");
+
+    it("asks about where it is now, saved once and there", async () => {
+      const f = series();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      const { session } = f.editing.get().editing!;
+      await f.edit.retime({ ...target, startMs: NINE + HOUR, endMs: NINE + 2 * HOUR }, NINE + 4 * HOUR, NINE + 5 * HOUR);
+      expect(finish(f, 0)).toHaveBeenCalledExactlyOnceWith(false);
+      expect(finish(f, 1)).not.toHaveBeenCalled();
+      // the new place is shown before the last one goes
+      expect(f.previewDrop.mock.invocationCallOrder[1]).toBeLessThan(finish(f, 0).mock.invocationCallOrder[0]);
+      expect([f.editing.get().scopeAsk, f.editing.get().editing!.session, saves(f)]).toEqual([{ action: "save" }, session, []]);
+      await f.edit.answerScope("this");
+      expect(finish(f, 1)).toHaveBeenCalledExactlyOnceWith(true);
+      expect(saves(f)).toEqual([["calendar.save", expect.objectContaining({ scope: "this", draft: expect.objectContaining({ start: { kind: "zoned", local: "2027-03-01T13:00", zone: "UTC" } }) })]]);
+    });
+
+    it("back where it was, the question goes and nothing is saved", async () => {
+      const f = series();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      await f.edit.retime(target, NINE, NINE + HOUR);
+      expect(f.editing.get()).toMatchObject({ scopeAsk: null, editing: { event: { id: 7 }, drop: undefined } });
+      expect([finish(f, 0).mock.calls, f.previewDrop.mock.calls.length]).toEqual([[[false]], 1]);
+      expect([f.edit.unsaved(), saves(f)]).toEqual([false, []]);
+    });
+
+    it("keeps what was typed, and isn't a move alone then", async () => {
+      const f = series();
+      await f.edit.openInstance(target);
+      f.edit.edit({ notes: "Bring the slides" });
+      await f.edit.saveEditing();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      expect(f.editing.get().editing!.draft).toMatchObject({ notes: "Bring the slides", start: { local: "2027-03-01T10:00" } });
+      expect(onlyMoved(f.editing.get().editing!)).toBe(false);
+      await f.edit.retime(target, NINE, NINE + HOUR);
+      expect(f.editing.get().scopeAsk).toEqual({ action: "save" });
+    });
+
+    it("a length dragged keeps a start typed in the card; the two aren't a move alone (Codex)", async () => {
+      const f = series();
+      await f.edit.openInstance(target);
+      f.edit.edit({ start: { kind: "zoned", local: "2027-03-01T09:30", zone: "UTC" } });
+      await f.edit.saveEditing();
+      await f.edit.retime(target, NINE, NINE + 2 * HOUR);
+      expect(f.previewDrop).toHaveBeenLastCalledWith(target, NINE + HOUR / 2, NINE + 2 * HOUR);
+      expect(f.editing.get().editing!.draft).toMatchObject({ start: { local: "2027-03-01T09:30" }, end: { local: "2027-03-01T11:00" } });
+      expect(onlyMoved(f.editing.get().editing!)).toBe(false);
+    });
+
+    it("a length dragged after a move is still a drag alone, until a time is typed over it (Codex)", async () => {
+      const f = series();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      await f.edit.retime({ ...target, startMs: NINE + HOUR, endMs: NINE + 2 * HOUR }, NINE + HOUR, NINE + 4 * HOUR);
+      expect(onlyMoved(f.editing.get().editing!)).toBe(true);
+      f.edit.edit({ start: { kind: "zoned", local: "2027-03-01T10:15", zone: "UTC" } });
+      expect(onlyMoved(f.editing.get().editing!)).toBe(false);
+    });
+
+    it("an answer with nothing left to save leaves no drag behind to hold the next question (Codex)", async () => {
+      const f = series();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      f.edit.edit(draftOf(weekly));
+      await f.edit.answerScope("this");
+      expect([f.editing.get().editing!.drop, saves(f)]).toEqual([undefined, []]);
+      await f.edit.deleteEditing();
+      f.edit.cancelScope();
+      expect(f.editing.get().scopeAsk).toBeNull();
+    });
+
+    it("a series open on none of its days isn't moved by one of them (Codex)", async () => {
+      const f = series();
+      await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      f.editing.set({ ...f.editing.get(), editing: { ...f.editing.get().editing!, occurrenceKey: null } });
+      const { editing } = f.editing.get();
+      await f.edit.retime(target, NINE + 3 * HOUR, NINE + 4 * HOUR);
+      expect(f.editing.get().editing).toBe(editing);
+    });
+
+    it.each(["another event", "a delete's question", "an answer being saved"])("leaves the question alone: %s", async (what) => {
+      let release!: () => void;
+      const slow = new Promise<void>((resolve) => { release = resolve; });
+      const f = fixture({ "calendar.event": () => weekly, "calendar.range": () => [target], "calendar.save": async () => { await slow; return { event: weekly, undo: "u", occurrenceKey: target.occurrenceKey }; } });
+      if (what === "a delete's question") await f.edit.actOnInstance(target, "delete");
+      else await f.edit.retime(target, NINE + HOUR, NINE + 2 * HOUR);
+      const answer = what === "an answer being saved" ? f.edit.answerScope("this") : undefined;
+      const { scopeAsk, editing } = f.editing.get();
+      const drops = f.previewDrop.mock.calls.length;
+      await f.edit.retime(what === "another event" ? { ...target, occurrenceKey: "20270308T090000Z" } : target, NINE + 3 * HOUR, NINE + 4 * HOUR);
+      expect(f.editing.get().scopeAsk).toBe(scopeAsk);
+      expect(f.editing.get().editing).toBe(editing);
+      expect(f.previewDrop).toHaveBeenCalledTimes(drops);
+      release();
+      await answer;
+    });
   });
 
   it.each(["read", "readonly", "save"])("reverts a refused drop (%s) and keeps a failed save editable", async (failure) => {

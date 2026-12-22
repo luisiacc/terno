@@ -1,5 +1,5 @@
 // Plan 531 (moved from the inspector): what the event card asks before it goes on, above its lines. Each takes the focus to its first answer.
-import { strandedIn } from "@terno/client/calendar/editing";
+import { onlyMoved, strandedIn } from "@terno/client/calendar/editing";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { useEffect, useRef, type ReactNode, type Ref } from "react";
@@ -74,7 +74,7 @@ export function CardQuestions({ editing, provider, guestsChanged, blocked, keep 
     </Question>}
     {(saving || deleting) && <Question ref={ask} label={question} testId="calendar-scope">
       <span className="font-medium">{guestChange ? t("calendar.refused.guestsOfAll") : seriesOnly ? t("calendar.repeat.seriesOnly") : question}</span>
-      {saving && !editing.drop && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
+      {saving && !onlyMoved(editing) && <span className="text-xs text-muted-foreground">{t("calendar.scopePending")}</span>}
       {draft.visibility === "public" && event?.visibility !== "public" && <span className="text-xs">{t("calendar.visibilityExceptions")}</span>}
       <Answers>
         {!seriesOnly && <Button size="sm" variant="outline" disabled={held} data-testid="calendar-scope-this" onClick={() => void answerScope("this")}>{t(deleting ? "calendar.scope.deleteThis" : "calendar.scope.this")}</Button>}

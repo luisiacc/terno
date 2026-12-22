@@ -1101,3 +1101,18 @@ than 100 ms doesn't keep them. A new event's own dates and the way back from His
 Codex's review: a drag in progress ends as the page is asked for, not when it's drawn, and the test no longer fails when a
 busy machine passes the 100 ms. Not taken: Enter on Day's free time in the moment before the next day is drawn makes the
 event on the day still shown.
+
+## A repeating event keeps moving while it asks (2026-12-22)
+
+The owner: "when moving a repeating series one time, it asks me this, which is fine, but while it asks that, it doesn't let
+me move it again until i respond". Every drag was ignored while a question was open. Now the event being asked about moves
+or changes its length as often as wanted: the question stays, about where the event is now, and one answer saves it there.
+Dragged back to where it was, the question goes and nothing is saved. What was typed before the drag stays in the card, and
+Esc then keeps it to edit; Esc on a drag alone takes the drag back, as before (`onlyMoved`). Another event still waits for
+the answer, as does one whose answer is being saved.
+
+The card steps aside while an event is dragged to another time (`useMoving`): it covered where the event was going. Esc in
+the middle of a drag ends the drag only; the question stays.
+
+Codex's review: a length dragged keeps a start typed in the card; a time typed over a drag is kept by Esc; an answer with
+nothing left to save leaves no drag behind; and a series open on none of its days isn't moved by one of them.

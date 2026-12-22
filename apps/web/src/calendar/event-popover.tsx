@@ -2,11 +2,12 @@
 import { useCallback, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Popover, PopoverArrow, PopoverContent } from "@terno/ui/components/popover";
 import { FLOAT_INSET } from "@terno/ui/lib/float-inset";
+import { cn } from "@terno/ui/lib/utils";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
 import { useNoticeAside } from "./notice-aside";
 import { cardTop } from "./placement";
-import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, type Editing } from "./state";
+import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, useMoving, type Editing } from "./state";
 
 export type EventOrigin = { button: HTMLElement; key: string; rect: DOMRect };
 
@@ -160,6 +161,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     observer.observe(document.documentElement);
     return () => observer.disconnect();
   }, [view]);
+  const moving = useMoving((s) => s.moving);
   if (waiting || !placement) return null;
   const { limit, growth, lift } = expansion;
   // Beside its event a card reaches the window's foot. Under one, a notice's room is always kept, or its coming would
@@ -211,7 +213,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
         style={{ maxHeight: `min(100dvh - ${top + foot}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
-        className="w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]">
+        className={cn("w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]", moving && "pointer-events-none opacity-0")}>
         <PopoverArrow className="data-uncentered:invisible" />
         {children}
       </PopoverContent>

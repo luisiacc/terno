@@ -38,6 +38,8 @@ export interface Editing {
   byKey?: boolean;
   /** A drop uses the normal save queue. Show the editor only if already open or a decision is needed. */
   drop?: CalendarDrop;
+  /** The times a drag alone put in the draft: any other there were typed. */
+  dropped?: Pick<CalendarEventDraft, "start" | "end">;
   background?: boolean;
   /** which opening this is: a save's answer lands on the opening it was for, never on another */
   session: number;
@@ -184,6 +186,10 @@ const holdsSomething = (d: CalendarEventDraft): boolean => [d.title, d.notes, d.
  */
 export const strandedIn = (e: Editing): boolean => e.event !== null && !e.event.writable && unsavedIn(e);
 
+/** What's asked about is a drag alone: Esc takes it back. With anything typed as well, Esc keeps that to edit. */
+export const onlyMoved = ({ drop, dropped, event, draft }: Editing): boolean =>
+  !!drop && !!dropped && !!event && sameDraft(asSeen(draft), asSeen({ ...draftOf(event), ...dropped }));
+
 /** Stage 6: whether its guests were sent anything (a delete of the whole then asks whether to tell them). */
 const invited = (e: CalendarEventView) => e.invites !== null && e.invites.state !== "unsent";
 
@@ -327,7 +333,10 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     if (!editing.event && !draft.title && !untitled) return false;
     // nothing changed (a blur, Enter again), or nothing Terno can change: nothing to save, nothing to ask
     if (editing.event && (!editing.event.writable || sameDraft(draft, guestsEdited ? savedDraftOf(editing.event) : withoutGuests(savedDraftOf(editing.event))))) {
-      editing.drop?.finish(false);
+      if (editing.drop) {
+        editing.drop.finish(false);
+        updateSession(editing.session, (s) => (s.editing?.drop === editing.drop ? { editing: { ...s.editing!, drop: undefined } } : {}));
+      }
       return true;
     }
     if (editing.recurring && editing.event && !scope) {
@@ -619,6 +628,39 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     }
   };
 
+  /** An event's times, dragged to these instants, on the clock it was kept in. */
+  const timesAt = (event: CalendarEventView, startMs: number, endMs: number): Pick<CalendarEventDraft, "allDay" | "start" | "end"> => {
+    if (event.allDay) return { allDay: true, start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } };
+    const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
+    const endZone = event.end.kind === "zoned" ? event.end.zone : zone;
+    return { allDay: false, start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, endZone), zone: endZone } };
+  };
+
+  /** The event a question is waiting on, dragged again: the same question, about where it is now. Back where it was, there's nothing to ask. */
+  const moveAsked = (i: CalendarInstance, startMs: number, endMs: number) => {
+    const { editing, scopeAsk } = get();
+    if (scopeAsk?.action !== "save" || scopeAsk.saving || !editing?.event || editing.drop?.scope) return;
+    const { event, draft: was, dropped } = editing;
+    // (one changed on its own has no key of its own; a series without one isn't on any of its days: which one can't be told)
+    if (i.eventId !== event.id || (event.recurrenceId === "" && i.occurrenceKey !== editing.occurrenceKey)) return;
+    const instant = (time: CalendarEventDraft["start"]) => instantOfTime(time, host.zone());
+    const at = timesAt(event, startMs, endMs);
+    // A length dragged leaves the start as the card has it, typed there or not. Back at its own time, an edge is written as
+    // the event has it (by the minute, as a drag is: a provider's own way to write it isn't a change).
+    const stays = startMs === i.startMs && was.allDay === event.allDay && instant(was.start) < endMs;
+    const own = (time: CalendarEventDraft["start"], ms: number) => Math.floor(instant(time) / 60_000) === Math.floor(ms / 60_000);
+    const start = stays ? was.start : own(event.start, startMs) ? event.start : at.start;
+    const end = own(event.end, endMs) ? event.end : at.end;
+    const typed = stays && JSON.stringify(was.start) !== JSON.stringify((dropped ?? event).start);
+    const draft: CalendarEventDraft = { ...was, allDay: at.allDay, start, end };
+    const moved = start !== event.start || end !== event.end;
+    // the new preview first: the event never shows where it was in between
+    const drop = moved ? host.engine.previewDrop(i, stays ? instant(start) : startMs, endMs) : undefined;
+    editing.drop?.finish(false);
+    const next: Editing = { ...editing, drop, dropped: typed ? undefined : { start, end }, draft };
+    set({ editing: next, scopeAsk: unsavedIn(next) ? { action: "save" } : null });
+  };
+
   return {
     defaultCalendarId,
     closeEditing,
@@ -695,21 +737,17 @@ export function calendarEditing(host: EditingHost): CalendarEditing {
     },
 
     async retime(i, startMs, endMs) {
-      if (get().scopeAsk) return;
       const at = get().editing;
+      if (get().scopeAsk) return moveAsked(i, startMs, endMs);
       const wasOpen = !!at && !at.background;
       const drop = host.engine.previewDrop(i, startMs, endMs);
       await replace(i, () => readInstance(i), async (place, { session }) => {
         if (!place.event.writable) return drop.finish(false);
         const { event, occurrenceKey, recurring } = place;
-        const zone = event.start.kind === "zoned" ? event.start.zone : host.zone();
-        const endZone = event.end.kind === "zoned" ? event.end.zone : zone;
-        const draft: CalendarEventDraft = event.allDay
-          ? { ...draftOf(event), start: { kind: "date", date: wallOf(startMs).slice(0, 10) }, end: { kind: "date", date: wallOf(endMs).slice(0, 10) } }
-          : { ...draftOf(event), start: { kind: "zoned", local: wallOfZone(startMs, zone), zone }, end: { kind: "zoned", local: wallOfZone(endMs, endZone), zone: endZone } };
+        const draft = { ...draftOf(event), ...timesAt(event, startMs, endMs) };
         const background = !wasOpen && !recurring;
         if (!background) host.engine.select({ eventId: i.eventId, occurrenceKey: occurrenceKey ?? i.occurrenceKey });
-        set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session, drop, background }, scopeAsk: null });
+        set({ editing: { event, occurrenceKey, recurring, draft, fresh: false, session, drop, dropped: { start: draft.start, end: draft.end }, background }, scopeAsk: null });
         if (await saveEditing() && background && get().editing?.session === session && !get().scopeAsk && !unsavedIn(get().editing!)) finishEditing(session);
       }, drop);
     },
