@@ -3,11 +3,13 @@ import type { ParamsOf } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { snack } from "~/lib/snack";
+import { actBegan } from "./calendar-act";
 import { calendar } from "./state";
 
 const failed = () => snack.error(t("calendar.preferenceFailed"));
 
 export function updateCalendar(id: number, patch: { color?: string; visible?: boolean }) {
+  if (patch.visible !== undefined) actBegan();
   void client.call("calendar.updateCalendar", { id, ...patch }).catch(failed);
 }
 
@@ -23,5 +25,6 @@ export function reorderCalendars(ids: readonly number[]) {
 export type CalendarSelection = ParamsOf<"calendar.setVisibility">["only"];
 
 export function setCalendarVisibility(calendars: readonly CalendarInfo[], only: CalendarSelection) {
+  actBegan();
   void client.call("calendar.setVisibility", { ids: calendars.map((c) => c.id), only }).catch(failed);
 }

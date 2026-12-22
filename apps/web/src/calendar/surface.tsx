@@ -45,6 +45,7 @@ import { DayPanel } from "./day-panel";
 import { calendarDescription, EventMenu } from "./event-menu";
 import { calendarColor, rangeTitle } from "@terno/client/calendar/format";
 import { rememberEvent, type EventOrigin } from "./event-popover";
+import { useEventMotion } from "./event-motion";
 import { Inspector } from "./inspector";
 import { MonthGrid } from "./month-grid";
 import { moveCalendars, moveGroups, sortKeys, SortGroup } from "./sort-group";
@@ -293,6 +294,8 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
     useDateReturn.setState({ restore: undefined });
   }, [restore, view, anchor, range, waiting]);
   // List's title starts at the day being read
+  const main = useRef<HTMLElement>(null);
+  useEventMotion(main, instances);
   const listDay = useListDay((s) => s.day);
   const title = rangeTitle(view, view === "list" && listDay ? range.days.slice(range.days.indexOf(listDay)) : range.days, anchor);
   const [agenda, setAgenda] = useState<"hidden" | "show" | "reveal">("show");
@@ -305,7 +308,7 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
     if (detail) setPage({ view, anchor: useCalendar.getState().anchor, direction });
   };
   return (
-    <main className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
+    <main ref={main} className="pane-card relative flex min-h-0 flex-col" aria-label={title} data-testid="calendar-main">
       <div className="pane-card-clip flex h-full min-h-0 flex-col">
         <div className={cn("drag-region flex h-(--pane-bar) shrink-0 items-center gap-2 border-b border-hairline px-3 max-[1120px]:gap-1", !sidebar && WINDOW_BUTTON_LINE)}>
           {!sidebar && <div className="shrink-0 in-[.is-mac]:pl-18"><SurfaceSwitch /></div>}

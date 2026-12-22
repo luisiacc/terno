@@ -19,7 +19,9 @@ import { grown, HOUR_PX, offHours, openingMinute, placeBlocks, type Placed } fro
 import { useWorkingDays } from "./free-times";
 import { useDateReturn } from "./date-return";
 import { eventMenuProps } from "./event-menu";
+import { land, lift } from "./event-motion";
 import { useApp } from "~/state/app";
+import { openedByKey } from "~/lib/input-way";
 import { isMac } from "~/lib/select";
 import { calendarColor, dayLong, dayNumber, hourText, instanceLabel, spanText, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCalendar, useEditing, useMoving } from "./state";
@@ -172,7 +174,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
   useLayoutEffect(() => {
     if (!moving) return;
     useMoving.setState({ moving });
-    return () => useMoving.setState({ moving: false });
+    return () => useMoving.setState({ moving: false, keyed: openedByKey() });
   }, [moving]);
 
   /** the day column and minute of the day under a pointer */
@@ -235,12 +237,26 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
     }
     if (!d.moved) return void openInstance(d.instance);
     if (!writable(d.instance)) return;
+    landing.current = eventKey(d.instance);
     const span = previewSpan(d);
     if (span.startMs !== d.instance.startMs || span.endMs !== d.instance.endMs) void retime(d.instance, span.startMs, span.endMs);
   };
 
   const ghost = drag && drag.kind !== "create" && drag.moved ? previewSpan(drag) : null;
   const ghostOf = ghost && drag && drag.kind !== "create" ? { ...drag.instance, ...ghost } : null;
+
+  // each day draws its own ghost: one that takes over goes on where the last one was
+  const liftedAt = useRef<number | null>(null);
+  const landing = useRef<string | null>(null);
+  const ghostDay = ghostOf && dayStart(ghostOf.startMs);
+  useLayoutEffect(() => {
+    const block = (at: string) => columns.current?.querySelector(at);
+    if (ghostDay !== null) lift(block("[data-lifted]"), (liftedAt.current ??= performance.now()));
+    else {
+      if (landing.current) land(block(`[data-calendar-instance="${CSS.escape(landing.current)}"]`));
+      liftedAt.current = landing.current = null;
+    }
+  }, [ghostDay]);
 
   return (
     <div className="flex min-h-0 flex-1 flex-col" data-testid="calendar-time-grid">
@@ -325,7 +341,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                     onDown={onBlockDown}
                   />
                 ))}
-                {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
+                {ghostOf && dayLayout([ghostOf], d, minMinutes).map((item) => <Block key="ghost" lifted item={whole(item)} resizing={drag?.kind === "resize"} wide={wide} color={color(ghostOf)} selected ghost writable={false} onDown={() => {}} />)}
                 {fresh && dayLayout([fresh], d, minMinutes).map((item) => <Block key="fresh" item={whole(item)} wide={wide} color={color(fresh)} selected={!suggested} faint={!!suggested} ghost writable={false} onDown={() => {}} />)}
                 {suggested && dayLayout([suggested], d, minMinutes).map((item) => <Block key="suggested" testId="calendar-suggested" item={whole(item)} wide={wide} color={color(suggested)} selected ghost writable={false} onDown={() => {}} />)}
                 {drag?.kind === "create" && (!drag.nearby || drag.to > drag.from + 15) && drag.day === d && (
@@ -374,7 +390,7 @@ const bandPast = (i: CalendarInstance, now: number) => (i.allDay ? dateDay(i.end
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
+function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, lifted, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; /** the one the pointer holds */ lifted?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 60;
   const exact = item.height * HOUR_PX / 60;
@@ -401,6 +417,7 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
       data-timed-event={!ghost || undefined}
       data-day-overlap={wide && item.width < 100 || undefined}
       data-selected={selected || undefined}
+      data-lifted={lifted || undefined}
       data-faint={dragging || faint || undefined}
       aria-description={ghost ? undefined : calendarName}
       onPointerDown={(e) => onDown(e, i)}

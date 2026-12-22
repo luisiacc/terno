@@ -1,5 +1,6 @@
 import { t } from "@terno/i18n";
 import { Upload } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
 import { useState, type DragEvent } from "react";
 import { dragFiles } from "~/components/composer-drop";
 import { snack } from "~/lib/snack";
@@ -16,7 +17,9 @@ function external(e: DragEvent) {
 
 export function useCalendarDrop(calendars: readonly DisplayCalendar[]) {
   const { pick, review, busy } = useCalendarImport(calendars, true);
-  const [hint, show] = useState<string>();
+  // its words stay while it fades out
+  const [{ hint, open }, set] = useState<{ hint?: string; open: boolean }>({ open: false });
+  const show = (words?: string) => set((was) => (was.open === !!words && (!words || was.hint === words) ? was : { hint: words ?? was.hint, open: !!words }));
   const destination = (e: DragEvent) => {
     const row = (e.target as Element).closest<HTMLElement>("[data-calendar-id], [data-testid=calendar-account]");
     const eligible = calendars.filter(canImport);
@@ -51,8 +54,9 @@ export function useCalendarDrop(calendars: readonly DisplayCalendar[]) {
       pick(files[0], target.id);
     },
   };
-  const overlay = hint && <div className="pointer-events-none absolute inset-0 z-40 grid place-items-center bg-background/60 inset-ring-2 inset-ring-primary">
-    <div role="status" className="flex max-w-sm items-center gap-2 rounded-xl border border-hairline bg-popover px-4 py-3 text-sm font-medium shadow-menu">
+  const overlay = hint && <div className={cn("pointer-events-none absolute inset-0 z-40 grid place-items-center bg-background/60 inset-ring-2 inset-ring-primary transition-[opacity,visibility] ease-motion starting:opacity-0",
+    open ? "duration-base" : "invisible opacity-0 duration-fast")}>
+    <div role="status" className={cn("flex max-w-sm items-center gap-2 rounded-xl border border-hairline bg-popover px-4 py-3 text-sm font-medium shadow-menu transition-[scale] ease-motion starting:scale-[0.97]", open ? "duration-base" : "scale-[0.97] duration-fast")}>
       <Upload aria-hidden className="size-[1.15em] shrink-0 text-muted-foreground" /><span className="wrap-anywhere">{hint}</span>
     </div>
   </div>;

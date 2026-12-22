@@ -2,11 +2,27 @@
 import { onlyMoved, strandedIn } from "@terno/client/calendar/editing";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
-import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { cn } from "@terno/ui/lib/utils";
+import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
+import { openedByKey } from "~/lib/input-way";
 import { answerScope, answerTell, cancelScope, closeEditing, discardTyped, keepEditing, resolveConflict, useEditing, useEventForm, type Editing } from "./state";
 
+/** a question comes from just above; asked by a key it's there at once (plan 460) */
+function useComing() {
+  const [keyed] = useState(openedByKey);
+  return keyed ? "" : "transition-[opacity,translate] duration-base ease-motion starting:-translate-y-1 starting:opacity-0";
+}
+
 function Question({ label, testId, children, ref }: { label: string; testId: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
-  return <div ref={ref} role="group" aria-label={label} className="mx-2 mb-1.5 flex shrink-0 flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm" data-testid={testId}>{children}</div>;
+  const coming = useComing();
+  return <div ref={ref} role="group" aria-label={label} className={cn("mx-2 mb-1.5 flex shrink-0 flex-col gap-2 rounded-md bg-muted px-3 py-2.5 text-sm", coming)} data-testid={testId}>{children}</div>;
+}
+function Decision({ children, ref }: { children: ReactNode; ref: Ref<HTMLDivElement> }) {
+  const coming = useComing();
+  return <div ref={ref} className={cn("mx-2 mb-2 flex shrink-0 flex-col gap-2 border-b border-hairline pb-2 text-sm", coming)} data-testid="calendar-draft-decision">
+    <span className="font-medium">{t("calendar.saveNew")}</span>
+    <div className="flex flex-wrap items-center gap-1">{children}</div>
+  </div>;
 }
 const Answers = ({ children }: { children: ReactNode }) => <div className="flex flex-wrap gap-2">{children}</div>;
 
@@ -38,14 +54,11 @@ export function CardQuestions({ editing, provider, guestsChanged, blocked, keep 
   const question = t(deleting ? "calendar.scope.deleteQuestion" : "calendar.scope.question");
   const held = submitting || (saving && blocked);
   return <>
-    {deciding && !event && <div ref={decision} className="mx-2 mb-2 flex shrink-0 flex-col gap-2 border-b border-hairline pb-2 text-sm" data-testid="calendar-draft-decision">
-      <span className="font-medium">{t("calendar.saveNew")}</span>
-      <div className="flex flex-wrap items-center gap-1">
-        <Button size="sm" disabled={blocked} onClick={keep}>{t("calendar.addEvent")}</Button>
-        <Button size="sm" variant="outline" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
-        <Button size="sm" variant="ghost" onClick={keepEditing}>{t("calendar.editNew")}</Button>
-      </div>
-    </div>}
+    {deciding && !event && <Decision ref={decision}>
+      <Button size="sm" disabled={blocked} onClick={keep}>{t("calendar.addEvent")}</Button>
+      <Button size="sm" variant="outline" className={GHOST_DANGER_PRESS} onClick={closeEditing}>{t("calendar.discardNew")}</Button>
+      <Button size="sm" variant="ghost" onClick={keepEditing}>{t("calendar.editNew")}</Button>
+    </Decision>}
     {scopeAsk?.action === "tell" && <Question ref={ask} label={t("calendar.invites.tellQuestion")} testId="calendar-tell">
       <span>{t("calendar.invites.tellQuestion")}</span>
       <Answers>

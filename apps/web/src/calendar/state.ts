@@ -17,6 +17,7 @@ import { registerUndo, snack } from "~/lib/snack";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { mailHidden, useApp } from "~/state/app";
+import { actBegan, actOver } from "./calendar-act";
 
 
 /** the day at the top of List, while it's shown: the title and the small month follow it (plan 529) */
@@ -109,7 +110,7 @@ export type EventSection = "when" | "options" | "where" | "guests" | "reminders"
 export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** the last Send went out: the card's foot says so */ told?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
 
 /** an event is being dragged to another time: its card steps aside, so where it's going can be seen */
-export const useMoving = create<{ moving: boolean }>(() => ({ moving: false }));
+export const useMoving = create<{ moving: boolean; /** a key ended it */ keyed?: boolean }>(() => ({ moving: false }));
 
 // A retime can replace the occurrence key and its DOM button. Use the same target for placement and focus.
 export function editingKey(editing: Editing) {
@@ -161,8 +162,18 @@ useEditing.subscribe(({ editing }, previous) => {
 
 export const useInvitationCheck = create<{ id: number; calendarId: number } | null>(() => null);
 
+/** Plan 535: what changes events that are drawn. (A new one isn't here: its block is where it will be already.) */
+const changes = (method: string, params: unknown) =>
+  method === "calendar.undo" || method === "calendar.delete" || (method === "calendar.save" && (params as { id?: number }).id !== undefined);
+
 const editing = calendarEditing({
-  rpc: client,
+  rpc: {
+    call: (method, params) => {
+      if (changes(method, params)) actBegan();
+      return client.call(method, params);
+    },
+    on: (event, listener) => client.on(event, listener),
+  },
   openedByKey,
   recheckInvitations: (id, calendarId) => useInvitationCheck.setState({ id, calendarId }),
   awaitingDecision: () => !!useEventForm.getState().deciding,
@@ -194,7 +205,19 @@ const editing = calendarEditing({
   zone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
 });
 
-export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, cancelSwitch, closeEditing, leaveEditing, saveEditing, retime, deleteEditing, answerScope, answerTell, cancelScope, discardTyped, watchInvites, resolveConflict } = editing;
+export const { defaultCalendarId, openInstance, actOnInstance, newEvent, edit, cancelSwitch, closeEditing, leaveEditing, saveEditing, deleteEditing, answerScope, answerTell, discardTyped, watchInvites, resolveConflict } = editing;
+
+/** (a drop is where the pointer put it: the act before it isn't its own) */
+export const retime: typeof editing.retime = (...drop) => {
+  actOver();
+  return editing.retime(...drop);
+};
+
+/** (an event moved while it was asked about goes back) */
+export function cancelScope() {
+  actBegan();
+  editing.cancelScope();
+}
 
 export async function sendInvites() {
   const session = useEditing.getState().editing?.session;

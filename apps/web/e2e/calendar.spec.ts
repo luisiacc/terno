@@ -1454,6 +1454,144 @@ test("a dropped event stays at the preview position on every frame until the ran
   });
 });
 
+test("what's done to events by the pointer is seen: they glide, fade and land, and nothing else moves (plan 535)", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 75 }, dev);
+  const calendarId = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable)!.id;
+  const save = (title: string, hour: number, day = 22) => rpc.invoke("calendar.save", { draft: { calendarId, title, allDay: false,
+    ...(title === "Weekly" && { repeat: { freq: "weekly" as const, interval: 1 } }),
+    start: { kind: "zoned", local: `2026-10-${day}T${hour}:00`, zone: "UTC" }, end: { kind: "zoned", local: `2026-10-${day}T${hour + 1}:00`, zone: "UTC" } } }, dev);
+  await save("Weekly", 16);
+  await save("Lunch", 18);
+  await save("Next week", 18, 29);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-time-grid");
+  const block = (name: string) => grid.getByTestId("calendar-event").filter({ hasText: name });
+  await block("Weekly").scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const log: string[] = [];
+    Object.assign(window, { moves: () => log.splice(0) });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const { id } = (args[1] ?? {}) as KeyframeAnimationOptions;
+      if (/^calendar-(glide|arrive|leave|lift|land)$/.test(id ?? "")) log.push(id!.slice(9) + ":" + (this.textContent?.match(/Weekly|Lunch|Next/)?.[0] ?? ""));
+      return animate.apply(this, args);
+    };
+  });
+  const moves = () => page.evaluate(() => (window as unknown as { moves(): string[] }).moves());
+  const settled = () => page.evaluate(() => Promise.allSettled(document.getAnimations().filter((a) => a.id.startsWith("calendar-")).map((a) => a.finished)).then(() => {}));
+  /** (a saved time makes another block: one read may find neither) */
+  const place = async (name: string) => {
+    for (;;) {
+      const box = await block(name).boundingBox();
+      if (box) return box;
+    }
+  };
+  const drag = async (name: string, columns: number, hours: number) => {
+    const at = await place(name);
+    const column = (await grid.getByTestId("calendar-day-column").first().boundingBox())!;
+    await page.mouse.move(at.x + 20, at.y + 10);
+    await page.mouse.down();
+    await page.mouse.move(at.x + 20 + column.width * columns, at.y + 10 + hours * 48, { steps: 6 });
+    await page.mouse.up();
+  };
+
+  // a drag lifts once, whatever days it crosses, and lands: it's already where it goes. The question fades in, the card back.
+  const home = await place("Weekly");
+  await drag("Weekly", -2, 1);
+  const scope = page.getByTestId("calendar-scope");
+  await expect(scope).toBeVisible();
+  const dragged = await moves();
+  expect(new Set(dragged)).toEqual(new Set(["lift:Weekly", "land:Weekly"]));
+  await expect(scope).toHaveCSS("transition-property", "opacity, translate");
+  await settled();
+  // called off, it glides back, and the card stands beside where it's going
+  const card = page.getByTestId("calendar-inspector");
+  await scope.getByRole("button", { name: "Cancel" }).click();
+  await expect.poll(moves).toEqual(["glide:Weekly"]);
+  await settled();
+  expect(await place("Weekly")).toEqual(home);
+  const beside = (await card.boundingBox())!;
+  expect(Math.min(Math.abs(beside.x - home.x - home.width), Math.abs(home.x - beside.x - beside.width))).toBeLessThan(20);
+  await page.getByTestId("calendar-inspector-close").click();
+
+  // Undo clicked glides; pressed, it's there at once
+  await drag("Lunch", -1, 0);
+  await expect(page.getByTestId("snack-message")).toContainText("Moved to");
+  await moves();
+  await page.getByTestId("snack-action").click();
+  await expect.poll(moves).toEqual(["glide:Lunch"]);
+  await drag("Lunch", -1, 0);
+  await expect(page.getByTestId("snack-message")).toContainText("Moved to");
+  const away = await place("Lunch");
+  await moves();
+  await page.keyboard.press("z");
+  await expect.poll(() => place("Lunch")).not.toEqual(away);
+  expect(await moves()).toEqual([]);
+
+  // two drops, one right after the other: neither comes from where it was. Esc gives a drag up, and the card is back at once
+  await drag("Lunch", -1, 0);
+  await expect(page.getByTestId("snack-message")).toContainText("Moved to");
+  await drag("Lunch", 1, 0);
+  await expect.poll(() => place("Lunch")).not.toEqual(away);
+  expect((await moves()).filter((m) => !/^(lift|land)/.test(m))).toEqual([]);
+  await block("Lunch").click();
+  await expect(card).toBeVisible();
+  const held = await place("Lunch");
+  await page.mouse.move(held.x + 20, held.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(held.x + 20, held.y + 60, { steps: 4 });
+  await expect(card).toHaveCSS("opacity", "0");
+  await page.keyboard.press("Escape");
+  await expect(card).toHaveCSS("opacity", "1");
+  await expect(card).toHaveCSS("transition-property", "none");
+  await page.mouse.up();
+  await page.getByTestId("calendar-inspector-close").click();
+  await moves();
+
+  // deleted it fades where it was, and nothing of the copy stays
+  await block("Lunch").click({ button: "right" });
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(block("Lunch")).toHaveCount(0);
+  await expect.poll(moves).toEqual(["leave:Lunch"]);
+  await settled();
+  await expect(grid.getByText("Lunch")).toHaveCount(0);
+  await page.getByTestId("snack-action").click();
+  await expect.poll(moves).toEqual(["arrive:Lunch"]);
+
+  // a calendar's box, off and on; paging, and another window's change, never
+  const box = page.getByTestId(`calendar-row-${calendarId}`).getByRole("checkbox");
+  await box.click();
+  await expect.poll(async () => (await moves()).sort()).toEqual(["leave:Lunch", "leave:Weekly"]);
+  await box.click();
+  await expect.poll(async () => (await moves()).sort()).toEqual(["arrive:Lunch", "arrive:Weekly"]);
+  await page.getByTestId("calendar-next").click();
+  await expect(block("Next week")).toBeVisible();
+  await page.getByTestId("calendar-prev").click();
+  await expect(block("Lunch")).toBeVisible();
+  // the only all-day event takes its band with it, and still fades
+  await rpc.invoke("calendar.save", { draft: { calendarId, title: "Lunch fair", allDay: true, start: { kind: "date", date: "2026-10-22" }, end: { kind: "date", date: "2026-10-23" } } }, dev);
+  const band = page.getByTestId("calendar-band");
+  await band.getByRole("button").click({ button: "right" });
+  expect(await moves()).toEqual([]);
+  await page.getByRole("menuitem", { name: "Delete" }).click();
+  await expect(band).toHaveCount(0);
+  await expect.poll(moves).toEqual(["leave:Lunch"]);
+  await save("Lunch", 20, 23);
+  await expect(block("Lunch")).toHaveCount(2);
+  expect(await moves()).toEqual([]);
+
+  // motion reduced: the box still works, and nothing moves
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await expect(page.locator("html")).toHaveAttribute("data-motion", "off");
+  await box.click();
+  await expect(block("Lunch")).toHaveCount(0);
+  expect(await moves()).toEqual([]);
+});
+
 test("Calendar switches events in place, with motion only for pointer input", { tag: "@design" }, async ({ app: page, server }) => {
   const rpc = server.backend.server;
   const dev = { clientId: "setup", origin: "dev" as const };

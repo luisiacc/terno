@@ -6,6 +6,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
 import { useNoticeAside } from "./notice-aside";
+import { restingRect } from "./event-motion";
 import { cardTop } from "./placement";
 import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, useMoving, type Editing } from "./state";
 
@@ -37,7 +38,7 @@ function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean
     ? document.querySelector<HTMLElement>(`[data-calendar-instance="${CSS.escape(key)}"]`)
     : document.querySelector<HTMLElement>("[data-testid=calendar-ghost], [data-calendar-draft-day]");
   if (reveal && target && !editing.event) revealPreview(target);
-  const rect = target?.getBoundingClientRect() ?? captured?.rect;
+  const rect = (target && restingRect(target)) ?? captured?.rect;
   const toolbar = document.querySelector<HTMLElement>("[data-testid=calendar-new]");
   const fallback = !rect || (!editing.event && (rect.y > innerHeight || rect.bottom < 0));
   const element = fallback ? toolbar : target;
@@ -48,7 +49,7 @@ function anchorFor(origin: EventOrigin | null, editing: Editing, reveal: boolean
     anchor: {
       contextElement: element ?? undefined,
       getBoundingClientRect() {
-        if (element?.isConnected && (!key || element.dataset.calendarInstance === key)) last = element.getBoundingClientRect();
+        if (element?.isConnected && (!key || element.dataset.calendarInstance === key)) last = restingRect(element);
         // A zone change or scroll can take the occurrence out of sight. Keep all actions reachable.
         const bounds = scroller?.isConnected ? scroller.getBoundingClientRect() : null;
         const top = Math.max(0, bounds?.top ?? 0);
@@ -161,7 +162,7 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     observer.observe(document.documentElement);
     return () => observer.disconnect();
   }, [view]);
-  const moving = useMoving((s) => s.moving);
+  const { moving, keyed } = useMoving();
   if (waiting || !placement) return null;
   const { limit, growth, lift } = expansion;
   // Beside its event a card reaches the window's foot. Under one, a notice's room is always kept, or its coming would
@@ -213,7 +214,9 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
         style={{ maxHeight: `min(100dvh - ${top + foot}px, var(--available-height), ${limit ?? "90dvh"})` }}
         tabIndex={-1} aria-labelledby={labelledBy} data-testid="calendar-inspector" data-own-keys
         onPointerDownCapture={cancelSwitch} onKeyDownCapture={cancelSwitch} onInputCapture={cancelSwitch}
-        className={cn("w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]", moving && "pointer-events-none opacity-0")}>
+        className={cn("w-75 max-w-[calc(100vw-2rem)] max-h-[min(90dvh,var(--available-height))] gap-0 p-0 transition-none [--placeholder-ink:var(--muted-foreground)]", 
+          // aside at once for a drag, and back softly (plan 535)
+          moving ? "pointer-events-none opacity-0" : !keyed && "transition-opacity duration-base ease-motion")}>
         <PopoverArrow className="data-uncentered:invisible" />
         {children}
       </PopoverContent>
