@@ -175,7 +175,8 @@ export function googleCalendarApi(o: { beforeWrite?: () => Promise<void>; fetch:
   return {
     schedules: (body, signal) => call("POST", "/freeBusy", { body, signal }),
     async calendarList(pageToken, signal) {
-      const r = await call<Record<string, unknown>>("GET", "/users/me/calendarList", { query: { maxResults: String(GOOGLE_CALENDARS_PAGE), pageToken }, signal });
+      // all of them (plan 532): one hidden from Google's own list comes in too, hidden here as it is there
+      const r = await call<Record<string, unknown>>("GET", "/users/me/calendarList", { query: { maxResults: String(GOOGLE_CALENDARS_PAGE), showHidden: "true", pageToken }, signal });
       return { items: list<GoogleCalendarEntry>(r.items), nextPageToken: str(r.nextPageToken) };
     },
     async events(calendarId, q) {

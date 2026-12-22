@@ -272,6 +272,7 @@ export class CalendarService {
     if (!(await this.host.enabled())) return { enabled: false, calendars: [], connections: [], revision: this.revision };
     const [calendars, accounts] = await Promise.all([this.cal.calendars(), this.host.store.accounts.list()]);
     const connections = await this.remote.connections(accounts);
+    this.connectable = connections.map((c) => c.accountId).join();
     const owners = new Map(accounts.map((a) => [a.id, a]));
     const sync = this.host.sync?.info() ?? null;
     return { enabled: true, calendars: calendars.map((c) => this.info(c, c.accountId === null ? undefined : owners.get(c.accountId))),
@@ -530,7 +531,10 @@ export class CalendarService {
     await this.changed();
   }
 
-  /** Accounts came or went: an IMAP account added while Calendar is on gets its Terno calendar. */
+  /** the accounts whose calendars can be connected, as the windows were last told of them */
+  private connectable = "";
+
+  /** Accounts came or went: an IMAP account added while Calendar is on gets its Terno calendar, and another's can be added. */
   async accountsChanged(): Promise<void> {
     await this.remote.accountsChanged();
     // a removed account's provider calendars go with it (the stores keep a calendar whose account went, for the Terno
@@ -542,7 +546,8 @@ export class CalendarService {
       return orphans.length > 0;
     });
     if (!(await this.host.enabled())) return;
-    if ((await this.serial(() => this.ensureTernoCalendars())) || dropped) await this.changed();
+    const connectable = (await this.remote.connections()).map((c) => c.accountId).join();
+    if ((await this.serial(() => this.ensureTernoCalendars())) || dropped || connectable !== this.connectable) await this.changed();
   }
 
   /**
@@ -1882,13 +1887,13 @@ export class CalendarService {
 
   private readonly feedReads = new Set<number>();
 
-  async subscribe({ parentId, name, url }: ParamsOf<"calendar.subscribe">): Promise<{ ok: true }> {
+  async subscribe({ parentId, url }: ParamsOf<"calendar.subscribe">): Promise<{ ok: true }> {
     await this.on();
     const parent = await this.cal.calendar(parentId);
     if (!parent?.primary) throw gone();
     const source = feedUrl(url);
     if (!this.host.feedFetch) throw invalid();
-    const series = await downloadRoster(this.host.feedFetch, source);
+    const { series, name } = await downloadRoster(this.host.feedFetch, source);
     await this.serial(async () => {
       await this.on();
       if ((await this.cal.calendar(parentId))?.syncId !== parent.syncId) throw gone();
@@ -1915,7 +1920,7 @@ export class CalendarService {
     if (c?.source !== "feed" || typeof c.sync.url !== "string" || !this.host.feedFetch || this.feedReads.has(id)) throw invalid();
     this.feedReads.add(id);
     try {
-      const series = await downloadRoster(this.host.feedFetch, c.sync.url);
+      const { series } = await downloadRoster(this.host.feedFetch, c.sync.url);
       const now = this.host.now();
       const writes = await rosterRows(series, c, now, () => this.host.uuid(), () => this.host.yieldTurn());
       await this.serial(async () => {

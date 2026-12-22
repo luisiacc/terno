@@ -13,6 +13,7 @@ import { GoogleCalendarError, googleCalendarApi, type GoogleCalendarApi } from "
 import type { RemoteAdapter } from "./remote";
 import { answerOnGoogle, pushGoogle } from "./google-push";
 import { writeSeries } from "./family";
+import { markUnreadable } from "./mirror";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
 
@@ -356,9 +357,15 @@ export function googleAdapter(request: typeof fetch, root?: string): RemoteAdapt
       const shown = (await host.store.calendar.calendars()).filter((c) => c.source === "google" && c.accountId === accountId && c.visible);
       for (const cal of shown) {
         if (!host.live()) break;
-        const r = await syncEvents(host, cal, api, signal);
-        changed ||= r.changed > 0;
-        more ||= r.more;
+        try {
+          const r = await syncEvents(host, cal, api, signal);
+          changed ||= r.changed > 0;
+          more ||= r.more;
+        } catch (error) {
+          // a missing permission or a limit is the account's own; one shared calendar no longer readable isn't
+          if (cal.primary || !(error instanceof GoogleCalendarError) || (error.failure !== "forbidden" && error.failure !== "notFound")) throw error;
+          if (await markUnreadable(host, cal)) changed = true;
+        }
       }
       return { changed, more };
     },

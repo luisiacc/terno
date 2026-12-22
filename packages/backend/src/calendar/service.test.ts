@@ -1403,14 +1403,14 @@ it("continues a bounded history search without losing rows, and expires supersed
 it("keeps the last good subscription through a failed refresh and never exposes its address in state", async () => {
   const t = await setup();
   const parentId = await t.calendarId();
-  let body = ["BEGIN:VCALENDAR", "VERSION:2.0", "BEGIN:VEVENT", "UID:roster", "DTSTART:20270105T080000Z",
+  let body = ["BEGIN:VCALENDAR", "VERSION:2.0", "X-WR-CALNAME:Shifts", "BEGIN:VEVENT", "UID:roster", "DTSTART:20270105T080000Z",
     "DTEND:20270105T090000Z", "SUMMARY:Day shift", "END:VEVENT", "END:VCALENDAR", ""].join("\r\n");
   const request = vi.spyOn(t.backend.net, "fetchFor").mockImplementation((purpose) => {
     expect(purpose).toBe("calendar-feed");
     return async () => new Response(body);
   });
   try {
-    const query = { parentId, name: "Shifts", url: "https://feed.example.test/roster.ics" };
+    const query = { parentId, url: "https://feed.example.test/roster.ics" };
     await t.client.call("calendar.subscribe", query);
     const state = await t.client.call("calendar.state", {});
     const feed = state.calendars.find((c) => c.source === "feed")!;

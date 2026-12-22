@@ -20,7 +20,7 @@ import { useKeepFocus } from "./keep-focus";
 import { MailDestination } from "./mail-destination";
 import { useDateReturn } from "./date-return";
 import { ExportReview } from "./export-review";
-import { spaceKey } from "~/lib/spaces";
+import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { ToolbarButton } from "./toolbar-button";
 import { WorkHoursButton } from "./work-hours-editor";
 import { FindTime } from "./find-time";
@@ -36,6 +36,7 @@ import { SidebarTitleBar, SurfaceSwitch } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, PanelLeft, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useShallow } from "zustand/react/shallow";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
 import { Agenda } from "./agenda";
@@ -94,6 +95,10 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   const groups = useMemo(() => calendarGroups(calendars), [calendars]);
   const [request, setRequest] = useState<CalendarAction | null>(null);
   const parents = calendars.filter((c) => canAdd(c, accounts));
+  const owners = useApp(useShallow((s) => {
+    const scope = windowAccounts(s);
+    return scope ? s.accounts.filter((a) => scope.includes(a.id)) : s.accounts;
+  }));
   const active = calendars.find((c) => c.visible);
   const parent = parents.find((c) => c.accountId === active?.accountId) ?? parents[0];
   const hidden = calendars.some((c) => !c.visible);
@@ -139,7 +144,7 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
             {t("calendar.seeAll")}
           </Button>
           {calendars.length > 1 && <CalendarSets calendars={calendars} />}
-          {parent && <IconButton data-testid="calendar-add" label={t("calendar.manage.add")} surface="sidebar" size="icon-xs" className="-me-1 -my-1"
+          {(parent || owners.length > 0) && <IconButton data-testid="calendar-add" label={t("calendar.manage.add")} surface="sidebar" size="icon-xs" className="-me-1 -my-1"
             onClick={() => setRequest({ action: "add", calendar: parent })}><Plus /></IconButton>}
         </div>
         {groups.map(({ id, name, calendars: rows }) => {
@@ -169,7 +174,7 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
           );
         })}
       </CalendarMenu>
-      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)}
+      {request && <CalendarManagement request={request} parents={parents} accounts={owners} close={() => setRequest(null)}
         finalFocus={() => document.querySelector<HTMLElement>("[data-testid=calendar-add]")} />}
     </div>
   );

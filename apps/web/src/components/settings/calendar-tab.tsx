@@ -30,7 +30,8 @@ import { CalendarPalette } from "~/calendar/calendar-palette";
 import { CalendarDisclosure } from "~/calendar/disclosure";
 import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
-import { useCalendar, useCalendarState } from "~/calendar/state";
+import { connectionHint, PROVIDER_NAME, useCalendarConnection } from "~/calendar/connect";
+import { useCalendarState } from "~/calendar/state";
 import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -88,8 +89,8 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
             <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} manage={manage} />
           ))}
           {state.sync && <HeldRow sync={state.sync} />}
-          {parents[0] && <div className="py-1.5">
-            <Button ref={add} variant="ghost" size="sm" className="-mx-2" data-testid="settings-calendar-add" onClick={(e) => manage({ action: "add", calendar: parents[0]! }, e.currentTarget)}>
+          {(parents.length > 0 || accounts.length > 0) && <div className="py-1.5">
+            <Button ref={add} variant="ghost" size="sm" className="-mx-2" data-testid="settings-calendar-add" onClick={(e) => manage({ action: "add" }, e.currentTarget)}>
               <Plus /> {t("calendar.manage.add")}
             </Button>
           </div>}
@@ -103,7 +104,7 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
         </SettingsGroup>
       )}
       {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
-      {request && <CalendarManagement request={request} parents={parents} close={() => setRequest(null)}
+      {request && <CalendarManagement request={request} parents={parents} accounts={accounts} close={() => setRequest(null)}
         finalFocus={() => opener.current?.isConnected ? opener.current : add.current} />}
     </div>
   );
@@ -316,8 +317,6 @@ function ImportRow({ calendars }: { calendars: readonly DisplayCalendar[] }) {
   );
 }
 
-const PROVIDER_NAME: Readonly<Record<CalendarConnection["provider"], string>> = { google: "Google", outlook: "Microsoft" };
-
 /**
  * Each Google and Outlook account's calendars, connected or not. Google's calendar permission waits on Google's review,
  * and Outlook's on a check against real Microsoft accounts, so they're offered only in Dev mode until then (plan 475 §3);
@@ -336,40 +335,27 @@ export function ConnectionsGroup({ connections }: { connections: readonly Calend
 
 function ConnectionRow({ connection: c }: { connection: CalendarConnection }) {
   const email = useApp((s) => s.accounts.find((a) => a.id === c.accountId)?.email);
-  const [busy, setBusy] = useState(false);
+  const { busy, connect: bring, disconnect: drop } = useCalendarConnection(c.accountId);
   if (!email) return null;
-  const provider = PROVIDER_NAME[c.provider];
-  const hint =
-    c.grant === "none" ? t("settings.calendar.connect.none", { provider })
-    : c.grant === "refused" ? t("settings.calendar.connect.refused", { provider })
-    : c.trouble === "quota" ? t("settings.calendar.connect.quota", { provider })
-    : c.trouble === "failed" ? t("settings.calendar.connect.failed")
-    : t("settings.calendar.connect.granted");
   const connect = async () => {
-    setBusy(true);
     try {
-      useCalendar.setState({ state: await client.call("calendar.connect", { accountId: c.accountId }) });
+      await bring();
       snack(t("settings.calendar.connect.done", { email }));
     } catch (e) {
       snack.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
     }
   };
   const disconnect = async () => {
-    setBusy(true);
+    const provider = PROVIDER_NAME[c.provider];
     try {
-      const { state, kept } = await client.call("calendar.disconnect", { accountId: c.accountId });
-      useCalendar.setState({ state });
+      const kept = await drop();
       snack(kept ? t("settings.calendar.connect.removedKept", { email, provider, count: kept }) : t("settings.calendar.connect.removed", { email, provider }));
     } catch (e) {
       snack.error(e instanceof Error ? e.message : String(e));
-    } finally {
-      setBusy(false);
     }
   };
   return (
-    <SettingsRow find={false} label={email} hint={busy && c.grant !== "granted" ? t("settings.calendar.connect.waiting") : hint} testId={`calendar-connection-${c.accountId}`}>
+    <SettingsRow find={false} label={email} hint={busy && c.grant !== "granted" ? t("settings.calendar.connect.waiting") : connectionHint(c)} testId={`calendar-connection-${c.accountId}`}>
       {() =>
         c.grant === "granted" ? (
           <Button size="sm" variant="outline" disabled={busy} onClick={() => void disconnect()} data-testid={`calendar-disconnect-${c.accountId}`}>

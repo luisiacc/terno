@@ -31,12 +31,13 @@ export async function downloadRoster(request: typeof fetch, url: string) {
     if (!/^BEGIN:VCALENDAR\s*$/im.test(ics) || !/END:VCALENDAR\s*$/i.test(ics) || /^METHOD:(?!PUBLISH\s*$)/im.test(ics)) throw unavailable();
     const read = readIcal(ics, { calendarId: "subscription" });
     if (read.kind === "unreadable" || read.skipped || read.series.length > 500) throw unavailable();
-    return read.series;
+    // the name it gives itself, else its site's: nobody is asked for one (plan 532)
+    return { series: read.series, name: read.name?.trim().slice(0, 200) || new URL(url).hostname };
   } catch { throw unavailable(); }
 }
 
 // A partial response never replaces a good roster. The mirror cannot invite, notify, or join device sync.
-export async function rosterRows(series: Awaited<ReturnType<typeof downloadRoster>>, cal: CalendarRecord,
+export async function rosterRows(series: Awaited<ReturnType<typeof downloadRoster>>["series"], cal: CalendarRecord,
   now: number, uuid: () => string, yieldTurn: () => Promise<void>) {
   const writes: EventSave[] = [];
   const keys = new Set<string>();

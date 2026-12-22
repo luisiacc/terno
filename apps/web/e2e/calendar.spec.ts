@@ -124,7 +124,7 @@ test.describe("calendar", () => {
       await expect(page.getByTestId("calendar-import-review")).toContainText(name);
       await page.getByTestId("calendar-import-review").getByRole("button", { name: "Import events" }).click();
       await expect(page.getByText(`No changes to ${name}. Previously imported events aren’t duplicated.`, { exact: true }).first()).toBeVisible();
-      // the sidebar's menu for a calendar is here too: Rename, its color, Delete; and Add calendar under the list
+      // the sidebar's menu for a calendar is here too: Rename, its color, Delete; and Add calendars under the list
       const more = page.locator("[data-testid^=calendar-more-]").first();
       const menu = page.getByTestId("calendar-item-menu");
       await more.click();
@@ -141,8 +141,9 @@ test.describe("calendar", () => {
       const adding = page.getByTestId("settings-calendar-add");
       await adding.click();
       const add = page.getByTestId("calendar-add-dialog");
+      await add.getByRole("button", { name: "New calendar" }).click();
       await add.getByRole("textbox").fill("Climbing");
-      await add.getByRole("button", { name: "Add calendar", exact: true }).last().click();
+      await add.getByRole("button", { name: "Create" }).click();
       await expect(add).toHaveCount(0);
       await expect(adding).toBeFocused();
       const climbing = page.getByTestId("calendar-list").locator("[data-testid^=calendar-item-]").filter({ hasText: "Climbing" });
@@ -322,7 +323,10 @@ test.describe("calendar", () => {
       await page.keyboard.press("?");
       await expect(first).toBeVisible();
       await expect(first).not.toHaveText("Calendar");
+      // open for good, with the focus in it: Esc before that goes to the page
+      await expect.poll(() => page.getByTestId("shortcuts-dialog").evaluate((el) => el.contains(document.activeElement))).toBe(true);
       await page.keyboard.press("Escape");
+      await expect(first).toHaveCount(0);
       await page.keyboard.press("Meta+2");
     });
 
@@ -713,7 +717,7 @@ test("Mail and Calendar share the Mac window button line, even with Spaces and a
   expect(box.x + box.width).toBeLessThanOrEqual(sidebar.x + sidebar.width);
   await shot(page, "see-all-es");
   await checkbox.press("Shift+Tab");
-  const addCalendar = page.getByRole("button", { name: "Añadir calendario", exact: true });
+  const addCalendar = page.getByRole("button", { name: "Añadir calendarios", exact: true });
   await expect(addCalendar).toBeFocused();
   await addCalendar.press("Shift+Tab");
   const sets = page.getByRole("button", { name: "Grupos de calendarios" });
@@ -2421,17 +2425,22 @@ test.describe("Google Calendar demo", () => {
       await expect(projectEvent).toBeVisible();
     });
     await scenario("add a calendar to an account and cancel or confirm its deletion", async () => {
-      const add = sidebar.getByRole("button", { name: "Add calendar" });
-      await add.click();
+      const add = sidebar.getByRole("button", { name: "Add calendars" });
       const dialog = page.getByTestId("calendar-add-dialog");
+      await add.click();
+      await expect(dialog.getByTestId("calendar-add-accounts").getByRole("listitem")).toHaveCount(4);
+      await expect(dialog.getByRole("textbox")).toHaveCount(0);
+      await expect(dialog.getByTestId("calendar-add-accounts")).toContainText("3 calendars");
+      await dialog.getByRole("button", { name: "New calendar" }).click();
       await expect(dialog.getByRole("textbox")).toBeFocused();
-      await expect(dialog.getByRole("button", { name: "Add calendar" })).toBeDisabled();
+      await expect(dialog.getByRole("textbox")).toHaveValue("New calendar");
       const account = dialog.getByRole("combobox", { name: "Account" });
       await account.click();
       await expect(page.getByRole("option", { name: /Freelance.*hola@luiscordero.dev/ })).toBeVisible();
       await shot(page, "add-calendar-accounts");
       await page.getByRole("option", { name: /Acme Studio.*luis@acme.studio/ }).click();
       await expect(account).toContainText("luis@acme.studio");
+      await dialog.getByRole("button", { name: "Back" }).click();
       await dialog.getByRole("button", { name: "Subscribe by URL" }).click();
       await dialog.getByRole("textbox", { name: /Calendar URL/ }).fill("https://calendar.example.test/demo.ics");
       await shot(page, "calendar-subscribe");
@@ -2440,7 +2449,7 @@ test.describe("Google Calendar demo", () => {
       await expect(dialog).toHaveCount(0);
       await heading.click({ button: "right" });
       const menu = page.getByTestId("calendar-row-menu");
-      await menu.getByText("Add calendar").click();
+      await menu.getByText("New calendar").click();
       await expect(dialog.getByText("Acme Studio")).toBeVisible();
       const name = dialog.getByRole("textbox", { name: "Calendar name" });
       await name.fill("  Milestones  ");
@@ -2664,10 +2673,37 @@ test.describe("Google Calendar demo", () => {
       await expect(menu).toHaveCount(0);
       await expect(sidebar.getByRole("checkbox")).toHaveCount(3);
       await expect(team).toBeVisible();
-      await sidebar.getByRole("button", { name: "Add calendar" }).click();
-      const account = page.getByTestId("calendar-add-dialog").getByRole("combobox");
+      await sidebar.getByRole("button", { name: "Add calendars" }).click();
+      const adding = page.getByTestId("calendar-add-dialog");
+      await expect(adding.getByRole("listitem")).toHaveCount(1);
+      await adding.getByRole("button", { name: "New calendar" }).click();
+      const account = adding.getByRole("combobox");
       await expect(account).toBeDisabled();
       await expect(account).toContainText("luis@acme.studio");
+    });
+  });
+
+  test.describe("an account's calendars come in whole, with nothing to type (plan 532)", () => {
+    // offered in Dev mode until each provider is checked (plan 475 §3)
+    test.use({ backendOptions: { empty: true, devAi: { anthropic: "invented-anthropic-key" } } });
+    test("Add calendars lists each account, with one press for those not in yet", async ({ app: page, server }) => {
+      await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
+      await seedDemoCalendar(server.backend);
+      const service = server.backend.calendar;
+      const state = service.state;
+      const others = (await server.backend.store.accounts.list()).filter((a) => a.email !== "luis@acme.studio");
+      service.state = async () => ({ ...(await state.call(service)), connections: others.slice(0, 2).map((a, i) => ({ accountId: a.id, provider: "google", grant: i ? "refused" : "none", trouble: null, checkedAt: null })) });
+      await fresh(page);
+      await page.keyboard.press("Meta+2");
+      await page.getByTestId("calendar-add").click();
+      const dialog = page.getByTestId("calendar-add-dialog");
+      await expect(dialog.getByRole("listitem")).toHaveCount(4);
+      await expect(dialog.getByRole("textbox")).toHaveCount(0);
+      await expect(dialog.getByRole("button", { name: "Add", exact: true })).toHaveCount(1);
+      await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(1);
+      await expect(dialog.getByTestId("calendar-add-accounts")).toContainText("3 calendars");
+      await shot(page, "add-calendars");
+      await axeBothModes(page, "[data-testid=calendar-add-dialog]");
     });
   });
 
@@ -2690,6 +2726,7 @@ test.describe("Google Calendar demo", () => {
     await page.getByTestId("pane-handle-sidebar").press("Home");
     await page.keyboard.press("Meta+2");
     await page.getByTestId("calendar-add").click();
+    await page.getByTestId("calendar-add-dialog").getByRole("button", { name: "New calendar" }).click();
     const account = page.getByTestId("calendar-add-dialog").getByRole("combobox");
     await account.click();
     await expect(page.getByRole("option").filter({ hasText: /@icloud.com/i })).toHaveText(icloud.email.toUpperCase());

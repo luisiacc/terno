@@ -48,7 +48,7 @@ export type IcalRead =
   | {
       kind: "ok";
       method: string | null;
-      /** X-WR-CALNAME, when the file names its calendar */
+      /** NAME (RFC 7986) or X-WR-CALNAME, when the file names its calendar */
       name: string | null;
       series: IcalSeries[];
       /** every event left out; `notes` holds the first few reasons */
@@ -290,7 +290,7 @@ export function readIcal(input: string | Uint8Array, opts: { calendarId?: string
   return {
     kind: "ok",
     method: prop(first, "METHOD")?.value.trim().toUpperCase() || null,
-    name: text(first, "X-WR-CALNAME"),
+    name: text(first, "NAME") ?? text(first, "X-WR-CALNAME"),
     series: [...byUid].map(([uid, g]) => ({ uid, master: g.master, overrides: [...g.overrides.values()] })),
     skipped,
     notes,

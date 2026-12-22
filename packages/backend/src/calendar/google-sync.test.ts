@@ -7,7 +7,7 @@ import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
 import { GoogleCalendarError, type EventsPage, type GoogleCalendarApi } from "./google-api";
-import { syncCalendarList, syncEvents, type GoogleSyncHost } from "./google-sync";
+import { googleAdapter, syncCalendarList, syncEvents, type GoogleSyncHost } from "./google-sync";
 
 const NOW = Date.UTC(2027, 0, 1, 12);
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -179,5 +179,26 @@ describe("Google Calendar, mirrored (plan 475 stage 2)", () => {
     await syncEvents(t.host, cal!, g.api);
     expect(await t.range(cal!.id)).toEqual([["Once", "2027-01-04T08:00:00.000Z"], ["Lunch, again", "2027-01-05T12:00:00.000Z"]]);
     expect(await t.backend.store.calendar.eventKeys(cal!.id)).toHaveLength(2);
+  });
+
+  it("one shared calendar no longer readable leaves the account's others coming in; a missing permission is the account's (plan 532)", async () => {
+    const t = await setup();
+    const shared = (id: string): GoogleCalendarEntry => ({ id, summary: id, timeZone: "UTC", accessRole: "reader", selected: true });
+    let reason = "forbidden";
+    const asked: string[] = [];
+    const live = googleAdapter((async (url: string) => {
+      const at = decodeURIComponent(new URL(url).pathname);
+      asked.push(at);
+      if (at.endsWith("/calendarList")) return Response.json({ items: [PRIMARY, shared("team"), shared("club")] });
+      if (at.includes("/team/")) return Response.json({ error: { errors: [{ reason }] } }, { status: 403 });
+      return Response.json({ items: at.includes("/club/") ? [lunch] : [], nextSyncToken: "s1", timeZone: "UTC" });
+    }) as typeof globalThis.fetch, "https://google.test/v3");
+    const sync = () => live.sync(t.host, t.account, { token: async () => "t", invalidate() {} }, new AbortController().signal);
+    expect(await sync()).toEqual({ changed: true, more: false });
+    const [, team, club] = await t.calendars();
+    expect(team!.sync.mirrorReady).toBe(false);
+    expect((await t.range(club!.id)).map(([title]) => title)).toEqual(["Lunch with Ana"]);
+    reason = "insufficientPermissions";
+    await expect(sync()).rejects.toMatchObject({ failure: "refused" });
   });
 });

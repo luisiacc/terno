@@ -24,6 +24,7 @@ import type { GoogleSyncHost as CalendarSyncHost } from "./google-sync";
 import type { RemoteAdapter } from "./remote";
 import { answerOnGraph, pushGraph } from "./graph-push";
 import { writeSeries } from "./family";
+import { markUnreadable } from "./mirror";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
 
@@ -436,12 +437,7 @@ export function graphAdapter(request: typeof fetch, root?: string): RemoteAdapte
           // a calendar shared with the user that they may no longer read: the others go on (the list itself read, so the
           // permission is there; a calendar refused for all would have refused the list first)
           if (!cal.primary && error instanceof GraphCalendarError && error.failure === "refused") {
-            await host.write(async () => {
-              const fresh = await host.store.calendar.calendar(cal.id);
-              if (!host.live() || fresh?.syncId !== cal.syncId || fresh.sync.mirrorReady === false) return;
-              await host.store.calendar.updateCalendar(cal.id, { sync: { ...fresh.sync, mirrorReady: false }, now: host.now() });
-              changed = true;
-            });
+            if (await markUnreadable(host, cal)) changed = true;
             continue;
           }
           throw error;

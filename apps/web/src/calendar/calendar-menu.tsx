@@ -80,8 +80,8 @@ export function CalendarMenu({ calendars, accounts, parents, manage, pick, child
         {open && calendars.some((c) => !c.visible) && <ContextMenuItem onClick={() => setCalendarVisibility(calendars, null)}>
           <Layers />{t("calendar.showAll")}
         </ContextMenuItem>}
-        {parent && <ContextMenuItem onClick={() => manage({ action: "add", calendar: parent })}>
-          <Plus />{t("calendar.manage.add")}
+        {parent && <ContextMenuItem onClick={() => manage({ action: "create", calendar: parent })}>
+          <Plus />{t("calendar.manage.new")}
         </ContextMenuItem>}
         {target && <ContextMenuSub>
           <ContextMenuSubTrigger><FileDown />{t("calendar.exportCalendar")}</ContextMenuSubTrigger>

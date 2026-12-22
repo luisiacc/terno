@@ -53,6 +53,8 @@ describe("Google Calendar's API (plan 475 stage 2)", () => {
     const ok = fake([json(401, errorBody("authError")), json(200, { items: [] })]);
     await ok.api.calendarList();
     expect(ok.invalidated).toEqual(["t1"]);
+    // those hidden from Google's own list too (plan 532)
+    expect(ok.seen[1]!.url.searchParams.get("showHidden")).toBe("true");
     expect(ok.seen[1]!.headers.authorization).toBe("Bearer t2");
     const bad = fake([json(401, errorBody("authError")), json(401, errorBody("authError"))]);
     expect((await failure(bad.api.calendarList())).failure).toBe("auth");

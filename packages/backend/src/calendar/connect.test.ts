@@ -103,7 +103,11 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     const stamp = await t.backend.store.accounts.stamp(t.account.id);
     t.grant([MAIL]);
     t.refreshTo("mail-only");
+    const told: unknown[] = [];
+    t.client.on("calendar", (s) => told.push(s.connections[0]?.grant));
     await expect(t.client.call("calendar.connect", { accountId: t.account.id })).rejects.toMatchObject({ code: "BAD_REQUEST", message: expect.stringContaining("Google didn’t allow access to your calendar") });
+    // every window hears of it, not only the one that asked (plan 532)
+    expect(told).toContain("refused");
     expect(await t.secret()).toEqual(before);
     expect(await t.backend.store.accounts.stamp(t.account.id)).toEqual(stamp);
     expect((await t.client.call("calendar.state", {})).connections[0]).toMatchObject({ grant: "refused" });
@@ -145,6 +149,28 @@ describe("connecting a Google calendar (plan 475 stage 2)", () => {
     // refused: a later mail reconnect asks for mail's alone
     await t.client.call("accounts.reconnect", { id: t.account.id });
     expect(t.connect.mock.calls.at(-1)![0]).not.toHaveProperty("calendar");
+  });
+
+  it("the provider refusing the whole sign-in is remembered for an account being added, never for one already connected (plan 532)", async () => {
+    const t = await setup();
+    const refuse = async () => {
+      t.connect.mockImplementationOnce(async () => { throw new ProviderError(L("errors.google.adminPolicy"), false); });
+      await expect(t.client.call("calendar.connect", { accountId: t.account.id })).rejects.toMatchObject({ code: "BAD_REQUEST" });
+      return (await t.client.call("calendar.state", {})).connections[0]!.grant;
+    };
+    expect(await refuse()).toBe("refused");
+    await t.client.call("calendar.connect", { accountId: t.account.id });
+    expect(await refuse()).toBe("granted");
+  });
+
+  it("an account added while Calendar is open can have its calendars added at once (plan 532)", async () => {
+    const t = await setup();
+    const offered: number[] = [];
+    t.client.on("calendar", (s) => offered.push(s.connections.length));
+    t.connect.mockImplementationOnce(async () => ({ ...identity, email: "ana@gmail.com", sub: "another", refreshToken: "r", grantedScopes: [MAIL] }) as GmailConnectResult);
+    await t.client.call("accounts.connectGmail", {});
+    await until(async () => offered.includes(2));
+    expect(offered).toContain(2);
   });
 
   it("disconnecting removes the account's calendars here and forgets the grant; Calendar off refuses connecting", async () => {

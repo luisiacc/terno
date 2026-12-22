@@ -381,7 +381,9 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
       } catch (error) {
         // the provider refused a mail reconnect that asked for the calendar too (an administrator may block calendars):
         // the calendar is refused here, so the next try asks for mail alone and mail comes back (Astra's stage 2 review #6)
-        if (calendar && !ask?.required && consentRefused(error)) await b.calendar.remote.setGrant(accountId, "refused");
+        // adding an account's calendars, refused the same way: kept too, so its row still says why (plan 532); one already
+        // connected keeps its grant
+        if (calendar && consentRefused(error) && !(ask?.required && b.calendar.remote.grantOf(accountId) === "granted")) await b.calendar.connected(accountId, false);
         throw error;
       }
       ({ grant, blob } = signed);
@@ -390,7 +392,7 @@ export async function reconnectAccount(b: Backend, accountId: number, password: 
         calendarGranted = calendarScopesGranted(method, signed.google?.grantedScopes ?? signed.microsoft?.grantedScopes ?? []);
         // connecting the calendar, and it wasn't allowed: nothing changes but the record of it
         if (!calendarGranted && ask?.required) {
-          await b.calendar.remote.setGrant(accountId, "refused");
+          await b.calendar.connected(accountId, false);
           throw new RpcError("BAD_REQUEST", L(method === "google" ? "calendar.connect.refusedGoogle" : "calendar.connect.refusedMicrosoft"));
         }
       }
