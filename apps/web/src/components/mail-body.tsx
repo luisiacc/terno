@@ -209,11 +209,18 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
     return () => { active = false; };
   }, [cidAllowed, prepared.hasCidInClean, accountId, cidKey, clean]);
   const resolved = cidAllowed && prepared.hasCidInClean && cidResult?.key === cidKey ? cidResult.html : clean;
-  const visibleHtml = useMemo(() => (!folded ? resolved : resolved === clean ? main : (withoutTrailingQuote(resolved) ?? resolved)), [resolved, clean, main, folded]);
-  const ownColors = !section && prepared.designed;
+  // (a resolved picture's copy is folded here; a plain part of a designed mail gets its quiet marks as `main` did)
+  const visibleHtml = useMemo(() => {
+    if (!folded || resolved === clean) return folded ? main : resolved;
+    const cut = withoutTrailingQuote(resolved) ?? resolved;
+    return prepared.designed && !prepared.designedMain ? mailDesign(cut).html : cut;
+  }, [resolved, clean, main, folded, prepared]);
+  // (judged on what the frame shows: a plain reply folded over a designed history is a plain mail, unless the reader asked
+  // for the mail as written)
+  const original = useMailOriginal((s) => s.shown.has(messageId));
+  const ownColors = !section && (folded && !original ? prepared.designedMain : prepared.designed);
   // plan 295: in a dark theme, "Match theme" rewrites a designed mail onto the theme's colors, unless the mail is better on
   // its paper (the converter says) or the reader asked for the original
-  const original = useMailOriginal((s) => s.shown.has(messageId));
   const offerDark = ownColors && appearance === "auto" && mode === "dark";
   const wantDark = offerDark && !original;
   // a themed mail is on the dark page already: only its pictures are read

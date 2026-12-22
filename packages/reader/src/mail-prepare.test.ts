@@ -55,6 +55,24 @@ describe("prepareMailHtml (plan 360)", () => {
     expect(standalone.html).not.toContain(QUIET_ATTR);
   });
 
+  it("judges the folded part's design on its own: a plain reply over a designed history is plain", () => {
+    const history = `<div class="gmail_quote"><div class="gmail_attr">On Mon, Sentry wrote:</div><blockquote class="gmail_quote"><div style="background-color:#1d5bb0;color:#fff">Alert</div></blockquote></div>`;
+    const plain = prepareMailHtml(`<p>Do you know what this is?</p><p style="color:#888">Sent from my phone</p>${history}`, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(plain.designed).toBe(true);
+    expect(plain.main).not.toBeNull();
+    expect(plain.designedMain).toBe(false);
+    // its grey signature is quiet, as in any plain mail (the whole mail, designed, marks none); a resolved picture's copy
+    // folds to the same
+    expect(plain.clean).not.toContain(QUIET_ATTR);
+    expect(plain.main).toContain(QUIET_ATTR);
+    expect(mailDesign(withoutTrailingQuote(plain.clean)!).html).toBe(plain.main);
+    const own = prepareMailHtml(`<p style="color:#e11d48">Brand red</p>${history}`, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(own.designedMain).toBe(true);
+    const unfolded = prepareMailHtml(`<div style="background-color:#1d5bb0">x</div>`, parseBody, { section: false, protocolRelative: false, cache: null });
+    expect(unfolded.main).toBeNull();
+    expect(unfolded.designedMain).toBe(true);
+  });
+
   it("classifies entity-encoded inline colors as designed (Codex code review #3)", () => {
     const html = `<p style="c&#111;lor:red">Brand red</p>`;
     const res = prepareMailHtml(html, parseBody, { section: false, protocolRelative: false, cache: null });

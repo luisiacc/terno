@@ -284,6 +284,27 @@ test.describe("themes", () => {
       expect(await frame.locator("#ink").evaluate((el) => getComputedStyle(el.parentElement!).backgroundColor)).toBe("rgba(0, 0, 0, 0)");
       await openRow(page, 1);
       await expect(page.locator("iframe[data-mail=paper]").first()).toBeVisible();
+
+      // a plain reply over a designed history: folded, it is the plain mail it shows (never a light slab the converter can't
+      // turn); opened, the whole mail is rewritten onto the dark page
+      body(`<p id="reply">Do you know what this is?</p><div class="gmail_quote"><div class="gmail_attr">On Mon, Sentry wrote:</div><blockquote class="gmail_quote"><table bgcolor="#f2f2f2" width="100%"><tr><td><table style="background-color:#ffffff;width:560px"><tr><td><div style="background-color:#1d5bb0;color:#ffffff;padding:12px">Alert</div><p style="color:#222222">${"Your monitors missed their check-ins. ".repeat(6)}</p></td></tr></table></td></tr></table></blockquote></div>`);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await openRow(page, 0);
+      const replyFrame = page.locator("iframe[data-mail]").first();
+      await expect(replyFrame).toHaveAttribute("data-mail", "themed");
+      await expect.poll(() => frame.locator("#reply").evaluate((el) => getComputedStyle(el).color)).toBe(rgb(toHex(dracula.foreground)));
+      await expect(page.getByTestId("mail-original")).toHaveCount(0);
+      await page.getByTestId("quote-toggle").click();
+      await expect(replyFrame).toHaveAttribute("data-mail", "dark");
+      // "Show original" holds when the history folds again: the reply as written, and "Match theme" themes it again
+      await page.getByTestId("mail-original").click();
+      await expect(replyFrame).toHaveAttribute("data-mail", "paper");
+      await page.getByTestId("quote-toggle").click();
+      await expect(page.getByTestId("quote-toggle")).toHaveAttribute("aria-expanded", "false");
+      await expect(replyFrame).toHaveAttribute("data-mail", "paper");
+      await page.getByTestId("mail-original").click();
+      await expect(replyFrame).toHaveAttribute("data-mail", "themed");
     });
     await scenario("plan 295: a picture refused in CORS mode still shows; a dark see-through logo in a darkened mail turns light, and back", async () => {
       await fresh(page);

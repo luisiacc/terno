@@ -73,7 +73,9 @@ export function start(): void {
 
   // plan 295: a designed mail is converted for dark, unless the reader asked for the original or it's better on paper;
   // a themed one is on the dark page already, and only its pictures are read
-  const designed = prepared.designed;
+  // (judged on what the page shows: a plain reply folded over a designed history is a plain mail, unless the reader asked
+  // for the mail as written)
+  const designed = folded && !config.original ? prepared.designedMain : prepared.designed;
   const work = !config.dark || config.appearance === "paper" ? "none" : designed ? (config.original ? "none" : "dark") : "pictures";
   let darkened = false;
   if (work === "dark") {

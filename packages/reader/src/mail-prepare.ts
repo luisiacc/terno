@@ -6,6 +6,11 @@ import { linkifyHtml } from "./linkify-html";
 export interface PreparedMail {
   styles: MailStyles;
   designed: boolean;
+  /**
+   * Whether the folded main HTML alone has a design (equals designed when main is null): a plain reply over a designed
+   * mail's history reads as the plain mail it shows, so it never sits on a paper the dark converter has nothing to turn.
+   */
+  designedMain: boolean;
   /** Sanitized, styled, quiet-marked full HTML. */
   clean: string;
   /** Folded main HTML when a trailing quote was stripped; null otherwise. */
@@ -136,13 +141,16 @@ function buildPrepared(
   }
   let main: string | null = null;
   let remoteMain = remoteFull;
+  let designedMain = designed;
   let history: string[] | null = null;
   // (folded here whatever its history holds: the reader decides with the mail it quotes, which the cache doesn't key on)
   if (!section && mayHaveQuote(clean) && stripTrailingQuote(body, (lines) => ((history = [...lines]), false))) {
+    // (a plain part of a designed mail gets the quiet marks the whole one didn't)
+    if (designed) designedMain = mailDesignDom(body).designed;
     main = body.innerHTML;
     remoteMain = remoteFull && REMOTE_HINT.test(main) ? hasRemoteContentDom(body, protocolRelative) : false;
   }
-  return { styles: { css, watched }, designed, clean, main, remoteFull, remoteMain, hasCidInClean, history };
+  return { styles: { css, watched }, designed, designedMain, clean, main, remoteFull, remoteMain, hasCidInClean, history };
 }
 
 /** Tests only: clear the shared prepared-HTML cache. */

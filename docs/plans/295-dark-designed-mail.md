@@ -153,3 +153,11 @@ After landing, the owner asked for two independent bug reviews (Codex Astra and 
 - **A full-width black bar** holding one link ("View in your browser") is a band, never a button. (Fable)
 - **Outlook's system colors** (`windowtext`, `window`…) are read as they resolve on paper; under the dark frame they would flip. (Fable)
 - **Desktop:** main's two hooks see only image requests (`types: ["image"]`), and a mail frame's picture request goes **without its Origin**, so no server (a tracker's included) learns it came from Terno's app page. Main answers the CORS check itself. Packaged smoke: the server saw no Origin. (Fable)
+
+## Fix: a plain reply folded over a designed history (2026-12-22)
+
+The owner, in dark: a forwarded Sentry alert with a one-line reply on top showed the reply on a white paper; opening "Show quoted text" turned it dark. Whether a mail is designed was judged on the whole mail, but only its folded part was in the frame, so the converter found no colors there (`no-colors`) and the reader kept the paper.
+
+- `prepareMailHtml` also says whether the folded part alone is designed (`designedMain`), and marks a plain folded part's grey text quiet, which the designed whole didn't. Desktop (`HtmlBody`) and the phone's reader page judge on what they show: folded, the reply is a themed mail; opened, the whole mail is converted. A picture-resolved copy folded in the reader gets the same quiet marks.
+- "Show original" still holds when the history folds again: the reply stays as written, and "Match theme" themes it.
+- Codex review: two findings (quiet ink lost on the folded part, "Show original" dropped on folding), both fixed above and covered (`mail-prepare.test.ts`, `themes.spec.ts`).
