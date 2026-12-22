@@ -30,7 +30,8 @@ const BAND_ROW_PX = 22;
 
 /** a press that moves less than this is a click */
 const CLICK_SLOP = 4;
-const HOLD_MS = 2000;
+/** a press held this long on empty time makes a 15-minute event (the owner, 2026-12-22) */
+const HOLD_MS = 1500;
 const MIN = 60_000;
 
 type Drag = { pointerId: number; y: number; moved: boolean } & (

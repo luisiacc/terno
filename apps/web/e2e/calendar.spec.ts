@@ -3337,7 +3337,7 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await page.clock.fastForward(1200);
   await expect(card).toHaveCount(0);
   await page.mouse.move(point.x + 1, point.y + 3);
-  await page.clock.fastForward(900);
+  await page.clock.fastForward(400);
   await expect(title).toBeFocused();
   await expect(when).toContainText(/10:15.*10:30/);
   // A held second click must not become the normal one-hour double click on release.
@@ -3382,7 +3382,7 @@ test("holding an empty quarter hour opens one 15-minute draft without dragging",
   await expect(card).toHaveCount(0);
 
   await press(day);
-  await page.clock.fastForward(2100);
+  await page.clock.fastForward(1600);
   await expect(title).toBeFocused();
   await page.mouse.up();
   await expect(when).toContainText(/10:15.*10:30/);
