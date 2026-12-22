@@ -2,19 +2,15 @@ import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import es from "@terno/i18n/locales/es";
 import { afterAll, describe, expect, it } from "vitest";
-import { compactTime, freeTimeText, openingTime, eventDetails, eventWhen, timeText, weekdayNarrow } from "./format";
+import { freeTimeText, openingTime, eventDetails, eventWhen, timeText, weekdayNarrow } from "./format";
 
 it("keeps day periods consistent on event labels", () => {
   const at = +new Date(2027, 2, 3, 15, 5);
   setLocale("en", en);
   expect(timeText(at)).toBe("3:05 PM");
-  expect(compactTime(at)).toBe("3:05p");
-  expect(compactTime(at - 5 * 60_000)).toBe("3p");
-  expect(compactTime(+new Date(2027, 2, 3, 0, 0))).toBe("12a");
   expect(timeText(at - 5 * 60_000)).toBe("3:00 PM");
   setLocale("es", es);
   expect(timeText(at)).toBe("15:05");
-  expect(compactTime(at)).toBe("15:05");
   setLocale("en", en);
 });
 

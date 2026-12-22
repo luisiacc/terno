@@ -357,12 +357,6 @@ const bandPast = (i: CalendarInstance, now: number) => (i.allDay ? dateDay(i.end
 
 const isSelected = (sel: { eventId: number; occurrenceKey: string } | null, i: CalendarInstance) => sel?.eventId === i.eventId && sel.occurrenceKey === i.occurrenceKey;
 
-// In the tightest overlaps the hour gutter already supplies the day period.
-function BlockStart({ ms }: { ms: number }) {
-  const [clock, period] = timeText(ms).split(/\s+/);
-  return <>{clock}{period && <span className="@max-[11rem]/block:hidden"> {period}</span>}</>;
-}
-
 function Block({ item, day, wide, past, calendarName, color, selected, dragging, ghost, faint, testId, resizing, writable, onDown }: { item: Placed; day?: number; wide: boolean; past?: boolean; calendarName?: string; color: ReturnType<typeof calendarColor>; selected: boolean; dragging?: boolean; ghost?: boolean; faint?: boolean; testId?: string; resizing?: boolean; writable: boolean; onDown: (e: ReactPointerEvent, i: CalendarInstance, resize?: boolean) => void }) {
   const i = item.instance;
   const narrow = !wide && item.width < 60;
@@ -427,19 +421,24 @@ function Block({ item, day, wide, past, calendarName, color, selected, dragging,
       {!ghost && !dragging && <span aria-hidden className="pointer-events-none absolute inset-0 rounded-[inherit] bg-foreground/5 opacity-0 transition-opacity duration-fast pointer-fine:group-hover/block:opacity-100" />}
       {/* the name is the whole description (the visible lines are part of it): axe's label-in-content holds */}
       <span className="sr-only">{instanceLabel(i)}</span>
-      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-1 font-medium @max-[6rem]/block:tracking-tight", compact ? "text-2xs leading-3" : tall ? "leading-3.5 @max-[4rem]/block:text-2xs @max-[4rem]/block:leading-3.5" : "leading-4")}>
+      {labelFits && (!resizing || tall) && <span aria-hidden className={cn("relative flex w-full shrink-0 items-center gap-x-1 font-medium @max-[6rem]/block:tracking-tight", !tall && (compact ? "h-3 flex-wrap overflow-hidden" : "h-4 flex-wrap overflow-hidden"), compact ? "text-2xs leading-3" : tall ? "leading-3.5 @max-[4rem]/block:text-2xs @max-[4rem]/block:leading-3.5" : "leading-4")}>
+        {/* on one line the time shows whole or not at all: it wraps out of view before it shortens the title */}
+        <span className="flex max-w-full min-w-0 items-center gap-1">
         {i.recurring && <Repeat aria-hidden className="size-3 shrink-0 @max-[11rem]/block:hidden" />}
         {/* a narrow title takes every line it has, broken at syllables, before an ellipsis */}
         <span className={lines >= 3 && !wide ? "line-clamp-(--title-lines) min-w-0 wrap-break-word hyphens-auto" : "truncate"} style={{ "--title-lines": Math.min(4, lines - 1) } as CSSProperties}>{i.title || t("calendar.untitled")}</span>
-        {!tall && <span className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact && "leading-3", wide ? "@max-[10rem]/block:hidden" : "@max-[7rem]/block:hidden")}>{wide ? spanText(i) : <BlockStart ms={i.startMs} />}</span>}
-        {!tall && wide && i.location && <span className="truncate font-normal">· {i.location}</span>}
+        </span>
+        {!tall && <span data-calendar-clock className={cn("shrink-0 font-normal tabular-nums @max-[8rem]/block:text-2xs", compact && "leading-3")}>{wide ? spanText(i) : timeText(i.startMs)}</span>}
+        {!tall && wide && i.location && <span className="min-w-0 flex-1 truncate font-normal">· {i.location}</span>}
       </span>}
       {resizing && <span className={cn("relative w-full shrink-0 truncate font-medium tabular-nums", compact && "text-2xs leading-3")} data-testid="calendar-resize-time">
         {spanText(i)} · {t("calendar.field.elapsed", { count: Math.round((i.endMs - i.startMs) / MIN) })}
       </span>}
-      {tall && !resizing && <span aria-hidden className="relative w-full truncate font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[6rem]/block:leading-3.5 @max-[4rem]/block:tracking-tight @max-[2.75rem]/block:hidden">
-        {wide ? spanText(i) : <BlockStart ms={i.startMs} />}
-        {i.location && <span className="@max-[10rem]/block:hidden"> · {i.location}</span>}
+      {tall && !resizing && <span aria-hidden className="relative flex h-3.5 w-full shrink-0 flex-wrap overflow-hidden font-normal tabular-nums @max-[6rem]/block:text-2xs @max-[6rem]/block:leading-3.5 @max-[4rem]/block:tracking-tight">
+        {/* whole or not at all here too: a line that already holds something wraps what doesn't fit out of view */}
+        <span className="h-3.5 w-px -me-px" />
+        <span className="shrink-0" data-calendar-clock>{wide ? spanText(i) : timeText(i.startMs)}</span>
+        {i.location && <span className="min-w-0 flex-1 truncate @max-[10rem]/block:hidden">&nbsp;· {i.location}</span>}
       </span>}
       {writable && !ghost && !item.continuedAfter && (
         // Keep the resize cursor, but don't draw a grip across a short title.

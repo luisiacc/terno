@@ -165,3 +165,6 @@ What raters still name most:
 - No colored stripe on an event's left edge: the fill alone says whose calendar it is.
 - In dark, a switch that's off is hollow, with a light knob; one that's on keeps its filled track. Two filled greys read
   alike. It's the shared `Switch`, so every switch in the app follows, and Calendar's own `EdgedSwitch` is gone.
+- A time is written one way everywhere, "9:30 AM" (finding 4): Month drops its "9:30a", and a narrow event no longer drops
+  AM or PM. Where a line has no room, the time leaves whole rather than being cut, and it never shortens the title.
+- Icons with no words (finding 6) stay as they are.

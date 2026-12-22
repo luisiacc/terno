@@ -623,6 +623,13 @@ test.describe("calendar", () => {
   });
 });
 
+/** How an event's time reads on its one line: whole, wrapped out of view, or cut (never). */
+const clockShown = (clock: Locator) => clock.evaluate((el) => {
+  const line = el.parentElement!.getBoundingClientRect(), c = el.getBoundingClientRect();
+  if (c.top >= line.bottom - 1) return "out";
+  return c.right <= line.right + 1 && c.bottom <= line.bottom + 1 ? "whole" : "cut";
+});
+
 test("Mail and Calendar share the Mac window button line, even with Spaces and a narrow Spanish sidebar", { tag: "@design" }, async ({ app: page, server }) => {
   const dev = { clientId: "setup", origin: "dev" as const };
   await server.backend.server.invoke("settings.update", { calendarEnabled: true, useSpaces: true, language: "es" }, dev);
@@ -1327,10 +1334,9 @@ test("Calendar switches events in place, with motion only for pointer input", { 
     return [box.top + 0.5, box.bottom + 4.5].every((y) => el.contains(document.elementFromPoint(box.x + box.width / 2, y)));
   })).toBe(true);
   await expect(short).toContainText("12:00");
-  const start = block("Design session").locator("span.tabular-nums");
-  await expect(start).toBeVisible();
-  await expect(start).toContainText("10:00");
-  expect(await start.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  const start = block("Design session").locator("[data-calendar-clock]");
+  await expect(start).toHaveText("10:00 AM");
+  expect(await clockShown(start)).not.toBe("cut");
   // both words are read whole in a half column
   const label = block("Design session").getByText("Design session", { exact: true });
   expect(await label.evaluate((el) => el.scrollHeight <= el.clientHeight && el.scrollWidth <= el.clientWidth)).toBe(true);
@@ -1501,7 +1507,7 @@ test("Calendar switches events in place, with motion only for pointer input", { 
     end: { kind: "zoned", local: "2026-10-22T18:10", zone: "UTC" },
   } }, dev);
   await expect(block("Huddle")).toHaveCount(count);
-  await expect(block("Huddle 0").locator("span.tabular-nums")).toBeHidden();
+  expect(await clockShown(block("Huddle 0").locator("[data-calendar-clock]"))).toBe("out");
   expect((await block("Huddle 0").getByText("Huddle 0", { exact: true }).boundingBox())!.width).toBeGreaterThan(40);
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await rpc.invoke("settings.update", { motionMs: 0 }, dev);
@@ -2427,6 +2433,10 @@ test.describe("Google Calendar demo", () => {
     await expect(times.first()).toBeVisible();
     expect(await times.evaluateAll((els) => els.every((el) =>
       el.getBoundingClientRect().bottom <= el.parentElement!.getBoundingClientRect().bottom))).toBe(true);
+    // one way to write a time, however narrow the event, and it's whole or out of view
+    for (const clock of await page.locator("[data-timed-event] [data-calendar-clock]").all()) expect(await clockShown(clock)).not.toBe("cut");
+    const clocks = page.locator("[data-timed-event] span.tabular-nums:visible");
+    expect(await clocks.evaluateAll((els) => els.filter((el) => !/^\d{1,2}:\d{2} [AP]M/.test(el.textContent ?? "")).map((el) => el.textContent))).toEqual([]);
 
     await page.getByTestId("calendar-view-month").click();
     const month = page.getByTestId("calendar-month");
@@ -2445,7 +2455,7 @@ test.describe("Google Calendar demo", () => {
         if (!start || !line) return false;
         const clock = start.getBoundingClientRect();
         return clock.width > 0 && line.width > 0 && Math.abs(clock.top - line.top) < 4 &&
-          line.right <= clock.left + 1 && clock.right <= row.getBoundingClientRect().right + 1 && /[ap]$/.test(start.textContent ?? "");
+          line.right <= clock.left + 1 && clock.right <= row.getBoundingClientRect().right + 1 && /^\d{1,2}:\d{2} [AP]M$/.test(start.textContent ?? "");
       }))).toBe(true);
       await shot(page, `busy-month-${width}`);
     }

@@ -13,7 +13,7 @@ import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/po
 import { cn } from "@terno/ui/lib/utils";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { EventMenu, eventMenuProps } from "./event-menu";
-import { calendarColor, compactTime, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
+import { calendarColor, dayLong, dayNumber, instanceLabel, timeText, weekdayShort } from "@terno/client/calendar/format";
 import { calendar, openDay, newEvent, openInstance, useCalendar, useEditing } from "./state";
 
 /** a line of a cell (an event's 20 px and the 1 px between) */
@@ -136,7 +136,7 @@ function Line({ instance: i, day, color, selected, wide, muted, onOpened }: { mu
       <span className="flex h-4 shrink-0 items-center"><CalendarDot color={color} /></span>
       <span aria-hidden className="flex min-w-0 flex-1 flex-row-reverse items-start">
         <span data-calendar-start className={cn("ml-1 shrink-0 text-muted-foreground tabular-nums", !wide && "text-2xs leading-4")}>
-          {i.allDay ? t("calendar.allDay") : wide ? timeText(i.startMs) : compactTime(i.startMs)}
+          {i.allDay ? t("calendar.allDay") : timeText(i.startMs)}
         </span>
         <span data-calendar-name className="min-w-0 flex-1 truncate">{i.title || t("calendar.untitled")}</span>
       </span>
