@@ -468,10 +468,15 @@ test.describe("calendar", () => {
       await expect(invites).toBeInViewport({ ratio: 1 });
       await shot(page, "options-with-guests");
       await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(page.getByTestId("calendar-guest-summary")).toBeVisible();
       await expect(page.getByTestId("calendar-guest-summary")).toHaveText("1 waiting");
       await page.getByTestId("calendar-section-guests").press("Enter");
       // the answers are read first: the field waits to be asked
       await expect(page.getByTestId("calendar-section-guests")).toBeFocused();
+      // open, the line is only a title: who's coming is said once, in the list under it
+      await expect(page.getByTestId("calendar-guest-summary")).toBeHidden();
+      await expect(page.getByTestId("calendar-section-guests")).toHaveAccessibleName("Guests");
+      await expect(page.getByTestId("calendar-inspector").getByText("ana@example.org").filter({ visible: true })).toHaveCount(1);
       await field.click();
       await expect(field).toHaveAccessibleName("Add more people");
       await expect(field).toHaveAttribute("placeholder", "Add more people");
@@ -1859,6 +1864,21 @@ test("the card's lines open in place, one at a time, and what's above them stays
     await expect(card.locator("[data-testid^=calendar-section-][aria-expanded=true]")).toHaveCount(0);
     await expect(page.getByTestId("calendar-inspector-close")).toBeInViewport();
     await expect(card).toBeInViewport({ ratio: 1 });
+    if (!compact) {
+      // a click moves the line that opens and the one that closes; a key moves neither (plan 460)
+      const moving = () => card.locator("[data-slot=collapsible-panel], [data-slot=line-motion]").evaluateAll((all) => all.flatMap((el) => el.getAnimations()).length);
+      const guests = page.getByTestId("calendar-section-guests");
+      await guests.click();
+      expect(await moving()).toBeGreaterThan(0);
+      await settle();
+      await page.getByTestId("calendar-section-notes").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("calendar-section-notes")).toHaveAttribute("aria-expanded", "true");
+      expect(await moving()).toBe(0);
+      await expect(guests).toHaveAttribute("aria-expanded", "false");
+      await scheduling(page);
+      await settle();
+    }
     const last = page.getByTestId("calendar-visibility");
     for (const id of ["repeat", "buffer-after", "visibility"]) await expect(page.getByTestId("calendar-" + id)).toBeInViewport({ ratio: 1 });
     expect((await last.boundingBox())!.x).toBe((await page.getByTestId("calendar-busy").boundingBox())!.x);
@@ -2789,7 +2809,7 @@ test.describe("Google Calendar demo", () => {
       try {
         await page.getByRole("button", { name: /Team offsite/ }).first().click();
         await detail(page, "notes");
-        await expect(card.getByText("Bring the samples")).toBeInViewport({ ratio: 1 });
+        await expect(card.getByText("Bring the samples").filter({ visible: true })).toBeInViewport({ ratio: 1 });
         await close();
         // one of the user's own, imported so: every line opens, the time's too, which then waits to be put right
         await open(/Product workshop/);
@@ -3691,7 +3711,7 @@ test("availability checks stay separate from organizer changes", async ({ app: p
     for (const change of [true, false]) {
       writable = change;
       await page.getByTestId("calendar-time-grid").getByRole("button", { name: /Studio review/ }).click();
-      await expect(page.getByTestId("calendar-section-guests")).toHaveText("Invitados y salas");
+      await expect(page.getByTestId("calendar-section-guests")).toHaveAccessibleName("Invitados y salas");
       await expect(page.getByTestId("calendar-more-actions")).toHaveCount(change ? 1 : 0);
       await page.getByTestId("calendar-inspector-close").click();
       await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);

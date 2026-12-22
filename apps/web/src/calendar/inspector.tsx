@@ -11,7 +11,7 @@ import { useEffect, useId, useRef, useState, type RefObject } from "react";
 import { useApp } from "~/state/app";
 import { GuestAnswers, GuestRoles, Guests, GuestsText } from "./card-guests";
 import { CardCalendar, CardHead, CardMenu, CardTitle, PlainTitle } from "./card-head";
-import { CARD_LINE, CardLine, LineIcon, LineText } from "./card-line";
+import { CARD_LINE, CardLine, LineIcon, LineSwap, LineText } from "./card-line";
 import { ReadLines, SecondCall } from "./card-lines-read";
 import { NotesFields } from "./card-notes";
 import { ScheduleFields } from "./card-options";
@@ -21,6 +21,7 @@ import { WhereAction, WhereFields, whereIcon, whereOf, WhereText } from "./card-
 import { emailGuests } from "./event-actions";
 import { guestAddresses } from "./sender-guest";
 import { EventConflict } from "./event-conflict";
+import { STILL } from "./disclosure";
 import { EventPopover, useEventExpansion, type EventOrigin } from "./event-popover";
 import { When } from "./event-when";
 import { openThreadFromCalendar } from "./from-mail";
@@ -39,6 +40,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
   const invited = editing?.event?.invites && editing.event.invites.state !== "unsent" ? editing.event.calendarId : undefined;
   const { destinations, items, guestCalendars } = useEventDestinations(calendars, accounts, editing?.draft, invited);
   const expansion = useEventExpansion();
+  // one line closes as another opens: a key's opening is at once for both (plan 460), a click's moves both
+  const [keyed, setKeyed] = useState(true);
   const titleRef = useRef<HTMLInputElement>(null);
   const editRef = useRef<HTMLButtonElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
@@ -147,7 +150,8 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           : <CardTitle id={headingId} editing={editing} writable={writable} suggestion={suggestion} inputRef={titleRef} editRef={editRef} set={set} finish={finish} />}
       </CardHead>
       <div key={editing.session} ref={expansion.body} data-testid="calendar-inspector-body"
-        className={cn("flex min-h-0 flex-col overflow-y-auto px-2 pb-2 [overflow-anchor:none]", !still && "transition-opacity duration-fast ease-motion starting:opacity-80")}>
+        onKeyDownCapture={() => setKeyed(true)} onClickCapture={(e) => setKeyed(e.detail === 0)}
+        className={cn(keyed && STILL, "flex min-h-0 flex-col overflow-y-auto px-2 pb-2 [overflow-anchor:none]", !still && "transition-opacity duration-fast ease-motion starting:opacity-80")}>
         <CardQuestions editing={editing} provider={provider} guestsChanged={guestsChanged} blocked={blocked} keep={keep} />
         {read ? <ReadLines event={event} draft={draft} simulated={home?.simulated} open={section} change={change} team={team} /> : <>
           {suggestion && <Button size="sm" variant="outline" data-quick-entry="" className="mx-2 mb-1.5 h-auto shrink-0 justify-start py-1.5 text-start whitespace-normal"
@@ -178,7 +182,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
           </CardLine>
           {where.second && active !== "where" && <SecondCall where={where} />}
           {(guestsShown || participants.length > 0 || team || event?.organizer) && <CardLine {...line("guests")} keepMounted={!!team} icon={<LineIcon icon={Users} />}
-            text={<GuestsText guests={participants} attendees={answers} organizer={guestsShown || team ? null : event?.organizer}
+            text={<GuestsText open={active === "guests"} guests={participants} attendees={answers} organizer={guestsShown || team ? null : event?.organizer}
               // Outlook's are only looked up here, not added
               empty={guestsShown || event?.organizerRevision ? undefined : t("calendar.team")} />}>
             {guestsShown ? <>
@@ -196,7 +200,7 @@ export function Inspector({ restored, origin }: { restored?: number; origin: Ref
             <Reminders key={draft.calendarId} draft={draft} writable={writable} google={google} graph={graph} save={(patch) => { if (here()) set(patch, !editing.recurring); }} />
           </CardLine>
           <CardLine {...line("notes")} icon={<LineIcon icon={NotepadText} />}
-            text={<LineText empty={!draft.notes}>{!draft.notes ? t("calendar.field.addNotes") : active === "notes" ? t("calendar.field.notes") : draft.notes}</LineText>}>
+            text={<LineSwap open={active === "notes"} title={t("calendar.field.notes")}><LineText empty={!draft.notes}>{draft.notes || t("calendar.field.addNotes")}</LineText></LineSwap>}>
             <NotesFields notes={draft.notes ?? ""} writable={writable} onChange={(notes) => set({ notes }, false)} finish={finish} />
           </CardLine>
           {tooLong && <p className="px-2 pt-1 text-xs text-destructive" role="alert">{t("calendar.link.tooLong")}</p>}

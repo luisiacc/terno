@@ -9,7 +9,7 @@ import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useLayoutEffect, useState } from "react";
 import { RecipientInput } from "~/components/recipient-input";
 import { firstInvalid } from "~/lib/recipient-field";
-import { LineText } from "./card-line";
+import { LineSwap, LineText } from "./card-line";
 import { SenderGuest } from "./event-actions";
 import { saveEditing, useEventForm } from "./state";
 
@@ -23,8 +23,12 @@ export const answerCounts = (attendees: CalendarEventView["attendees"]) => (["ac
   return count > 0 && t(`calendar.guests.${answer}`, { count });
 }).filter(Boolean).join(", ");
 
-/** "2 guests  1 going, 1 maybe"; one guest by name; without any, what `empty` offers. */
-export function GuestsText({ guests, attendees, organizer, empty = t("calendar.field.addGuests") }: { guests: readonly Pick<CalendarGuest, "name" | "email">[]; attendees?: CalendarEventView["attendees"] | null; organizer?: string | null; empty?: string }) {
+/** "2 guests  1 going, 1 maybe"; one guest by name; without any, what `empty` offers. Open, only a title: they're listed under it. */
+export function GuestsText({ open, ...text }: { open?: boolean } & Parameters<typeof GuestsSummary>[0]) {
+  return <LineSwap open={open} title={t("calendar.field.guests")}><GuestsSummary {...text} /></LineSwap>;
+}
+
+function GuestsSummary({ guests, attendees, organizer, empty = t("calendar.field.addGuests") }: { guests: readonly Pick<CalendarGuest, "name" | "email">[]; attendees?: CalendarEventView["attendees"] | null; organizer?: string | null; empty?: string }) {
   const names = guests.map((g) => g.name || g.email);
   const answers = attendees?.length ? answerCounts(attendees) : null;
   if (!names.length) return organizer ? <LineText title={organizer}>{t("calendar.details.organizer")} · {organizer}</LineText> : <LineText empty>{empty}</LineText>;

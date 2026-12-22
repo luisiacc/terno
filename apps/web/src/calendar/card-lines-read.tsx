@@ -5,7 +5,7 @@ import { t } from "@terno/i18n";
 import { AlarmClock, NotepadText, Users } from "@terno/ui/icons";
 import type { ReactNode } from "react";
 import { GuestAnswers, GuestsText } from "./card-guests";
-import { CardLine, LineIcon, LineText } from "./card-line";
+import { CardLine, LineIcon, LineSwap, LineText } from "./card-line";
 import { WhenLine } from "./card-when";
 import { WhereAction, whereIcon, whereOf, WhereText } from "./card-where";
 import { DocumentLinks } from "./event-actions";
@@ -30,11 +30,11 @@ export function ReadLines({ event, draft, simulated, open, change, team }: {
       action={<WhereAction where={where} simulated={simulated} copy />} />}
     {where.second && <SecondCall where={where} />}
     {(event.attendees.length > 0 || event.organizer || team) && <CardLine {...line("guests")} keepMounted={!!team} icon={<LineIcon icon={Users} />}
-      text={<GuestsText guests={event.attendees} attendees={event.attendees} organizer={event.organizer} empty={t("calendar.team")} />}>
+      text={<GuestsText open={open === "guests"} guests={event.attendees} attendees={event.attendees} organizer={event.organizer} empty={t("calendar.team")} />}>
       <GuestAnswers attendees={event.attendees} organizer={event.organizer} />{team}
     </CardLine>}
     {reminders && <CardLine testId="calendar-section-reminders" icon={<LineIcon icon={AlarmClock} />} text={<LineText whole>{reminders.all.join(", ")}</LineText>} />}
-    {event.notes && <CardLine {...line("notes")} icon={<LineIcon icon={NotepadText} />} text={<LineText>{open === "notes" ? t("calendar.field.notes") : event.notes}</LineText>}>
+    {event.notes && <CardLine {...line("notes")} icon={<LineIcon icon={NotepadText} />} text={<LineSwap open={open === "notes"} title={t("calendar.field.notes")}><LineText>{event.notes}</LineText></LineSwap>}>
       <p className="whitespace-pre-wrap wrap-anywhere">{event.notes}</p><DocumentLinks notes={event.notes} />
     </CardLine>}
   </>;

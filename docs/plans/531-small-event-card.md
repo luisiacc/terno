@@ -143,3 +143,17 @@ hours it stood wholly above it, with no arrow.
 The Codex review changed two things: a notice moves only a card it would cover, and never between a press and its click
 (× could miss); and a saved draft's card is measured without the foot it lost. Left: in the day's last half hour the card
 is beside its event but its corner has no room for the arrow.
+
+## An open line is only a title (2026-12-21, the owner)
+
+> when this is expanded it shows the name twice, make it so when its expanded we need some kind of animation fading that
+> out or something and the invitees show them below, this must happen nicely
+
+- Open, the guests' line says "Guests" and the people are in the list under it; the notes' line already did ("Notes").
+  Always "Guests", never "Guests and rooms": a provider's panel has a button of that name.
+- `LineSwap` (`card-line.tsx`) holds both words in one cell. The summary sinks and blurs away in `--motion-fast`; the title
+  waits for it and ends with the panel, within `--motion-base`. Every line's panel slides out from under its line.
+  Closing is the same backwards. Opened with the keyboard, or with motion reduced, it's there at once.
+- The words not shown are `visibility: hidden`, so the line's name for a screen reader is the one on screen.
+- The Codex review: how the last line was opened is kept once for the card, not by each line, so a key that opens one line
+  closes the other at once too.
