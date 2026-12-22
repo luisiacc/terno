@@ -12,6 +12,8 @@ it("plan 530: a page shows under its bar only where the bar is glass; elsewhere 
   expect(seeThroughBar("What matters", p, "field", true)).toMatchObject({ headerTransparent: true, headerStyle: undefined, scrollEdgeEffects: { top: "hard" } });
   // set as the list comes, never before there's one to set it on
   expect(seeThroughBar("What matters", p, "field", false)).toMatchObject({ scrollEdgeEffects: { top: "automatic" } });
+  // the same object each render: a new one is set on the navigator again (plan 425)
+  expect(seeThroughBar("What matters", p, "field", true)).toBe(seeThroughBar("What matters", p, "field", true));
   // a screen's options merge: turned off, nothing of it is left
   expect({ ...seeThroughBar("What matters", p, "field", true), ...plainBar("What matters", p) }).toEqual({ ...barTitled("What matters", p), scrollEdgeEffects: { top: "automatic" } });
   h.glass = false;

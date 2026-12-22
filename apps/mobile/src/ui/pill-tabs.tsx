@@ -106,16 +106,18 @@ export function Pill({ tab, on, onChoose, cards = false, role = "tab", disabled 
             {tab.count > 0 && <Text style={styles.count}>{`  ${formatNumber(tab.count)}`}</Text>}
           </Text>
         );
+        // on the cards' canvas and on the field (plan 530)
+        const whole = cards || !!p.field;
         return (
-          // plan 454: on the cards' canvas a pressed pill's fill steps down and its words stay whole (dimmed, they fell
+          // plan 454: there a pressed pill's fill steps down and its words stay whole (dimmed, they fell
           // under AA there: Codex's critique, 5)
-          <Animated.View style={[{ opacity: pressed && !on && !cards ? 0.7 : 1 }, squished]}>
+          <Animated.View style={[{ opacity: pressed && !on && !whole ? 0.7 : 1 }, squished]}>
             {on && GLASS ? (
               <GlassView glassEffectStyle="regular" tintColor={p.pill} style={styles.pill}>
                 {words}
               </GlassView>
             ) : (
-              <View style={[styles.pill, { backgroundColor: on ? p.pill : cards ? (pressed ? p.fill : p.card) : p.fill }]}>{words}</View>
+              <View style={[styles.pill, { backgroundColor: on ? p.pill : whole && pressed ? p.pressed : cards ? p.card : p.fill }]}>{words}</View>
             )}
           </Animated.View>
         );

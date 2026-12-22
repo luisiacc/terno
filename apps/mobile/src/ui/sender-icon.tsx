@@ -33,7 +33,7 @@ export const SenderIcon = memo(function SenderIcon({ email, size }: { email: str
   if (!icon || svg === null) return null;
   const fade = !reduced && first.email === email && icon.url !== first.url;
   return (
-    <Animated.View key={icon.url} entering={fade ? FadeIn.duration(100) : undefined} style={[StyleSheet.absoluteFill, styles.plate, { backgroundColor: p.fill, borderRadius: size / 2 }]}>
+    <Animated.View key={icon.url} entering={fade ? FadeIn.duration(100) : undefined} style={[StyleSheet.absoluteFill, styles.plate, { backgroundColor: p.plate, borderRadius: size / 2 }]}>
       <Placed icon={icon} svg={svg} size={size} hair={p.hair} halo={dark ? p.ink2 : null} onError={() => failed(email)} />
     </Animated.View>
   );

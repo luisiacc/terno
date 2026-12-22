@@ -184,7 +184,7 @@ const SortRowView = memo(function SortRowView({ row, first, category, suggested,
           <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("review.reject", { category: suggestedName })} hitSlop={6} onPress={() => onReject(row)} style={({ pressed }) => [styles.skip, showsPressed(pressed) && { opacity: 0.6 }]}>
             <Text style={[styles.actText, { color: p.ink2 }]}>{t("review.reject", { category: suggestedName })}</Text>
           </Pressable>
-          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={many ? t("review.acceptGroup", { count: row.threadIds.length, category: name }) : t("review.accept", { category: name })} hitSlop={6} onPress={() => onAdd(row)} style={({ pressed }) => [styles.add, { backgroundColor: `${p.accent}${showsPressed(pressed) ? "33" : "1f"}` }]}>
+          <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={many ? t("review.acceptGroup", { count: row.threadIds.length, category: name }) : t("review.accept", { category: name })} hitSlop={6} onPress={() => onAdd(row)} style={({ pressed }) => [styles.add, { backgroundColor: p.field && showsPressed(pressed) ? p.pressed : `${p.accent}${showsPressed(pressed) ? "33" : "1f"}` }]}>
             <Text style={[styles.actText, styles.addText, { color: p.accent }]}>{t("mobile.toSort.add")}</Text>
           </Pressable>
         </View>

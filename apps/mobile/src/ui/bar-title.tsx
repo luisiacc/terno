@@ -28,7 +28,16 @@ const titled = new Map<string, ReturnType<typeof titledOptions>>();
  * nothing would, so it's flat, in the page's own ground. `hard`: the rows end at the bar, never seen through its title;
  * set once the list is there (`listed`), as iOS applies it to the scroll view it finds then.
  */
-export const seeThroughBar = (title: string, p: Palette, ground: string, listed: boolean) => (GLASS ? ({ ...barTitled(title, p), headerTransparent: true, headerStyle: undefined, scrollEdgeEffects: { top: listed ? "hard" : "automatic" } } as const) : barTitled(title, p, ground));
+export function seeThroughBar(title: string, p: Palette, ground: string, listed: boolean) {
+  if (!GLASS) return barTitled(title, p, ground);
+  // the same object while nothing changes, as `barTitled`'s; it has no color in it
+  const key = `${listed} ${title}`;
+  let options = seen.get(key);
+  if (!options) seen.set(key, (options = seeThroughOptions(title, listed)));
+  return options;
+}
+const seeThroughOptions = (title: string, listed: boolean) => ({ ...titledOptions(title, ""), headerTransparent: true, headerStyle: undefined, scrollEdgeEffects: { top: listed ? "hard" : "automatic" } }) as const;
+const seen = new Map<string, ReturnType<typeof seeThroughOptions>>();
 
 /** the plain bar of a page that can have a see-through one: a screen's options merge, so its edge is put back by name */
 export const plainBar = (title: string, p: Palette) => ({ ...barTitled(title, p), scrollEdgeEffects: { top: "automatic" } }) as const;

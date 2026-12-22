@@ -7,7 +7,7 @@ import { scheduleOnRN } from "react-native-worklets";
 import { closeOnce } from "../lib/close-once";
 import { haptic } from "../lib/haptics";
 import type { MenuRow, MenuSection } from "../lib/mailboxes";
-import { markOf, metrics, usePalette } from "../theme";
+import { markOf, metrics, OffField, usePalette } from "../theme";
 import { Icon } from "./icon";
 import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
@@ -23,9 +23,25 @@ const WIDTH = 330;
  * 437 §5: the Inbox pills' crisp `pop`, felt where the selection tick wasn't; nothing as the finger lands, which may be
  * a scroll) and closes it, then does what the row says, once it has gone (never a push under a closing modal).
  * It opens from its corner (opacity and a 0.96 scale over 100 ms; opacity alone under Reduce Motion) and fades away; a
- * tap outside, Android's Back or VoiceOver's escape closes it.
+ * tap outside, Android's Back or VoiceOver's escape closes it. Plain over a page in Fun mode (plan 530).
  */
-export function MailboxMenu({ open, top, sections, onClose, onRow }: { open: boolean; top: number; sections: readonly MenuSection[]; onClose: () => void; onRow: (row: MenuRow) => void }) {
+export function MailboxMenu(props: MenuProps) {
+  return (
+    <OffField>
+      <Menu {...props} />
+    </OffField>
+  );
+}
+
+interface MenuProps {
+  open: boolean;
+  top: number;
+  sections: readonly MenuSection[];
+  onClose: () => void;
+  onRow: (row: MenuRow) => void;
+}
+
+function Menu({ open, top, sections, onClose, onRow }: MenuProps) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const insets = useSafeAreaInsets();

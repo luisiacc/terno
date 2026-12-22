@@ -26,7 +26,7 @@ import { messageOfParam, newCategoryHref, placeOfParam, type ListTab } from "../
 import { useBoot } from "../lib/boot";
 import { useRpc } from "../lib/use-rpc";
 import { useClient } from "../client-context";
-import { metrics, usePalette } from "../theme";
+import { metrics, OffField, usePalette } from "../theme";
 import { Empty } from "../ui/empty";
 import { FailedLine } from "../ui/failed-line";
 import { Icon } from "../ui/icon";
@@ -66,9 +66,18 @@ import { readerExit } from "../lib/reader-exit";
  * natively, each with its quoted history folded (plan 318) and its files listed to open in place. The toolbar acts on
  * the conversation as its row's menu does, from the list it was opened from (`from`), and goes back once it's left that
  * list (iOS Mail's). Opening it marks it read, once, as the desktop does; the lists under it follow from their answers.
- * Opening it and leaving it by Back are felt and heard (plan 437).
+ * Opening it and leaving it by Back are felt and heard (plan 437). Always on plain paper, its preview over a list in Fun
+ * mode too (plan 530).
  */
 export function Reader({ tab }: { tab: ListTab }) {
+  return (
+    <OffField>
+      <Page tab={tab} />
+    </OffField>
+  );
+}
+
+function Page({ tab }: { tab: ListTab }) {
   const p = usePalette();
   const router = useRouter();
   const client = useClient();

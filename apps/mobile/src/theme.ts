@@ -76,6 +76,10 @@ export type Palette = {
   aiPill: string;
   /** Terno's app icon's blue (brand/terno-icon.svg), the same in both modes: the tile under the white mark on Welcome */
   brand: string;
+  /** always opaque, the quiet fill's color: under a website's icon, which covers the initials */
+  plate: string;
+  /** always opaque: a card, a pill or a floating button under a finger */
+  pressed: string;
   /** the page's own color, always opaque: a flat bar's, and what floats over the page */
   ground: string;
   /** plan 530: the field of light this page is drawn on (Fun mode), its surfaces see-through; null on a plain page */
@@ -102,6 +106,8 @@ const light: Palette = {
   hair: "#1d1c1a1f",
   rowHair: "#1d1c1a09",
   fill: "#f3f2ef",
+  plate: "#f3f2ef",
+  pressed: "#f3f2ef",
   pill: "#e4ebf3",
   accent: "#1e3553",
   tab: "#245da5",
@@ -142,6 +148,8 @@ const dark: Palette = {
   hair: "#ffffff1c",
   rowHair: "#ffffff0a",
   fill: "#2b2b2b",
+  plate: "#2b2b2b",
+  pressed: "#2b2b2b",
   pill: "#1f303a",
   accent: "#4bb6f2",
   tab: "#4bb6f2",
@@ -234,11 +242,12 @@ export const fields: { light: Field; dark: Field } = {
 
 /**
  * The palettes of a page on the field (plan 530): the page and its fills let the light through, and the inks that were
- * near AA's edge on plain paper take a step toward the ink (theme.test.ts holds them over the light at its brightest).
+ * near AA's edge on plain paper take a step toward the ink (theme.test.ts holds them over the light at its brightest). What
+ * must stand off the light, a card and a search's mark, has a color of its own here.
  */
 export const onField: { light: Palette; dark: Palette } = {
-  light: { ...light, bg: "transparent", canvas: "transparent", ground: fields.light.base, field: fields.light, pill: "#c9dcf8", fill: "#ffffffb3", rowHair: fields.light.hair, hair: "#1d1c1a24", snippet: light.byline, sentence: light.byline, danger: "#a93224" },
-  dark: { ...dark, bg: "transparent", canvas: "transparent", ground: fields.dark.base, field: fields.dark, fill: "#262a32b3", rowHair: fields.dark.hair, snippet: "#a8a8a8", danger: "#ff8586" },
+  light: { ...light, bg: "transparent", canvas: "transparent", ground: fields.light.base, field: fields.light, pill: "#c9dcf8", fill: "#ffffffb3", pressed: "#e0eafa", mark: "#e6c3ae", rowHair: fields.light.hair, hair: "#1d1c1a24", snippet: light.byline, sentence: light.byline, danger: "#a93224" },
+  dark: { ...dark, bg: "transparent", canvas: "transparent", ground: fields.dark.base, field: fields.dark, fill: "#262a32b3", card: "#2c394d", pressed: "#222d3f", mark: "#6b5527", rowHair: fields.dark.hair, snippet: "#a8a8a8", danger: "#ff8586" },
 };
 
 /** The phone's shared measures (Neon's review, 10): rows, faces and the bars every screen sits between. */
@@ -275,6 +284,11 @@ export function useScheme(): "light" | "dark" {
 
 /** Plan 530: whether this part of the app is drawn on the field (`FieldPage`) */
 export const OnField = createContext(false);
+
+/** plain again inside a page on the field: a conversation (its long-press preview is drawn in the list's tree) and a menu */
+export function OffField({ children }: { children: ReactNode }) {
+  return createElement(OnField.Provider, { value: false }, children);
+}
 
 export function usePalette(): Palette {
   const scheme = useScheme();

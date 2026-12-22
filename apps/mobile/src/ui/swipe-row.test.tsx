@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Plan 530: under a see-through row a side's buttons are cut to what the row has uncovered; an opaque row's are as they were. */
 interface Shared { value: number }
-const h = vi.hoisted(() => ({ x: null as { value: number } | null, shared: 0, animated: [] as (() => Record<string, unknown>)[] }));
+const h = vi.hoisted(() => ({ field: null as object | null, x: null as { value: number } | null, shared: 0, animated: [] as (() => Record<string, unknown>)[] }));
 vi.mock("react-native", () => ({ Pressable: () => null, Text: () => null, View: (p: { children?: ReactNode }) => createElement("div", {}, p.children), StyleSheet: { create: <T,>(s: T) => s, absoluteFill: {} } }));
 vi.mock("react-native-gesture-handler", () => ({ GestureDetector: (p: { children: ReactNode }) => p.children, usePanGesture: (c: object) => c }));
 vi.mock("react-native-reanimated", () => ({
@@ -25,7 +25,7 @@ vi.mock("react-native-reanimated", () => ({
 }));
 vi.mock("react-native-worklets", () => ({ scheduleOnRN() {} }));
 vi.mock("../lib/haptics", () => ({ haptic: {} }));
-vi.mock("../theme", () => ({ metrics: { onFill: "white" }, usePalette: () => ({ bg: "bg", swipe: { more: "grey" } }) }));
+vi.mock("../theme", () => ({ metrics: { onFill: "white" }, usePalette: () => ({ bg: "bg", field: h.field, swipe: { more: "grey" } }) }));
 vi.mock("./icon", () => ({ Icon: () => null }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: (p: boolean) => p }));
 vi.mock("./reduce-motion", () => ({ reducedNow: () => false, useReduceMotion: () => false }));
@@ -64,6 +64,13 @@ describe("a row's swipe on glass", () => {
       expect(sides.map((s) => s.width)).toEqual([Math.max(BUTTON + GAP, x), Math.max(BUTTON * 2 + GAP, -x)]);
       expect(face).not.toHaveProperty("backgroundColor");
     }
+  });
+  it("a page on the field cuts its rows' too, without being told", () => {
+    h.field = {};
+    const lit = at(30, false);
+    h.field = null;
+    expect(lit).toEqual(at(30, true));
+    expect(lit.cuts).toHaveLength(2);
   });
   it("an opaque row has no cut, and no style more to work out", () => {
     const [plain, glass] = [at(30, false), at(30, true)];

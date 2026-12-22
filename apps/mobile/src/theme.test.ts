@@ -72,7 +72,16 @@ it.each(["blue", "ask"] as const)("plan 530: a page on the field holds its words
       const ground = l ? over(l.color, l.strength, f.base) : f.base;
       for (const surface of [ground, glaze(p.fill, ground)])
         for (const name of ["ink", "inkRead", "ink2", "byline", "snippet", "sentence", "danger", "accent"] as const) expect(contrast(p[name], surface), `${scheme} ${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
-      // a card's own ground, and a search's mark, are opaque
+      // what's opaque there: a card and what's under a finger keep the words at AA; a dark card has no lift, so it stands
+      // off the light itself; a search's mark stands off both
+      for (const surface of [p.card, p.pressed])
+        for (const name of ["ink", "inkRead", "ink2", "byline", "snippet", "accent"] as const) expect(contrast(p[name], surface), `${scheme} ${name} on ${surface}`).toBeGreaterThanOrEqual(4.5);
+      expect(contrast(p.pressed, p.card)).toBeGreaterThanOrEqual(1.1);
+      if (!p.cardShadow) expect(contrast(p.card, ground), `${scheme} card on ${ground}`).toBeGreaterThanOrEqual(1.1);
+      expect(contrast(p.ink, p.mark)).toBeGreaterThanOrEqual(4.5);
+      for (const under of [ground, p.card]) expect(contrast(p.mark, under), `${scheme} mark on ${under}`).toBeGreaterThanOrEqual(1.25);
+      // the chosen pill's word, and To sort's Add on its tint
+      for (const surface of [p.pill, over(p.accent, 0x1f / 255, ground)]) expect(contrast(p.accent, surface), `${scheme} accent on ${surface}`).toBeGreaterThanOrEqual(4.5);
       expect(contrast(p.star, ground), `${scheme} star on ${ground}`).toBeGreaterThanOrEqual(3);
     }
   }
@@ -82,6 +91,8 @@ it("plan 530: on the field only what lets the light through differs from the pla
   for (const scheme of ["light", "dark"] as const) {
     const [plain, lit] = [palettes[scheme], onField[scheme]];
     expect(Object.keys(lit).filter((k) => lit[k as keyof typeof lit] !== plain[k as keyof typeof plain]).sort()).toEqual(expect.arrayContaining(["bg", "canvas", "field", "fill", "ground", "snippet"]));
+    // what covers something, or floats over the page, is never see-through
+    for (const p of [plain, lit]) for (const k of ["ground", "plate", "pressed", "card", "mark", "pill"] as const) expect(p[k]).toMatch(/^#[0-9a-f]{6}$/);
     expect([plain.field, plain.ground, lit.bg, lit.ground]).toEqual([null, plain.bg, "transparent", fields[scheme].base]);
   }
 });

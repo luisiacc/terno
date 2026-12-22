@@ -29,7 +29,7 @@ export function RowSurface({ label, style, actions, onAction, onLongPress, onPre
         readyHaptic("open");
       }}
       onPressOut={() => setPressed(false)}
-      style={[style, { backgroundColor: glass ? (showsPressed(pressed) ? fieldOf(p).pressed : "transparent") : showsPressed(pressed) ? p.fill : card ? p.card : p.bg }]}
+      style={[style, { backgroundColor: glass ? (showsPressed(pressed) ? fieldOf(p).pressed : "transparent") : showsPressed(pressed) ? (card ? p.pressed : p.fill) : card ? p.card : p.bg }]}
     >
       {!first && !card && (glass ? <View style={[styles.hair, styles.hairGlass, { backgroundColor: fieldOf(p).hair }]} /> : hairline(hair, p))}
       {children}

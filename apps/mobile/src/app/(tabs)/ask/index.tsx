@@ -463,7 +463,7 @@ function AskPage() {
         <View>
           {toEnd && !empty && (
             <Animated.View entering={reduced ? undefined : FadeIn.duration(90)} exiting={reduced ? undefined : FadeOut.duration(90)} pointerEvents="box-none" style={styles.toEndOver}>
-              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.toEnd")} hitSlop={8} onPress={goToEnd} style={({ pressed }) => [styles.toEnd, { backgroundColor: showsPressed(pressed) ? p.fill : p.ground, borderColor: p.hair }]}>
+              <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("mobile.ask.toEnd")} hitSlop={8} onPress={goToEnd} style={({ pressed }) => [styles.toEnd, { backgroundColor: showsPressed(pressed) ? p.pressed : p.ground, borderColor: p.hair }]}>
                 <Icon name="down" size={16} color={p.ink2} />
               </Pressable>
             </Animated.View>

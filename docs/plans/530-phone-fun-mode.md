@@ -106,3 +106,15 @@ The owner, 2026-12-21, after seeing the Inbox stay plain: "yes of course we need
 - **Swipes**: on the field any row is see-through, so it cuts its buttons as What matters' rows do.
 - **The switch** shows with AI hidden too: Mail glows, so it must be possible to turn it off. Its hint names no page: "A more colorful experience, with soft light behind your lists."
 - **Tests**: every on-field tone at AA over the blue and Ask's lights, in both modes; which routes are lit; a lit page's palette and field, on and off; the switch with AI hidden.
+
+### What Codex's review of this part changed
+
+Nine findings, all fixed.
+
+1. A conversation's long-press preview is drawn in the list's tree, so it took the see-through palette: the reader, and the Inbox's menu, are plain by themselves (`OffField`).
+2. A website icon's plate is opaque (`plate`): initials showed through a clear logo.
+3. In dark a card on the field has a color of its own, 1.1:1 off the brightest light, and in both modes a pressed card differs from a resting one (`pressed`, opaque).
+4. A pressed pill keeps its words whole on the field and steps its fill, as on the cards' canvas; To sort's Add likewise; Ask's down arrow stays opaque under a finger.
+5. A search's mark on the field is deeper: it stood 1.09:1 off the light one.
+6. The see-through bar's options are the same object while nothing changes (plan 425).
+7. Tests: the palettes a page and what's plain inside it read, a page's state kept over the switch, the field gone when it's off, a swipe cut by the field alone.

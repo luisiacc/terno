@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 /** The Inbox's pills, rendered by hand: what a press is felt as (plan 419; plan 437: soft down, crisp up) */
 const felt: string[] = [];
-const h = vi.hoisted(() => ({ glass: true, reduced: false, scale: { value: 1 } as { value: unknown }, down: { current: false } }));
+const h = vi.hoisted(() => ({ field: null as object | null, glass: true, reduced: false, scale: { value: 1 } as { value: unknown }, down: { current: false } }));
 // one pill's ref, kept across its renders (the tests press one pill at a time)
 vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()), useRef: () => h.down }));
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, Pressable: "Pressable", ScrollView: "ScrollView", StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 }, Text: "Text", View: "View" }));
@@ -20,7 +20,7 @@ vi.mock("../lib/haptics", () => ({
   haptic: { press: () => void felt.push("press"), pop: () => void felt.push("pop") },
   readyHaptic: (name: string) => void felt.push(`ready:${name}`),
 }));
-vi.mock("../theme", () => ({ usePalette: () => ({ pill: "pill", fill: "fill", card: "card" }), metrics: { gutter: 20 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({ pill: "pill", fill: "fill", pressed: "pressed", card: "card", field: h.field }), metrics: { gutter: 20 } }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 vi.mock("./type", () => ({ type: {} }));
 
@@ -163,8 +163,14 @@ describe("plan 419 §2, plan 437 §4: the pills", () => {
     const surface = (pressable: ReactElement<Record<string, unknown>>, pressed: boolean) => [...elements(drawn(pressable, pressed))].find((e) => e.type === "GlassView" || e.type === "View")!;
     const fill = (e: ReactElement<Record<string, unknown>>) => (e.props.style as { backgroundColor: string }[])[1]!.backgroundColor;
     expect(fill(surface(newsletters!, false))).toBe("card");
-    expect(fill(surface(newsletters!, true))).toBe("fill");
+    expect(fill(surface(newsletters!, true))).toBe("pressed");
     expect(drawn(newsletters!, true).props.style).toContainEqual(expect.objectContaining({ opacity: 1 }));
+    // on the field (plan 530) too, off the quiet fill
+    h.field = {};
+    const lit = pressables("main")[1]!;
+    const seen = [fill(surface(lit, false)), fill(surface(lit, true)), drawn(lit, true).props.style];
+    h.field = null;
+    expect(seen).toEqual(["fill", "pressed", expect.arrayContaining([expect.objectContaining({ opacity: 1 })])]);
     // the chosen one is the bar's glass as before
     expect(surface(main!, false).props.tintColor).toBe("pill");
   });
