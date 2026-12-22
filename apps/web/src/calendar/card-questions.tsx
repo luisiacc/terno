@@ -3,15 +3,9 @@ import { onlyMoved, strandedIn } from "@terno/client/calendar/editing";
 import { t } from "@terno/i18n";
 import { Button, GHOST_DANGER_PRESS } from "@terno/ui/components/button";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
-import { openedByKey } from "~/lib/input-way";
+import { useEffect, useRef, type ReactNode, type Ref } from "react";
+import { useComing } from "./coming";
 import { answerScope, answerTell, cancelScope, closeEditing, discardTyped, keepEditing, resolveConflict, useEditing, useEventForm, type Editing } from "./state";
-
-/** a question comes from just above; asked by a key it's there at once (plan 460) */
-function useComing() {
-  const [keyed] = useState(openedByKey);
-  return keyed ? "" : "transition-[opacity,translate] duration-base ease-motion starting:-translate-y-1 starting:opacity-0";
-}
 
 function Question({ label, testId, children, ref }: { label: string; testId: string; children: ReactNode; ref?: Ref<HTMLDivElement> }) {
   const coming = useComing();

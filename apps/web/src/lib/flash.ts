@@ -116,9 +116,10 @@ export const reflowing = (rows: Element | null): boolean => rows?.hasAttribute("
 
 /**
  * A row (or anything drawn among rows) that's leaving fades out where it was, as a copy laid beside it: nothing of the app's
- * reaches it (no ids, keys, names, pointer or focus), so nothing finds it as the row while it fades.
+ * reaches it (no ids, keys, names, pointer or focus), so nothing finds it as the row while it fades. `inFlow`: it isn't
+ * placed by its own style, so its copy is, in a parent that's positioned.
  */
-export function leaveCopy(row: HTMLElement): void {
+export function leaveCopy(row: HTMLElement, { inFlow = false } = {}): void {
   const ms = motionNow();
   if (ms === 0 || !row.parentElement) return;
   // where it's painted now, not where its style says it's going: a row still sliding from the last act (Codex critique #6)
@@ -135,6 +136,7 @@ export function leaveCopy(row: HTMLElement): void {
   copy.style.translate = painted.translate;
   // (a row caught mid-reveal, plan 352: what its clip hid stays hidden)
   copy.style.clipPath = painted.clipPath;
+  if (inFlow) Object.assign(copy.style, { position: "absolute", margin: "0", left: `${row.offsetLeft}px`, top: `${row.offsetTop}px`, width: `${row.offsetWidth}px`, height: `${row.offsetHeight}px` });
   row.parentElement.appendChild(copy);
   const fade = copy.animate([{ opacity: Number.isNaN(parseFloat(painted.opacity)) ? 1 : parseFloat(painted.opacity) }, { opacity: 0 }], { duration: Math.round(ms * 0.66), easing: "ease-out", fill: "forwards" });
   fade.onfinish = fade.oncancel = () => copy.remove();

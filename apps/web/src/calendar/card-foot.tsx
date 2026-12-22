@@ -5,8 +5,9 @@ import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
 import { Spinner } from "@terno/ui/components/spinner";
 import { cn } from "@terno/ui/lib/utils";
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { DrawnTick } from "~/components/drawn-tick";
+import { useComing, useThereAtFirst } from "./coming";
 import { sendInvites, useEventForm } from "./state";
 
 const MOVE = "transition-[opacity,translate,scale,filter,visibility] duration-fast ease-motion";
@@ -29,7 +30,9 @@ export function CardFoot({ shown, fresh, state, from, guests, sendable, untitled
   useLayoutEffect(() => {
     if (away && asked?.keyed) saying.current?.focus({ preventScroll: true });
   }, [away, asked]);
-  if (!shown || !(fresh || state || sendable || away)) return null;
+  const open = shown && !!(fresh || state || sendable || away);
+  const there = useThereAtFirst(open);
+  if (!open) return null;
 
   const done = away && !sending && state !== "sending";
   const now = {
@@ -41,7 +44,7 @@ export function CardFoot({ shown, fresh, state, from, guests, sendable, untitled
   const words = () => !guests ? t("calendar.invites.told.removed") : t(asked?.update ? "calendar.invites.told.update" : "calendar.invites.told.invite", { count: guests });
   return (
     // a key's Send is answered at once (plan 460)
-    <div data-testid="calendar-card-foot" className={cn("grid max-h-[30dvh] shrink-0 items-center overflow-auto border-t border-hairline px-4 py-2 *:col-start-1 *:row-start-1", asked?.keyed && "**:transition-none!")}>
+    <Foot there={there} className={cn("grid max-h-[30dvh] shrink-0 items-center overflow-auto border-t border-hairline px-4 py-2 *:col-start-1 *:row-start-1", asked?.keyed && "**:transition-none!")}>
       <div inert={away} className="flex min-w-0 flex-wrap items-center justify-end gap-2">
         {untitled && !away ? <p className="mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-destructive" role="alert" data-testid="calendar-title-needed">{t("calendar.invites.titleNeeded")}</p>
           : note && <p className={cn("mr-auto min-w-0 flex-1 basis-32 wrap-anywhere text-xs text-muted-foreground", MOVE, away && [GONE, "-translate-y-1.5"])}
@@ -69,6 +72,9 @@ export function CardFoot({ shown, fresh, state, from, guests, sendable, untitled
           {done && <span className={cn("wrap-anywhere starting:translate-y-1.5 starting:opacity-0 starting:blur-[2px]", MOVE, COMING)}>{words()}</span>}
         </span>
       </div>}
-    </div>
+    </Foot>
   );
 }
+
+const Foot = ({ there, className, children }: { there: boolean; className: string; children: ReactNode }) =>
+  <div data-testid="calendar-card-foot" className={cn(className, useComing(there))}>{children}</div>;

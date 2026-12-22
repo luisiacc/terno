@@ -17,6 +17,7 @@ import type { CalendarWorkHours, Account, CalendarConnection, CalendarSyncInfo }
 import type { AppSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
+import { cn } from "@terno/ui/lib/utils";
 import { CalendarDot } from "~/calendar/calendar-colors";
 import { CalendarOptions } from "~/calendar/calendar-options";
 import { IconButton } from "@terno/ui/components/icon-button";
@@ -31,7 +32,9 @@ import { CalendarDisclosure } from "~/calendar/disclosure";
 import { canImport, useCalendarImport } from "~/calendar/import-review";
 import { calendarColor, weekdayShort } from "@terno/client/calendar/format";
 import { calendarsOffered, connectionHint, PROVIDER_NAME, useCalendarConnection } from "~/calendar/connect";
+import { useRowClose } from "~/calendar/row-close";
 import { useCalendarState } from "~/calendar/state";
+import { openedByKey } from "~/lib/input-way";
 import { retireTip } from "~/lib/tips";
 import { snack } from "~/lib/snack";
 import { client } from "~/rpc/connection";
@@ -55,7 +58,9 @@ function Unfold(props: ComponentProps<typeof CalendarDisclosure>) {
 }
 
 export function CalendarTab({ settings, update }: { settings: AppSettings; update: SettingsUpdate }) {
-  const state = useCalendarState(settings.calendarEnabled);
+  const { state, read } = useCalendarState(settings.calendarEnabled);
+  // plan 538: turned on here, all it shows comes in as one, once the list is read
+  const [turnedOn, setTurnedOn] = useState(false);
   useEffect(() => {
     if (settings.calendarEnabled) retireTip("calendar-invitation");
   }, [settings.calendarEnabled]);
@@ -76,14 +81,16 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
     const at = document.activeElement;
     if (at === document.body || at?.getAttribute("role") === "dialog") add.current?.focus({ preventScroll: true });
   }, [calendars]);
+  const root = useRef<HTMLDivElement>(null);
+  useRowClose(root, calendars.map((c) => c.id), (id) => `[data-testid="calendar-item-${id}"]`);
   return (
-    <div data-testid="calendar-tab">
+    <div ref={root} data-testid="calendar-tab">
       <SettingsGroup>
         <SettingsRow find="calendar.use" label={t("settings.calendar.use")} hint={t("settings.calendar.hint")} testId="calendar-use-row">
-          {(a) => <><SwitchState on={settings.calendarEnabled} /><Switch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => void update({ calendarEnabled: on })} /></>}
+          {(a) => <><SwitchState on={settings.calendarEnabled} /><Switch {...a} data-testid="calendar-use" checked={settings.calendarEnabled} onCheckedChange={(on) => { setTurnedOn(on && !openedByKey()); void update({ calendarEnabled: on }); }} /></>}
         </SettingsRow>
       </SettingsGroup>
-      {settings.calendarEnabled && (
+      {settings.calendarEnabled && <div data-testid="calendar-settings" inert={turnedOn && !read} className={cn(turnedOn && "transition-opacity duration-base ease-motion", turnedOn && !read && "opacity-0")}>
         <SettingsGroup title={t("settings.calendar.calendars")} footer={t("settings.calendar.listHint")} find="calendar.list" testId="calendar-list">
           {calendars.map((c) => (
             <CalendarItem key={c.id} calendar={c} color={calendarColor(c, accounts)} account={accounts.find((a) => a.id === c.accountId) ?? null} manage={manage} />
@@ -95,15 +102,15 @@ export function CalendarTab({ settings, update }: { settings: AppSettings; updat
             </Button>
           </div>}
         </SettingsGroup>
-      )}
-      {settings.calendarEnabled && <CalendarDefaults value={settings.calendarDefaults} calendars={calendars} update={update} />}
-      {settings.calendarEnabled && <WorkingHours hours={settings.calendarWorkHours} update={update} />}
-      {settings.calendarEnabled && calendars.some(canImport) && (
-        <SettingsGroup>
-          <ImportRow calendars={calendars.filter(canImport)} />
-        </SettingsGroup>
-      )}
-      {settings.calendarEnabled && <ConnectionsGroup connections={state.connections} />}
+        <CalendarDefaults value={settings.calendarDefaults} calendars={calendars} update={update} />
+        <WorkingHours hours={settings.calendarWorkHours} update={update} />
+        {calendars.some(canImport) && (
+          <SettingsGroup>
+            <ImportRow calendars={calendars.filter(canImport)} />
+          </SettingsGroup>
+        )}
+        <ConnectionsGroup connections={state.connections} />
+      </div>}
       {request && <CalendarManagement request={request} parents={parents} accounts={accounts} close={() => setRequest(null)}
         finalFocus={() => opener.current?.isConnected ? opener.current : add.current} />}
     </div>

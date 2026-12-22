@@ -2,7 +2,7 @@ import type { CalendarEventDraft } from "@terno/core";
 import { setLocale } from "@terno/i18n";
 import en from "@terno/i18n/locales/en";
 import { describe, expect, it } from "vitest";
-import { alertChoices, alertsOfChoice, allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, repeatChoiceOf, repeatChoices, repeatOfChoice } from "./draft";
+import { alertChoices, alertsOfChoice, allDayToggled, endAfterDay, endBeforeStart, lastDayOf, movedStart, otherZone, repeatChoiceOf, repeatChoices, repeatOfChoice, spanOfDraft } from "./draft";
 
 setLocale("en", en);
 
@@ -44,6 +44,24 @@ describe("an event's fields as the editors change them (plan 475)", () => {
     expect(allDayToggled({ start: zoned("2027-03-01T22:00"), end: zoned("2027-03-02T00:00") }, true, "UTC")).toEqual({ allDay: true, start: date("2027-03-01"), end: date("2027-03-02") });
     expect(allDayToggled({ start: zoned("2027-03-01T09:00"), end: zoned("2027-03-03T10:00") }, true, "UTC")).toEqual({ allDay: true, start: date("2027-03-01"), end: date("2027-03-04") });
     expect(allDayToggled({ start: date("2027-03-01"), end: date("2027-03-02") }, false, "America/Lima")).toEqual({ allDay: false, start: zoned("2027-03-01T09:00", "America/Lima"), end: zoned("2027-03-01T10:00", "America/Lima") });
+    // off again: the times it had, on the day it's on now, each in its own zone (plan 538)
+    const was = { start: zoned("2027-03-01T14:30"), end: zoned("2027-03-01T15:15") };
+    expect(allDayToggled({ start: date("2027-03-01"), end: date("2027-03-02") }, false, "America/Lima", was)).toEqual({ allDay: false, ...was });
+    expect(allDayToggled({ start: date("2027-03-04"), end: date("2027-03-07") }, false, "UTC", was)).toEqual({ allDay: false, start: zoned("2027-03-04T14:30"), end: zoned("2027-03-06T15:15") });
+    const flight = { start: zoned("2027-03-01T22:00", "America/Lima"), end: zoned("2027-03-02T14:00", "Europe/Madrid") };
+    expect(allDayToggled({ start: date("2027-03-03"), end: date("2027-03-05") }, false, "UTC", flight)).toEqual({ allDay: false, start: zoned("2027-03-03T22:00", "America/Lima"), end: zoned("2027-03-04T14:00", "Europe/Madrid") });
+    // days added while it was all day stay
+    expect(allDayToggled({ start: date("2027-03-01"), end: date("2027-03-04") }, false, "UTC", was)).toEqual({ allDay: false, start: was.start, end: zoned("2027-03-03T15:15") });
+    // taken away too, unless it would end before it starts
+    const night = { start: zoned("2027-03-01T22:00"), end: zoned("2027-03-02T06:00") };
+    expect(allDayToggled({ start: date("2027-03-01"), end: date("2027-03-02") }, false, "UTC", night)).toEqual({ allDay: false, ...night });
+  });
+
+  it("places a draft as its event will be: an all-day one on its own dates, wherever the device is", () => {
+    const day = { allDay: true, start: date("2027-03-02"), end: date("2027-03-03") };
+    for (const device of ["Europe/Madrid", "America/Lima"]) expect(spanOfDraft(day, device)).toEqual({ allDay: true, startMs: Date.UTC(2027, 2, 2), endMs: Date.UTC(2027, 2, 3) });
+    expect(spanOfDraft({ start: zoned("2027-03-02T09:00", "Europe/Madrid"), end: zoned("2027-03-02T10:00", "Europe/Madrid") }, "America/Lima")).toEqual({ allDay: false, startMs: Date.UTC(2027, 2, 2, 8), endMs: Date.UTC(2027, 2, 2, 9) });
+    expect(spanOfDraft({ start: zoned("2027-03-02T09:00"), end: zoned("2027-03-02T08:00") }, "UTC")).toBeNull();
   });
 
   it("an all-day end shows as the last day it covers, and is stored as the day after", () => {

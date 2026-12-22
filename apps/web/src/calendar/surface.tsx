@@ -33,6 +33,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
+import { useRowClose } from "./row-close";
 import { SidebarTitleBar, SurfaceSwitch, WINDOW_BUTTON_LINE } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, PanelLeft, Plus } from "@terno/ui/icons";
@@ -119,10 +120,12 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   useLayoutEffect(() => {
     if (browse.month && browse.anchor !== shown) useMiniMonth.setState({}, true);
   }, [shown, browse]);
+  const list = useRef<HTMLDivElement>(null);
+  useRowClose(list, calendars.map((c) => c.id), (id) => `[data-sort-id]:has(> [data-calendar-id="${id}"])`);
   const row = (c: DisplayCalendar, nested: boolean, siblings: number) =>
     <CalendarRow key={c.id} calendar={c} nested={nested} keys={sortKeys(siblings)} color={calendarColor(c, accounts)} />;
   return (
-    <div data-drop-scroll className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
+    <div ref={list} data-drop-scroll className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-(--sidebar-pad) pb-3">
       {/* the month's days shrink with the sidebar (to its 200 px): seven of them and their six gaps always fit; today's dot
           at the foot of its smaller day, clear of the number */}
       <div className="@container">

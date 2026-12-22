@@ -79,8 +79,36 @@ test("a time in an email: added, answered, moved and cancelled without leaving M
     await page.getByTestId("snack").getByRole("button", { name: /Undo/ }).click();
     await expect(line).toHaveAttribute("data-kind", "proposed");
     expect(await events()).toEqual([]);
+    // by a key it's there at once, its tick too; pressed, the line gives way to it (plan 538)
+    await expect(line.locator(".drawn-tick")).toHaveCount(0);
+    const words = line.getByTestId("scheduling-row").locator("p > span").first();
+    await page.emulateMedia({ reducedMotion: "no-preference" });
+    await line.getByTestId("scheduling-add").press("Enter");
+    await expect(line).toHaveAttribute("data-kind", "saved");
+    await expect(line.locator(".drawn-tick")).toHaveCSS("transition-property", "none");
+    await expect(line.locator(".drawn-tick path")).toHaveCSS("transition-property", "none");
+    await expect(words).not.toHaveClass(/starting:opacity-0/);
+    await page.getByTestId("snack").getByRole("button", { name: /Undo/ }).click();
+    await expect(line).toHaveAttribute("data-kind", "proposed");
+    // put right first: another time is another row, and the keyboard is still on what's next, never on the copy that fades
+    await line.getByTestId("scheduling-change").click();
+    const check = page.getByTestId("scheduling-check");
+    await check.getByTestId("scheduling-check-start-time").getByRole("spinbutton").first().press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await check.getByTestId("scheduling-check-done").click();
+    await expect(line).toContainText(/In your calendar · .*4:00\s–\s4:30\sPM/);
+    await expect(line.locator("button:not([inert] button)").first()).toBeFocused();
+    await page.getByTestId("snack").getByRole("button", { name: /Undo/ }).click();
+    await expect(line).toHaveAttribute("data-kind", "proposed");
     await line.getByTestId("scheduling-add").click();
     await expect(line).toHaveAttribute("data-kind", "saved");
+    await expect(words).toHaveClass(/starting:opacity-0/);
+    await expect(line.locator(".drawn-tick")).toBeVisible();
+    await expect(line.getByTestId("scheduling-reply")).toBeFocused();
+    // (what it said is gone, copy and all)
+    await expect(line.locator("[aria-hidden][inert]")).toHaveCount(0);
+    await expect(words).toHaveCSS("opacity", "1");
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await shot("saved");
   });
 

@@ -1687,13 +1687,6 @@ test("a new event settles, a hold fills, the card fades, neighbours make room, a
   await expect(ghost).toBeVisible();
   // (its box was there already: nothing comes in. Let go, it leaves with its card)
   expect(await moves()).toEqual([expect.stringContaining("hold:")]);
-  // (for the whole day it has no place in the hours)
-  await detail(page, "when");
-  await page.getByTestId("calendar-all-day").click();
-  await expect(ghost).toHaveCount(0);
-  await page.getByTestId("calendar-all-day").click();
-  await expect(ghost).toBeVisible();
-  await moves();
   await close.click();
   await expect(ghost).toHaveCount(0);
   expect((await moves()).sort()).toEqual(["leave:New event", "leave:card"]);
@@ -1771,6 +1764,247 @@ test("a new event settles, a hold fills, the card fades, neighbours make room, a
   await close.click();
   await expect(card).toHaveCount(0);
   expect(await moves()).toEqual([]);
+});
+
+test("all day keeps the new event and its card together, a new date glides, and what comes into the card, Settings and the calendars' list moves softly (plan 538)", async ({ app: page, server }) => {
+  const rpc = server.backend.server;
+  const dev = { clientId: "setup", origin: "dev" as const };
+  await rpc.invoke("settings.update", { calendarEnabled: true, motionMs: 75 }, dev);
+  const home = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.writable && c.accountId !== null)!;
+  const save = (title: string, day: number, more: object = {}) => rpc.invoke("calendar.save", { draft: { calendarId: home.id, title, allDay: false,
+    start: { kind: "zoned", local: `2026-10-${day}T16:00`, zone: "UTC" }, end: { kind: "zoned", local: `2026-10-${day}T18:00`, zone: "UTC" }, ...more } }, dev);
+  await save("Alpha", 21);
+  await save("Beta", 22);
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await fresh(page);
+  await page.keyboard.press("Meta+2");
+  const grid = page.getByTestId("calendar-time-grid");
+  const block = (name: string) => grid.getByTestId("calendar-event").filter({ hasText: name });
+  await block("Alpha").scrollIntoViewIfNeeded();
+  await page.evaluate(() => {
+    const log: string[] = [];
+    Object.assign(window, { moves: () => log.splice(0) });
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const { id } = (args[1] ?? {}) as KeyframeAnimationOptions;
+      if (/^calendar-(?!opening)/.test(id ?? "")) log.push(id!.slice(9) + ":" + ((this as HTMLElement).style.position === "fixed" ? "card" : this.textContent?.match(/Alpha|Beta|Climbing|New event/)?.[0] ?? ""));
+      // (what fades must still be in the page to be seen)
+      if (id === "calendar-leave") queueMicrotask(() => requestAnimationFrame(() => { if (!this.isConnected) log.push("cut:" + this.textContent); }));
+      return animate.apply(this, args);
+    };
+  });
+  const moves = () => page.evaluate(() => (window as unknown as { moves(): string[] }).moves()).then((all) => all.sort());
+  const card = page.getByTestId("calendar-inspector");
+  const ghost = page.getByTestId("calendar-ghost");
+  const band = page.getByTestId("calendar-band");
+  const allDay = page.getByTestId("calendar-all-day");
+  const box = async (at: Locator) => (await at.boundingBox())!;
+  /** how far the card is from the side of the preview (far, when it isn't level with it) */
+  const beside = async () => {
+    const [c, g] = [await box(card), await box(ghost)];
+    const level = c.y < g.y + g.height + 10 && c.y + c.height > g.y;
+    return level ? Math.min(Math.abs(c.x - (g.x + g.width)), Math.abs(g.x - (c.x + c.width))) : 999;
+  };
+  const hours = page.getByTestId("calendar-hours");
+
+  await scenario("all day: the preview goes to the all-day row and back to its time, its card beside it, the hours where they were", async () => {
+    const column = await box(grid.getByTestId("calendar-day-column").nth(1));
+    await page.mouse.dblclick(column.x + 30, (await box(block("Alpha"))).y + 220);
+    await expect(ghost).toBeVisible();
+    await detail(page, "when");
+    // (the page may still be scrolling to show it)
+    await expect.poll(async () => { const y = (await box(ghost)).y; await page.waitForTimeout(60); return (await box(ghost)).y === y; }).toBe(true);
+    const alpha = await box(block("Alpha"));
+    const timed = await box(ghost);
+    const time = await page.getByTestId("calendar-start-time").innerText();
+    await moves();
+    await allDay.click();
+    await expect(band.getByTestId("calendar-ghost")).toHaveText("New event");
+    await expect(ghost).toHaveCount(1);
+    expect(await moves()).toEqual(["arrive:New event", "leave:New event"]);
+    expect(Math.abs((await box(ghost)).x - timed.x)).toBeLessThan(3);
+    await expect.poll(beside).toBeLessThan(20);
+    await expect.poll(async () => (await box(block("Alpha"))).y).toBeCloseTo(alpha.y, 0);
+    await page.screenshot({ path: `${process.env.CALENDAR_SHOTS ?? "test-results"}/538-all-day.png` });
+    await allDay.click();
+    await expect(band).toHaveCount(0);
+    await expect(page.getByTestId("calendar-start-time")).toHaveText(time, { useInnerText: true });
+    await expect.poll(async () => (await box(ghost)).y).toBeCloseTo(timed.y, 0);
+    expect(await moves()).toEqual(["arrive:New event", "leave:New event"]);
+    // by a key it's there at once
+    await allDay.press("Space");
+    await expect(band.getByTestId("calendar-ghost")).toBeVisible();
+    await allDay.press("Space");
+    await expect(band).toHaveCount(0);
+    expect(await moves()).toEqual([]);
+    // time kept around it is the hours' to show
+    await more(page, "calendar-menu-options");
+    await page.getByTestId("calendar-buffer-before").click();
+    await page.getByRole("option", { name: "30 min", exact: true }).click();
+    await expect(page.getByTestId("calendar-reserved-before")).toHaveCount(1);
+    await detail(page, "when");
+    await allDay.click();
+    await expect(page.getByTestId("calendar-reserved-before")).toHaveCount(0);
+    await allDay.click();
+    await expect(page.getByTestId("calendar-reserved-before")).toHaveCount(1);
+    // let go of from the all-day row, which goes with it, it still fades
+    await allDay.click();
+    await expect.poll(() => ghost.evaluate((el) => el.getAnimations().length)).toBe(0);
+    await moves();
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(band).toHaveCount(0);
+    await page.waitForTimeout(50);
+    expect(await moves()).toEqual(["leave:New event", "leave:card"]);
+  });
+
+  await scenario("over more than a day it's in the all-day row too, its card with it", async () => {
+    const column = await box(grid.getByTestId("calendar-day-column").nth(1));
+    await page.mouse.dblclick(column.x + 30, (await box(block("Alpha"))).y + 220);
+    await detail(page, "when");
+    await page.getByTestId("calendar-end-date").click();
+    await page.getByTestId("calendar-end-picker").getByRole("button", { name: /October 21/ }).click();
+    await expect(band.getByTestId("calendar-ghost")).toBeVisible();
+    await expect.poll(beside).toBeLessThan(20);
+    await page.getByTestId("calendar-end-date").click();
+    await page.getByTestId("calendar-end-picker").getByRole("button", { name: /October 19/ }).click();
+    await expect(band).toHaveCount(0);
+    await expect.poll(beside).toBeLessThan(20);
+  });
+
+  await scenario("another day picked: the preview glides there, and its card follows", async () => {
+    const from = await box(ghost);
+    await moves();
+    await page.getByTestId("calendar-start-date").click();
+    await page.getByTestId("calendar-start-picker").getByRole("button", { name: /October 23/ }).click();
+    await expect.poll(async () => (await box(ghost)).x).toBeGreaterThan(from.x + 100);
+    expect(await moves()).toEqual(["glide:New event"]);
+    await expect.poll(beside).toBeLessThan(20);
+    // typed: at once
+    await page.getByTestId("calendar-start-time").getByRole("spinbutton").first().press("ArrowUp");
+    await page.keyboard.press("Enter");
+    await expect.poll(async () => (await box(ghost)).y).not.toBeCloseTo(from.y, 0);
+    expect(await moves()).toEqual([]);
+    // kept as an all-day event, it's where its preview was
+    await allDay.click();
+    await page.getByTestId("calendar-title").fill("Beta day");
+    await expect.poll(() => ghost.evaluate((el) => el.getAnimations().length)).toBe(0);
+    const was = await box(ghost);
+    await moves();
+    await card.getByTestId("calendar-keep").click();
+    const kept = band.getByRole("button", { name: /Beta day/ });
+    await expect(kept).toBeVisible();
+    await expect(ghost).toHaveCount(0);
+    expect(await box(kept)).toEqual(was);
+    expect(await moves()).toEqual(["leave:card"]);
+  });
+
+  await scenario("a saved event gets its time back, after an Undo too; and the hours are where they were left, back from another day", async () => {
+    await block("Alpha").click();
+    await detail(page, "when");
+    const time = page.getByTestId("calendar-start-time");
+    const said = await time.innerText();
+    const saved = async (all: boolean) => expect.poll(async () => (await rpc.invoke("calendar.range", { fromMs: Date.UTC(2026, 9, 18), toMs: Date.UTC(2026, 9, 25) }, dev)).find((i) => i.title === "Alpha")?.allDay).toBe(all);
+    await allDay.click();
+    await saved(true);
+    await allDay.click();
+    await saved(false);
+    await expect(time).toHaveText(said, { useInnerText: true });
+    await page.getByTestId("snack-action").click();
+    await saved(true);
+    await expect(allDay).toBeChecked();
+    await allDay.click();
+    await saved(false);
+    await expect(time).toHaveText(said, { useInnerText: true });
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(card).toHaveCount(0);
+    // (Friday has the all-day event, Wednesday none)
+    await hours.evaluate((el) => { el.scrollTop = 200; });
+    for (let n = 0; n < 2; n++) {
+      await page.getByTestId("calendar-day-head").nth(3).getByRole("button").click();
+      await expect(grid.getByTestId("calendar-day-head")).toHaveCount(1);
+      await expect(band).toHaveCount(0);
+      await page.getByTestId("calendar-views").getByRole("button", { name: "Week" }).click();
+      await expect(band).toBeVisible();
+      await expect.poll(() => hours.evaluate((el) => el.scrollTop)).toBe(200);
+    }
+    await moves();
+  });
+
+  await scenario("the first guest brings the foot, an overlap its note: softly, and the card stays put; opened with them, they're there", async () => {
+    const coming = (at: Locator) => at.evaluate((el) => el.className.includes("starting:"));
+    await block("Alpha").click();
+    await detail(page, "guests");
+    const top = (await box(card)).y;
+    const field = page.getByTestId("calendar-guests-input");
+    const foot = page.getByTestId("calendar-card-foot");
+    await expect(foot).toHaveCount(0);
+    await field.fill("ana@example.org");
+    // (let go of by the pointer)
+    await page.getByTestId("calendar-section-guests").click();
+    await expect(foot).toBeVisible();
+    expect((await box(card)).y).toBeCloseTo(top, 0);
+    expect(await coming(foot)).toBe(true);
+    await save("Clash", 21, { start: { kind: "zoned", local: "2026-10-21T17:00", zone: "UTC" } });
+    const note = card.getByTestId("calendar-conflict");
+    await expect(note).toContainText("Clash");
+    expect(await coming(note)).toBe(true);
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(card).toHaveCount(0);
+    await block("Alpha").click();
+    await expect(note).toBeVisible();
+    expect(await coming(note)).toBe(false);
+    expect(await coming(foot)).toBe(false);
+    await page.getByTestId("calendar-inspector-close").click();
+    await expect(card).toHaveCount(0);
+  });
+
+  await scenario("a calendar deleted: its row closes and its event fades", async () => {
+    await rpc.invoke("calendar.createCalendar", { id: home.id, key: home.createKey!, name: "Climbing" }, dev);
+    const climbing = (await rpc.invoke("calendar.state", {}, dev)).calendars.find((c) => c.name === "Climbing")!;
+    await save("Climbing wall", 23, { calendarId: climbing.id });
+    const row = page.getByTestId(`calendar-row-${climbing.id}`);
+    await expect(block("Climbing wall")).toBeVisible();
+    await moves();
+    await row.click({ button: "right" });
+    await page.getByRole("menuitem", { name: "Delete calendar" }).click();
+    await page.getByTestId("calendar-delete-dialog").getByRole("button", { name: "Delete calendar" }).click();
+    await expect(row).toHaveCount(0);
+    await expect(block("Climbing wall")).toHaveCount(0);
+    expect(await moves()).toEqual(["leave:Climbing", "row-close:Climbing"]);
+    await expect(page.getByTestId("calendar-surface").locator("[aria-hidden][inert]", { hasText: "Climbing" })).toHaveCount(0);
+  });
+
+  await scenario("Calendar turned on in Settings: all it shows comes in as one", async () => {
+    await rpc.invoke("settings.update", { calendarEnabled: false }, dev);
+    // (nothing is known of the calendars, and they take a moment to be read)
+    await fresh(page);
+    const service = (server.backend as unknown as { calendar: { state(...args: unknown[]): Promise<unknown> } }).calendar;
+    const state = service.state;
+    service.state = async (...args) => { await new Promise((done) => setTimeout(done, 150)); return state.apply(service, args); };
+    await page.keyboard.press("Meta+,");
+    await page.getByRole("tab", { name: "Calendar" }).or(page.getByRole("button", { name: "Calendar", exact: true })).first().click();
+    const all = page.getByTestId("calendar-settings");
+    await expect(all).toHaveCount(0);
+    await page.evaluate((name) => {
+      const frames: string[] = [];
+      Object.assign(window, { frames });
+      const look = () => {
+        const el = document.querySelector<HTMLElement>("[data-testid=calendar-settings]");
+        if (el) frames.push(Number(getComputedStyle(el).opacity) === 0 ? (el.inert ? "waits" : "hidden") : el.textContent!.includes(name) ? "whole" : "empty");
+        if (frames.at(-1) !== "whole") requestAnimationFrame(look);
+      };
+      look();
+    }, home.name);
+    await page.getByTestId("calendar-use").click();
+    await expect(all).toHaveCSS("opacity", "1");
+    expect(await all.evaluate((el) => el.className.includes("transition-opacity"))).toBe(true);
+    await expect(page.getByTestId("calendar-list")).toContainText(home.name);
+    // never seen before its calendars are in it, nor reached by a key
+    const frames = await page.evaluate(() => (window as unknown as { frames: string[] }).frames);
+    expect(frames[0]).toBe("waits");
+    expect(frames).not.toContain("empty");
+    service.state = state;
+  });
 });
 
 test("Calendar switches events in place, with motion only for pointer input", { tag: "@design" }, async ({ app: page, server }) => {

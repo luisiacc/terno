@@ -2,13 +2,14 @@
 // gone fade where they were, the ones that came fade in. The store tells its listeners before React draws, so they're
 // measured where they are, and played once they're where they're going. Only the ones in sight; never on paging.
 // Plan 536: the ones beside them make room, a new one settles where its preview was, and the event card fades as it closes.
+// Plan 538: a new event's preview goes to another time as a moved event does, and between the hours and the all-day row.
 import type { CalendarInstance } from "@terno/core";
 import { useLayoutEffect, useRef, type RefObject } from "react";
 import { motionNow, motionToken } from "~/lib/flash";
 import { openedByKey } from "~/lib/input-way";
 import { acting, actOver, dropped } from "./calendar-act";
 import { pairEvents, type Instances } from "./pair-events";
-import { eventKey, useCalendar, useEditing } from "./state";
+import { eventKey, useCalendar, useEditing, type Editing } from "./state";
 
 const HOURS = "[data-testid=calendar-hours]";
 const BAND = "[data-testid=calendar-band]";
@@ -85,7 +86,7 @@ function comeIn(el: HTMLElement, ms: number, alone: boolean) {
 }
 
 /** (a copy is only seen: nothing finds it as what it's of) */
-const nameless = (copy: HTMLElement, names: RegExp) => {
+export const nameless = (copy: HTMLElement, names: RegExp) => {
   for (const el of [copy, ...copy.querySelectorAll<HTMLElement>("*")]) {
     for (const name of el.getAttributeNames()) if (names.test(name)) el.removeAttribute(name);
   }
@@ -140,8 +141,9 @@ function look(root: HTMLElement, before: Instances): Seen {
 
 function play(root: HTMLElement, { before, places, drop, fresh }: Seen, now: Instances) {
   const { moved, gone, came } = pairEvents(before, now);
-  // (a drop's save is still to come, and is an act of its own)
-  if (!drop) actOver();
+  // (a drop's save is still to come, and is an act of its own; a preview's change is none)
+  const retimed = before === now;
+  if (!drop && !retimed) actOver();
   const ms = motionNow();
   const all = drawn(root);
   const alone = new Set([...gone, ...came].map((i) => i.eventId)).size <= 1;
@@ -176,6 +178,7 @@ function play(root: HTMLElement, { before, places, drop, fresh }: Seen, now: Ins
       settled.push(...els);
     } else arriving.push(...els);
   }
+  if (retimed && fresh) go(fresh.places, previews(root, PREVIEW), true);
   // the ones beside them make room, or take it back
   for (const [key, from] of places) {
     if (changed.has(key)) continue;
@@ -189,8 +192,11 @@ function play(root: HTMLElement, { before, places, drop, fresh }: Seen, now: Ins
   for (const { el, from, to, over } of moves) glide(el, from, to, ms, over);
   for (const el of arriving.filter(inSight)) comeIn(el, ms, alone);
   for (const was of left) if (was.seen) goOut(was, root, ms, alone);
-  for (const el of settled) land(el);
+  // (nothing in the all-day row is lifted)
+  for (const el of settled) if (!el.closest(BAND)) land(el);
 }
+
+const timeOf = ({ draft }: Editing) => JSON.stringify([draft.start, draft.end, !!draft.allDay]);
 
 export function useEventMotion(root: RefObject<HTMLElement | null>, instances: Instances): void {
   const seen = useRef<Seen | null>(null);
@@ -207,17 +213,32 @@ export function useEventMotion(root: RefObject<HTMLElement | null>, instances: I
     if (from && root.current) play(root.current, from, instances);
   }, [instances, root]);
 
-  // a new event let go before it was kept: its preview goes as a deleted event does
+  // a new event given another time in its card
+  const retimed = useRef<Seen | null>(null);
+  useLayoutEffect(() => useEditing.subscribe(({ editing }, { editing: was }) => {
+    if (!root.current || !editing || !was || editing.event || was.event || editing.session !== was.session || timeOf(editing) === timeOf(was)) return;
+    retimed.current = motionNow() > 0 && !openedByKey() ? look(root.current, useCalendar.getState().instances) : null;
+  }), [root]);
+  const time = useEditing((s) => (s.editing && !s.editing.event ? timeOf(s.editing) : null));
+  useLayoutEffect(() => {
+    const from = retimed.current;
+    retimed.current = null;
+    if (from && root.current) play(root.current, from, from.before);
+  }, [time, root]);
+
+  // a new event let go before it was kept: its preview goes as a deleted event does (once React has, and its row with it)
+  const letGone = useRef<Place[]>([]);
   useLayoutEffect(() => useEditing.subscribe(({ editing }, { editing: was }) => {
     const el = root.current;
-    const ms = motionNow();
-    if (!el || !ms || !was || was.event || editing?.session === was.session || openedByKey()) return;
-    for (const at of previews(el, PREVIEW).map(placeOf)) if (at.seen) goOut(at, el, ms, true);
+    if (!el || !motionNow() || !was || was.event || editing?.session === was.session || openedByKey()) return;
+    letGone.current = previews(el, PREVIEW).map(placeOf).filter((at) => at.seen);
   }), [root]);
   const made = useEditing((s) => (s.editing && !s.editing.event ? s.editing.session : null));
   // (one from before the calendar was shown is only there)
   const last = useRef(made);
   useLayoutEffect(() => {
+    if (root.current) for (const at of letGone.current) goOut(at, root.current, motionNow(), true);
+    letGone.current = [];
     const here = pressed.here || last.current === made;
     last.current = made;
     pressed.here = false;

@@ -3,7 +3,7 @@
 
 import { sameOccurrence } from "@terno/client/calendar/engine";
 import { addDays, bandLayout, dateDay, dayLayout, dayStart, snapped, type HourItem } from "@terno/client/calendar/view";
-import { instantOfTime } from "@terno/client/calendar/draft";
+import { spanOfDraft } from "@terno/client/calendar/draft";
 import type { Account, CalendarEventDraft, CalendarInfo, CalendarInstance } from "@terno/core";
 import { t } from "@terno/i18n";
 import { Button } from "@terno/ui/components/button";
@@ -29,6 +29,7 @@ import { eventKey, openDay, leaveEditing, newEvent, openInstance, retime, useCal
 // A point event occupies one instant for collision detection. Target padding belongs to placement.
 const minMinutes = 1 / 60_000;
 const BAND_ROW_PX = 22;
+const BAND_CHIP = "absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium";
 
 /** a press that moves less than this is a click */
 const CLICK_SLOP = 4;
@@ -57,15 +58,14 @@ function useFreshBlock(calendars: readonly CalendarInfo[]): { fresh: CalendarIns
   const [made, setMade] = useState<number | null>(null);
   const brought = useCalendar((s) => made !== null && made === session && id !== undefined && s.instances.some((i) => i.eventId === id));
   if (session !== undefined && id === undefined ? made !== session : made !== null && (made !== session || brought)) setMade(id === undefined ? session ?? null : null);
-  const draft = useEditing((s) => (s.editing && !s.editing.draft.allDay && (!s.editing.event || (made === s.editing.session && !brought)) ? s.editing.draft : null));
+  const draft = useEditing((s) => (s.editing && (!s.editing.event || (made === s.editing.session && !brought)) ? s.editing.draft : null));
   const suggestion = useSuggestion(useEditing((s) => (s.editing?.event ? null : s.editing)));
   return useMemo(() => ({ fresh: blockOf(draft), suggested: suggestion && draft && blockOf({ ...draft, ...suggestion }) }), [draft, suggestion, calendars]);
   function blockOf(draft: CalendarEventDraft | null): CalendarInstance | null {
     if (!draft || !calendars.some((c) => c.id === draft.calendarId)) return null;
-    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-    const startMs = instantOfTime(draft.start, zone), endMs = instantOfTime(draft.end, zone);
-    if (Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs) return null;
-    return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, startMs, endMs, allDay: false, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: draft.busy !== false, protection: draft.protection ?? undefined, recurring: false };
+    const span = spanOfDraft(draft, Intl.DateTimeFormat().resolvedOptions().timeZone);
+    if (!span) return null;
+    return { eventId: -1, occurrenceKey: "new", calendarId: draft.calendarId, ...span, title: draft.title.trim() || t("calendar.inspector.new"), location: draft.location ?? null, status: "confirmed", myAnswer: null, busy: draft.busy !== false, protection: draft.protection ?? undefined, recurring: false };
   }
 }
 
@@ -83,7 +83,8 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
   const byId = useMemo(() => new Map(calendars.map((c) => [c.id, c])), [calendars]);
   const color = (i: CalendarInstance) => calendarColor(byId.get(i.calendarId), accounts);
   const writable = (i: CalendarInstance) => byId.get(i.calendarId)?.writable === true;
-  const band = useMemo(() => bandLayout(instances, days), [instances, days]);
+  // a new event's preview is laid out among the others: where it is is where it'll be (plan 538)
+  const band = useMemo(() => bandLayout([...instances, ...[fresh, suggested].filter((i) => i !== null)], days), [instances, fresh, suggested, days]);
   const bandRows = band.reduce((n, b) => Math.max(n, b.row + 1), 0);
   // Day has the width to say when an event ends and where it is
   const wide = days.length === 1;
@@ -121,6 +122,21 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
     return () => { position.current = { start: first, top: el.scrollTop }; };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [days[0], days.length, position]);
+
+  // The all-day row takes its room from the hours: they stay where they were on screen (plan 538).
+  const hoursAt = useRef<{ start: number; top: number } | null>(null);
+  // (as last scrolled: given its room back, hours at their end are pulled down before they can be asked)
+  const scrolled = useRef(0);
+  useLayoutEffect(() => {
+    const el = scroller.current;
+    if (!el) return;
+    const was = hoursAt.current;
+    const top = el.offsetTop;
+    // between two readings of the same dates only: on the way to others the hours have a place of their own
+    hoursAt.current = ready ? { start: days[0]!, top } : null;
+    if (ready && was && was.start === days[0] && was.top !== top && !pendingTop.current) el.scrollTop = scrolled.current + top - was.top;
+    scrolled.current = el.scrollTop;
+  }, [bandRows, days[0], ready]);
 
   // The old range may have fewer all-day rows, and its events don't say where this one starts. Once it's read, put the
   // hours where they belong, unless the user scrolled or a way back has its own place for them.
@@ -292,26 +308,32 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
           })}
           {bandRows > 0 && (
             <div className="relative col-span-full mb-1" style={{ height: bandRows * BAND_ROW_PX }} data-testid="calendar-band">
-              {band.map((b) => (
-                <button
+              {band.map((b) => {
+                const at: CSSProperties = { ...calendarPaint(color(b.instance)), left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 };
+                if (b.instance === fresh || b.instance === suggested) {
+                  const own = b.instance === fresh;
+                  return <div key={own ? "fresh" : "suggested"} aria-hidden data-testid={own ? "calendar-ghost" : "calendar-suggested"} data-fresh={own ? b.instance.startMs : undefined} data-faint={own && suggested ? true : undefined}
+                    className={cn(BAND_CHIP, "pointer-events-none z-20 data-faint:opacity-60", calendarFill(false), !(own && suggested) && "inset-ring inset-ring-current")} style={at}>{b.instance.title}</div>;
+                }
+                return <button
                   key={`${b.instance.eventId}:${b.instance.occurrenceKey}`}
                   type="button"
                   {...eventMenuProps(b.instance, days[b.first])}
                   title={instanceLabel(b.instance)}
                   onClick={(e) => void openInstance(b.instance, { keyboard: e.detail === 0 })}
-                  className={cn("absolute truncate rounded-sm px-1.5 text-left text-xs leading-5 font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring", calendarFill(bandPast(b.instance, now)), isSelected(selected, b.instance) && "inset-ring inset-ring-current", b.instance.myAnswer === "declined" && "line-through")}
-                  style={{ ...calendarPaint(color(b.instance)), left: `calc(${(b.first / days.length) * 100}% + 2px)`, width: `calc(${((b.last - b.first + 1) / days.length) * 100}% - 4px)`, top: b.row * BAND_ROW_PX, height: BAND_ROW_PX - 2 }}
+                  className={cn(BAND_CHIP, "outline-none focus-visible:ring-2 focus-visible:ring-ring", calendarFill(bandPast(b.instance, now)), isSelected(selected, b.instance) && "inset-ring inset-ring-current", b.instance.myAnswer === "declined" && "line-through")}
+                  style={at}
                 >
                   <span className="sr-only">{instanceLabel(b.instance)}</span>
                   <span aria-hidden>{b.instance.title || t("calendar.untitled")}</span>
-                </button>
-              ))}
+                </button>;
+              })}
             </div>
           )}
         </div>
       </div>
       {/* the hours */}
-      <div ref={scroller} className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-testid="calendar-hours">
+      <div ref={scroller} onScroll={(e) => { scrolled.current = e.currentTarget.scrollTop; }} className="relative min-h-0 flex-1 overflow-y-auto [scrollbar-gutter:stable]" data-testid="calendar-hours">
         <div className="flex" style={{ height: 24 * HOUR_PX }}>
           <div className={cn(gutter, "relative shrink-0")} aria-hidden>
             {Array.from({ length: 23 }, (_, h) => (
@@ -334,7 +356,7 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
                 {protectedEvents.map((i) => ghostOf && sameOccurrence(i, ghostOf) ? null :
                   <ReservedTime key={eventKey(i)} event={i} day={d} color={color(i)} />)}
                 {ghostOf?.protection && <ReservedTime event={ghostOf} day={d} color={color(ghostOf)} />}
-                {fresh?.protection && <ReservedTime event={fresh} day={d} color={color(fresh)} />}
+                {fresh?.protection && !fresh.allDay && fresh.busy && <ReservedTime event={fresh} day={d} color={color(fresh)} />}
                 {d === today && (
                   <div aria-hidden className="pointer-events-none absolute inset-x-0 border-t-2 border-destructive" style={{ top: (minutesOf(now) / 60) * HOUR_PX - 1 }} data-testid="calendar-now">
                     <span className="absolute -top-1.25 -left-1 z-10 size-2 rounded-full bg-destructive" />

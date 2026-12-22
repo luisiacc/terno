@@ -172,6 +172,15 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
     set({ instances: project(shown), selected: stillThere ? selected : null });
   };
 
+  /** A calendar that's gone takes its events with it: until the range is read again they'd show in no calendar's color. */
+  const taken = (state: CalendarState) => {
+    const was = get();
+    const there = new Set(state.calendars.map((c) => c.id));
+    const gone = new Set(was.state.calendars.filter((c) => !there.has(c.id)).map((c) => c.id));
+    const kept = gone.size ? (source ?? was.instances).filter((i) => !gone.has(i.calendarId)) : null;
+    set({ state: arranged(state), ...(kept && kept.length < (source ?? was.instances).length && { instances: project(kept) }) });
+  };
+
   const move = (patch: Partial<Pick<CalendarShown, "view" | "anchor">>) => {
     set(patch);
     void read();
@@ -206,14 +215,14 @@ export function calendarEngine(host: CalendarHost): CalendarEngine {
         },
       };
     },
-    take: (state) => set({ state: arranged(state) }),
+    take: taken,
     start() {
       running = true;
       // (the window's accounts may have changed while it wasn't running: what it kept from before isn't shown again)
       pruned();
       void read();
       const offEvent = host.rpc.on("calendar", (state) => {
-        set({ state: arranged(state) });
+        taken(state);
         void read();
       });
       const offAttach = host.onAttach?.(() => void read());

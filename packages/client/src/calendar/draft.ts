@@ -95,15 +95,32 @@ export const lastDayOf = (end: CalendarTime): CalendarTime => (end.kind === "dat
 /** An all-day end as stored, from the last day it covers. */
 export const endAfterDay = (last: CalendarTime): CalendarTime => (last.kind === "date" ? { kind: "date", date: dayDate(addDays(dayOf(last.date).getTime(), 1)) } : last);
 
+const daysOf = ({ start, end }: Pick<CalendarEventDraft, "start" | "end">) => Math.round((civilMs(end) - civilMs(start)) / 86_400_000);
+
+/** Where a draft is, as an event read back is placed (an all-day one's dates are UTC's). Null: its end is before its start. */
+export function spanOfDraft(draft: Pick<CalendarEventDraft, "start" | "end" | "allDay">, device: string): { startMs: number; endMs: number; allDay: boolean } | null {
+  const allDay = draft.allDay === true;
+  const [startMs, endMs] = [draft.start, draft.end].map((at) => instantOfTime(at, allDay ? "UTC" : device)) as [number, number];
+  return Number.isNaN(startMs) || Number.isNaN(endMs) || endMs < startMs ? null : { startMs, endMs, allDay };
+}
+
 /**
- * All day turned on (the days the event covered, its end exclusive) or off (nine to ten on its first day, on this
- * device's clock).
+ * All day turned on (the days the event covered, its end exclusive) or off: back to the times it had (`was`), on its first
+ * day now and over the days added to it or taken since; with none, nine to ten on this device's clock.
  */
-export function allDayToggled(draft: Pick<CalendarEventDraft, "start" | "end">, on: boolean, zone: string): Pick<CalendarEventDraft, "allDay" | "start" | "end"> {
+export function allDayToggled(draft: Pick<CalendarEventDraft, "start" | "end">, on: boolean, zone: string, was?: Pick<CalendarEventDraft, "start" | "end">): Pick<CalendarEventDraft, "allDay" | "start" | "end"> {
   const start = partsOf(draft.start), end = partsOf(draft.end);
   if (on) {
     const last = end.minutes === 0 && end.date > start.date ? dayDate(addDays(dayOf(end.date).getTime(), -1)) : end.date;
     return { allDay: true, start: { kind: "date", date: start.date }, end: { kind: "date", date: dayDate(addDays(dayOf(last < start.date ? start.date : last).getTime(), 1)) } };
+  }
+  if (was && was.start.kind !== "date") {
+    const back = { allDay: false, ...movedStart(was, { ...was.start, local: `${start.date}T${was.start.local.split("T")[1]}` }) };
+    const more = daysOf(draft) - daysOf(allDayToggled(was, true, zone));
+    if (!more || back.end.kind === "date") return back;
+    const [day, clock] = back.end.local.split("T") as [string, string];
+    const over = { ...back, end: { ...back.end, local: `${dayDate(addDays(dayOf(day).getTime(), more))}T${clock}` } };
+    return endBeforeStart(over) ? back : over;
   }
   return { allDay: false, start: { kind: "zoned", local: `${start.date}T09:00`, zone }, end: { kind: "zoned", local: `${start.date}T10:00`, zone } };
 }

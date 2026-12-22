@@ -6,9 +6,9 @@ import { calendarEditing, NOT_EDITING, onlyMoved, unsavedIn, type Editing, type 
 import { calendarEngine, inScope, NO_CALENDAR, type CalendarShown, type Selection } from "@terno/client/calendar/engine";
 import { quickEntry } from "@terno/client/calendar/quick-entry";
 import { dayStart, viewRange, weekStartFor, type CalendarView } from "@terno/client/calendar/view";
-import type { CalendarState } from "@terno/core";
+import type { CalendarEventDraft, CalendarState } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { create } from "zustand";
 import { presentCalendars, type DisplayCalendar } from "./calendar-groups";
 import { firstInvalid, SELECT_INVALID } from "~/lib/recipient-field";
@@ -80,19 +80,21 @@ export function useScopedCalendars(): readonly DisplayCalendar[] {
   }, [calendars, accounts, space]);
 }
 
-/** Settings → Calendar's list: the calendars, read while the section shows (and kept current by the event). */
-export function useCalendarState(enabled: boolean): CalendarState {
+/** Settings → Calendar's list: the calendars, read while the section shows (and kept current by the event). `read`: it has been, or couldn't be. */
+export function useCalendarState(enabled: boolean): { state: CalendarState; read: boolean } {
+  const [read, setRead] = useState(false);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
-    void client.call("calendar.state", {}).then((state) => live && calendar.take(state), () => {});
+    void client.call("calendar.state", {}).then((state) => live && calendar.take(state), () => {}).finally(() => live && setRead(true));
     const off = client.on("calendar", calendar.take);
     return () => {
       live = false;
       off();
+      setRead(false);
     };
   }, [enabled]);
-  return useCalendar((s) => s.state);
+  return { state: useCalendar((s) => s.state), read };
 }
 
 export { setSurface } from "~/lib/surface";
@@ -107,7 +109,7 @@ export const useEditing = create<EditingState>(() => NOT_EDITING);
 
 // The web form stays open across a detour to Mail, including after the first autosave.
 export type EventSection = "when" | "options" | "where" | "guests" | "reminders" | "notes";
-export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** the last Send went out: the card's foot says so */ told?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
+export const useEventForm = create<{ title: boolean; section: EventSection | null; deciding?: boolean; deferScope?: boolean; invalidGuest?: string | null; incompleteGuest?: boolean; sending?: boolean; /** the last Send went out: the card's foot says so */ told?: boolean; /** Send was pressed without a title */ titleNeeded?: boolean; revealOpening?: boolean; /** a new event's time was set by hand */ timed?: boolean; /** the times it had before All day was turned on */ clock?: Pick<CalendarEventDraft, "start" | "end">; /** the block asked for in Google Calendar, for the event as it then was */ block?: { of: string; sent: boolean } }>(() => ({ title: false, section: null }));
 
 /** an event is being dragged to another time: its card steps aside, so where it's going can be seen */
 export const useMoving = create<{ moving: boolean; /** a key ended it */ keyed?: boolean }>(() => ({ moving: false }));

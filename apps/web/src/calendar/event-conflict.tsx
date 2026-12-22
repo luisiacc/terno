@@ -2,10 +2,12 @@ import { conflictAmong, conflictingEvent, type Conflict } from "@terno/client/ca
 import { spanText } from "@terno/client/calendar/format";
 import type { CalendarEventDraft } from "@terno/core";
 import { t } from "@terno/i18n";
-import { useEffect, useState } from "react";
+import { cn } from "@terno/ui/lib/utils";
+import { useEffect, useState, type ReactNode } from "react";
 import { client } from "~/rpc/connection";
 import type { DisplayCalendar } from "./calendar-groups";
 import { deviceZone } from "./card-when";
+import { useComing, useThereAtFirst } from "./coming";
 import { useCalendar } from "./state";
 
 type Timing = Pick<CalendarEventDraft, "start" | "end" | "allDay" | "busy" | "protection">;
@@ -31,12 +33,16 @@ export function EventConflict({ draft, calendars, id, occurrence }: {
     const off = client.on("calendar", read);
     return () => { revision++; off(); };
   }, [calendars, id, occurrence, timing]);
-  if (conflict === undefined) return null;
   const hit = conflict?.first;
   const name = hit && calendars.find((c) => c.id === hit.calendarId)?.label;
-  if (hit && !name) return null;
-  return <p role="status" data-testid="calendar-conflict" className="my-1 rounded-md bg-muted px-2 py-1.5 text-xs wrap-anywhere">
+  const shown = conflict !== undefined && !(hit && !name);
+  const there = useThereAtFirst(shown);
+  if (!shown) return null;
+  return <Note there={there}>
     {hit && conflict ? t(conflict.protectedOnly ? "calendar.protectedConflict" : "calendar.conflictDetails", { title: hit.title || t("calendar.untitled"), calendar: name!, time: spanText(hit) }) : t("calendar.scheduleUnavailable")}
     {conflict && conflict.count > 1 && <> · {t("calendar.moreConflicts", { count: conflict.count - 1 })}</>}
-  </p>;
+  </Note>;
 }
+
+const Note = ({ there, children }: { there: boolean; children: ReactNode }) =>
+  <p role="status" data-testid="calendar-conflict" className={cn("my-1 rounded-md bg-muted px-2 py-1.5 text-xs wrap-anywhere", useComing(there))}>{children}</p>;

@@ -6,6 +6,9 @@ import { cn } from "@terno/ui/lib/utils";
 import { motionNow } from "~/lib/flash";
 import { getApp } from "~/state/app";
 import { useNoticeAside } from "./notice-aside";
+import { spanOfDraft } from "@terno/client/calendar/draft";
+import { inBand } from "@terno/client/calendar/view";
+import { deviceZone } from "./card-when";
 import { cardGoes, restingRect } from "./event-motion";
 import { cardTop } from "./placement";
 import { dismissCalendarQuestion, escapeEditor, cancelSwitch, editingKey, leaveEditing, useCalendar, useEditing, useEventForm, useMoving, type Editing } from "./state";
@@ -99,7 +102,10 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
   const placed = useRef<{ at: string; id?: number; instances?: unknown }>({ at: "" });
   const instances = useCalendar((s) => s.instances);
   const view = useCalendar((s) => s.view);
-  const date = !editing.event && editing.draft.start.kind === "date" ? editing.draft.start.date : null;
+  // a new event on another day, or in the all-day row, is another block to stand beside
+  const { start } = editing.draft;
+  const span = editing.event ? null : spanOfDraft(editing.draft, deviceZone());
+  const day = span && [start.kind === "date" ? start.date : start.local.slice(0, 10), start.kind === "zoned" && start.zone, inBand(span)].join();
   const opening = useEventForm((s) => s.revealOpening);
   const opened = useEventForm((s) => s.section !== null);
   // The destination's all-day band determines how many hours actually fit.
@@ -111,15 +117,16 @@ export function EventPopover({ origin, editing, expansion, still, labelledBy, in
     const at = `${editing.session} ${view}`;
     const id = editing.event?.id;
     // Saved, or in another calendar, an event is another one: the card waits where it is until the grid is read again.
+    // So does a new one's, given a day that isn't shown.
     const was = placed.current;
-    if (next.fallback && id !== undefined && was.at === at && (was.id !== id || was.instances === instances)) {
+    if (next.fallback && was.at === at && (id === undefined ? was.id === undefined : was.id !== id || was.instances === instances)) {
       placed.current = { at, id, instances };
       return;
     }
     placed.current = { at, id };
     setPlacement(next);
     if (opening) useEventForm.setState({ revealOpening: false });
-  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting, date]);
+  }, [editing.session, editing.event?.id, editing.occurrenceKey, instances, view, opening, waiting, day]);
   // A move can replace the preview with a different anchor in the same form.
   useLayoutEffect(() => {
     expansion.setLimit(undefined);

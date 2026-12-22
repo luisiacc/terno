@@ -110,7 +110,7 @@ export function weekStartFor(locale: string): number {
 // ———————————————————— where instances land ————————————————————
 
 /** In the all-day band rather than the hours: an all-day instance, or one a day long or more. */
-export const inBand = (i: CalendarInstance) => i.allDay || i.endMs - i.startMs >= 24 * 60 * MINUTE;
+export const inBand = (i: Pick<CalendarInstance, "allDay" | "startMs" | "endMs">) => i.allDay || i.endMs - i.startMs >= 24 * 60 * MINUTE;
 
 /** The days a band instance covers (first and last index among those shown), or null when it's off them. */
 export function bandSpan(i: CalendarInstance, days: readonly number[]): { first: number; last: number } | null {

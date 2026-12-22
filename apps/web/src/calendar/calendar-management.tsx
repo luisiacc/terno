@@ -7,7 +7,9 @@ import { spaceKey } from "~/lib/spaces";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { AddCalendars, failure, ownerName } from "./add-calendar";
+import { actWhile } from "./calendar-act";
 import type { DisplayCalendar } from "./calendar-groups";
+import { rowGoes } from "./row-close";
 import { editingCalendar } from "./state";
 
 /** add: all of an account's; create: a new one beside `calendar`, its account's first */
@@ -46,7 +48,9 @@ export function CalendarManagement({ request, parents, accounts, close, finalFoc
         return;
       }
       try {
-        const result = await client.call("calendar.deleteCalendar", { id: c.id, key: c.deleteKey, name: c.name });
+        // its events fade and its row closes (plan 538)
+        rowGoes(c.id);
+        const result = await actWhile(client.call("calendar.deleteCalendar", { id: c.id, key: c.deleteKey, name: c.name }));
         if (!result.refreshed) snack(t("calendar.manage.refresh"));
       } catch (e) { snack.error(failure(e)); }
     }} />;

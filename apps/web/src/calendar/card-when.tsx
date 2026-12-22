@@ -44,7 +44,12 @@ export function WhenFields({ draft, writable, complete, setComplete, set, stage,
   return <div className="flex flex-col gap-1.5" data-testid="calendar-fields">
     <div className="flex min-h-7 items-center justify-between gap-2">
       <label htmlFor={allDay} className="text-muted-foreground">{t("calendar.field.allDay")}</label>
-      <Switch id={allDay} checked={draft.allDay} disabled={!writable} onCheckedChange={(on) => setTime(allDayToggled(draft, on, deviceZone()))} data-testid="calendar-all-day" />
+      <Switch id={allDay} checked={draft.allDay} disabled={!writable} onCheckedChange={(on) => {
+        const { clock } = useEventForm.getState();
+        // (kept once it's off: an Undo can bring all day back)
+        if (on) useEventForm.setState({ clock: { start: draft.start, end: draft.end } });
+        setTime(allDayToggled(draft, on, deviceZone(), clock));
+      }} data-testid="calendar-all-day" />
     </div>
     <label htmlFor={start} className={name}>{t("calendar.field.starts")}</label>
     <When id={start} time={draft.start} disabled={!writable} label={t("calendar.field.starts")} testId="calendar-start" complete={complete.start}

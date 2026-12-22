@@ -161,6 +161,20 @@ describe("the Calendar engine (plan 475)", () => {
     expect(t.shown()).toMatchObject({ selected: null, instances: [], state: { revision: 2 } });
   });
 
+  it("a calendar that's gone takes its events with it, before the range is read again (plan 538)", async () => {
+    const list = (...ids: number[]): CalendarState => ({ ...STATE, calendars: ids.map((id) => ({ id })) as CalendarState["calendars"] });
+    const t = setup();
+    t.engine.start();
+    await t.answer(0, list(1, 2));
+    await t.answer(1, [inst(1, 10), { ...inst(2, 20), calendarId: 2 }]);
+    t.listeners.get("calendar")!(list(1));
+    expect(t.shown().instances.map((i) => i.eventId)).toEqual([1]);
+    // nothing gone: what's shown is the same list
+    const { instances } = t.shown();
+    t.engine.take(list(1, 3));
+    expect(t.shown().instances).toBe(instances);
+  });
+
   it("Calendar off reads no range", async () => {
     const t = setup();
     t.engine.start();
