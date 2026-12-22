@@ -11,6 +11,7 @@ import { useMailbox } from "../../lib/mailbox-context";
 import { useDevicesState } from "../../lib/pro";
 import { useNotifyPermission } from "../../lib/notify-permission";
 import { Row, Section } from "../../ui/grouped";
+import { NotifyDetails } from "../../ui/notify-details";
 import { Loading } from "../../ui/kit";
 import { snack } from "../../ui/snack-store";
 
@@ -112,6 +113,7 @@ function Notifications({ settings: s, lead, permission, request, change }: {
       <Section note={t(lead === "whatMatters" ? "mobile.settings.badge.hintWhatMatters" : "mobile.settings.badge.hint")}>
         <Row first label={t(lead === "whatMatters" ? "settings.general.badgeWhatMattersWeb" : "settings.general.badgeWeb")} accessory={{ kind: "switch", on: s.dockBadge, onChange: (dockBadge) => change({ dockBadge }) }} />
       </Section>
+      <NotifyDetails />
     </>
   );
 }

@@ -2149,7 +2149,7 @@ export class BackendCore {
       };
     });
     // a sync pass's requests are background ones: their own admission (Codex code review 8)
-    return { at: this.now(), online: this.connectivity.online, epoch: this.connectivity.epoch, providerPending: this.net.providerPending(), providerAvailable: this.net.providerAvailable("background"), requests: this.net.providerRequests(), network: trace.network, accounts };
+    return { at: this.now(), online: this.connectivity.online, epoch: this.connectivity.epoch, providerPending: this.net.providerPending(), providerAvailable: this.net.providerAvailable("background"), requests: this.net.providerRequests(), network: trace.network, push: this.mailWatches ? { registered: this.devices.phoneRegistered, ...this.mailWatches.facts() } : null, accounts };
   }
 
   /**

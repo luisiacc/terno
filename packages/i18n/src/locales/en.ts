@@ -5512,6 +5512,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.settings.notify.hintWhatMatters": "New mail that needs you in “What matters”, found when Terno checks in the background. iOS decides how often it checks.",
   "mobile.settings.notify.denied": "Notifications from Terno are off in iOS Settings. Allow them there to hear about new mail.",
   "mobile.settings.notify.openSettings": "Open Settings",
+  "mobile.settings.notify.details": "Copy Notification Details",
+  "mobile.settings.notify.details.hint": "When iOS last let Terno check for mail, and what came of it. It holds no mail, names or addresses.",
   "mobile.settings.badge.hint": "Unread conversations in the Inbox of every account.",
   "mobile.settings.badge.hintWhatMatters": "What needs you in “What matters”.",
   "web.provider.gmailInPage": "In the browser, Gmail connects with Google sign-in on this page.",

@@ -36,6 +36,7 @@ vi.mock("../lib/settings", () => ({ languageName: () => "English", perAppLanguag
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: "mail" }) }));
 vi.mock("../lib/pro", () => ({ useDevicesState: () => ({ state: { status: h.paired ? "paired" : "unavailable", switches: { syncSettings: true }, pushEligible: h.pushEligible } }) }));
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: "granted", request: async () => "granted" }) }));
+vi.mock("../ui/notify-details", () => ({ NotifyDetails: "NotifyDetails" }));
 vi.mock("../ui/grouped", () => ({ Row: "Row", Section: "Section" }));
 vi.mock("../ui/kit", () => ({ Loading: "Loading" }));
 vi.mock("../ui/snack-store", () => ({ snack: { error: (s: string) => h.errors.push(s), show: (s: string) => h.shown.push(s) } }));

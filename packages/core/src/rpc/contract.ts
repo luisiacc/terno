@@ -492,6 +492,8 @@ export interface SyncDetails {
   };
   /** the host's last network words, oldest first */
   network: { at: number; online: boolean; reason: string }[];
+  /** plan 540: the phone's push: whether Terno's server holds this phone's address, how many mailboxes it hears of, and when that's renewed; null: no push here */
+  push: { registered: boolean; watching: number; renewAt: number | null } | null;
   accounts: {
     id: number;
     kind: string;

@@ -215,6 +215,8 @@ doesn't matter. That is the only route that might serve a phone alone more relia
 
 ## Decisions for the owner
 
+**Answered 2026-12-22: "yes to all three, start building it in a worktree".** Branch `t3/phone-notifications`.
+
 1. **The refactor in 2a** (push belongs to a signed-in device, not to sync). Recommended: without it a phone alone can't
    have push.
 2. **AI in the background** for What matters' reading only, at most 4 calls a wake. This changes plan 370's rule.

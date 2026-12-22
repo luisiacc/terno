@@ -5441,6 +5441,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.settings.notify.hintWhatMatters": "Correo nuevo que te necesita en «Lo importante», cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
   "mobile.settings.notify.denied": "Las notificaciones de Terno están desactivadas en Ajustes de iOS. Actívalas allí para enterarte del correo nuevo.",
   "mobile.settings.notify.openSettings": "Abrir Ajustes",
+  "mobile.settings.notify.details": "Copiar detalles de las notificaciones",
+  "mobile.settings.notify.details.hint": "Cuándo dejó iOS por última vez que Terno revisara el correo y qué pasó. No incluye correos, nombres ni direcciones.",
   "mobile.settings.badge.hint": "Conversaciones sin leer en Entrada de todas las cuentas.",
   "mobile.settings.badge.hintWhatMatters": "Lo que te necesita en «Lo importante».",
   "web.provider.gmailInPage": "En el navegador, Gmail se conecta con el inicio de sesión de Google de esta página.",

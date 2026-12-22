@@ -7,6 +7,7 @@ import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
 import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
 import { notices, noticeOpen } from "./phone-notices";
+import { notedPort, refreshWake, wakeRecord } from "./wake-record";
 
 /**
  * Plan 381: the phone's lifecycle, installed by the entry (index.ts) before any screen: a cold launch for a refresh or a
@@ -17,6 +18,8 @@ export function installLifecycle(): void {
   const port = lifecycleNative();
   if (!port || !notices) return;
   const attention = notices;
+  // plan 540 stage 0: each wake's beginning and end, for the details the person can copy
+  const noted = notedPort(port);
   const log = (message: string, error: unknown) => console.warn(message, error);
   const active = () => AppState.currentState === "active";
 
@@ -44,7 +47,7 @@ export function installLifecycle(): void {
     log,
   });
 
-  const checks = backgroundChecks(port, {
+  const checks = backgroundChecks(noted, {
     active,
     // the open one's; while none is open (a cold launch), the one that will be (`mailbox.json`)
     which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
@@ -64,7 +67,7 @@ export function installLifecycle(): void {
     log,
   });
 
-  const wakes = phoneWakes(port, {
+  const wakes = phoneWakes(noted, {
     active,
     which: () => (mailbox.get().engine === "opening" ? phoneMailboxFiles.readOpen() : mailbox.get().which),
     async pull(signal, kind, left) {
@@ -91,10 +94,19 @@ export function installLifecycle(): void {
     alerts: (ms) => alerts.checked(ms),
     posted: (ms) => attention.posted(ms),
   });
-  port.addListener("phonePush", (e) => void wakes.push(e));
+  port.addListener("phonePush", (e) => {
+    wakeRecord.begin(e.id, e.kind, e.at);
+    void wakes.push(e);
+  });
   attention.categories();
-  port.addListener("refresh", (e) => void checks.refresh(e));
-  port.addListener("refreshExpired", (e) => checks.expired(e.id));
+  port.addListener("refresh", (e) => {
+    wakeRecord.begin(refreshWake(e.id), "refresh", e.at);
+    void checks.refresh(e);
+  });
+  port.addListener("refreshExpired", (e) => {
+    wakeRecord.end(refreshWake(e.id), "expired");
+    checks.expired(e.id);
+  });
   port.addListener("response", (e) => {
     void answerResponse(e, port, {
       // where it opens is read once yours is on the screen (a tap while the sample mail is open switches first)

@@ -74,7 +74,14 @@ export class MailWatches {
   private closed = false;
   private last?: symbol;
   private lastAccounts = "";
+  /** the mailboxes whose lease the last reconcile found or made (plan 540's details) */
+  private watching = 0;
   constructor(private readonly host: Host) {}
+
+  /** plan 540: what the copied details say of it, never which mailboxes */
+  facts(): { watching: number; renewAt: number | null } {
+    return { watching: this.watching, renewAt: this.next > 0 && Number.isFinite(this.next) ? this.next : null };
+  }
 
   accounts(accounts: readonly Account[]) {
     const stamp = accounts.map((a) => a.id).join(",");
@@ -146,6 +153,7 @@ export class MailWatches {
     const byHandle = new Map(accounts.map((a) => [engine.mailHandle(a), a]));
     signal.throwIfAborted();
     const { removed } = await postWake(access, { op: "listen", holds: enabled ? [...byHandle.keys()] : [] }, signal);
+    this.watching = 0;
     let next = Infinity;
     for (const old of removed ?? []) {
       signal.throwIfAborted();
@@ -179,6 +187,7 @@ export class MailWatches {
           await postWake(access, { op: "commit", route: lease.route, ...renewed }, signal);
           expires = renewed.expires;
         }
+        this.watching++;
         next = Math.min(next, Math.max(this.host.now() + 5 * 60000, expires - 2 * 24 * hour));
       } catch {
         next = Math.min(next, this.host.now() + 15 * 60000);

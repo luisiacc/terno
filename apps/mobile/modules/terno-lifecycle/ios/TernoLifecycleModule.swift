@@ -66,6 +66,20 @@ public class TernoLifecycleModule: Module {
       return Self.status(await center.notificationSettings().authorizationStatus)
     }
 
+    /** plan 540 stage 0: whether iOS lets Terno work in the background at all, for the copied details */
+    AsyncFunction("backgroundStatus") { () async -> [String: Any] in
+      await MainActor.run {
+        let refresh: String
+        switch UIApplication.shared.backgroundRefreshStatus {
+        case .available: refresh = "available"
+        case .denied: refresh = "denied"
+        case .restricted: refresh = "restricted"
+        @unknown default: refresh = "unknown"
+        }
+        return ["refresh": refresh, "lowPower": ProcessInfo.processInfo.isLowPowerModeEnabled]
+      }
+    }
+
     Function("setCategories") { (categories: [NoticeCategory]) in
       let set = Set(categories.map { c in
         UNNotificationCategory(identifier: c.id, actions: c.actions.map { UNNotificationAction(identifier: $0.id, title: $0.title, options: [.authenticationRequired]) }, intentIdentifiers: [], options: [])

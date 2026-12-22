@@ -67,6 +67,12 @@ export interface PhonePush {
   kind: "sync" | "mail";
 }
 
+/** plan 540 stage 0: iOS's Background App Refresh for Terno, and Low Power Mode (which turns it off for every app) */
+export interface BackgroundStatus {
+  refresh: "available" | "denied" | "restricted" | "unknown";
+  lowPower: boolean;
+}
+
 export interface LifecyclePort {
   registerPhone(): void;
   pushDone(id: string, result: "updated" | "idle" | "failed"): void;
@@ -80,6 +86,8 @@ export interface LifecyclePort {
   responseDone(key: string): void;
   permission(): Promise<Permission>;
   requestPermission(): Promise<Permission>;
+  /** absent in a build from before plan 540 */
+  backgroundStatus?(): Promise<BackgroundStatus>;
   setCategories(categories: NoticeCategory[]): void;
   post(notice: PostedNotice): Promise<void>;
   remove(ids: string[]): void;

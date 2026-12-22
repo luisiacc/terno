@@ -282,6 +282,11 @@ export class DevicesService {
     return { engine, access: this.access };
   }
 
+  /** plan 540: Terno's server holds this phone's address, as far as this phone knows */
+  get phoneRegistered(): boolean {
+    return this.phone?.registered === true;
+  }
+
   records(): RecordsEngine | null {
     return this.engine && !this.engine.stopped ? this.engine : null;
   }
