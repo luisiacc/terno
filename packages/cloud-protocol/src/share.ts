@@ -251,7 +251,8 @@ export const PHONE_PATH = "/v1/share/phone";
 export const phoneTarget = z.object({ token: z.string().regex(/^(?:[a-f0-9]{2}){16,256}$/), sandbox: z.boolean() }).strict();
 export type PhoneTarget = z.infer<typeof phoneTarget>;
 export const phoneRequest = z.union([
-  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().positive() }).strict(),
+  // plan 540: epoch 0 is a phone alone, before the account has set up any device
+  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().nonnegative() }).strict(),
   z.object({ status: z.literal(true) }).strict(),
 ]);
 export const phoneResponse = z.object({ registered: z.boolean(), delivered: z.boolean() });

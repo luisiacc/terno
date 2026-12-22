@@ -83,5 +83,6 @@ it("catches up on a peer leaving while the socket was disconnected", async () =>
   expect((await h.post("/v1/auth/signout", { unpair: true }, O.auth)).status).toBe(200);
   const { heard } = await connect(await ticket(N));
   await vi.waitFor(() => expect(Number(heard[0])).toBeGreaterThan(before.seq));
-  expect((await pull()).pushEligible).toBe(false);
+  // plan 540: push is its own, with no other device left
+  expect((await pull()).pushEligible).toBe(true);
 });

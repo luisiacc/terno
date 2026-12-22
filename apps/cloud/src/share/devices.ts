@@ -8,7 +8,7 @@
 import { DEVICES_MAX, RECOVERY_LOCK_MS } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { dropLeases } from "./calls";
-import { epochOf, initialized, isMember, multipleDevices, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
+import { epochOf, initialized, isMember, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
 import { releaseHomesOf, rekeyHomes } from "./homes";
 import { addedSince, endAllJoins, endJoinsOf, noteAdded } from "./joins";
 import { endPairingsOf } from "./pairing";
@@ -125,8 +125,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
 
 /** a device leaving: its leases, pairings and joins end (their waiters hear it), its homes stay for take-over */
 function leave(core: Core, installId: string): void {
-  if (multipleDevices(core)) core.sql.exec("DELETE FROM phones WHERE install = ?", installId);
-  else core.sql.exec("DELETE FROM phones");
+  core.sql.exec("DELETE FROM phones WHERE install = ?", installId);
   core.membershipChanged();
   for (const key of dropLeases(core, installId)) core.answers.wake(key, null);
   endPairingsOf(core, installId);

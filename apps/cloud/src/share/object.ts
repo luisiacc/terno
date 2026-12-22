@@ -199,9 +199,12 @@ export class AccountShare extends DurableObject<Env> implements Core {
       // a device without a session: its own join's routes only, none of them signed (the Worker sends nothing else)
       if (call.pre) return await preCall(this, call as ShareCall & { pre: { joinId: string } });
       if (SIGNED.has(call.route)) await this.verify(call);
+      const alone = !initialized(this);
       const reply = await ROUTES[call.route](this, call);
       if (reply.status === 200) {
-        if (call.route === "start-over" || call.route === "devices/remove") await this.retireOrphans();
+        // plan 540: the first device was just set up: the phone that was alone starts over as a member, so its leases go first
+        const paired = alone && initialized(this);
+        if (paired || call.route === "start-over" || call.route === "devices/remove") await this.retireOrphans();
         if (call.route === "start-over") this.live.close();
         if (call.route === "devices/remove") {
           const body = call.body as { installId: string; lostOrStolen?: unknown };

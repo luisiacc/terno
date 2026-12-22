@@ -201,22 +201,17 @@ it("retires an orphaned lease when a reinstall takes over the same Apple token",
   expect((await call(O, { op: "hint" })).hints).toBeUndefined();
 });
 
-it("retires the surviving phone and pending claims when its last peer leaves", async () => {
-  const { O, N } = await shared(h, "last-peer");
+it("retires a removed phone's pending claims", async () => {
+  const { O, N } = await shared(h, "removed-phone");
   const holds = rand();
-  const page = async () => (await N.share("records/pull", { kinds: ["act"], cursors: [{ holds, after: 0 }] })).body;
-  expect((await page()).pushEligible).toBe(true);
   await listen(N, [holds]);
   const claim = { op: "claim", holds, kind: "outlook" };
   const { lease } = await call(N, claim);
-  await call(O, { op: "arrived", holds });
-  await N.stepUp();
-  expect((await N.share("devices/remove", { installId: O.id })).status).toBe(200);
-  expect(await objectSql(h, N.accountId, "SELECT due FROM phones")).toEqual([]);
-  expect((await page()).pushEligible).toBe(false);
-  expect((await N.share("phone", { epoch: 1, target: { token: "0".repeat(64), sandbox: true } })).status).toBe(403);
-  expect((await h.post(MAIL_WAKE_PATH, claim, N.auth)).status).toBe(403);
-  expect((await h.post(MAIL_WAKE_PATH, { op: "arrived", holds }, N.auth)).status).toBe(403);
+  await O.stepUp();
+  expect((await O.share("devices/remove", { installId: N.id })).status).toBe(200);
+  expect(await objectSql(h, O.accountId, "SELECT due FROM phones")).toEqual([]);
+  // its session ended with it
+  expect((await h.post(MAIL_WAKE_PATH, claim, N.auth)).status).toBe(401);
   expect(await h.db.prepare("SELECT renew,expires,owner FROM mail_leases WHERE route=?").bind(lease.route).first()).toEqual({ renew: 2, expires: 0, owner: null });
 });
 

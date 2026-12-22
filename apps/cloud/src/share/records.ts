@@ -6,7 +6,7 @@ import { compareHlc, hlcTooFar, liveRecord, isCalendarKind, PULL_PAGE_BYTES, PUL
 import { Refusal } from "../http";
 import { homeViews } from "./homes";
 import { pullQuery } from "./queries";
-import { b64, blob, multipleDevices, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+import { b64, blob, ok, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
 
 interface RecordRow extends Record<string, SqlStorageValue> {
   id: ArrayBuffer;
@@ -69,7 +69,7 @@ export function pull(core: Core, call: ShareCall): ShareReply {
   }
   const requested = new Set(body.cursors.map((c) => c.holds));
   const listening = new Set<string>();
-  const pushEligible = !!call.pro && multipleDevices(core);
+  const pushEligible = !!call.pro;
   if (!pushEligible) return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible });
   let renewMail = 0;
   for (const phone of core.sql.exec<{ install: string; mail: string }>("SELECT install,mail FROM phones WHERE expires>? AND mail!='[]'", core.now())) {

@@ -1,8 +1,9 @@
 import { afterAll, beforeAll, expect, it } from "vitest";
-import { fromBase64Url } from "@terno/cloud-protocol";
+import { fromBase64Url, MAIL_WAKE_PATH, toBase64Url } from "@terno/cloud-protocol";
+import { deriveShareKeys, newRoot } from "@terno/sync";
 import { deliver } from "../src/apple/push";
-import { startWorker, type Harness } from "./harness";
-import { advance, alarmOf, another, DAY, objectSql, record, shared } from "./share-kit";
+import { proAccount, startWorker, type Harness } from "./harness";
+import { advance, alarmOf, another, askJoin, DAY, Device, email, objectSql, rand, record, shared } from "./share-kit";
 
 let h: Harness;
 const target = { token: "0".repeat(64), sandbox: true };
@@ -37,7 +38,8 @@ it("wakes a different paired phone only for committed decisions and keeps one tr
   await write(record({ kind: "needsYou" }));
   await write(record({ kind: "reminder" }));
   const [row] = await rows();
-  expect(row!.due).toBe(row!.next);
+  // one wake spent of three: the next may go at once (plan 540's bucket, tested below)
+  expect(row!.due).toBeLessThan(row!.next);
   await fire(20 * 60_000);
   expect((await rows())[0]?.due).toBeNull();
   await write(record({ kind: "act" }));
@@ -113,4 +115,140 @@ it("signs the Apple request with ES256, sends a collapsed silent wake and distin
   expect(await send(429)).toBe("retry");
   expect(await send(500)).toBe("retry");
   expect(await send(403)).toBe("refused");
+});
+
+/** Plan 540: a phone that is somebody's only device. No sharing was ever set up, so there is no object and no epoch. */
+const alone = { target, epoch: 0 };
+const phones = (accountId: string) => objectSql(h, accountId, "SELECT install,epoch,mail,hint FROM phones");
+const leases = async (accountId: string) =>
+  (await h.db.prepare("SELECT epoch,holds,renew FROM mail_leases WHERE account_id=? ORDER BY epoch,renew").bind(accountId).all()).results;
+const wakes = (who: Device, body: object) => h.post(MAIL_WAKE_PATH, body, who.auth);
+async function solo(tag: string) {
+  const address = email(tag);
+  const pro = await proAccount(h, address);
+  return { P: new Device(h, pro.ins, pro.session, pro.accountId), address };
+}
+async function lease(who: Device, holds: string) {
+  expect((await wakes(who, { op: "listen", holds: [holds] })).status).toBe(200);
+  const { lease } = await (await wakes(who, { op: "claim", kind: "outlook", holds })).json() as { lease: { route: string } };
+  expect((await wakes(who, { op: "commit", route: lease.route, subscription: "s-" + holds, expires: Date.now() + 5 * DAY })).status).toBe(200);
+}
+
+it("plan 540: registers, listens and wakes for the only device of a first purchase, and lets it go when Pro ends", async () => {
+  const { P } = await solo("alone");
+  expect((await P.share("phone", { status: true })).status).toBe(410);
+  // withdrawing where nothing was ever set up makes nothing
+  expect((await P.share("phone", { ...alone, target: null })).status).toBe(410);
+  expect((await P.share("phone", { target, epoch: 1 })).status).toBe(403);
+  expect((await P.share("phone", alone)).body).toEqual({ registered: true, delivered: false });
+  expect((await P.share("phone", alone)).body.registered).toBe(true);
+  const holds = rand();
+  await lease(P, holds);
+  const obj = await h.shareObject(P.accountId);
+  await obj.mail(0, holds, ["first"]);
+  await advance(h, P.accountId, 1000);
+  await obj.debug({ alarm: true });
+  expect((await P.share("phone", { status: true })).body.delivered).toBe(true);
+  const { hints } = await (await wakes(P, { op: "hint" })).json() as { hints: { holds: string }[] };
+  expect(hints.map((x) => x.holds)).toEqual([holds]);
+  await obj.debug({ alarm: true });
+  expect(await phones(P.accountId)).toHaveLength(1);
+  await h.db.prepare("UPDATE subscriptions SET suspended_at = 1 WHERE account_id = ?").bind(P.accountId).run();
+  expect((await P.share("phone", alone)).status).toBe(403);
+  await obj.mail(0, holds, ["second"]);
+  await advance(h, P.accountId, 1000);
+  await obj.debug({ alarm: true });
+  expect(await phones(P.accountId)).toEqual([]);
+  expect(await leases(P.accountId)).toMatchObject([{ renew: 2 }]);
+});
+
+it("plan 540: the newest phone alone replaces the last, whose leases end", async () => {
+  const { P, address } = await solo("alone-two");
+  await P.share("phone", alone);
+  const first = rand();
+  await lease(P, first);
+  const Q = await another(h, P, address);
+  await Q.share("phone", { target: { token: "ab".repeat(32), sandbox: true }, epoch: 0 });
+  expect(await phones(P.accountId)).toEqual([{ install: P.id, epoch: 0, mail: JSON.stringify([first]), hint: null }]);
+  await Q.share("phone", alone);
+  expect(await phones(P.accountId)).toEqual([{ install: Q.id, epoch: 0, mail: "[]", hint: null }]);
+  expect(await leases(P.accountId)).toMatchObject([{ holds: first, renew: 2 }]);
+  expect((await wakes(P, { op: "listen", holds: [first] })).status).toBe(403);
+});
+
+it("plan 540: setting devices up ends the phone's registration alone; it comes back as a member, and an outsider doesn't", async () => {
+  const { P, address } = await solo("alone-pairs");
+  await P.share("phone", alone);
+  const before = rand();
+  await lease(P, before);
+  await (await h.shareObject(P.accountId)).mail(0, before, ["waiting"]);
+  const mac = await another(h, P, address);
+  const keys = await deriveShareKeys(newRoot());
+  const join = await askJoin(mac);
+  expect((await P.share("bootstrap", { joinId: join.joinId, proof: join.proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys })).status).toBe(200);
+  // the same address and session; its handles, its hints and its leases are gone
+  expect(await phones(P.accountId)).toEqual([]);
+  expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, renew: 2 }]);
+  // a renewal that was on its way, and a late change notice
+  expect((await P.share("phone", alone)).status).toBe(403);
+  expect(await (await h.shareObject(P.accountId)).mail(0, before, ["late"])).toBe(false);
+  expect((await mac.share("phone", { target, epoch: 1 })).status).toBe(403);
+  expect((await P.share("phone", { target, epoch: 1 })).body.registered).toBe(true);
+  expect(await phones(P.accountId)).toEqual([{ install: P.id, epoch: 1, mail: "[]", hint: null }]);
+  await lease(P, rand());
+  expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, renew: 2 }, { epoch: 1, renew: 0 }]);
+});
+
+it("plan 540: removing the last Mac keeps the phone, its mailboxes and its wakes", async () => {
+  const { O, N } = await shared(h, "last-mac");
+  await N.share("phone", { target, epoch: 1 });
+  const holds = rand();
+  await lease(N, holds);
+  await N.stepUp();
+  expect((await N.share("devices/remove", { installId: O.id })).status).toBe(200);
+  const obj = await h.shareObject(N.accountId);
+  await obj.mail(1, holds, ["after"]);
+  await advance(h, N.accountId, 1000);
+  await obj.debug({ alarm: true });
+  expect((await N.share("phone", { status: true })).body).toEqual({ registered: true, delivered: true });
+  expect(await leases(N.accountId)).toMatchObject([{ holds, renew: 0 }]);
+  expect((await N.share("records/pull", { kinds: ["act"], cursors: [{ holds, after: 0 }] })).body.pushEligible).toBe(true);
+});
+
+it("plan 540: three wakes at once and one back every 20 minutes; decisions alone always leave one for mail", async () => {
+  const { O, N, keys } = await shared(h, "bucket");
+  await N.share("phone", { target, epoch: 1 });
+  const holds = rand();
+  await wakes(N, { op: "listen", holds: [holds] });
+  const obj = await h.shareObject(O.accountId);
+  let n = 0;
+  const mail = () => obj.mail(1, holds, ["m" + n++]);
+  const decide = () => O.share("records/push", { epoch: 1, records: [record({ kind: "act" })] }, { keys });
+  const MIN = 60_000;
+  /** the wake asked for goes within the second */
+  const goes = async () => {
+    await advance(h, O.accountId, 1000);
+    await obj.debug({ alarm: true });
+    return (await objectSql(h, O.accountId, "SELECT due FROM phones"))[0]!.due === null;
+  };
+  await decide();
+  expect(await goes()).toBe(true);
+  await decide();
+  expect(await goes()).toBe(true);
+  // the third is mail's: a decision waits, and mail takes it along
+  await decide();
+  expect(await goes()).toBe(false);
+  await mail();
+  expect(await goes()).toBe(true);
+  await mail();
+  expect(await goes()).toBe(false);
+  await advance(h, O.accountId, 19 * MIN);
+  expect(await goes()).toBe(false);
+  await advance(h, O.accountId, MIN);
+  expect(await goes()).toBe(true);
+  // an hour's quiet fills it, and no further
+  await advance(h, O.accountId, 5 * 60 * MIN);
+  const sent = [];
+  for (let i = 0; i < 4; i++) { await mail(); sent.push(await goes()); }
+  expect(sent).toEqual([true, true, true, false]);
 });

@@ -51,6 +51,8 @@ export interface Harness {
 /** the object's test hooks: move its clock, read its storage, run its alarm */
 export interface ShareStub {
   debug(op: { advance?: number; sql?: string; params?: unknown[]; alarm?: true }): Promise<unknown>;
+  /** a change notice the provider's route has checked (plan 491) */
+  mail(epoch: number, holds: string, events: string[]): Promise<boolean>;
 }
 
 /** A SQL file's statements (comment lines dropped), as wrangler would run them. */

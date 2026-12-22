@@ -6,7 +6,7 @@
  */
 import { PAIR_STEP_SENDER, PAIR_STEPS, PAIR_TTL_MS, SHARE_BOUNDS, WAIT_MS, type PairMsg, type PairStep } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, ok, pairingGone, requireEpoch, requireMember, setUp, type Core, type ShareCall, type ShareReply } from "./core";
 import { admit, codeJoin, joinCommitted, outlive, preJoinRecord } from "./joins";
 import { GRANT_MS, saveGrant } from "./presession";
 
@@ -286,7 +286,7 @@ export function commit(core: Core, call: ShareCall): ShareReply {
   core.storage.transactionSync(() => {
     if (pre && pre.installN === body.installN) saveGrant(core, s.p.joinId!, { installN: body.installN, pairingId: s.id, epoch: body.epoch, challengeId: pre.pre.challengeId, until: now + GRANT_MS });
     if (s.p.boot) {
-      for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", s.p.boot]] as const) core.meta.set(k, v);
+      setUp(core, s.p.boot);
       admit(core, call.installId, 1, now);
     }
     admit(core, body.installN, body.epoch, now);

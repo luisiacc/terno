@@ -9,7 +9,7 @@
  */
 import { ADDED_EVENTS_MAX, JOIN_CLAIM_MS, JOIN_TTL_MS, JOINS_MAX, SHARE_BOUNDS, WAIT_MS, type JoinPointerWire, type JoinView } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
-import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, type Core, type ShareCall, type ShareReply } from "./core";
+import { busy, DAY, initialized, isMember, ok, requireEpoch, requireJoinStepUp, requireMember, setUp, type Core, type ShareCall, type ShareReply } from "./core";
 import { countFailure, countPreFailure, endPairingForJoin, failuresToday, pairingForJoin, PRE_FAILED_MAX, preFailuresToday, promotePairingFor } from "./pairing";
 import { dropAllGrants, dropGrantsOf } from "./presession";
 
@@ -428,7 +428,7 @@ export function bootstrap(core: Core, call: ShareCall): ShareReply {
   if (s.j.proof !== body.proof) throw new Refusal("bad_proof", 403);
   const now = core.now();
   core.storage.transactionSync(() => {
-    for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", body.verifyKey]] as const) core.meta.set(k, v);
+    setUp(core, body.verifyKey);
     admit(core, call.installId, 1, now);
     s.j.bootstrapBy = call.installId;
     s.j.claim = { by: call.installId, until: now + JOIN_CLAIM_MS };

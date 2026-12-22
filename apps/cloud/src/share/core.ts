@@ -163,15 +163,23 @@ export function shareMeta(core: Core): ShareMeta {
 export const ok = (core: Core, extra: object = {}): ShareReply => ({ status: 200, body: { ...shareMeta(core), ...extra } });
 
 /** a device of the current epoch */
-/** The requester is checked separately. Only devices admitted to this epoch count. */
-export function multipleDevices(core: Core): boolean {
-  return core.sql.exec("SELECT 1 FROM devices WHERE epoch=? LIMIT 1 OFFSET 1", epochOf(core)).toArray().length > 0;
-}
-
 export function isMember(core: Core, installId: string): boolean {
   if (!initialized(core)) return false;
   const row = core.sql.exec<{ epoch: number }>("SELECT epoch FROM devices WHERE install_id = ?", installId).toArray()[0];
   return row?.epoch === epochOf(core);
+}
+
+/**
+ * Plan 540: who Terno may wake. Before any device is set up that's the account's one phone (epoch 0, no key to prove
+ * more than its session); after, only a member. Sync itself never asks this: it needs a member.
+ */
+export const wakeable = (core: Core, installId: string): boolean => !initialized(core) || isMember(core, installId);
+
+/** The account's first epoch (in the caller's transaction). A phone that was alone registers again as a member, with new handles. */
+export function setUp(core: Core, verifyKey: string): void {
+  for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", verifyKey]] as const) core.meta.set(k, v);
+  core.sql.exec("DELETE FROM phones");
+  core.sql.exec("DELETE FROM mail_events");
 }
 
 /** Refuses a non-member; marks the device seen at most hourly (Devices' "last seen"). */
