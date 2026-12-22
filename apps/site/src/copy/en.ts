@@ -755,7 +755,7 @@ export const en = {
     privacy: {
       title: "Privacy",
       intro: "Terno keeps your mail on your computer. No Terno server stores your mail, and you need no Terno account unless you subscribe to Terno Pro. This page says exactly what the app, Terno Pro and this website do with your data.",
-      updated: "Last updated: December 19, 2026",
+      updated: "Last updated: December 21, 2026",
       contents: "On this page",
       sections: [
         {

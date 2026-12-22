@@ -17,7 +17,7 @@ export interface WindowsCopy {
  * The policies' own "Last updated" days, as en.ts and es.ts write them (render.test.ts holds them to these). Windows'
  * day replaces one only when it's later, so a policy edited after Windows shipped keeps its own date.
  */
-export const POLICY_DATES = { terms: "2026-12-14", privacy: "2026-12-19" } as const;
+export const POLICY_DATES = { terms: "2026-12-14", privacy: "2026-12-21" } as const;
 export const isLater = (since: Date, day: string) => since.getTime() > Date.parse(`${day}T00:00:00Z`);
 
 /** The catalog with Windows' words. Throws on a path or sentence the catalog no longer has, so a stale list fails the build. */

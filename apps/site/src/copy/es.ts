@@ -682,7 +682,7 @@ export const es: SiteCopy = {
     privacy: {
       title: "Privacidad",
       intro: "Terno guarda tu correo en tu ordenador. Ningún servidor de Terno guarda tu correo, y no necesitas una cuenta de Terno salvo que te suscribas a Terno Pro. Esta página explica exactamente qué hacen con tus datos la app, Terno Pro y este sitio web.",
-      updated: "Última actualización: 19 de diciembre de 2026",
+      updated: "Última actualización: 21 de diciembre de 2026",
       contents: "En esta página",
       sections: [
         {

@@ -51,9 +51,9 @@ describe("plan 381 §4: a tap's destination", () => {
 
   it("an event's alert opens the Calendar tab on its day while Calendar is on here, else What matters (plan 475)", () => {
     const day = new Date(2027, 2, 4, 15, 30).getTime();
-    expect(noticeHref({ to: "calendar", day }, true)).toEqual({ pathname: "/calendar", params: { day: String(new Date(2027, 2, 4).getTime()) } });
-    expect(noticeHref({ to: "calendar" }, true)).toEqual({ pathname: "/calendar", params: {} });
-    expect(noticeHref({ to: "calendar", day }, false)).toBe("/");
+    expect(noticeHref({ to: "calendar", day }, false, true)).toEqual({ pathname: "/calendar", params: { day: String(new Date(2027, 2, 4).getTime()) } });
+    expect(noticeHref({ to: "calendar" }, false, true)).toEqual({ pathname: "/calendar", params: {} });
+    expect(noticeHref({ to: "calendar", day }, false, false)).toBe("/");
     expect(noticeSpace({ to: "calendar", day }, { ids: [1], offered: [] })).toBeUndefined();
   });
 });

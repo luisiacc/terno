@@ -613,7 +613,7 @@ export function CommandPalette() {
     if (calendarOn) {
       if (inCalendar) {
         add({ id: "surface.mail", group: "goTo", label: t("calendar.surface.mail"), icon: <Mail />, shortcut: keysOf("surface.mail"), testId: "palette-go-mail", keywords: [t("shortcuts.goMail"), ...english("shortcuts.goMail")], run: () => setSurface("mail") });
-        add({ id: "calendar.ask", group: "actions", label: t("calendar.ask"), icon: <AiMark />, shortcut: keysOf("calendar.ask"), testId: "palette-calendar-ask", page: "calendarAsk" });
+        add({ id: "calendar.ask", group: "actions", label: t("calendar.ask"), icon: noAi ? <Search /> : <AiMark />, shortcut: keysOf("calendar.ask"), testId: "palette-calendar-ask", page: "calendarAsk" });
         add({ id: "calendar.today", group: "actions", label: t("shortcuts.calendarToday"), icon: <CalendarDays />, shortcut: keysOf("calendar.today"), testId: "palette-calendar-today", keywords: english("shortcuts.calendarToday"), run: calendarCommands.today });
         for (const view of ["day", "week", "month", "list"] as const) {
           const key = view === "day" ? "shortcuts.calendarDay" : view === "week" ? "shortcuts.calendarWeek" : view === "month" ? "shortcuts.calendarMonth" : "shortcuts.calendarList";

@@ -4,10 +4,12 @@ import { Button } from "@terno/ui/components/button";
 import { Shortcut } from "@terno/ui/components/shortcut";
 import { Spinner } from "@terno/ui/components/spinner";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
-import { AiMark, Settings2 } from "@terno/ui/icons";
+import { AiMark, Search, Settings2 } from "@terno/ui/icons";
 import type { ReactNode, Ref } from "react";
+import { aiHidden } from "~/lib/ai";
 import { isMac } from "~/lib/select";
 import { openSettings } from "~/lib/settings-place";
+import { useApp } from "~/state/app";
 
 /** a binding as `aria-keyshortcuts` writes it ("mod+shift+k" → "Meta+Shift+K", "Control+Shift+K" off the Mac) */
 function ariaKeys(keys: string): string {
@@ -49,6 +51,8 @@ interface AskProps {
 export function SidebarAsk({ ref, calendar, label, onClick, name, description, waiting, expanded, working, flagged }: AskProps) {
   const keys = shortcutsFor(calendar ? "calendar.ask" : "ask.open", undefined, isMac)[0];
   const id = calendar ? "calendar-open-ask" : "open-ask";
+  // Calendar's own reads nothing with AI, so it stays when AI is hidden (plan 505), without AI's mark
+  const noAi = useApp(aiHidden);
   return (
     <Button ref={ref} data-testid={id} data-waiting={waiting || undefined}
       variant="ghost" surface="sidebar" size="sm"
@@ -56,7 +60,7 @@ export function SidebarAsk({ ref, calendar, label, onClick, name, description, w
       aria-label={name} aria-description={description}
       className="min-w-0 flex-1 justify-start gap-2 text-sidebar-foreground dark:aria-expanded:bg-sidebar-ghost/50"
       onClick={(e) => onClick(e.currentTarget)}>
-      <AiMark className="text-sidebar-glyph" />
+      {noAi ? <Search className="text-sidebar-glyph" /> : <AiMark className="text-sidebar-glyph" />}
       <span className={calendar ? "min-w-0 flex-1 truncate text-left @max-[13rem]:text-xs" : "min-w-0 flex-1 truncate text-left"} data-testid={`${id}-label`}>{label}</span>
       {working && <Spinner aria-hidden className="size-3 shrink-0" />}
       {flagged && <span aria-hidden data-testid="ask-waiting-dot" className="size-2 shrink-0 rounded-full bg-sidebar-unread" />}

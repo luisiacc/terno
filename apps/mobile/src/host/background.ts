@@ -132,7 +132,7 @@ export function backgroundChecks(port: Pick<LifecyclePort, "schedule" | "cancel"
         const { finished } = await open.mailbox.check(until, stop.signal);
         // an event the check brought or moved alerts from iOS too, before iOS hears the check is over (Astra's verification
         // of the phone tab's fixes, #6); not once iOS has ended the task
-        if (!stop.signal.aborted) await deps.alerts(Math.max(POST_MS, until - deps.now())).catch(failed("alerts not handed"));
+        if (!stop.signal.aborted) await deps.alerts(Math.max(POST_MS, until - deps.now())).catch((error: unknown) => deps.log?.("[background] alerts not handed", error));
         if (stop.signal.aborted) return;
         const posted = await deps.posted(Math.max(POST_MS, until - deps.now()));
         done(id, finished && posted);

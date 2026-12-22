@@ -72,6 +72,15 @@ test("one switch in Settings hides AI and Pro's offers everywhere, and brings th
       await expect(page.locator("[role=option]:not([data-testid=palette-search-row])").filter({ hasText: /\bAI\b|Ask your mail|What matters|Summar|Get Pro|Terno Pro/ }), query).toHaveCount(0);
     }
     await page.keyboard.press("Escape");
+    // Calendar's Ask reads nothing with AI (plan 475): it stays, without AI's mark
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("tab-calendar").click();
+    await page.getByTestId("calendar-use").click();
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("ControlOrMeta+2");
+    await expect(page.getByTestId("calendar-open-ask")).toBeVisible();
+    await expect(page.locator("[data-part=quarter-start]")).toHaveCount(0);
+    await page.keyboard.press("ControlOrMeta+1");
     // kept across a start
     await page.reload();
     await gone();
