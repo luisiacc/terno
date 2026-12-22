@@ -125,6 +125,10 @@ export function TimeGrid({ days, instances, calendars, accounts, position }: { p
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, days[0], days.length]);
 
+  // Paging ends a gesture at once, though these dates stay drawn until the next ones are read (drawn-range.ts).
+  const anchor = useCalendar((s) => s.anchor);
+  useLayoutEffect(() => setDrag(null), [anchor]);
+
   // Jitter keeps the original press and deadline. A drag never rearms the hold.
   const holdOpened = useRef(false);
   const pointerId = drag?.pointerId;

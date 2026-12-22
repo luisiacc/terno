@@ -1089,3 +1089,15 @@ Codex reviewed where the two sides met. What it changed:
 - An address an account sends as is never offered or mailed as a guest.
 
 Calendar's Ask, which uses no AI, stays when AI is hidden, without AI's mark. Still owed: a check against real Google and Outlook accounts, and the UI rating of the small event card (plan 531).
+
+## Paging changes the page once (2026-12-22)
+
+The owner: "when moving back/forw with those arrow, sometimes at the top near the allday, some lines get flashed". A press
+moved the dates at once, while the events drawn were still the last dates' until the read came back a frame later: the
+all-day band folded, the hours jumped up as much as 88 px with no events, and it all came back. `useDrawnRange` now keeps
+the last dates drawn until the next ones' events are read, in Day, Week and Month; the title moves at once. A read slower
+than 100 ms doesn't keep them. A new event's own dates and the way back from History are drawn at once, as before.
+
+Codex's review: a drag in progress ends as the page is asked for, not when it's drawn, and the test no longer fails when a
+busy machine passes the 100 ms. Not taken: Enter on Day's free time in the moment before the next day is drawn makes the
+event on the day still shown.

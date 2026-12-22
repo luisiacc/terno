@@ -19,6 +19,7 @@ import { CalendarManagement, canAdd, type CalendarAction } from "./calendar-mana
 import { useKeepFocus } from "./keep-focus";
 import { MailDestination } from "./mail-destination";
 import { useDateReturn } from "./date-return";
+import { useDrawnRange } from "./drawn-range";
 import { ExportReview } from "./export-review";
 import { spaceKey, windowAccounts } from "~/lib/spaces";
 import { ToolbarButton } from "./toolbar-button";
@@ -250,6 +251,7 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
   const accounts = useApp((s) => s.accounts);
   const first = useWeekStart();
   const range = useMemo(() => viewRange(view, anchor, first), [view, anchor, first]);
+  const drawn = useDrawnRange(view, anchor, range);
   // A shorter all-day band temporarily clamps scrollTop until the destination dates arrive.
   const waiting = useCalendar((s) => !!restore && s.loading);
   const restoring = useRef<{ request: typeof restore; initial: number } | null>(null);
@@ -332,23 +334,23 @@ function CalendarMain({ sidebar, toggleSidebar }: { sidebar: boolean; toggleSide
         {calendars.map((c) => <span hidden key={c.id} id={calendarDescription(c.id)}>{c.label}</span>)}
         <EventMenu>
           {view === "month" ? (
-            <MonthGrid days={range.days} anchor={anchor} instances={instances} calendars={calendars} accounts={accounts} />
+            <MonthGrid days={drawn.range.days} anchor={drawn.anchor} instances={instances} calendars={calendars} accounts={accounts} />
           ) : view === "list" ? (
-            <Agenda key={range.days[0]} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+            <Agenda key={drawn.range.days[0]} days={drawn.range.days} instances={instances} calendars={calendars} accounts={accounts} />
           ) : view === "day" ? (
             <div className="flex min-h-0 flex-1">
               <div className="flex min-h-0 min-w-0 flex-1 flex-col">
-                <TimeGrid position={dayPosition} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+                <TimeGrid position={dayPosition} days={drawn.range.days} instances={instances} calendars={calendars} accounts={accounts} />
               </div>
               <section aria-label={t("calendar.dayList")} className={cn("min-h-0 w-1/3 min-w-72 max-w-96 flex-col border-l border-hairline",
                 agenda === "hidden" ? "hidden" : "flex", agenda === "reveal" && "transition-opacity duration-base ease-motion starting:opacity-0")}
                 onTransitionEnd={(e) => { if (e.target === e.currentTarget && agenda === "reveal") setAgenda("show"); }}
                 data-testid="calendar-day-list">
-                {agenda !== "hidden" && <DayPanel day={range.days[0]!} instances={instances} calendars={calendars} accounts={accounts} />}
+                {agenda !== "hidden" && <DayPanel day={drawn.range.days[0]!} instances={instances} calendars={calendars} accounts={accounts} />}
               </section>
             </div>
           ) : (
-            <TimeGrid position={weekPosition} days={range.days} instances={instances} calendars={calendars} accounts={accounts} />
+            <TimeGrid position={weekPosition} days={drawn.range.days} instances={instances} calendars={calendars} accounts={accounts} />
           )}
         </EventMenu>
       </div>

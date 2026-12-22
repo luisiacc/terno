@@ -904,6 +904,64 @@ test("Calendar moves just the active view and date heading on pointer navigation
   await page.getByTestId("calendar-view-week").click();
   await expect(friday).toBeVisible();
   await expect(hours).toHaveJSProperty("scrollTop", bottom);
+
+  // Paging changes the page once: never the next dates with the last ones' events, the all-day band folded for a frame.
+  for (const [title, start, end] of [["Sprint", "2026-10-27", "2026-10-28"], ["Offsite", "2026-10-28", "2026-10-29"]] as const) {
+    await rpc.invoke("calendar.save", { draft: { title, calendarId, allDay: true, start: { kind: "date", date: start }, end: { kind: "date", date: end } } }, dev);
+  }
+  for (const day of [20, 27]) {
+    await rpc.invoke("calendar.save", { draft: { title: `Review ${day}`, calendarId, allDay: false,
+      start: { kind: "floating", local: `2026-10-${day}T10:00` }, end: { kind: "floating", local: `2026-10-${day}T11:00` } } }, dev);
+  }
+  await expect(page.getByTestId("calendar-event")).toHaveCount(1);
+  await page.evaluate(() => {
+    const seen: string[] = [];
+    const count = (selector: string) => document.querySelectorAll(selector).length;
+    const watch = () => {
+      const now = [document.querySelector("[data-testid=calendar-day-head]")?.textContent, count("[data-testid=calendar-band] button"), count("[data-testid=calendar-hours] [data-testid=calendar-event]")].join(" ");
+      if (seen.at(-1) !== now) seen.push(now);
+    };
+    watch();
+    new MutationObserver(watch).observe(document.querySelector("[data-testid=calendar-time-grid]")!, { childList: true, subtree: true, characterData: true });
+    Object.assign(window, { pagesDrawn: seen });
+  });
+  const sprint = page.getByTestId("calendar-band").getByText("Sprint", { exact: true });
+  // again only when a busy machine's read passed the hold's limit
+  await expect(async () => {
+    await page.evaluate(() => (window as unknown as { pagesDrawn: string[] }).pagesDrawn.splice(0, Infinity));
+    await page.getByTestId("calendar-next").click();
+    await expect(sprint).toBeVisible();
+    await page.getByTestId("calendar-prev").click();
+    await expect(friday).toBeVisible();
+    expect(await page.evaluate(() => (window as unknown as { pagesDrawn: string[] }).pagesDrawn)).toEqual(["Sun25 2 1", "Sun18 4 1"]);
+  }).toPass({ timeout: 5000 });
+  // a drag ends as the page is asked for, not when it's drawn
+  const column = (await page.getByTestId("calendar-day-column").first().boundingBox())!;
+  const hoursBox = (await hours.boundingBox())!;
+  await page.mouse.move(column.x + 20, hoursBox.y + 40);
+  await page.mouse.down();
+  await page.mouse.move(column.x + 20, hoursBox.y + 140);
+  await expect(page.getByTestId("calendar-create-time")).toBeVisible();
+  await holdCalendarRange(server.backend, async (release) => {
+    expect(await page.evaluate(() => new Promise((resolve) => {
+      document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "j", code: "KeyJ", bubbles: true }));
+      requestAnimationFrame(() => resolve([document.querySelector("[data-testid=calendar-day-head]")?.textContent, document.querySelectorAll("[data-testid=calendar-create-time]").length]));
+    }))).toEqual(["Sun18", 0]);
+    release();
+  });
+  await page.mouse.up();
+  await expect(sprint).toBeVisible();
+  await expect(page.getByTestId("calendar-inspector")).toHaveCount(0);
+  await page.getByTestId("calendar-prev").click();
+  await expect(friday).toBeVisible();
+  // a slow read doesn't keep the dates left behind
+  await holdCalendarRange(server.backend, async (release) => {
+    await page.getByTestId("calendar-next").click();
+    await expect(page.getByTestId("calendar-day-head").first()).toHaveText("Sun25");
+    release();
+  });
+  await expect(sprint).toBeVisible();
+  await shot(page, "paged-week");
 });
 
 test("the surface pill slides between Mail and Calendar only on pointer activation", { tag: "@design" }, async ({ app: page, server }) => {
