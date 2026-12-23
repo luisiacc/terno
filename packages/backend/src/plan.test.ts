@@ -925,6 +925,19 @@ describe("plan 320 §3.4: a Terno account whose mailbox isn't on this Mac", () =
     expect(paths(fake)).not.toContain("/v1/claims/start");
   });
 
+  it("a purchase asked about before it was paid, then an account connected without leaving the window: it's asked about again, and Pro starts", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("plan.checkout", {});
+    // back in the window before the payment went through
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(() => paths(fake).filter((p) => p === "/v1/claims/status").length).toBe(1);
+    fake.pay();
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    await expect.poll(() => backend.pro.isPro()).toBe(true);
+  });
+
   it("an owner change made while Terno wasn't running is followed at start: the Mac leaves the account", async () => {
     const fake = await cloud();
     const dir = profile();
