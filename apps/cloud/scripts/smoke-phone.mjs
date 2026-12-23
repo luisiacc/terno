@@ -44,9 +44,29 @@ try {
   sql(`INSERT INTO subscriptions(id,account_id,status,period_start,period_end,creem_updated_at,eligible_until,synced_at,source)
     VALUES ('${grant}',${account},'granted',${now},${now + 600000},0,${now + 600000},${now},'grant')`);
   const keys = await deriveShareKeys(newRoot());
+  // plan 540: a Pro phone that is the only device has no epoch yet; Outlook's event wakes it
+  const alone = { epoch: 0, target: { token: "0".repeat(64), sandbox: true } };
+  const first = (await N.share("phone", alone)).body;
+  if (!first.registered || first.delivered) throw new Error("A phone alone wasn't registered");
+  const own = rand();
+  await N.share("mail-wakes", { op: "listen", epoch: 0, holds: [own] });
+  const solo = (await N.share("mail-wakes", { op: "claim", kind: "outlook", holds: own })).body.lease;
+  await N.share("mail-wakes", { op: "commit", route: solo.route, subscription: "alone", expires: Date.now() + 600000 });
+  const asked = Date.now();
+  await h.post("/v1/push/graph", { value: [{ clientState: solo.route, subscriptionId: "alone", changeType: "created", resourceData: { id: "synthetic-alone" } }] });
+  while (!(await N.share("phone", { status: true })).body.delivered) {
+    if (Date.now() - asked > 20000) throw new Error("The phone alone wasn't woken");
+    await new Promise((resolve) => setTimeout(resolve, 750));
+  }
+  const waiting = (await N.share("mail-wakes", { op: "hint" })).body.hints;
+  if (waiting?.length !== 1 || waiting[0].holds !== own) throw new Error("The phone alone doesn't know which mailbox");
+  console.log("Woke a phone alone, by Outlook's event, in", Date.now() - asked, "ms");
   const { joinId, proof } = await askJoin(N);
   await O.share("bootstrap", { joinId, proof, verifyKey: toBase64Url(keys.verifyKey) }, { keys });
   await N.share("join/cancel", { joinId });
+  // setting devices up starts the phone over
+  try { await N.share("phone", alone); throw new Error("A registration from before setup was accepted"); }
+  catch (error) { if (!/phone HTTP 403 /.test(error.message)) throw error; }
   const register = { epoch: 1, target: { token: "0".repeat(64), sandbox: true } };
   const ineligible = async (device) => {
     const read = await device.share("records/pull", { kinds: ["act"], cursors: [{ holds: "", after: 0 }] });
@@ -55,7 +75,6 @@ try {
     catch (error) { if (/phone HTTP 403 /.test(error.message)) return; throw error; }
     throw new Error("Ineligible push registration accepted");
   };
-  await ineligible(O);
   const pairingId = pid();
   await O.share("pair/open", { epoch: 1, pairingId, nO: nonce() }, { keys });
   await N.share("pair/join", { nN: nonce() });
@@ -111,7 +130,7 @@ try {
   console.log("Decrypted decision and withdrew destination");
   sql(`UPDATE subscriptions SET suspended_at=${Date.now()} WHERE id='${grant}' AND account_id=${account}`);
   await ineligible(N);
-  console.log("Rejected single-device and suspended Pro registrations");
+  console.log("Rejected a registration under suspended Pro");
 } finally {
   // The normal share cron wipes the expired fixture object. No permission to use either session remains.
   sql(`DELETE FROM subscriptions WHERE id = '${grant}' AND account_id = ${account};
