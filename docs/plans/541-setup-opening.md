@@ -145,3 +145,10 @@ Left for the owner: 6, the opening's 1.72 s and the travel's 400 ms, over the 24
 
 Found while looking at the frames, before the review: the new step's Back, Skip and footer line were there at once, over the old picture; all
 that doesn't travel now fades in.
+
+## The owner's review (2026-12-22)
+
+> lets only make one of the samples be unread, same on the list layout, all unread feels overwhelming
+
+In "Make it yours" the picture's mail is read but for one email, the second, which is the same row in Split and List (`SampleMailbox.unread`);
+the counts follow. The first step's morning stays unread: its words count it ("43 unread emails").

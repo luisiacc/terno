@@ -19,6 +19,8 @@ export interface SampleMailbox {
   open: { thread: ThreadSummary; to: string; body: string };
   /** what each email says, opened (an automated one's is its preview: that's all there is to say) */
   bodies: Map<number, string>;
+  /** the one still unread where the picture shows a look, not a morning to get through (the owner: all of them unread overwhelms) */
+  unread: number;
   /** plan 501: "What matters" on this morning: the three, and how many are left to one line */
   matters: { counts: TodayCounts; rows: FeedRow[]; threads: Map<number, ThreadSummary>; automated: ThreadSummary[] };
 }
@@ -96,6 +98,8 @@ export function sampleMailbox(now = Date.now()): SampleMailbox {
   const categories: Category[] = CATEGORIES.map((c, i) => ({ id: c.id, name: t(c.key), color: c.color, position: i, autoApply: false, showInInbox: true }));
   return {
     threads,
+    // under the one Split has open, so it's the same row in both layouts
+    unread: named.trip.id,
     categories,
     account: { displayName: t("firstRun.sample.account"), email: "you@example.com", color: nextColor([]) },
     open: { thread: threads[0]!, to: t("firstRun.sample.to"), body: t("firstRun.sample.1.body") },

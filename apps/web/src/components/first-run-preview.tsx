@@ -84,10 +84,11 @@ export interface TourProps {
  */
 export function FirstRunPreview({ design, theme, base, mode, layout, density, previewLines, sample, ask, scope, tour }: Props) {
   const split = layout === "split";
-  // Split opens the first conversation, so it's been read, as the app does; the tour's is unread until it's pressed
+  // Split opens the first conversation, as the app does. A look is shown on mail that's been read but one, the same in both
+  // layouts; the tour's is a morning's, unread until it's pressed
   const open = tour ? tour.tour.open : split ? sample.open.thread.id : null;
   const read = tour?.tour.read;
-  const threads = useMemo(() => sample.threads.map((x) => ((read ? read.has(x.id) : x.id === open) ? { ...x, unread: false } : x)), [sample, read, read ? null : open]);
+  const threads = useMemo(() => sample.threads.map((x) => ((read ? read.has(x.id) : x.id !== sample.unread) ? { ...x, unread: false } : x)), [sample, read]);
   const shown = { ...sample, threads };
   const matters = tour?.tour.view === "matters";
   const opened = split ? threads.find((x) => x.id === open) : undefined;

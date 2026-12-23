@@ -124,9 +124,16 @@ test.describe("first-run setup", () => {
     await expect(row).toHaveCSS("height", "94px");
     await expect.poll(async () => (await settings(server)).previewLines).toBe(2);
 
+    // the look is shown on read mail but one, the same in both layouts (the owner: all of it unread overwhelms)
+    const unread = preview(page).locator("[data-testid=row-from].type-row-from-strong");
+    await expect(unread).toHaveText("Northwind Air");
+    await expect(page.getByTestId("preview-list-header")).toContainText("1 unread");
+
     const below = async () => (await page.getByTestId("first-run-design-atelier").boundingBox())!.y;
     const at = await below();
     await page.getByTestId("first-run-layout-list").click();
+    await expect(preview(page)).toHaveAttribute("data-layout", "list");
+    await expect(unread).toHaveText("Northwind Air");
     // List's rows are one line: the choice stays where it was, off, and says why
     await expect(page.getByTestId("first-run-preview-0")).toBeDisabled();
     await expect(lines).toContainText("In List, it’s beside the subject, on one line.");
@@ -430,7 +437,7 @@ test.describe("first-run setup", () => {
       for (const c of sample.categories) filed.set(c.id, ((await invoke("categories.create", { name: c.name, color: c.color, showInInbox: true }, ctx)) as { id: number }).id);
       const emails = sample.threads.map((x) => {
         const bodyText = sample.bodies.get(x.id)!;
-        return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: !x.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
+        return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: x.id !== sample.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
       });
       await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
       // the picture's own size, so what depends on room (the toolbar's words, the chips) is compared like for like
@@ -446,8 +453,8 @@ test.describe("first-run setup", () => {
         await rows.first().click();
         await expect(page.getByTestId("reply-bar")).toBeVisible();
       }
-      await expect(page.getByTestId("nav-inbox")).toContainText(split ? "42" : "43");
-      for (const name of [/^Travel/, /^Work/]) await expect(page.getByTestId("sidebar").getByRole("button", { name }).first()).toContainText("1");
+      await expect(page.getByTestId("nav-inbox")).toContainText("1");
+      await expect(page.getByTestId("sidebar").getByRole("button", { name: /^Travel/ }).first()).toContainText("1");
       await page.mouse.move(1270, height - 10);
       const at = { sidebar: "[data-testid=sidebar]", header: "[data-testid=list-header]", row: "[data-testid=thread-row]", ...(split && { toolbar: "[data-reader-toolbar]", conversation: "[data-reader-column]" }) };
       const real = await parts("#root", at);
@@ -462,7 +469,7 @@ test.describe("first-run setup", () => {
     await page.setViewportSize({ width: 1440, height: 1000 });
     await open(page);
     await goTo(page, "look");
-    const counts = page.getByTestId("preview-list-header").getByText("42 unread", { exact: true });
+    const counts = page.getByTestId("preview-list-header").getByText("1 unread", { exact: true });
     await expect(counts).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 600 });
     await expect.poll(() => preview(page).evaluate((el) => (el as HTMLElement).offsetHeight)).toBeLessThanOrEqual(760);
