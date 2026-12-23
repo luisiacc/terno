@@ -62,8 +62,8 @@ Use a clean test profile with synthetic events and consenting test recipients. K
 | --- | --- |
 | Automated provider fixtures and local transport tests | Covered by the Calendar suites |
 | Google permissions in the console | Added and saved 2026-12-22: the three above. `calendar.events` is sensitive, the other two aren't. Gmail's approval and the verified brand stay; data access reads as not verified until the review |
-| Google Calendar API in `terno-512816` | Off. Turning it on accepts Google's API, Workspace API billing and AI tools terms (the ones Gmail's API is already under), so the owner decides. The project's Standard tier is free, 10,000 requests a minute ([quotas](https://developers.google.com/workspace/calendar/api/guides/quota)) |
-| Google consent, live sync and review recording | Pending, needs the API on |
+| Google Calendar API in `terno-512816` | On since 2026-12-22, with the owner's yes to Google's API, Workspace API billing and AI tools terms (the ones Gmail's API is already under). The project's Standard tier is free, 10,000 requests a minute ([quotas](https://developers.google.com/workspace/calendar/api/guides/quota)) |
+| Google consent, live sync and review recording | Pending: the review recording and a real account |
 | Google scope submission and approval | Not submitted. The form is missing only the demo video |
 | Microsoft registration and live personal and work checks | Pending |
 
