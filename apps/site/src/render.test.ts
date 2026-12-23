@@ -563,8 +563,8 @@ describe("the privacy policy", () => {
 
   it("plan 363: the website section says downloads are counted, apart and without anything that tells people apart; dated", () => {
     for (const [path, counts, nothing, date] of [
-      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 22, 2026"],
-      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 22 de diciembre de 2026"],
+      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 23, 2026"],
+      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 23 de diciembre de 2026"],
     ] as const) {
       const site = page(path).querySelector("section#site")!.textContent!;
       expect(site).toMatch(counts);
