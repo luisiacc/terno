@@ -44,17 +44,20 @@ export function AddCalendars({ first, parent, parents, accounts, close, finalFoc
   const pressable = useCalendar((s) => accounts.some((a) => ["add", "signIn"].includes(accountCalendars(a.id, s.state, offered, a.syncState?.authRequired).kind)));
   const shared = { start: start!, parents, busy, setBusy, field, close, back: first === "accounts" ? () => setStep("accounts") : null };
   const title = useId();
+  // where the list was scrolled, for Back from a step
+  const scrolled = useRef(0);
   // within the window however many accounts there are: the title, its close and the steps stay, the accounts scroll;
   // over Settings it brings its own scrim, so a click beside it closes it
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
-    <DialogContent nestedBackdrop className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={first === "create" ? () => field.current ?? true : undefined} finalFocus={finalFocus}>
+    <DialogContent nestedBackdrop className="flex max-h-[calc(100dvh-2rem-2*var(--dialog-shift,0px))] flex-col overflow-y-auto sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={first === "create" ? () => field.current ?? true : undefined} finalFocus={finalFocus}>
       {step === "accounts" || !start ? <>
         <DialogHeader>
           <DialogTitle id={title}>{t("calendar.manage.add")}</DialogTitle>
           {accounts.length > 0 && <DialogDescription>{t("calendar.manage.addHint")}{asks && ` ${t("calendar.manage.addAsks")}`}</DialogDescription>}
         </DialogHeader>
         {/* with no button in it, the list itself takes Tab so the keys can scroll it (plan 52: never a ring around a list) */}
-        {accounts.length > 0 && <ul tabIndex={pressable ? undefined : 0} aria-labelledby={title} className="-mx-6 flex min-h-0 flex-col divide-y divide-border overflow-y-auto overscroll-contain px-6 outline-none" data-testid="calendar-add-accounts">
+        {accounts.length > 0 && <ul ref={(el) => { if (el) el.scrollTop = scrolled.current; }} onScroll={(e) => { scrolled.current = e.currentTarget.scrollTop; }}
+          tabIndex={pressable ? undefined : 0} aria-labelledby={title} className="-mx-6 flex min-h-0 flex-col divide-y divide-border overflow-y-auto overscroll-contain px-6 outline-none" data-testid="calendar-add-accounts">
           {accounts.map((a) => <AccountRow key={a.id} account={a} />)}
         </ul>}
         {start && <div className="flex flex-wrap gap-x-4 gap-y-1">
@@ -90,7 +93,7 @@ function AccountRow({ account }: { account: Account }) {
     }
   };
   const button = has.kind === "signIn" ? "account.signInAgain" : error || connection?.grant === "refused" ? "settings.calendar.connect.again" : "calendar.manage.addAccount";
-  return <li className="flex min-h-13 items-center gap-3 py-2" data-testid={`calendar-add-account-${account.id}`}>
+  return <li className="flex min-h-13 shrink-0 items-center gap-3 py-2" data-testid={`calendar-add-account-${account.id}`}>
     <div className="flex min-w-0 flex-1 flex-col">
       <div id={id} className="flex flex-col">
         <span className="truncate text-sm font-medium" title={name}>{name}</span>

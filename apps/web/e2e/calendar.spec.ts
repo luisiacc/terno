@@ -3478,6 +3478,8 @@ test.describe("Google Calendar demo", () => {
       await expect(dialog.getByRole("button", { name: "Add", exact: true })).toHaveCount(1);
       await expect(dialog.getByRole("button", { name: "Try again" })).toHaveCount(1);
       await expect(dialog.getByTestId("calendar-add-accounts")).toContainText("3 calendars");
+      // its buttons scroll it into view, so the list itself is no stop for Tab
+      await expect(dialog.getByTestId("calendar-add-accounts")).not.toHaveAttribute("tabindex");
       await shot(page, "add-calendars");
       await axeBothModes(page, "[data-testid=calendar-add-dialog]");
     });
@@ -3501,10 +3503,19 @@ test.describe("Google Calendar demo", () => {
     await expect(dialog.getByRole("heading", { name: "Add calendars" })).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
     expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
-    await list.hover();
-    await page.mouse.wheel(0, 2000);
+    // no row has a button here, so the list is a stop for Tab (the first, so the dialog opens on it) and the keys scroll it
+    // (the element focused, read in the page: a busy run can leave the window itself unfocused)
+    await expect(list).toHaveAttribute("tabindex", "0");
+    await expect.poll(() => list.evaluate((el) => document.activeElement === el)).toBe(true);
+    await page.keyboard.press("End");
     await expect(list.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
     await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    // Back from a step comes back to where the list was
+    const top = await list.evaluate((el) => el.scrollTop);
+    expect(top).toBeGreaterThan(0);
+    await dialog.getByRole("button", { name: "New calendar" }).click();
+    await dialog.getByRole("button", { name: "Back" }).click();
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(top);
     await shot(page, "add-calendars-many");
     await axeBothModes(page, "[data-testid=calendar-add-dialog]");
     // a click beside it closes it, and Settings stays
