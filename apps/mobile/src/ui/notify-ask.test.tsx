@@ -1,18 +1,21 @@
 // @vitest-environment jsdom
 import { t } from "@terno/i18n";
-import { act, createElement } from "react";
+import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { menuSheet } from "./menu-store";
 
-/** Plan 540 stage 1: the notifications step and card: what their one press turns on, and that sharing is said before it is */
+/** Plan 540 stage 1: the notifications pop-up: when it comes up, what its press turns on, and that closing it is an answer */
 const h = vi.hoisted(() => ({
   boot: null as unknown,
   push: false,
   permission: "notDetermined" as string | null,
   answer: "granted" as string | null,
   saved: [] as unknown[],
-  back: 0,
   which: "mail",
+  segments: ["(tabs)", "(matters)"],
+  front: true,
+  fontScale: 1,
   record: { answered: false, fasterAnswered: false },
   listeners: new Set<() => void>(),
 }));
@@ -20,10 +23,14 @@ const button = ({ label, onPress }: { label: string; onPress: () => void }) => c
 vi.mock("react-native", async () => {
   const { createElement: e } = await import("react");
   const box = ({ children }: { children?: unknown }) => e("div", null, children as never);
-  return { ScrollView: box, View: box, Text: box, StyleSheet: { create: <T,>(s: T) => s } };
+  return { View: box, Text: box, StyleSheet: { create: <T,>(s: T) => s }, useWindowDimensions: () => ({ fontScale: h.fontScale }) };
 });
-vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ canGoBack: () => true, back: () => void h.back++, replace() {} }) }));
+vi.mock("react-native-reanimated", () => {
+  const frame = { duration: () => frame, delay: () => frame };
+  return { default: { View: ({ children }: { children?: never }) => children ?? null }, Easing: { bezier: () => 0 }, Keyframe: function () { return frame; } };
+});
+vi.mock("react-native-svg", () => ({ default: () => null, Defs: () => null, LinearGradient: () => null, Rect: () => null, Stop: () => null }));
+vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
 vi.mock("../host/notify-record", () => ({
   notifyRecord: {
     read: () => h.record,
@@ -32,84 +39,140 @@ vi.mock("../host/notify-record", () => ({
   },
 }));
 vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useChangeSettings: () => async (patch: unknown) => (h.saved.push(patch), true) }));
+vi.mock("../lib/composer", () => ({ composer: { current: () => null, subscribe: () => () => {} } }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: h.which }) }));
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: h.permission, request: async () => h.answer }) }));
 vi.mock("../lib/pro", () => ({ useDevicesState: () => ({ state: { pushEligible: h.push } }) }));
+vi.mock("../lib/use-shown", () => ({ useShown: () => h.front }));
 vi.mock("../theme", () => ({ metrics: { gutter: 20 }, usePalette: () => ({}) }));
+// the sheet's own close: it goes, whoever opened it is told, then the press's work (action-sheet.test.tsx)
+const close = () => {
+  const shown = menuSheet.current();
+  menuSheet.clear();
+  shown?.onClosed?.();
+};
+vi.mock("./action-sheet", () => ({ useMenuSheetClose: () => (then: () => void) => (close(), then()) }));
 vi.mock("./brand-mark", () => ({ BrandMark: () => null }));
-vi.mock("./kit", () => ({ Pill: button }));
 vi.mock("./primary-button", () => ({ PrimaryButton: button }));
 vi.mock("./pro-offer", () => ({ OfferTextButton: button }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false }));
 vi.mock("./snack-store", () => ({ snack: { error() {} } }));
 vi.mock("./type", () => ({ type: {} }));
 
-const { NotifyCard, NotifyStep } = await import("./notify-ask");
+const { ASK_AFTER_MS, NotifyAsk } = await import("./notify-ask");
+
+/** the app, and the sheet at its root */
+function App() {
+  const sheet = useSyncExternalStore(menuSheet.subscribe, menuSheet.current);
+  return createElement("div", null, createElement(NotifyAsk), sheet?.head as never);
+}
 
 let root: Root;
 let page: HTMLElement;
-const draw = (el: Parameters<Root["render"]>[0]) => act(async () => root.render(el));
+const draw = () => act(async () => root.render(createElement(App, { key: undefined })));
+const wait = (ms = ASK_AFTER_MS) => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 const press = async (label: string) => act(async () => [...page.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
+/** another launch */
+const again = async () => {
+  await act(async () => root.unmount());
+  menuSheet.clear();
+  root = createRoot(page);
+  await draw();
+  await wait();
+};
 
 beforeEach(() => {
+  vi.useFakeTimers();
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   page = document.createElement("div");
   root = createRoot(page);
-  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], back: 0, which: "mail", record: { answered: false, fasterAnswered: false } });
+  menuSheet.clear();
+  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, record: { answered: false, fasterAnswered: false } });
   h.boot = { settings: { notifications: true, phoneMailPush: false, hideAi: false }, accounts: [{ kind: "gmail" }] };
 });
-afterEach(() => act(() => root.unmount()));
-
-describe("plan 540 stage 1: the step", () => {
-  it("turns on notifications alone, with nothing said of sharing, where faster checks can't run", async () => {
-    await draw(createElement(NotifyStep));
-    expect(page.textContent).not.toContain(t("mobile.notify.shares"));
-    await press(t("mobile.notify.turnOn"));
-    expect(h.saved).toEqual([{ notifications: true }]);
-    expect([h.record, h.back]).toEqual([{ answered: true, fasterAnswered: false }, 1]);
-  });
-
-  it("with Pro, says what faster checks share and turns them on with the same press; refused, it turns on neither", async () => {
-    h.push = true;
-    await draw(createElement(NotifyStep));
-    expect(page.textContent).toContain(t("mobile.notify.shares"));
-    h.answer = "denied";
-    await press(t("mobile.notify.turnOn"));
-    expect(h.saved).toEqual([]);
-    expect(h.record).toEqual({ answered: true, fasterAnswered: false });
-    h.answer = "granted";
-    await draw(createElement(NotifyStep, { key: "again" }));
-    await press(t("mobile.notify.turnOn"));
-    expect(h.saved).toEqual([{ notifications: true, phoneMailPush: true }]);
-  });
-
-  it("Not Now is an answer: the card doesn't ask again", async () => {
-    await draw(createElement(NotifyStep));
-    await press(t("install.offer.notNow"));
-    expect([h.back, h.saved]).toEqual([1, []]);
-    await draw(createElement(NotifyCard, { on: "matters" }));
-    expect(page.textContent).toBe("");
-  });
+afterEach(async () => {
+  await act(async () => root.unmount());
+  vi.useRealTimers();
 });
 
-describe("plan 540 stage 1: the card", () => {
-  it("offers faster checks once to a phone that notifies, after saying what they share", async () => {
-    Object.assign(h, { push: true, permission: "granted" });
-    await draw(createElement(NotifyCard, { on: "matters" }));
-    expect(page.textContent).toContain(t("mobile.notify.shares"));
-    await press(t("mobile.notify.faster.turnOn"));
-    expect(h.saved).toEqual([{ phoneMailPush: true }]);
-    expect(page.textContent).toBe("");
+describe("plan 540 stage 1: the notifications pop-up", () => {
+  it("comes up once the page has been seen; its press turns on notifications, and it goes", async () => {
+    await draw();
+    await wait(ASK_AFTER_MS - 1);
+    expect(menuSheet.current()).toBeNull();
+    await wait(1);
+    expect(page.textContent).toContain(t("mobile.notify.title"));
+    await press(t("mobile.notify.turnOn"));
+    expect([h.saved, h.record, menuSheet.current()]).toEqual([[{ notifications: true }], { answered: true, fasterAnswered: false }, null]);
   });
 
-  it("is on What matters, on the Inbox while AI is hidden, and never in the sample mail", async () => {
-    const shown = async (on: "matters" | "mail") => {
-      await draw(createElement(NotifyCard, { on, key: Math.random() }));
-      return page.textContent !== "";
+  it("with Pro, known only after it came up, one press turns on faster checks too; refused, neither", async () => {
+    await draw();
+    await wait();
+    h.push = true;
+    await draw();
+    await press(t("mobile.notify.turnOn"));
+    expect(h.saved).toEqual([{ notifications: true, phoneMailPush: true }]);
+    Object.assign(h, { saved: [], answer: "denied", record: { answered: false, fasterAnswered: false } });
+    await again();
+    await press(t("mobile.notify.turnOn"));
+    expect([h.saved, h.record]).toEqual([[], { answered: true, fasterAnswered: false }]);
+  });
+
+  it("asks a phone that notifies already once, for faster checks alone", async () => {
+    Object.assign(h, { push: true, permission: "granted" });
+    await draw();
+    await wait();
+    expect(page.textContent).toContain(t("mobile.notify.faster.lede"));
+    await press(t("mobile.notify.turnOn"));
+    expect([h.saved, h.record.fasterAnswered, menuSheet.current()]).toEqual([[{ phoneMailPush: true }], true, null]);
+  });
+
+  it("Not Now or closing it is an answer; iOS giving none isn't, and it asks again at the next launch only", async () => {
+    await draw();
+    await wait();
+    await press(t("install.offer.notNow"));
+    expect([h.saved, h.record.answered]).toEqual([[], true]);
+    await again();
+    expect(menuSheet.current()).toBeNull();
+    Object.assign(h, { record: { answered: false, fasterAnswered: false }, answer: null });
+    await again();
+    await press(t("mobile.notify.turnOn"));
+    await wait();
+    expect([h.record.answered, menuSheet.current()]).toEqual([false, null]);
+    await again();
+    expect(menuSheet.current()).not.toBeNull();
+    await act(async () => close());
+    expect(h.record.answered).toBe(true);
+  });
+
+  it("gives the picture's room to the largest text, so the buttons stay in sight", async () => {
+    await draw();
+    await wait();
+    expect(page.textContent).toContain("9:41");
+    h.fontScale = 2;
+    await again();
+    expect(page.textContent).toContain(t("mobile.notify.title"));
+    expect(page.textContent).not.toContain("9:41");
+  });
+
+  it("waits while something else has the screen, and never asks in the sample mail", async () => {
+    const quiet = async (change: object) => {
+      Object.assign(h, { segments: ["(tabs)", "mail"], front: true, which: "mail" }, change);
+      await again();
+      return menuSheet.current() === null;
     };
-    expect([await shown("matters"), await shown("mail")]).toEqual([true, false]);
-    h.boot = { ...(h.boot as object), settings: { notifications: true, phoneMailPush: false, hideAi: true } };
-    expect([await shown("matters"), await shown("mail")]).toEqual([false, true]);
-    h.which = "demo";
-    expect([await shown("matters"), await shown("mail")]).toEqual([false, false]);
+    expect([await quiet({ segments: ["(tabs)", "mail", "[id]"] }), await quiet({ front: false }), await quiet({ which: "demo" })]).toEqual([true, true, true]);
+    // a menu open as it was about to ask keeps its place; it asks once that has gone
+    Object.assign(h, { which: "mail" });
+    await act(async () => root.unmount());
+    root = createRoot(page);
+    await draw();
+    await act(async () => void menuSheet.open([{ key: "a", label: "A" }]));
+    await wait();
+    expect(menuSheet.current()!.entries).toHaveLength(1);
+    await act(async () => menuSheet.clear());
+    await wait();
+    expect(menuSheet.current()!.bare).toBe(true);
   });
 });

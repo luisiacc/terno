@@ -76,13 +76,18 @@ This ships first. The owner's phone tells us how often iOS really wakes it, whic
 
 ### Stage 1: ask properly
 
-- A step in Welcome after the first account is added: "Know when something needs you", a drawing of one notification, **Turn
-  On Notifications** and **Not Now**. iOS's prompt follows the button. Hidden once iOS has an answer.
-- With Pro, the same button turns on faster checks, and the step says what that shares: Google sends the address and a
-  change number, Microsoft sends account and message IDs, and Terno discards them. One explicit choice, so the privacy rule
-  holds. Settings keeps the two switches apart.
-- People already past Welcome get a card on What matters with the same words, until answered or closed. The snack goes.
-- Pro bought later: the card offers faster checks once, if notifications are on.
+Built first as a page after setup and a card on What matters, both saying what Google and Microsoft share. The owner, seeing
+the card on their iPhone (2026-12-23): "we don't need to say what google sends or what micrisoft does or thatwe discardit, we
+can just have a nice popup indicating if they want notifications and it needs to look better than that". So now:
+
+- One pop-up, on the menu sheet, over What matters or the Inbox: a locked phone with a notification on it, "Know when
+  something needs you", "Newsletters and the rest stay quiet.", **Turn On Notifications** and **Not Now**. iOS's prompt
+  follows the button. It replaces the page and the card.
+- It comes up once a launch at most, a moment after the page is seen, never over a mail, another tab, Settings, setup, the
+  composer or another menu, and never in the sample mail. Not Now, or closing it, is an answer.
+- With Pro, the same button turns on faster checks. Pro that came later is asked once, for those alone, in the same pop-up.
+- What faster checks share is said beside their switch in Settings, not in the pop-up. The privacy rule holds: one press by
+  the person turns them on, and the same switch turns them off.
 
 ### Stage 2: the phone alone
 

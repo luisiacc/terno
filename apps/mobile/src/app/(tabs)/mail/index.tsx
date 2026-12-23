@@ -19,7 +19,6 @@ import { useRpc } from "../../../lib/use-rpc";
 import { DRAFTS_ROUTE, FOLDERS_ROUTE, FOLLOWUPS_ROUTE, mailboxHref, PEOPLE_ROUTE, TO_SORT_ROUTE } from "../../../routes";
 import { usePalette } from "../../../theme";
 import { ConnectionLine } from "../../../ui/connection-line";
-import { NotifyCard } from "../../../ui/notify-ask";
 import { barTitled, seeThroughBar } from "../../../ui/bar-title";
 import { HeaderActions } from "../../../ui/header-actions";
 import { InboxTitle } from "../../../ui/inbox-title";
@@ -140,12 +139,7 @@ const PillList = memo(function PillList({ pill, reads, arriving, active }: { pil
   return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? TOP : null} active={active} showsNew />;
 });
 
-const TOP = (
-  <>
-    <ConnectionLine />
-    <NotifyCard on="mail" />
-  </>
-);
+const TOP = <ConnectionLine />;
 
 const styles = StyleSheet.create({
   page: { flex: 1 },

@@ -29,6 +29,10 @@ export interface MenuShown {
   title?: string;
   /** plan 422: drawn above the entries, scrolling with them (a person's card); mounted only while the sheet is */
   head?: ReactNode;
+  /** a question (plan 540's notifications): the head has its own buttons, so no Cancel under it */
+  bare?: boolean;
+  /** the person closed it: a tap outside, a drag, Back, or a press in it; never the app */
+  onClosed?: () => void;
 }
 
 let current: MenuShown | null = null;
@@ -41,11 +45,11 @@ const publish = (m: MenuShown | null) => {
 
 export const menuSheet = {
   /** shows it; the id closes it when what opened it is gone (Astra's review, 8) */
-  open(entries: MenuEntry[], title?: string, head?: ReactNode): number | null {
+  open(entries: MenuEntry[], title?: string, head?: ReactNode, how: Pick<MenuShown, "bare" | "onClosed"> = {}): number | null {
     // a head alone is a sheet too (plan 449: a scheduled send's picker, or one being cancelled: only what it says)
     if (!entries.length && !head) return null;
     const id = nextId++;
-    publish({ id, entries, ...(title ? { title } : {}), ...(head ? { head } : {}) });
+    publish({ id, entries, ...(title ? { title } : {}), ...(head ? { head } : {}), ...how });
     return id;
   },
   close(id: number): void {

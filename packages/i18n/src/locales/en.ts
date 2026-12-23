@@ -5504,15 +5504,12 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ai.accountNote": "Turn these off and this account’s mail is never sent to the AI, or shown in “What matters”.",
   // plan 381: notifications and the app icon's number on the phone
   "mobile.notify.title": "Know when something needs you",
-  "mobile.notify.lede": "Terno tells you about new mail that needs you. Newsletters and the rest stay quiet.",
+  "mobile.notify.lede": "Newsletters and the rest stay quiet.",
   // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
   "mobile.notify.generic": "You have new mail that needs you",
   "mobile.notify.now": "now",
   "mobile.notify.turnOn": "Turn On Notifications",
-  "mobile.notify.shares": "This also turns on faster mail checks. Google sends Terno your email address and a change number, and Microsoft sends account and message IDs. Terno discards them. You can turn this off in Settings.",
-  "mobile.notify.faster.title": "Hear about mail sooner",
-  "mobile.notify.faster.lede": "With Pro, your iPhone can check for mail when it arrives, as often as iOS allows.",
-  "mobile.notify.faster.turnOn": "Turn On Faster Checks",
+  "mobile.notify.faster.lede": "Terno can tell you as soon as mail arrives, whenever iOS allows it.",
   "mobile.settings.notify": "Notify me of new mail",
   "mobile.settings.mailPush": "Faster mail checks",
   "mobile.settings.mailPush.hint": "Requires Pro. If push is unavailable, regular checks continue. Google sends your email address and a change number. Microsoft sends account and message IDs to Terno. Terno discards these details. iCloud and IMAP accounts are only faster while Terno is open on a synced Mac.",

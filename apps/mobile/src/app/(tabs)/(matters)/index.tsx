@@ -17,7 +17,6 @@ import { useShown } from "../../../lib/use-shown";
 import { fieldOf, metrics, usePalette } from "../../../theme";
 import { Loading, Pill } from "../../../ui/kit";
 import { ConnectionLine } from "../../../ui/connection-line";
-import { NotifyCard } from "../../../ui/notify-ask";
 import { FailedLine } from "../../../ui/failed-line";
 import { DigestItem, FeedItem } from "../../../ui/feed-row";
 import { LargeBarTitle, plainBar, seeThroughBar } from "../../../ui/bar-title";
@@ -153,7 +152,6 @@ export default function WhatMatters() {
           ListHeaderComponent={
             <>
               <ConnectionLine />
-              <NotifyCard on="matters" />
               {clear ? (
                 <View style={centered ? styles.skyCentered : styles.sky}>
                   {/* leaving the middle (or coming back to it) it glides with the rows under it, never jumping ahead of them */}

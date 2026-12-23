@@ -24,7 +24,7 @@ export function PrimaryButton({ label, onPress, busy = false, disabled = false }
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 52, borderRadius: 26, paddingHorizontal: 20, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 17, fontWeight: "600", letterSpacing: -0.43 },
+  button: { minHeight: 52, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 8, alignItems: "center", justifyContent: "center" },
+  label: { fontSize: 17, fontWeight: "600", letterSpacing: -0.43, textAlign: "center" },
   dim: { opacity: 0.6 },
 });

@@ -5433,15 +5433,12 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ai.accountNote": "Desactívalas y el correo de esta cuenta nunca se envía a la IA ni aparece en «Lo importante».",
   // plan 381: notifications and the app icon's number on the phone
   "mobile.notify.title": "Entérate cuando algo te necesite",
-  "mobile.notify.lede": "Terno te avisa del correo nuevo que te necesita. Los boletines y lo demás no hacen ruido.",
+  "mobile.notify.lede": "Los boletines y lo demás no hacen ruido.",
   // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
   "mobile.notify.generic": "Tienes correo nuevo que te necesita",
   "mobile.notify.now": "ahora",
   "mobile.notify.turnOn": "Activar notificaciones",
-  "mobile.notify.shares": "Esto también activa las revisiones más rápidas. Google envía a Terno tu dirección de correo y un número de cambio, y Microsoft envía identificadores de cuenta y mensaje. Terno descarta estos datos. Puedes desactivarlo en Ajustes.",
-  "mobile.notify.faster.title": "Entérate antes del correo",
-  "mobile.notify.faster.lede": "Con Pro, tu iPhone puede revisar el correo cuando llega, tan a menudo como lo permita iOS.",
-  "mobile.notify.faster.turnOn": "Activar revisiones más rápidas",
+  "mobile.notify.faster.lede": "Terno puede avisarte en cuanto llega el correo, siempre que iOS lo permita.",
   "mobile.settings.notify": "Avisarme del correo nuevo",
   "mobile.settings.mailPush": "Revisar el correo más rápido",
   "mobile.settings.mailPush.hint": "Requiere Pro. Si el servicio no está disponible, las revisiones habituales continúan. Google envía tu dirección de correo y un número de cambio. Microsoft envía identificadores de cuenta y mensaje a Terno. Terno descarta estos datos. Las cuentas de iCloud e IMAP solo van más rápido mientras Terno está abierto en un Mac sincronizado.",

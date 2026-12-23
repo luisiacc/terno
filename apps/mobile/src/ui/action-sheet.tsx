@@ -35,8 +35,13 @@ export function MenuSheetHost() {
     last.current = null;
     letGo((n) => n + 1);
   };
+  const closed = () => {
+    if (!shown) return;
+    menuSheet.close(shown.id);
+    shown.onClosed?.();
+  };
   // a new menu is a new sheet: its submenu state starts closed
-  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} open={shown !== null} onClose={() => shown && menuSheet.close(shown.id)} onGone={gone} />;
+  return <ActionSheet key={drawn?.id ?? 0} entries={drawn?.entries ?? []} title={drawn?.title} head={drawn?.head} bare={drawn?.bare} open={shown !== null} onClose={closed} onGone={gone} />;
 }
 
 /** plan 422: a head's way to do what's pressed in it: the sheet closes, and it happens once the sheet has gone (`after`) */
@@ -60,7 +65,7 @@ const CHROME = 6 + 5 + 7 + ROW;
 /** the list, its offset read on the UI thread (the drag asks it every frame) */
 const List = Animated.createAnimatedComponent(FlatList<MenuEntry>);
 
-function ActionSheet({ entries, title, head, open, onClose, onGone }: { entries: MenuEntry[]; title?: string | undefined; head?: ReactNode; open: boolean; onClose: () => void; onGone: () => void }) {
+function ActionSheet({ entries, title, head, bare = false, open, onClose, onGone }: { entries: MenuEntry[]; title?: string | undefined; head?: ReactNode; bare?: boolean | undefined; open: boolean; onClose: () => void; onGone: () => void }) {
   const p = usePalette();
   const { top, bottom } = useSafeAreaInsets();
   const { height } = useWindowDimensions();
@@ -235,9 +240,11 @@ function ActionSheet({ entries, title, head, open, onClose, onGone }: { entries:
               onLayout={(e: LayoutChangeEvent) => (list.value = { top: e.nativeEvent.layout.y, bottom: e.nativeEvent.layout.y + e.nativeEvent.layout.height })}
               simultaneousWith={pan}
             />
-            <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? back : close}>
-              <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
-            </Pressable>
+            {!bare && (
+              <Pressable {...ripple(p)} accessibilityRole="button" style={({ pressed }) => [styles.entry, showsPressed(pressed) && { backgroundColor: p.fill }]} onPress={inside ? back : close}>
+                <Text style={[styles.label, { color: p.ink2 }]}>{t(inside ? "menu.back" : "common.cancel")}</Text>
+              </Pressable>
+            )}
           </Animated.View>
         </GestureDetector>
       </GestureHandlerRootView>

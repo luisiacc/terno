@@ -1,29 +1,29 @@
 import { describe, expect, it } from "vitest";
-import { askRecordOf, cardAsks, fasterOffered, NO_ASK, stepAsks } from "./notify-ask";
+import { askRecordOf, asksOf, asksOver, fasterOffered, NO_ASK } from "./notify-ask";
 
 /** Plan 540 stage 1: when the phone asks to notify */
-const card = { record: NO_ASK, permission: "notDetermined" as const, notifications: true, faster: false };
+const fresh = { record: NO_ASK, permission: "notDetermined" as const, notifications: true, faster: false };
 
 describe("plan 540 stage 1: asking for notifications", () => {
-  it("the step and the card ask only a phone iOS hasn't asked, until it's answered", () => {
-    expect(stepAsks(card)).toBe(true);
-    expect(cardAsks(card)).toBe("notify");
-    const answered = { ...card, record: { ...NO_ASK, answered: true } };
-    expect([stepAsks(answered), cardAsks(answered)]).toEqual([false, null]);
-    for (const permission of ["granted", "denied", "provisional", null] as const) {
-      expect(stepAsks({ ...card, permission })).toBe(false);
-      expect(cardAsks({ ...card, permission })).toBeNull();
-    }
+  it("asks only a phone iOS hasn't asked, until it's answered", () => {
+    expect(asksOf(fresh)).toBe("notify");
+    expect(asksOf({ ...fresh, record: { ...NO_ASK, answered: true } })).toBeNull();
+    for (const permission of ["granted", "denied", "provisional", null] as const) expect(asksOf({ ...fresh, permission })).toBeNull();
   });
 
   it("offers faster checks once, only to a phone that notifies", () => {
-    const pro = { ...card, permission: "granted" as const, faster: true };
-    expect(cardAsks(pro)).toBe("faster");
-    expect(cardAsks({ ...pro, record: { answered: true, fasterAnswered: true } })).toBeNull();
-    expect(cardAsks({ ...pro, notifications: false })).toBeNull();
-    expect(cardAsks({ ...pro, permission: "denied" })).toBeNull();
+    const pro = { ...fresh, permission: "granted" as const, faster: true };
+    expect(asksOf(pro)).toBe("faster");
+    expect(asksOf({ ...pro, record: { answered: true, fasterAnswered: true } })).toBeNull();
+    expect(asksOf({ ...pro, notifications: false })).toBeNull();
+    expect(asksOf({ ...pro, permission: "denied" })).toBeNull();
     // both waiting: iOS's question first, whose press turns on both
-    expect(cardAsks({ ...pro, permission: "notDetermined" })).toBe("notify");
+    expect(asksOf({ ...pro, permission: "notDetermined" })).toBe("notify");
+  });
+
+  it("comes up over What matters or the Inbox, never over a mail, another tab, Settings or setup", () => {
+    expect([["(tabs)", "(matters)"], ["(tabs)", "mail"]].map(asksOver)).toEqual([true, true]);
+    for (const at of [[], ["(tabs)"], ["(tabs)", "mail", "[id]"], ["(tabs)", "(matters)", "newsletters"], ["(tabs)", "ask"], ["settings", "general"], ["setup", "mail"]]) expect(asksOver(at)).toBe(false);
   });
 
   it("faster checks need push here, off so far, and a provider that can say mail changed", () => {

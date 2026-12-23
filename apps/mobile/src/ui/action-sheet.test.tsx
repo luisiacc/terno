@@ -146,4 +146,20 @@ describe("plan 422: what waits for the sheet to go (Codex's critique, 3)", () =>
     await act(async () => void menuSheet.open([], undefined, createElement(Head)));
     expect(names()).toEqual(["In the head", "Cancel"]);
   });
+
+  it("plan 540: a question has its own buttons, no Cancel, and is told once that the person closed it, never that the app did", async () => {
+    const ask = () => act(async () => void menuSheet.open([], undefined, createElement(Head), { bare: true, onClosed: () => void h.did.push("closed") }));
+    await ask();
+    expect(names()).toEqual(["In the head"]);
+    await press("Close");
+    expect([menuSheet.current(), h.did]).toEqual([null, ["closed"]]);
+    await act(async () => h.dismiss?.());
+    await ask();
+    await press("In the head");
+    expect(h.did).toEqual(["closed", "closed"]);
+    await act(async () => h.dismiss?.());
+    await ask();
+    await act(async () => menuSheet.close(menuSheet.current()!.id));
+    expect(h.did).toEqual(["closed", "closed", "head"]);
+  });
 });
