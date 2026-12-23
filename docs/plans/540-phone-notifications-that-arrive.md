@@ -272,6 +272,9 @@ Keychain: words opened, another epoch's stayed general, "Show sender and subject
 matters' reading takes in a wake (until it is measured, a reading that doesn't fit falls back to the general rule and is kept
 for the next wake).
 
+**Performance.** `test:perf` fails here where `main` fails on the same busy Mac (2026-12-22). Nothing in `packages/db` or
+`packages/idb` changed; the backend's gates, run in turn on both, gave the same results.
+
 **Before it ships.** The server first, then the app: an older server refuses what this app asks. The extension's App Store
 profile must be named "Terno Notice App Store", on the same certificate as the app's; `testflight.mjs` refuses to sign without
 it. The site's privacy page covers Mac and Linux only; when the phone app is announced it has to say that Terno's server wakes a
