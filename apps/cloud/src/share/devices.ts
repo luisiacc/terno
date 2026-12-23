@@ -8,7 +8,7 @@
 import { DEVICES_MAX, RECOVERY_LOCK_MS } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 import { dropLeases } from "./calls";
-import { epochOf, initialized, isMember, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
+import { epochOf, forgetPhones, initialized, isMember, notMember, ok, requireMember, requireStepUp, stale, type Core, type ShareCall, type ShareReply } from "./core";
 import { releaseHomesOf, rekeyHomes } from "./homes";
 import { addedSince, endAllJoins, endJoinsOf, noteAdded } from "./joins";
 import { endPairingsOf } from "./pairing";
@@ -106,8 +106,7 @@ function startEpoch(core: Core, installId: string, e: NewEpoch, lostOrStolen: { 
     core.sql.exec("DELETE FROM meta WHERE k >= 'seeded:' AND k < 'seeded;'");
     core.sql.exec("DELETE FROM calls");
     core.sql.exec("DELETE FROM pairings");
-    core.sql.exec("DELETE FROM phones");
-    core.sql.exec("DELETE FROM mail_events");
+    forgetPhones(core);
     core.meta.del("mail_renew");
     core.sql.exec("DELETE FROM devices");
     core.sql.exec("INSERT INTO devices (install_id, epoch, added_at, seen_at) VALUES (?, ?, ?, ?)", installId, e.epoch, now, now);

@@ -72,14 +72,19 @@ export function pull(core: Core, call: ShareCall): ShareReply {
   const pushEligible = !!call.pro;
   if (!pushEligible) return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible });
   let renewMail = 0;
-  for (const phone of core.sql.exec<{ install: string; mail: string }>("SELECT install,mail FROM phones WHERE expires>? AND mail!='[]'", core.now())) {
+  // plan 540 stage 3: the other phones that want alerts, and for which of these mailboxes
+  const alerting: { install: string; holds: string[] }[] = [];
+  for (const phone of core.sql.exec<{ install: string; mail: string; alerts: string }>("SELECT install,mail,alerts FROM phones WHERE expires>? AND (mail!='[]' OR alerts!='[]')", core.now())) {
+    const wants = phone.install === call.installId ? [] : (JSON.parse(phone.alerts) as string[]).filter((h) => requested.has(h));
+    if (wants.length) alerting.push({ install: phone.install, holds: wants });
+    if (phone.mail === "[]") continue;
     if (phone.install === call.installId) {
       renewMail = core.meta.num("mail_renew");
       continue;
     }
     for (const h of JSON.parse(phone.mail) as string[]) if (requested.has(h)) listening.add(h);
   }
-  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible, ...(listening.size && { listening: [...listening] }), ...(renewMail && { renewMail }) });
+  return ok(core, { records, cursors, more, homes: homeViews(core, body.addrs ?? []), pushEligible, ...(listening.size && { listening: [...listening] }), ...(alerting.length && { alerting }), ...(renewMail && { renewMail }) });
 }
 
 /**

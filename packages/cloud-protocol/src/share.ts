@@ -135,6 +135,7 @@ export const SHARE_ROUTES = [
   "pair/open", "pair/join", "pair/msg", "pair/wait", "pair/commit", "pair/cancel", "pair/code",
   "join/ask", "join/pending", "join/wait", "join/answer", "join/decline", "join/done", "join/cancel", "bootstrap",
   "sends/set", "sends/claim", "sends/report", "sends/status",
+  "alert",
 ] as const;
 export type ShareRoute = (typeof SHARE_ROUTES)[number];
 export const sharePath = (route: ShareRoute) => `/v1/share/${route}` as const;
@@ -154,6 +155,8 @@ export const SHARE_SIGNED_ROUTES = [
   "calls/put", "clear", "records/push", "homes/set", "pair/open", "pair/commit", "join/answer", "join/decline", "join/done", "join/cancel",
   // plan 371 revision 1: every route of a shared send, its status too (who may read when a message of the person's went)
   "sends/set", "sends/claim", "sends/report", "sends/status",
+  // plan 540 stage 3: what a phone shows on its lock screen
+  "alert",
 ] as const satisfies readonly ShareRoute[];
 export type ShareSignedRoute = (typeof SHARE_SIGNED_ROUTES)[number];
 /**
@@ -250,10 +253,15 @@ export const liveRecord = (kind: string) => kind === "act" || kind === "needsYou
 export const PHONE_PATH = "/v1/share/phone";
 export const phoneTarget = z.object({ token: z.string().regex(/^(?:[a-f0-9]{2}){16,256}$/), sandbox: z.boolean() }).strict();
 export type PhoneTarget = z.infer<typeof phoneTarget>;
+/** plan 540 stage 3: notices one report names at most, and the mailboxes a phone may want alerts for */
+export const NOTICES_MAX = 64;
 export const phoneRequest = z.union([
-  // plan 540: epoch 0 is a phone alone, before the account has set up any device
-  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().nonnegative() }).strict(),
+  // plan 540: epoch 0 is a phone alone, before the account has set up any device. `alerts`: the mailboxes another
+  // device may alert it about (absent or empty: none), as this phone's own switches have it
+  z.object({ target: phoneTarget.nullable(), epoch: z.number().int().nonnegative(), alerts: z.array(b32).max(64).optional() }).strict(),
   z.object({ status: z.literal(true) }).strict(),
+  // plan 540 stage 3: notices this phone said by itself, so no other device's alert repeats them
+  z.object({ said: z.array(b32).min(1).max(NOTICES_MAX) }).strict(),
 ]);
 export const phoneResponse = z.object({ registered: z.boolean(), delivered: z.boolean() });
 export const LIVE_PATH = "/v1/share/live";
@@ -367,6 +375,8 @@ export const recordsPullResponse = shareMeta.and(
     cursors: z.array(z.object(cursorShape)).max(PULL_MAX_HOLDS),
     pushEligible: z.boolean().optional(),
     listening: z.array(b32).max(PULL_MAX_HOLDS).optional(),
+    /** plan 540 stage 3: the account's other phones that want alerts, each with which of the mailboxes asked for */
+    alerting: z.array(z.object({ install: id, holds: z.array(b32).max(PULL_MAX_HOLDS) })).max(DEVICES_MAX).optional(),
     renewMail: z.number().int().positive().optional(),
     more: z.boolean(),
     homes: z.array(homeView).max(PULL_MAX_ADDRS),
@@ -709,3 +719,18 @@ export const stepUpVerifyResponse = z.object({ until: ms, others: z.number().int
 export const signOutRequest = z.strictObject({ unpair: z.boolean().optional() });
 /** step-up: ends every other session of the account */
 export const signOutOthersResponse = z.object({ ended: z.number().int().nonnegative() });
+
+// ---- alerts (plan 540 stage 3) ----
+
+/** what a sealed notice weighs, always (1 KB padded, the IV and the tag), so its size says nothing; a push carries 4 KB */
+export const NOTICE_SEALED_BYTES = 12 + 1024 + 16;
+/** alerts one phone gets in an hour, at most */
+export const ALERTS_PER_HOUR = 30;
+/** Apple keeps one this long for a phone that's off; a notice's id is kept a day, so it's said once */
+export const ALERT_TTL_MS = 4 * 60 * 60_000;
+/** signed: one phone's notice, its words sealed for it; `id` is an HMAC only the account's devices can make */
+export const alertRequest = z.strictObject({ epoch, to: id, holds: b32, id: b32, ct: z.string().length(Math.ceil((NOTICE_SEALED_BYTES * 4) / 3)).regex(/^[A-Za-z0-9_-]*$/) });
+export type AlertRequest = z.infer<typeof alertRequest>;
+/** a descriptive value: `sent`, `said` (already, by it or another device), `unwanted`, `limited`, `failed` */
+export const alertResponse = shareMeta.and(z.object({ state: z.string() }));
+export type AlertResponse = z.infer<typeof alertResponse>;

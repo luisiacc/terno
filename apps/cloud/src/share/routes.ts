@@ -5,6 +5,7 @@
  * `410 share_gone` without waking one. The object checks membership, step-up and signatures itself.
  */
 import {
+  alertRequest,
   bootstrapRequest,
   callsClaimRequest,
   callsLookupRequest,
@@ -91,6 +92,7 @@ export const SHARE_REQUESTS: Readonly<Record<ShareRoute, Schema>> = {
   "sends/claim": sendsClaimRequest,
   "sends/report": sendsReportRequest,
   "sends/status": sendsStatusRequest,
+  alert: alertRequest,
 };
 
 /**

@@ -5,11 +5,11 @@
  * ends, so an idle object keeps nothing running and can hibernate. One alarm, armed only while something can expire.
  */
 import { DurableObject } from "cloudflare:workers";
-import { ANSWER_TTL_MS, fromBase64Url, isCalendarKind, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE_SIGNED_ROUTES, verifySharedSignature, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
+import { ANSWER_TTL_MS, fromBase64Url, isCalendarKind, SHARE_BOUNDS, SHARE_NEW_KEY_ROUTES, SHARE_SIGNED_ROUTES, verifySharedSignature, type AlertRequest, type ShareRoute, type ShareSigRoute } from "@terno/cloud-protocol";
 import type { Env } from "../env";
 import { Refusal } from "../http";
 import * as calls from "./calls";
-import { DAY, HOUR, epochOf, initialized, isMember, Meta, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
+import { DAY, HOUR, epochOf, initialized, isMember, Meta, ok, requireEpoch, requireMember, requireStepUp, Waiters, Window, type Core, type ShareCall, type ShareReply } from "./core";
 import * as devices from "./devices";
 import { setHome } from "./homes";
 import * as joins from "./joins";
@@ -55,6 +55,11 @@ const ROUTES: Readonly<Record<ShareRoute, Handler>> = {
   "sends/claim": claimSend,
   "sends/report": reportSend,
   "sends/status": sendStatus,
+  alert: async (core, call) => {
+    const request = call.body as AlertRequest;
+    requireEpoch(core, request.epoch);
+    return ok(core, { state: await core.alert(call.installId, request) });
+  },
 };
 
 const SIGNED: ReadonlySet<string> = new Set([...SHARE_SIGNED_ROUTES, ...SHARE_NEW_KEY_ROUTES]);
@@ -113,6 +118,13 @@ export class AccountShare extends DurableObject<Env> implements Core {
     this.phones.changed(writer);
   }
 
+  async alert(writer: string, request: AlertRequest): Promise<string> {
+    const before = this.phones.count();
+    const state = await this.phones.alert(writer, request);
+    if (!this.wiped && this.phones.count() !== before) await this.retireOrphans();
+    return state;
+  }
+
   async mailbox(account: string, install: string, session: string, holds?: string[], ack?: string[]) {
     this.ready();
     const state = this.phones.mailbox(install, session, holds, ack);
@@ -169,6 +181,8 @@ export class AccountShare extends DurableObject<Env> implements Core {
     const result = this.phones.register(install, session, request);
     if (!result) return null;
     if (result.displaced || ("target" in request && request.target === null)) await this.retireOrphans();
+    // the account's other devices hear which alerts it wants now, or that it wants none
+    if (result.wants) this.mailChanged(install);
     return { registered: result.registered, delivered: result.delivered };
   }
 
@@ -349,10 +363,11 @@ export class AccountShare extends DurableObject<Env> implements Core {
       // plan 371: shared sends past their keeping
       if (sweepSends(this, now, PAGE) === PAGE) full = true;
       if (sweepGrants(this, now)) grantsLeft = true;
+      this.phones.sweepNotices(now);
     });
-    const count = this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n;
+    const count = this.phones.count();
     await this.phones.drain();
-    if (!this.wiped && count !== this.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n) await this.retireOrphans();
+    if (!this.wiped && count !== this.phones.count()) await this.retireOrphans();
     if (this.wiped) return;
     if (full || grantsLeft || this.expiring()) this.armAlarm(full ? 1_000 : DAY);
     else if (this.alarmAt === null) await this.storage.deleteAlarm();
@@ -365,7 +380,7 @@ export class AccountShare extends DurableObject<Env> implements Core {
       this.sql.exec(
         `SELECT EXISTS (SELECT 1 FROM calls WHERE state = 1) OR EXISTS (SELECT 1 FROM calls WHERE state = 0)
            OR EXISTS (SELECT 1 FROM records WHERE expires IS NOT NULL) OR EXISTS (SELECT 1 FROM pairings) OR EXISTS (SELECT 1 FROM joins)
-           OR EXISTS (SELECT 1 FROM sends) OR EXISTS (SELECT 1 FROM phones) AS any`,
+           OR EXISTS (SELECT 1 FROM sends) OR EXISTS (SELECT 1 FROM phones) OR EXISTS (SELECT 1 FROM notices) AS any`,
       ).one().any === 1
     );
   }

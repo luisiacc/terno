@@ -1,4 +1,4 @@
-import { fromBase64Url, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
+import { fromBase64Url, type AlertRequest, type ShareMeta, type ShareRoute } from "@terno/cloud-protocol";
 import { Refusal } from "../http";
 
 export const HOUR = 60 * 60_000;
@@ -125,6 +125,8 @@ export interface Core {
   armAlarm(delay?: number): void;
   membershipChanged(): void;
   recordsChanged(writer: string, seq: number): void;
+  /** plan 540 stage 3: another device's sealed notice, on to a phone of the account that wants it */
+  alert(writer: string, request: AlertRequest): Promise<string>;
   readonly answers: Waiters<{ ct: string }>;
   readonly pairs: Waiters<true>;
   /** §4.7: a join's changes (by its id) and new joins ("~pending") */
@@ -175,11 +177,15 @@ export function isMember(core: Core, installId: string): boolean {
  */
 export const wakeable = (core: Core, installId: string): boolean => !initialized(core) || isMember(core, installId);
 
+/** a new epoch: no phone is registered under it yet, and what was said was named with the old key */
+export function forgetPhones(core: Core): void {
+  for (const table of ["phones", "mail_events", "notices"]) core.sql.exec(`DELETE FROM ${table}`);
+}
+
 /** The account's first epoch (in the caller's transaction). A phone that was alone registers again as a member, with new handles. */
 export function setUp(core: Core, verifyKey: string): void {
   for (const [k, v] of [["initialized", 1], ["epoch", 1], ["verify_key", verifyKey]] as const) core.meta.set(k, v);
-  core.sql.exec("DELETE FROM phones");
-  core.sql.exec("DELETE FROM mail_events");
+  forgetPhones(core);
 }
 
 /** Refuses a non-member; marks the device seen at most hourly (Devices' "last seen"). */

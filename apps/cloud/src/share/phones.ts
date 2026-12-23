@@ -1,4 +1,4 @@
-import { phoneRequest, type PhoneTarget } from "@terno/cloud-protocol";
+import { ALERTS_PER_HOUR, phoneRequest, type AlertRequest, type PhoneTarget } from "@terno/cloud-protocol";
 import { sandboxTaken } from "../apple/state";
 import { configured, deliver } from "../apple/push";
 import type { SubscriptionRow } from "../billing";
@@ -6,12 +6,12 @@ import type { Ctx } from "../context";
 import { choosePro } from "../eligibility";
 import type { Env } from "../env";
 import { json, readJson, Refusal } from "../http";
-import { DAY, epochOf, initialized, isMember, wakeable, type Core } from "./core";
+import { DAY, epochOf, HOUR, initialized, isMember, wakeable, type Core } from "./core";
 import { shareObject, shareSession } from "./routes";
 
 export async function phone(c: Ctx) {
   const s = await shareSession(c);
-  const body = await readJson(c.req, phoneRequest, 1024);
+  const body = await readJson(c.req, phoneRequest, 8192);
   if ("target" in body && body.target) {
     if (!s.pro) throw new Refusal("not_pro", 403);
     if (!configured(c.env, body.target)) throw new Refusal("unavailable", 503);
@@ -51,6 +51,8 @@ const spacing = 20 * 60_000;
 const mailFrom = (next: number) => next - 2 * spacing;
 /** Apple was busy or away: not at once, whatever the bucket holds */
 const again = 5 * 60_000;
+/** notices kept by their ids at most, the newest */
+const NOTICES_KEPT = 1000;
 
 export class Phones {
   constructor(private readonly core: Core, private readonly env: Env, private readonly wiped: () => boolean) {}
@@ -59,15 +61,19 @@ export class Phones {
     const { sql } = this.core;
     if (!wakeable(this.core, install) || ("epoch" in body && epochOf(this.core) !== body.epoch)) return null;
     let displaced = false;
+    const wanted = () => sql.exec<{ alerts: string }>("SELECT alerts FROM phones WHERE install=? AND expires>?", install, this.core.now()).toArray()[0]?.alerts ?? "[]";
+    const before = wanted();
+    if ("said" in body) this.said(install, body.said);
     if ("target" in body) {
       if (!body.target) sql.exec("DELETE FROM phones WHERE install = ?", install);
       else {
         const { token, sandbox } = body.target;
+        const alerts = JSON.stringify([...new Set(body.alerts ?? [])].sort());
         const expires = this.core.now() + 30 * DAY;
         this.core.storage.transactionSync(() => {
           // An unchanged renewal must not invalidate a send which already claimed its wake.
-          if (sql.exec("UPDATE phones SET expires=? WHERE install=? AND session=? AND token=? AND sandbox=?",
-            expires, install, session, token, Number(sandbox)).rowsWritten) return;
+          if (sql.exec("UPDATE phones SET expires=?, alerts=? WHERE install=? AND session=? AND token=? AND sandbox=?",
+            expires, alerts, install, session, token, Number(sandbox)).rowsWritten) return;
           // before any device is set up nothing tells two phones apart: the newest one has the account (plan 540)
           const previous = sql.exec<{ due: number | null; next: number; attempts: number; mail: string; hint: string | null; install: string; mail_due: number }>(
             "DELETE FROM phones WHERE token=? OR install=? OR ? RETURNING due,next,attempts,mail,hint,install,mail_due", token, install, Number(!initialized(this.core)),
@@ -77,15 +83,63 @@ export class Phones {
           const next = Math.max(0, ...previous.map((r) => r.next));
           const pending = previous.flatMap((r) => r.due !== null ? [r.due] : r.attempts ? [mailFrom(r.next)] : []);
           const due = pending.length ? Math.max(mailFrom(next), Math.min(...pending)) : null;
-          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint,mail_due) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)`,
-            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null, same?.mail_due ?? 0);
+          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint,mail_due,alerts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null, same?.mail_due ?? 0, alerts);
           if (due !== null) this.core.armAlarm(due - this.core.now());
         });
         this.core.armAlarm();
       }
     }
     const row = sql.exec<{ delivered: number }>("SELECT delivered FROM phones WHERE install = ? AND session = ? AND expires > ?", install, session, this.core.now()).toArray()[0];
-    return { registered: !!row, delivered: !!row?.delivered, displaced };
+    return { registered: !!row, delivered: !!row?.delivered, displaced, wants: wanted() !== before };
+  }
+
+  count(): number {
+    return this.core.sql.exec<{ n: number }>("SELECT count(*) AS n FROM phones").one().n;
+  }
+
+  /**
+   * Plan 540 stage 3: another device's notice, sealed for one phone. Sent once whoever finds the mail, only while the phone
+   * asks for that mailbox, and never stored: its id alone is kept, for a day.
+   */
+  async alert(writer: string, { to, epoch, holds, id, ct }: AlertRequest): Promise<"sent" | "said" | "unwanted" | "limited" | "failed"> {
+    const { sql } = this.core;
+    const now = this.core.now();
+    const phone = to === writer || !isMember(this.core, to) ? undefined
+      : sql.exec<Destination & { alerts: string }>("SELECT * FROM phones WHERE install=? AND epoch=? AND expires>?", to, epochOf(this.core), now).toArray()[0];
+    if (!phone || !(JSON.parse(phone.alerts) as string[]).includes(holds)) return "unwanted";
+    if (sql.exec("SELECT 1 FROM notices WHERE id=? AND at>?", id, now - DAY).toArray().length) return "said";
+    if (sql.exec<{ n: number }>("SELECT count(*) AS n FROM notices WHERE install=? AND at>? AND sent=1", to, now - HOUR).one().n >= ALERTS_PER_HOUR) return "limited";
+    // claimed before anything is awaited: two devices never send one notice
+    sql.exec("INSERT OR REPLACE INTO notices(id,install,at,sent) VALUES(?,?,?,1)", id, to, now);
+    this.core.armAlarm();
+    const current = () => !this.wiped() && !!sql.exec("SELECT 1 FROM phones WHERE install=? AND generation=? AND epoch=? AND expires>? AND EXISTS (SELECT 1 FROM json_each(phones.alerts) WHERE value=?)",
+      to, phone.generation, epochOf(this.core), this.core.now(), holds).toArray().length;
+    try {
+      const live = await this.env.DB.prepare("SELECT 1 FROM sessions WHERE token_hash=? AND install_id=? AND revoked_at IS NULL AND expires_at>?").bind(phone.session, to, Date.now()).first();
+      const result = live ? await deliver(this.env, { token: phone.token, sandbox: !!phone.sandbox }, current, fetch, { id, epoch, ct }) : "expired";
+      if (result === "accepted") return "sent";
+      if (this.wiped()) return "failed";
+      if (result === "expired") sql.exec("DELETE FROM phones WHERE install=? AND generation=?", to, phone.generation);
+    } catch {
+      if (this.wiped()) return "failed";
+    }
+    // nothing was shown: another device may still say it, unless the phone itself did meanwhile
+    sql.exec("DELETE FROM notices WHERE id=? AND sent=1", id);
+    return "failed";
+  }
+
+  /** what a phone said by itself: no other device's alert repeats it */
+  private said(install: string, ids: string[]) {
+    const { sql } = this.core;
+    if (!isMember(this.core, install)) return;
+    sql.exec("INSERT INTO notices(id,install,at,sent) SELECT value,?,?,0 FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET sent=0", install, this.core.now(), JSON.stringify(ids));
+    sql.exec("DELETE FROM notices WHERE id IN (SELECT id FROM notices ORDER BY at DESC LIMIT -1 OFFSET ?)", NOTICES_KEPT);
+    this.core.armAlarm();
+  }
+
+  sweepNotices(now: number) {
+    this.core.sql.exec("DELETE FROM notices WHERE at<=?", now - DAY);
   }
 
   /** One trailing wake, persisted even when the object hibernates. Never wait on Apple on a record write. */

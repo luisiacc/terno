@@ -54,7 +54,7 @@ export function unpad(padded: Uint8Array): Uint8Array | null {
   return padded.slice(4, 4 + length);
 }
 
-async function seal(kSeal: AesKey, ad: Uint8Array, plain: Uint8Array, block: number, max: number): Promise<Uint8Array> {
+export async function seal(kSeal: AesKey, ad: Uint8Array, plain: Uint8Array, block: number, max: number): Promise<Uint8Array> {
   const padded = pad(plain, block);
   if (IV_BYTES + padded.length + TAG_BYTES > max) throw new SealTooLarge();
   const iv = crypto.getRandomValues(new Uint8Array(IV_BYTES));
@@ -65,7 +65,7 @@ async function seal(kSeal: AesKey, ad: Uint8Array, plain: Uint8Array, block: num
   return out;
 }
 
-async function open(kSeal: AesKey, ad: Uint8Array, sealed: Uint8Array): Promise<Uint8Array | null> {
+export async function open(kSeal: AesKey, ad: Uint8Array, sealed: Uint8Array): Promise<Uint8Array | null> {
   if (sealed.length < IV_BYTES + TAG_BYTES) return null;
   try {
     const plain = await crypto.subtle.decrypt({ name: "AES-GCM", iv: own(sealed.subarray(0, IV_BYTES)), additionalData: own(ad) }, kSeal, own(sealed.subarray(IV_BYTES)));

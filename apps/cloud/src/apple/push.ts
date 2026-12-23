@@ -1,4 +1,4 @@
-import { toBase64Url, type PhoneTarget } from "@terno/cloud-protocol";
+import { ALERT_TTL_MS, toBase64Url, type PhoneTarget } from "@terno/cloud-protocol";
 interface Env {
   ENVIRONMENT: string;
   SHARE_TEST?: string;
@@ -11,6 +11,23 @@ export const WAKE_BODY = JSON.stringify({ aps: { "content-available": 1 }, terno
 const topic = "dev.terno.mobile";
 const utf8 = new TextEncoder();
 const part = (value: unknown) => toBase64Url(utf8.encode(JSON.stringify(value)));
+
+/** plan 540 stage 3: a notice sealed for one phone; what Apple and this server see of it */
+export interface Alert {
+  id: string;
+  epoch: number;
+  ct: string;
+}
+
+/**
+ * What goes to Apple. A wake is silent and says nothing. An alert says only that something needs the person, in the
+ * phone's own language (`loc-key`, in the app's strings), until the phone's extension opens the sealed words.
+ */
+function pushOf(what: "sync" | "mail" | Alert) {
+  if (typeof what === "string") return { type: "background", priority: "5", collapse: "terno-" + what, ttl: 3_600_000, body: what === "sync" ? WAKE_BODY : JSON.stringify({ aps: { "content-available": 1 }, terno: what }) };
+  const { id, epoch, ct } = what;
+  return { type: "alert", priority: "10", collapse: id, ttl: ALERT_TTL_MS, body: JSON.stringify({ aps: { alert: { "loc-key": "notice.generic" }, sound: "default", "mutable-content": 1 }, terno: "alert", id, epoch, ct }) };
+}
 
 export type Delivery = "accepted" | "expired" | "retry" | "refused";
 
@@ -33,7 +50,7 @@ function probe(env: Env, target: PhoneTarget) {
   return (env.ENVIRONMENT === "staging" || (env.ENVIRONMENT === "dev" && env.SHARE_TEST === "1")) && target.sandbox && target.token === "0".repeat(64);
 }
 
-export async function deliver(env: Env, target: PhoneTarget, current: () => boolean, send: typeof fetch = fetch, kind: "sync" | "mail" = "sync"): Promise<Delivery> {
+export async function deliver(env: Env, target: PhoneTarget, current: () => boolean, send: typeof fetch = fetch, what: "sync" | "mail" | Alert = "sync"): Promise<Delivery> {
   if (probe(env, target)) return current() ? "accepted" : "refused";
   const id = env.APNS_KEY_ID;
   if (!id || !env.APNS_PRIVATE_KEY) return "refused";
@@ -47,14 +64,15 @@ export async function deliver(env: Env, target: PhoneTarget, current: () => bool
   });
   if (!current()) return "refused";
   const host = target.sandbox ? "api.sandbox.push.apple.com" : "api.push.apple.com";
+  const push = pushOf(what);
   const response = await send(`https://${host}/3/device/${target.token}`, {
     method: "POST", redirect: "manual", signal: AbortSignal.timeout(8000),
     headers: {
-      authorization: `bearer ${jwt}`, "apns-topic": topic, "apns-push-type": "background", "apns-priority": "5",
-      "apns-collapse-id": "terno-" + kind, "apns-expiration": String(Math.floor(now / 1000) + 3600),
+      authorization: `bearer ${jwt}`, "apns-topic": topic, "apns-push-type": push.type, "apns-priority": push.priority,
+      "apns-collapse-id": push.collapse, "apns-expiration": String(Math.floor((now + push.ttl) / 1000)),
       "content-type": "application/json",
     },
-    body: kind === "sync" ? WAKE_BODY : JSON.stringify({ aps: { "content-available": 1 }, terno: kind }),
+    body: push.body,
   });
   if ([200, 410, 429].includes(response.status) || response.status >= 500) await response.body?.cancel();
   if (response.status === 200) return "accepted";

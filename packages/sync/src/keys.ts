@@ -24,6 +24,12 @@ export type ShareKeys = {
   kIndex: Uint8Array;
   /** AES-256-GCM, not extractable */
   kSeal: AesKey;
+  /**
+   * plan 540 stage 3: what a phone's alerts are sealed with (raw: the phone hands it to its notification extension, which
+   * gets no other key), and the HMAC key that names a notice (`notice.ts`), which the extension never needs
+   */
+  kNotice: Uint8Array;
+  kNoticeId: Uint8Array;
   /** signs destructive writes */
   signingKey: SigningKey;
   /** its public half, registered with the object for the epoch: Ed25519's 32 bytes then ML-DSA-65's 1,952 */
@@ -81,9 +87,11 @@ export async function deriveShareKeys(root: Uint8Array, o: MlDsaOptions = {}): P
   const dsaSeed = hkdf32(root, "terno/share/v2/sign/ml-dsa-65");
   const kSeal = await crypto.subtle.importKey("raw", new Uint8Array(seal), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
   seal.fill(0);
+  const kNotice = hkdf32(root, "terno/share/v1/notice");
+  const kNoticeId = hkdf32(root, "terno/share/v1/notice-id");
   const { mlDsa, publicKey: dsaPublic } = await mlDsaKeys(dsaSeed, o).finally(() => dsaSeed.fill(0));
   const verifyKey = new Uint8Array(32 + dsaPublic.length);
   verifyKey.set(ed25519.getPublicKey(edSeed));
   verifyKey.set(dsaPublic, 32);
-  return { kIndex, kSeal, signingKey: { ed25519: edSeed, mlDsa }, verifyKey };
+  return { kIndex, kSeal, kNotice, kNoticeId, signingKey: { ed25519: edSeed, mlDsa }, verifyKey };
 }
