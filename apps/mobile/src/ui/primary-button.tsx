@@ -1,30 +1,63 @@
-import { ActivityIndicator, Pressable, StyleSheet, Text } from "react-native";
-import { usePalette } from "../theme";
-import { ripple, showsPressed } from "./kit";
+import { useState } from "react";
+import { ActivityIndicator, Pressable, StyleSheet, Text, View } from "react-native";
+import Animated, { Easing, useAnimatedStyle, useSharedValue, withTiming } from "react-native-reanimated";
+import { haptic, readyHaptic } from "../lib/haptics";
+import { KEY } from "../theme";
+import { useReduceMotion } from "./reduce-motion";
+import { type } from "./type";
+
+/** how far the key stands off its base, and how far it sinks under a finger */
+const LIP = 5;
+const SINK = 4;
+const DOWN = { duration: 70, easing: Easing.out(Easing.quad) } as const;
+const UP = { duration: 100, easing: Easing.bezier(0.34, 1.56, 0.64, 1) } as const;
 
 /**
- * Plan 386: the page's one filled action (the intro's Continue), a 52 pt capsule in the accent, as tall as the provider
- * buttons it leads to. Pressed dims it on iOS; Android ripples.
+ * Plan 386: the page's one filled action (the intro's Continue). A key in Terno's blue (the owner: "the buttons look kind
+ * of flat … lets make that more fun"): lit from above, standing on a deeper base, it sinks under the finger and springs
+ * back, felt both ways. The same in light and dark, as the brand's blue is.
  */
 export function PrimaryButton({ label, onPress, busy = false, disabled = false, grows }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean; /** how far the label grows with the system's text; none: all the way */ grows?: number }) {
-  const p = usePalette();
+  const reduced = useReduceMotion();
+  const sunk = useSharedValue(0);
+  const [held, setHeld] = useState(false);
+  const face = useAnimatedStyle(() => ({ transform: [{ translateY: sunk.value }] }));
+  const to = (down: boolean) => {
+    setHeld(down);
+    if (!reduced) sunk.value = withTiming(down ? SINK : 0, down ? DOWN : UP);
+  };
   return (
     <Pressable
-      {...ripple(p)}
       accessibilityRole="button"
       accessibilityLabel={label}
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
-      onPress={onPress}
-      style={({ pressed }) => [styles.button, { backgroundColor: p.accent }, (showsPressed(pressed) || disabled) && styles.dim]}
+      onPressIn={() => {
+        haptic.press();
+        readyHaptic("pop");
+        to(true);
+      }}
+      onPressOut={() => to(false)}
+      onPress={() => {
+        haptic.pop();
+        onPress();
+      }}
+      style={[styles.key, disabled && styles.dim]}
     >
-      {busy ? <ActivityIndicator color={p.onAccent} /> : <Text maxFontSizeMultiplier={grows} style={[styles.label, { color: p.onAccent }]}>{label}</Text>}
+      <View style={styles.base} />
+      <Animated.View style={[styles.face, face, held && reduced && styles.held]}>
+        {busy ? <ActivityIndicator color={KEY.ink} /> : <Text maxFontSizeMultiplier={grows} style={[type.headline, styles.label]}>{label}</Text>}
+      </Animated.View>
     </Pressable>
   );
 }
 
 const styles = StyleSheet.create({
-  button: { minHeight: 52, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 8, alignItems: "center", justifyContent: "center" },
-  label: { fontSize: 17, fontWeight: "600", letterSpacing: -0.43, textAlign: "center" },
+  key: { paddingBottom: LIP },
+  // as low as the face sinks, so none of it shows over the face
+  base: { position: "absolute", top: LIP, left: 0, right: 0, bottom: 0, borderRadius: 26, backgroundColor: KEY.base, boxShadow: `0 10px 22px ${KEY.glow}` },
+  face: { minHeight: 52, borderRadius: 26, paddingHorizontal: 20, paddingVertical: 8, alignItems: "center", justifyContent: "center", backgroundColor: KEY.bottom, backgroundImage: `linear-gradient(180deg, ${KEY.top} 0%, ${KEY.bottom} 100%)`, boxShadow: `inset 0 1.5px 0 ${KEY.light}` },
+  held: { opacity: 0.85 },
+  label: { fontFamily: KEY.font, fontSize: 18, fontWeight: "700", letterSpacing: 0, textAlign: "center", color: KEY.ink },
   dim: { opacity: 0.6 },
 });

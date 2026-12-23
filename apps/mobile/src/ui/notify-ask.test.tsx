@@ -27,11 +27,8 @@ vi.mock("react-native", async () => {
   const box = ({ children }: { children?: unknown }) => e("div", null, children as never);
   return { View: box, Text: box, StyleSheet: { create: <T,>(s: T) => s }, useWindowDimensions: () => ({ fontScale: h.fontScale, height: h.height }) };
 });
-vi.mock("react-native-reanimated", () => {
-  const frame = { duration: () => frame, delay: () => frame };
-  return { default: { View: ({ children }: { children?: never }) => children ?? null }, Easing: { bezier: () => 0 }, Keyframe: function () { return frame; } };
-});
-vi.mock("react-native-svg", () => ({ default: () => null, Defs: () => null, LinearGradient: () => null, Rect: () => null, Stop: () => null }));
+vi.mock("./lock-screen", async () => ({ BUZZ_AT: 0, GROWS: {}, LockScreen: () => "9:41", pictureSize: (on: string, o: { height: number; fontScale: number }) => (o.height >= 700 || o.fontScale < 1.3 ? on : null) }));
+vi.mock("./marked-title", () => ({ MarkedTitle: ({ text }: { text: string }) => text }));
 vi.mock("expo-router", () => ({ useSegments: () => h.segments }));
 vi.mock("../host/notify-record", () => ({
   notifyRecord: {
@@ -54,10 +51,8 @@ const close = () => {
   shown?.onClosed?.();
 };
 vi.mock("./action-sheet", () => ({ useMenuSheetClose: () => (then: () => void) => (close(), then()) }));
-vi.mock("./brand-mark", () => ({ BrandMark: () => null }));
 vi.mock("./primary-button", () => ({ PrimaryButton: button }));
 vi.mock("./pro-offer", () => ({ OfferTextButton: button }));
-vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false }));
 vi.mock("./snack-store", () => ({ snack: { error() {} } }));
 vi.mock("./type", () => ({ type: {} }));
 

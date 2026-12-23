@@ -80,8 +80,8 @@ Built first as a page after setup and a card on What matters, both saying what G
 the card on their iPhone (2026-12-23): "we don't need to say what google sends or what micrisoft does or thatwe discardit, we
 can just have a nice popup indicating if they want notifications and it needs to look better than that". So now:
 
-- One pop-up, on the menu sheet, over What matters or the Inbox: a locked phone with a notification on it, "Know when
-  something needs you", "Newsletters and the rest stay quiet.", **Turn On Notifications** and **Not Now**. iOS's prompt
+- One pop-up, on the menu sheet, over What matters or the Inbox: a locked phone with a notification on it, "A buzz when it
+  matters", "Newsletters don’t get one.", **Turn On Notifications** and **Not Now**. iOS's prompt
   follows the button. It replaces the page and the card.
 - It comes up once a launch at most, a moment after the page is seen, never over a mail, another tab, Settings, setup, the
   composer or another menu, and never in the sample mail. Not Now, or closing it, is an answer.
@@ -97,6 +97,11 @@ can just have a nice popup indicating if they want notifications and it needs to
 - At very large text the picture gave way to the words, which filled the screen (the owner: "that 2nd picture looks
   terrible fix that"). Now the picture stays, and the title, words and buttons grow only as far as they keep their shape
   (`GROWS`); the smallest phones have the smaller picture in setup, and none on the pop-up.
+- Made more fun (the owner: "the buttons look kind of flat and the text as well, lets make that more fun"): the phone has
+  the dawn of the desktop's setup as its wallpaper, and buzzes, picture and phone alike, as the notification lands; the
+  title says so, its one blue word on a buzzing line that draws itself. The filled button (`PrimaryButton`: all of setup,
+  the Pro page, the sample mail's way out) is a key in Terno's blue that sinks under the finger. Every move is within 300 ms,
+  and Reduce Motion has none of them.
 - The pop-up goes by itself, unanswered, when its question no longer holds or something else takes the screen.
 
 ### Stage 2: the phone alone

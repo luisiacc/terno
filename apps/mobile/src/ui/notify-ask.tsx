@@ -11,7 +11,8 @@ import { useNotifyTurnOn } from "../lib/notify-turn-on";
 import { useShown } from "../lib/use-shown";
 import { metrics, usePalette } from "../theme";
 import { useMenuSheetClose } from "./action-sheet";
-import { GROWS, LockScreen, pictureSize } from "./lock-screen";
+import { BUZZ_AT, GROWS, LockScreen, pictureSize } from "./lock-screen";
+import { MarkedTitle } from "./marked-title";
 import { menuSheet } from "./menu-store";
 import { PrimaryButton } from "./primary-button";
 import { OfferTextButton } from "./pro-offer";
@@ -95,7 +96,7 @@ export function AskSheet({ ask, onTurnOn }: { ask: Ask; onTurnOn: () => Promise<
     <View style={styles.sheet}>
       {picture && <LockScreen size={picture} />}
       <View style={styles.words}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={GROWS.title} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
+        <MarkedTitle text={t("mobile.notify.title")} mark={t("mobile.notify.title.mark")} after={picture ? BUZZ_AT : 0} grows={GROWS.title} />
         <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t(ask === "notify" ? "mobile.notify.lede" : "mobile.notify.faster.lede")}</Text>
       </View>
       <PrimaryButton

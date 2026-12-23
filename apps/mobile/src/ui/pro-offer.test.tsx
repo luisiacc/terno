@@ -38,6 +38,8 @@ vi.mock("react-native", () => {
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("expo-router", () => ({ useFocusEffect: (f: () => void | (() => void)) => (h.focus = f) }));
 vi.mock("expo-status-bar", () => ({ StatusBar: () => (h.bars++, createElement("i", { "data-testid": "status-bar" })) }));
+// its key and the haptics it feels (primary-button.test.tsx)
+vi.mock("./primary-button", () => ({ PrimaryButton: (p: { label: string; disabled?: boolean; onPress: () => void }) => createElement("button", { "aria-label": p.label, disabled: p.disabled, onClick: p.onPress }, p.label) }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
 // plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
 vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));

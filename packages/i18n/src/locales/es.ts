@@ -5432,8 +5432,10 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.ai.features": "Funciones",
   "mobile.ai.accountNote": "Desactívalas y el correo de esta cuenta nunca se envía a la IA ni aparece en «Lo importante».",
   // plan 381: notifications and the app icon's number on the phone
-  "mobile.notify.title": "Entérate cuando algo te necesite",
-  "mobile.notify.lede": "Los boletines y lo demás no hacen ruido.",
+  "mobile.notify.title": "Un toque cuando importa",
+  // the title's word in blue, as the title has it
+  "mobile.notify.title.mark": "importa",
+  "mobile.notify.lede": "A los boletines no les toca.",
   // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
   "mobile.notify.generic": "Tienes correo nuevo que te necesita",
   "mobile.notify.now": "ahora",

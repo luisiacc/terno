@@ -77,6 +77,8 @@ export type Palette = {
   aiPill: string;
   /** Terno's app icon's blue (brand/terno-icon.svg), the same in both modes: the tile under the white mark on Welcome */
   brand: string;
+  /** a word of a title in Terno's blue: the brand's, deep enough to read (5:1 on the page) */
+  pop: string;
   /** always opaque, the quiet fill's color: under a website's icon, which covers the initials */
   plate: string;
   /** always opaque: a card, a pill or a floating button under a finger */
@@ -126,6 +128,7 @@ const light: Palette = {
   aiCard: "#f2f1eea6",
   aiPill: "#ffffff",
   brand: "#3A86FF",
+  pop: "#2568E6",
   marks: ["#b35660", "#ad7130", "#6f834d", "#5b7f5a", "#4a7c84", "#86563b", "#7d6a92", "#77746d"],
   avatars: [
     ["#b4666d1c", "#7c3c42"], ["#a9733a1c", "#744711"], ["#728b451c", "#475b1d"], ["#5990591c", "#305f31"],
@@ -168,12 +171,16 @@ const dark: Palette = {
   aiCard: "#4bb6f20d",
   aiPill: "#ffffff17",
   brand: "#3A86FF",
+  pop: "#5B9BFF",
   marks: ["#ea8189", "#ebb25f", "#9ac86d", "#62c197", "#64c2cc", "#c39277", "#cd85d8", "#9a9fa5"],
   avatars: [
     ["#e3909629", "#fab6ba"], ["#d79e6529", "#efc093"], ["#9cb66f29", "#bed49b"], ["#84bc8229", "#abd9aa"],
     ["#51bccd29", "#8ad9e7"], ["#de987129", "#f6bc9c"], ["#ba9add29", "#d7bef4"], ["#aeaba229", "#cdcac2"],
   ],
 };
+
+/** the filled key (`PrimaryButton`), Terno's blue in light and dark: white over its face from 4.7:1; its base, its lit edge and its glow */
+export const KEY = { top: "#2A6DE8", bottom: "#1B55D0", base: "#123C9C", light: "#ffffff59", glow: "#2A6DE84d", ink: "#ffffff", font: "ui-rounded" } as const;
 
 export const palettes = { light, dark } as const;
 

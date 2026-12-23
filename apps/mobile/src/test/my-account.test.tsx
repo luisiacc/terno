@@ -75,7 +75,7 @@ vi.mock("react-native-reanimated", () => {
   type P = { children?: ReactNode; testID?: string };
   return {
     default: { View: (p: P) => createElement("div", { "data-testid": p.testID }, p.children) },
-    Easing: { bezier: () => () => 0 },
+    Easing: { bezier: () => () => 0, out: () => () => 0, quad: () => 0 },
     Keyframe: function Keyframe() {
       return chain;
     },
@@ -106,7 +106,7 @@ vi.mock("../lib/pro", () => ({
   useDevicesState: () => ({ state: null, notMe: false }),
 }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
-vi.mock("../lib/haptics", () => ({ haptic: { success: h.success, act() {}, armed() {}, destructive() {}, selection() {}, warning() {}, error() {} }, successHaptic: h.success }));
+vi.mock("../lib/haptics", () => ({ haptic: { success: h.success, act() {}, armed() {}, destructive() {}, selection() {}, warning() {}, error() {}, press() {}, pop() {} }, readyHaptic() {}, successHaptic: h.success }));
 // what Get Pro came to, given here (apple-purchase.test.ts has how it's read)
 vi.mock("../lib/apple-purchase", async (actual) => ({ ...(await actual<typeof import("../lib/apple-purchase")>()), appleAct: async (_flow: unknown, action: string) => (h.acts.push(action), h.outcome) }));
 

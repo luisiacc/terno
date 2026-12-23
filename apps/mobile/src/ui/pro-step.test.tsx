@@ -100,7 +100,7 @@ vi.mock("react-native-reanimated", () => {
   type P = { children?: ReactNode; testID?: string };
   return {
     default: { View: (p: P) => createElement("div", { "data-testid": p.testID }, p.children) },
-    Easing: { bezier: () => () => 0 },
+    Easing: { bezier: () => () => 0, out: () => () => 0, quad: () => 0 },
     Keyframe: function Keyframe() {
       return chain;
     },
@@ -129,7 +129,7 @@ vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { note: (change:
 vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useCounts: () => (h.boot as { counts?: unknown } | null)?.counts ?? null }));
 vi.mock("../lib/notify-turn-on", () => ({ useSetupAsks: () => h.asks }));
 vi.mock("../lib/pro", () => ({ usePro: () => h.pro }));
-vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic }));
+vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic, haptic: { press() {}, pop() {} }, readyHaptic() {} }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
 vi.mock("./snack-store", () => ({ snack: { show: (s: string) => h.shown.push(s), error: (s: string) => h.errors.push(s) } }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));

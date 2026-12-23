@@ -1,9 +1,10 @@
 import { onboardingSample } from "@terno/client/onboarding-sample";
 import { t } from "@terno/i18n";
-import { useId, useState } from "react";
+import { DAWN_SKY, ON_DAWN } from "@terno/ui/themes/dawn";
+import { useEffect, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
-import Animated, { Easing, Keyframe } from "react-native-reanimated";
-import Svg, { Defs, LinearGradient, Rect, Stop } from "react-native-svg";
+import Animated, { Easing, Keyframe, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
+import { haptic } from "../lib/haptics";
 import { usePalette } from "../theme";
 import { BrandMark } from "./brand-mark";
 import { useReduceMotion } from "./reduce-motion";
@@ -16,6 +17,11 @@ const LANDS = new Keyframe({
 })
   .duration(300)
   .delay(320);
+/** by here it's there to the eye: the phone buzzes, really too */
+export const BUZZ_AT = 440;
+const BUZZ = [2.2, -1.8, 1.2, -0.6, 0];
+/** the desktop setup's dawn, as this phone's wallpaper */
+const WALLPAPER = `radial-gradient(140% 150% at 94% -14%, ${DAWN_SKY})`;
 
 /** on the pop-up, and on setup's page, which has the room */
 const SIZES = {
@@ -36,38 +42,29 @@ export function pictureSize(on: keyof typeof SIZES, o: { height: number; fontSca
   return on === "page" ? "sheet" : null;
 }
 
-/** Plan 540: the top of a locked phone with a notification from Terno, as iOS draws one: a picture, hidden from screen readers */
+/** Plan 540: the top of a locked phone with a notification from Terno, as iOS draws one, that buzzes as it lands: a picture, hidden from screen readers */
 export function LockScreen({ size }: { size: keyof typeof SIZES }) {
   const p = usePalette();
   const reduced = useReduceMotion();
-  const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const [mail] = useState(() => onboardingSample().inbox[0]!);
   const s = SIZES[size];
   const glass = s.width - EDGE * 2;
+  const turn = useSharedValue(0);
+  useEffect(() => {
+    if (reduced) return;
+    turn.value = withDelay(BUZZ_AT, withSequence(...BUZZ.map((to) => withTiming(to, { duration: 55 }))));
+    const felt = setTimeout(haptic.landed, BUZZ_AT);
+    return () => clearTimeout(felt);
+  }, [reduced, turn]);
+  const buzz = useAnimatedStyle(() => ({ transform: [{ rotateZ: `${turn.value}deg` }] }));
   return (
-    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.scene, { height: s.scene }]}>
-      <Svg style={StyleSheet.absoluteFill}>
-        <Defs>
-          <LinearGradient id={`${id}s`} x1="0" y1="0" x2="0" y2="1">
-            <Stop offset="0" stopColor={p.brand} stopOpacity={0.2} />
-            <Stop offset="1" stopColor={p.brand} stopOpacity={0.07} />
-          </LinearGradient>
-        </Defs>
-        <Rect width="100%" height="100%" fill={`url(#${id}s)`} />
-      </Svg>
-      <View style={[styles.phone, { top: s.top, width: s.width, height: s.scene + s.radius, borderRadius: s.radius, backgroundColor: p.card, boxShadow: `0 10px 30px ${p.brand}33` }]}>
-        <Svg width={glass} height={s.scene}>
-          <Defs>
-            <LinearGradient id={`${id}w`} x1="0" y1="0" x2="0.5" y2="1">
-              <Stop offset="0" stopColor={p.brand} />
-              <Stop offset="1" stopColor={p.brand} stopOpacity={0.55} />
-            </LinearGradient>
-          </Defs>
-          <Rect width="100%" height={s.scene + s.radius} rx={s.radius - EDGE} fill={`url(#${id}w)`} />
-          <Rect x={(glass - s.island) / 2} y={10} width={s.island} height={16} rx={8} fill="#000000" />
-        </Svg>
+    <View pointerEvents="none" accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={[styles.scene, { height: s.scene, backgroundImage: `linear-gradient(180deg, ${p.brand}33 0%, ${p.brand}12 100%)` }]}>
+      <Animated.View style={[styles.phone, buzz, { top: s.top, width: s.width, height: s.scene + s.radius, borderRadius: s.radius, backgroundColor: p.card, boxShadow: `0 10px 30px ${p.brand}33` }]}>
+        <View style={{ width: glass, height: s.scene, borderTopLeftRadius: s.radius - EDGE, borderTopRightRadius: s.radius - EDGE, backgroundColor: p.brand, backgroundImage: WALLPAPER }}>
+          <View style={[styles.island, { width: s.island }]} />
+        </View>
         <Text allowFontScaling={false} style={[styles.clock, { top: s.clockTop, fontSize: s.clock }]}>9:41</Text>
-      </View>
+      </Animated.View>
       <Animated.View entering={reduced ? undefined : LANDS} style={[styles.notice, { top: s.notice, backgroundColor: p.cardShadow ? p.card : p.pressed }]}>
         <BrandMark size={36} />
         <View style={styles.fill}>
@@ -86,7 +83,8 @@ const styles = StyleSheet.create({
   fill: { flex: 1 },
   scene: { borderRadius: 24, overflow: "hidden", alignItems: "center" },
   phone: { position: "absolute", padding: EDGE, alignItems: "center" },
-  clock: { position: "absolute", fontWeight: "600", letterSpacing: -1, color: "#ffffff" },
+  island: { alignSelf: "center", marginTop: 10, height: 16, borderRadius: 8, backgroundColor: "#000000" },
+  clock: { position: "absolute", fontWeight: "600", letterSpacing: -1, color: ON_DAWN },
   notice: { position: "absolute", left: 16, right: 16, flexDirection: "row", alignItems: "center", gap: 10, borderRadius: 20, paddingVertical: 11, paddingHorizontal: 12, boxShadow: "0 6px 20px #0000002e" },
   line: { flexDirection: "row", alignItems: "baseline", gap: 8 },
   from: { flex: 1, fontWeight: "600" },

@@ -5503,8 +5503,10 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.ai.features": "Features",
   "mobile.ai.accountNote": "Turn these off and this account’s mail is never sent to the AI, or shown in “What matters”.",
   // plan 381: notifications and the app icon's number on the phone
-  "mobile.notify.title": "Know when something needs you",
-  "mobile.notify.lede": "Newsletters and the rest stay quiet.",
+  "mobile.notify.title": "A buzz when it matters",
+  // the title's word in blue, as the title has it
+  "mobile.notify.title.mark": "matters",
+  "mobile.notify.lede": "Newsletters don’t get one.",
   // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
   "mobile.notify.generic": "You have new mail that needs you",
   "mobile.notify.now": "now",

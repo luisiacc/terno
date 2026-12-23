@@ -6,7 +6,8 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { notifyRecord } from "../host/notify-record";
 import { useNotifyTurnOn } from "../lib/notify-turn-on";
 import { metrics, usePalette } from "../theme";
-import { GROWS, LockScreen, pictureSize } from "./lock-screen";
+import { BUZZ_AT, GROWS, LockScreen, pictureSize } from "./lock-screen";
+import { MarkedTitle } from "./marked-title";
 import { useOnboardingFlow } from "./onboarding-flow";
 import { GAP, overlayStack } from "./overlay-stack";
 import { PrimaryButton } from "./primary-button";
@@ -51,7 +52,7 @@ export function NotifyStep() {
       <ScrollView style={styles.screen} contentContainerStyle={[styles.page, { paddingTop: insets.top + 52 }]}>
         {picture && <LockScreen size={picture} />}
         <View style={styles.words}>
-          <Text accessibilityRole="header" maxFontSizeMultiplier={GROWS.title} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
+          <MarkedTitle text={t("mobile.notify.title")} mark={t("mobile.notify.title.mark")} after={picture ? BUZZ_AT : 0} grows={GROWS.title} />
           <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t("mobile.notify.lede")}</Text>
         </View>
       </ScrollView>
