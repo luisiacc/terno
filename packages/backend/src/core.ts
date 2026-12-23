@@ -1691,6 +1691,7 @@ export class BackendCore {
     if (focused) this.devices.wake();
     // plan 540: iOS's permission may have changed in Settings meanwhile
     if (focused) void this.alerted?.refresh();
+    if (focused) void this.mailWatches?.front();
     // plan 475: a window showing Calendar back in front reads its connected calendars
     if (focused) this.calendar.remote.front();
   }

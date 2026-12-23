@@ -21,7 +21,7 @@ async function setup(enabled = true, kind: "imap" | "outlook" = "outlook") {
   const requestedMail = vi.fn(() => true);
   const link: MailAccess = {
     access: access(new FakeShare(), "inst_aaaaaaaa"),
-    engine: { identity: Symbol(), mailHandle: () => holds, requestedMail },
+    engine: { identity: Symbol(), epoch: 1, mailHandle: () => holds, requestedMail },
   };
   const now = Date.now();
   const renew = vi.fn(async () => ({ expires: now + 6 * day, subscription: "sub" }));
@@ -77,11 +77,29 @@ it("shares a renewal with the returning foreground and overrides its deadline on
   await first;
   await watches.behind(link, grant());
   expect(sent()).toEqual([
-    { op: "listen", holds: [holds] }, { op: "claim", kind: "outlook", holds },
+    { op: "listen", epoch: 1, holds: [holds] }, { op: "claim", kind: "outlook", holds },
     { op: "commit", route, subscription: "sub", expires: now + 6 * day },
   ]);
   await watches.behind(link, grant(), true);
   expect(renew).toHaveBeenCalledTimes(2);
+});
+
+it("plan 540: back in front, a subscription Microsoft ended is made again, asked about once an hour (Codex review 10)", async () => {
+  const { watches, link, sent, renew } = await setup();
+  await watches.behind(link, grant());
+  expect(renew).toHaveBeenCalledOnce();
+  await watches.front();
+  await watches.front();
+  expect(sent().filter((b) => b.op === "hint")).toHaveLength(1);
+  expect(renew).toHaveBeenCalledOnce();
+  const later = await setup();
+  later.post.mockResolvedValueOnce({ renew: true });
+  await later.watches.front();
+  await vi.waitFor(() => expect(later.renew).toHaveBeenCalledOnce());
+  // nothing to renew: an account with no such subscription asks nothing
+  const imap = await setup(true, "imap");
+  await imap.watches.front();
+  expect(imap.post).not.toHaveBeenCalled();
 });
 
 it("cancels a background registration on opt-out and reconciles the latest choice", async () => {
@@ -96,7 +114,7 @@ it("cancels a background registration on opt-out and reconciles the latest choic
   watches.changed(true);
   await pending;
   await yieldTurn();
-  expect(sent().slice(0, 2)).toEqual([{ op: "listen", holds: [holds] }, { op: "listen", holds: [] }]);
+  expect(sent().slice(0, 2)).toEqual([{ op: "listen", epoch: 1, holds: [holds] }, { op: "listen", epoch: 1, holds: [] }]);
   expect(renew).not.toHaveBeenCalled();
 });
 

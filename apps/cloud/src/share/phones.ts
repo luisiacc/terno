@@ -38,6 +38,7 @@ interface Destination extends Record<string, SqlStorageValue> {
   expires: number;
   hint: string | null;
   mail_due: number;
+  sync_due: number;
 }
 
 interface Hint { holds: string; id: string }
@@ -75,16 +76,16 @@ export class Phones {
           if (sql.exec("UPDATE phones SET expires=?, alerts=? WHERE install=? AND session=? AND token=? AND sandbox=?",
             expires, alerts, install, session, token, Number(sandbox)).rowsWritten) return;
           // before any device is set up nothing tells two phones apart: the newest one has the account (plan 540)
-          const previous = sql.exec<{ due: number | null; next: number; attempts: number; mail: string; hint: string | null; install: string; mail_due: number }>(
-            "DELETE FROM phones WHERE token=? OR install=? OR ? RETURNING due,next,attempts,mail,hint,install,mail_due", token, install, Number(!initialized(this.core)),
+          const previous = sql.exec<{ due: number | null; next: number; attempts: number; mail: string; hint: string | null; install: string; mail_due: number; sync_due: number }>(
+            "DELETE FROM phones WHERE token=? OR install=? OR ? RETURNING due,next,attempts,mail,hint,install,mail_due,sync_due", token, install, Number(!initialized(this.core)),
           ).toArray();
           displaced = previous.some((r) => r.install !== install && r.mail !== "[]");
           const same = previous.find((r) => r.install === install);
           const next = Math.max(0, ...previous.map((r) => r.next));
           const pending = previous.flatMap((r) => r.due !== null ? [r.due] : r.attempts ? [mailFrom(r.next)] : []);
           const due = pending.length ? Math.max(mailFrom(next), Math.min(...pending)) : null;
-          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint,mail_due,alerts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?)`,
-            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null, same?.mail_due ?? 0, alerts);
+          sql.exec(`INSERT INTO phones(install,session,epoch,token,sandbox,expires,generation,next,due,mail,hint,mail_due,sync_due,alerts) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)`,
+            install, session, body.epoch, token, Number(sandbox), expires, crypto.randomUUID(), next, due, same?.mail ?? "[]", same?.hint ?? null, same?.mail_due ?? 0, Number(previous.some((r) => r.sync_due)), alerts);
           if (due !== null) this.core.armAlarm(due - this.core.now());
         });
         this.core.armAlarm();
@@ -145,19 +146,20 @@ export class Phones {
   /** One trailing wake, persisted even when the object hibernates. Never wait on Apple on a record write. */
   changed(writer: string) {
     const now = this.core.now();
+    this.core.sql.exec("UPDATE phones SET sync_due=1 WHERE sync_due=0 AND install!=? AND expires>?", writer, now);
     const scheduled = this.core.sql.exec<{ due: number }>(
       "UPDATE phones SET due = max(?, next - ?) WHERE install != ? AND expires > ? AND due IS NULL RETURNING due", now + 500, spacing, writer, now,
     ).toArray();
     for (const row of scheduled) this.core.armAlarm(row.due - now);
   }
 
-  mailbox(install: string, session: string, holds?: string[], ack?: string[]) {
+  mailbox(install: string, session: string, holds?: string[], ack?: string[], epoch?: number) {
     const { sql } = this.core;
     if (!wakeable(this.core, install)) return null;
     const row = sql.exec<{ mail: string; hint: string | null; epoch: number }>(
       "SELECT mail,hint,epoch FROM phones WHERE install=? AND session=? AND expires>?", install, session, this.core.now(),
     ).toArray()[0];
-    if (!row || row.epoch !== epochOf(this.core)) return null;
+    if (!row || row.epoch !== epochOf(this.core) || (epoch !== undefined && epoch !== row.epoch)) return null;
     const before = JSON.parse(row.mail) as string[];
     const current = holds ?? before;
     const hints = (JSON.parse(row.hint ?? "[]") as Hint[]).filter((item) => current.includes(item.holds) && !ack?.includes(item.id));
@@ -165,6 +167,8 @@ export class Phones {
     if (changed || ack) {
       sql.exec("UPDATE phones SET mail=?1,hint=?2,mail_due=CASE WHEN ?2 IS NULL THEN 0 ELSE mail_due END WHERE install=?3", JSON.stringify(current), hints.length ? JSON.stringify(hints) : null, install);
       if (ack && hints.length) this.mailDue(install);
+      // nothing more to fetch: a wake due for mail alone would spend one on nothing; decisions keep their own time
+      else if (!hints.length) sql.exec("UPDATE phones SET due=CASE WHEN sync_due THEN max(due,next-?) END WHERE install=? AND due IS NOT NULL", spacing, install);
     }
     const removed = before.filter((h) => !current.includes(h));
     if (removed.length) {
@@ -209,7 +213,7 @@ export class Phones {
     const { sql } = this.core;
     const now = this.core.now();
     sql.exec("DELETE FROM phones WHERE expires <= ?", now);
-    const rows = sql.exec<Destination>(`UPDATE phones SET next = max(next, ?1) + ?2, due = NULL, attempts = attempts + 1
+    const rows = sql.exec<Destination>(`UPDATE phones SET next = max(next, ?1) + ?2, due = NULL, sync_due = 0, attempts = attempts + 1
       WHERE install IN (SELECT install FROM phones WHERE due <= ?1 ORDER BY mail_due DESC, due LIMIT 6) RETURNING *`, now, spacing).toArray();
     if (rows.length) {
       const db = this.env.DB;

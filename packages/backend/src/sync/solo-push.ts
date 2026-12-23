@@ -3,8 +3,9 @@ import { holdsToken } from "@terno/sync";
 import type { PushEngine } from "./mail-wakes";
 
 /**
- * Plan 540: mail push for a phone by itself (nobody's device set up yet, or syncing off here). Terno's server still
- * hears only opaque handles for its mailboxes, made with a key no other device has, so no Mac can ask or answer for it.
+ * Plan 540: mail push for a phone with no records engine. Terno's server still hears only opaque handles for its mailboxes.
+ * With nobody's device set up yet they're made with a key no other device has; with only syncing off here, with the
+ * person's own (`kIndex`), so two of their phones never keep two watches on one mailbox.
  */
 export class SoloPush implements PushEngine {
   readonly identity = Symbol();

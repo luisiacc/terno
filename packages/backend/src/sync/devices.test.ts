@@ -303,6 +303,23 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       expect(await phone.again().devices.backgroundMailAccess()).toBeNull();
     });
 
+    it("signed out and in again without a restart: a new key, kept before its handles are sent, so a cold wake knows them (Codex review 6)", async () => {
+      const { state, phone } = phoneAlone();
+      await phone.devices.start();
+      await vi.waitFor(() => expect(phone.devices.phoneRegistered).toBe(true));
+      const before = phone.devices.mailAccess()!.engine.mailHandle(gmail);
+      phone.signOut();
+      await phone.devices.signedOut(phone.access.accountId);
+      phone.signInAgain("session_again_0001");
+      await phone.devices.signedIn();
+      await vi.waitFor(() => expect(phone.devices.phoneRegistered).toBe(true));
+      const handle = phone.devices.mailAccess()!.engine.mailHandle(gmail);
+      expect(handle).not.toBe(before);
+      phone.devices.stop();
+      state.away = true;
+      expect((await phone.again().devices.backgroundMailAccess())!.engine.mailHandle(gmail)).toBe(handle);
+    });
+
     it("isn't offered where the account's devices are set up without it, and asks no more", async () => {
       const { share, phone, asked } = phoneAlone();
       share.epoch = 1;
@@ -316,7 +333,7 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       expect(asked()).toBe(1);
     });
 
-    it("keeps mail push with syncing off, under handles of its own, and the other devices' again once it's on", async () => {
+    it("keeps mail push with syncing off, under the handles the person's devices share, so no mailbox is watched twice (Codex review 7)", async () => {
       const watchPhone = vi.fn((tell: (t: typeof token) => void) => (tell(token), () => {}));
       const { n, share } = await paired({ watchPhone, mailPush: async () => true });
       await vi.waitFor(() => expect(n.devices.phoneRegistered).toBe(true));
@@ -324,8 +341,8 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
       await n.devices.setSwitch("syncSettings", false);
       await vi.waitFor(() => expect(n.devices.phoneRegistered).toBe(true));
       expect(n.last().pushEligible).toBe(true);
-      const own = n.devices.mailAccess(true)!.engine.mailHandle(gmail);
-      expect(own).not.toBe(shared);
+      expect(n.devices.mailAccess(true)!.engine.mailHandle(gmail)).toBe(shared);
+      expect(n.devices.mailAccess(true)!.engine.requestedMail(gmail)).toBe(false);
       expect(share.phones.get("inst_nnnnnnnn")).toBe(1);
       await n.devices.setSwitch("syncSettings", true);
       await vi.waitFor(() => expect(n.devices.mailAccess(true)?.engine.mailHandle(gmail)).toBe(shared));

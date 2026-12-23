@@ -12,7 +12,7 @@ const wantsMailPush = async (store: MailStore) =>
   (await store.settings.get<{ phoneMailPush?: boolean }>("app", {})).phoneMailPush === true;
 
 /** whose handles name the mailboxes: the records engine's, shared with the other devices, or this phone's own (`SoloPush`) */
-export type PushEngine = Pick<RecordsEngine, "mailHandle" | "requestedMail" | "identity">;
+export type PushEngine = Pick<RecordsEngine, "mailHandle" | "requestedMail" | "identity" | "epoch">;
 export interface MailAccess {
   access: ShareAccess;
   engine: PushEngine;
@@ -83,6 +83,7 @@ export class MailWatches {
   private next = 0;
   private pending = false;
   private closed = false;
+  private askedRenewal = -Infinity;
   private last?: symbol;
   private lastAccounts = "";
   /** the mailboxes whose lease the last reconcile found or made (plan 540's details) */
@@ -121,6 +122,19 @@ export class MailWatches {
     }
     if (this.running) { this.pending = true; return; }
     void this.run(link);
+  }
+
+  /**
+   * Plan 540: back in front. Microsoft may have ended a subscription while the app was open, when iOS hands it no push, or
+   * while the phone was off: asked for at most once an hour, only with an Outlook mailbox watched.
+   */
+  async front(): Promise<void> {
+    const link = this.host.link();
+    if (this.closed || !link || this.host.now() < this.askedRenewal + hour || !await wantsMailPush(this.host.store)) return;
+    if (!(await this.host.store.accounts.list()).some((a) => a.kind === "outlook")) return;
+    this.askedRenewal = this.host.now();
+    const answer = await postWake(link.access, { op: "hint" }, AbortSignal.timeout(5000)).catch(() => null);
+    if (answer?.renew) this.changed(true);
   }
 
   async behind(link: MailAccess, signal: AbortSignal, force = false) {
@@ -163,7 +177,7 @@ export class MailWatches {
     const accounts = (await this.host.store.accounts.list()).slice(0, 64);
     const byHandle = new Map(accounts.map((a) => [engine.mailHandle(a), a]));
     signal.throwIfAborted();
-    const { removed } = await postWake(access, { op: "listen", holds: enabled ? [...byHandle.keys()] : [] }, signal);
+    const { removed } = await postWake(access, { op: "listen", epoch: engine.epoch, holds: enabled ? [...byHandle.keys()] : [] }, signal);
     this.watching = 0;
     let next = Infinity;
     for (const old of removed ?? []) {

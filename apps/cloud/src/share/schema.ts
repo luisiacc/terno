@@ -65,8 +65,10 @@ const STEPS: readonly string[][] = [
     "CREATE INDEX mail_events_at ON mail_events(at)",
   ],
   // 10: plan 540 stage 3: the mailboxes a phone wants alerts for (JSON), and the notices said in the last day by their
-  // opaque ids, never a word of them; `sent` ones were pushes and count against the phone's hour
+  // opaque ids, never a word of them; `sent` ones were pushes and count against the phone's hour. `sync_due`: other
+  // devices' decisions wait for a wake, whatever mail does
   [
+    "ALTER TABLE phones ADD COLUMN sync_due INTEGER NOT NULL DEFAULT 0",
     "ALTER TABLE phones ADD COLUMN alerts TEXT NOT NULL DEFAULT '[]'",
     "CREATE TABLE notices (id TEXT PRIMARY KEY, install TEXT NOT NULL, at INTEGER NOT NULL, sent INTEGER NOT NULL) WITHOUT ROWID",
     "CREATE INDEX notices_install ON notices(install, at)",

@@ -6,7 +6,8 @@ export const GOOGLE_WAKE_PATH = "/v1/push/google";
 const opaque = z.string().regex(/^[A-Za-z0-9_-]{43}$/);
 const graphId = z.string().regex(/^[a-zA-Z0-9_-]{1,128}$/);
 export const mailWakeRequest = z.discriminatedUnion("op", [
-  z.object({ op: z.literal("listen"), holds: z.array(opaque).max(64) }).strict(),
+  // `epoch`: whose handles these are (0: a phone alone's); one from before the phone paired, arriving late, is refused (absent: a build from before plan 540)
+  z.object({ op: z.literal("listen"), epoch: z.number().int().nonnegative().optional(), holds: z.array(opaque).max(64) }).strict(),
   z.object({ op: z.literal("retired"), holds: opaque, subscription: graphId }).strict(),
   z.object({ op: z.literal("claim"), holds: opaque, kind: z.enum(["gmail", "outlook"]) }).strict(),
   z.object({ op: z.literal("commit"), route: opaque, expires: z.number().int().positive(), subscription: graphId.nullable() }).strict(),

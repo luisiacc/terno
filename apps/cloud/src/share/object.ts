@@ -125,9 +125,9 @@ export class AccountShare extends DurableObject<Env> implements Core {
     return state;
   }
 
-  async mailbox(account: string, install: string, session: string, holds?: string[], ack?: string[]) {
+  async mailbox(account: string, install: string, session: string, holds?: string[], ack?: string[], epoch?: number) {
     this.ready();
-    const state = this.phones.mailbox(install, session, holds, ack);
+    const state = this.phones.mailbox(install, session, holds, ack, epoch);
     if (state?.holds.length) this.meta.set("mail_account", account);
     if (state?.removed.length) {
       // A new phone must see the retirement before claiming the same provider lease.

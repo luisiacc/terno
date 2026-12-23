@@ -800,6 +800,10 @@ export class RecordsEngine implements SendsLink {
   }
 
   readonly identity = Symbol();
+  get epoch(): number {
+    return this.host.epoch;
+  }
+
   private lastRenewal = 0;
   private listening = new Set<string>();
   private interestUntil = 0;

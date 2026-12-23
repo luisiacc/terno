@@ -198,8 +198,14 @@ it("plan 540: setting devices up ends the phone's registration alone; it comes b
   expect((await mac.share("phone", { target, epoch: 1 })).status).toBe(403);
   expect((await P.share("phone", { target, epoch: 1 })).body.registered).toBe(true);
   expect(await phones(P.accountId)).toEqual([{ install: P.id, epoch: 1, mail: "[]", hint: null }]);
-  await lease(P, rand());
+  const shared = rand();
+  await lease(P, shared);
   expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, renew: 2 }, { epoch: 1, renew: 0 }]);
+  // its mailboxes from before it paired, sent then and arriving now (Codex review 5)
+  expect((await wakes(P, { op: "listen", epoch: 0, holds: [before] })).status).toBe(403);
+  expect(await phones(P.accountId)).toMatchObject([{ mail: JSON.stringify([shared]) }]);
+  expect(await leases(P.accountId)).toMatchObject([{ epoch: 0, renew: 2 }, { epoch: 1, renew: 0 }]);
+  expect((await wakes(P, { op: "listen", epoch: 1, holds: [shared] })).status).toBe(200);
 });
 
 it("plan 540, both halves: the app's phone registers alone, then again under the shared handles once a Mac joins", { timeout: 15_000 }, async () => {
@@ -267,6 +273,18 @@ it("plan 540: three wakes at once and one back every 20 minutes; decisions alone
   expect(await goes()).toBe(false);
   await advance(h, O.accountId, MIN);
   expect(await goes()).toBe(true);
+  // mail fetched before its wake went spends none; a decision waiting beside it still goes, in its own time (Codex review 11)
+  const due = async () => (await objectSql(h, O.accountId, "SELECT due FROM phones"))[0]!.due as number | null;
+  const fetched = async () => wakes(N, { op: "ack", ids: ((await (await wakes(N, { op: "hint" })).json()) as { hints: { id: string }[] }).hints.map((x) => x.id) });
+  await mail();
+  expect(await due()).not.toBeNull();
+  await fetched();
+  expect(await due()).toBeNull();
+  await mail();
+  await decide();
+  const forMail = (await due())!;
+  await fetched();
+  expect(await due()).toBeGreaterThan(forMail);
   // an hour's quiet fills it, and no further
   await advance(h, O.accountId, 5 * 60 * MIN);
   const sent = [];

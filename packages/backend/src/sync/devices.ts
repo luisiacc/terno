@@ -340,7 +340,10 @@ export class DevicesService {
   private async readSolo(access: ShareAccess | null, local: Local): Promise<void> {
     const epoch = soloEpoch(local);
     if (!this.phone || !access?.pro || epoch === null) return;
-    if (this.solo?.accountId !== access.accountId || this.solo.epoch !== epoch) this.solo = new SoloPush(access.accountId, epoch, await this.keyring.solo(access.accountId));
+    if (this.solo?.accountId !== access.accountId || this.solo.epoch !== epoch) {
+      const key = epoch === 0 ? await this.keyring.solo(access.accountId) : (await this.keyring.keys(access.accountId, epoch))?.kIndex.slice();
+      this.solo = key ? new SoloPush(access.accountId, epoch, key) : null;
+    }
     this.soloOn = (await this.host.mailPush?.()) === true;
   }
 
@@ -2079,6 +2082,8 @@ export class DevicesService {
         this.names.clear();
         this.stepUpUntil = null;
       }
+      // its key goes with the account's: signed in again, a new one is made and kept before any handle is sent
+      if (this.solo?.accountId === accountId) this.solo = null;
       await this.keyring.forget(accountId);
       await this.settle();
     });

@@ -41,15 +41,14 @@ export async function mailWakes(c: Ctx) {
     if (!await object.mail(0, body.holds, [], s.installId)) throw denied();
     return ok();
   }
-  const state = await object.mailbox(s.accountId, s.installId, s.tokenHash, body.op === "listen" ? body.holds : undefined, body.op === "ack" ? body.ids : undefined);
+  const state = await object.mailbox(s.accountId, s.installId, s.tokenHash, body.op === "listen" ? body.holds : undefined, body.op === "ack" ? body.ids : undefined, body.op === "listen" ? body.epoch : undefined);
   if (!state) throw denied();
   const { epoch, holds } = state;
   if (body.op === "ack") return ok();
   if (body.op === "hint") {
-    if (!state.hints.length) return ok();
     const renew = await db.prepare("SELECT 1 FROM mail_leases WHERE account_id=? AND epoch=? AND renew=1 LIMIT 1")
       .bind(s.accountId, epoch).first();
-    return ok({ hints: state.hints, renew: !!renew });
+    return ok({ ...(state.hints.length && { hints: state.hints }), ...(renew && { renew: true }) });
   }
   if (body.op === "listen") {
     // Short exclusive window for DELETE. Reoffer failed withdrawals on the next reconciliation.
