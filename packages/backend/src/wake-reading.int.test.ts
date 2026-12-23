@@ -13,8 +13,9 @@ import type { ProviderRegistry, SyncSink } from "@terno/mail";
 import { afterEach, describe, expect, it } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { BACKGROUND_SETTLE_MS } from "./core";
-import { readLeft, WAKE_CALLS } from "./wake-reading";
+import { LeftForNextWake, WAKE_CALLS } from "./wake-reading";
 
+const readLeft = (store: ConstructorParameters<typeof LeftForNextWake>[0]) => new LeftForNextWake(store).read();
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
@@ -42,6 +43,9 @@ function message(accountId: number, over: Partial<IncomingMessage>): IncomingMes
 /** a stranger's bill: plan 41's rule says nothing of it, What matters counts it once it's read */
 const bill = (who: string, over: Partial<IncomingMessage> = {}) => ({ from: { name: `${who} Co`, email: `billing@${who}.test` }, subject: `${who} bill`, bodyText: billText(who), snippet: billText(who), ...over });
 
+/** a day and a closing the reading returns nothing for: asked about once more */
+const ENROL = { from: { name: "Ana Registrar", email: "ana@uni.test" }, subject: "Registration", bodyText: `Registration closes ${DUE} at 11:59 PM.` };
+
 /** One process of the app: `open` again on the same folder is a relaunch. */
 function phone() {
   const dir = mkdtempSync(join(tmpdir(), "terno-wake-"));
@@ -62,7 +66,7 @@ function phone() {
     const items = prompt.includes("is due on") ? [{ kind: "pay", text: `Pay the ${who} bill`, quote: `due on ${DUE}`, due: dayKeyOf(today.getTime()), time: null }] : [];
     return { text: JSON.stringify({ items, settled: [], moved: [], replaced: [] }), stop: "end" };
   };
-  const open = async (passes: Record<string, Pass[]>, o: { away?: boolean } = {}) => {
+  const open = async (passes: Record<string, Pass[]>, o: { away?: boolean; autoSync?: boolean } = {}) => {
     const providers: ProviderRegistry = {
       create: (ctx) => ({
         async verify() {},
@@ -74,7 +78,7 @@ function phone() {
     };
     const notices: MailNotice[] = [];
     const backend = new Backend({
-      dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers, autoSync: false, catchUpIsNews: true, away: o.away ?? true,
+      dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers, autoSync: o.autoSync ?? false, catchUpIsNews: true, away: o.away ?? true,
       host: { kind: "mobile", capabilities: { imap: true, agents: false, backgroundSync: true, network: "browser" } },
       attention: { badge: () => {}, notify: (x) => void notices.push(x) },
       demoAi: true,
@@ -241,10 +245,8 @@ describe("plan 540 (2c): the reading a wake may do", () => {
   it("cut under a second look: its claim is given back, so the next wake reads the message whole, look and all", async () => {
     const p = phone();
     await p.settledIn();
-    // a day and a closing the reading returns nothing for: asked about once more
-    const enrol = { from: { name: "Ana Registrar", email: "ana@uni.test" }, subject: "Registration", bodyText: `Registration closes ${DUE} at 11:59 PM.` };
     p.model.heldLook = new Promise(() => {});
-    const first = await p.open({ [ME]: [live(enrol)] });
+    const first = await p.open({ [ME]: [live(ENROL)] });
     await first.backend.start();
     await first.check(SHORT);
     expect(p.looks).toEqual([false, true]);
@@ -267,5 +269,115 @@ describe("plan 540 (2c): the reading a wake may do", () => {
     await t.check();
     expect(p.asked).toEqual([]);
     expect(t.notices).toEqual([]);
+  });
+
+  it("saved by a pass that then stalls, or waiting for a body a filter reads: the next launch says it (Codex review 1, 8)", async () => {
+    const p = phone();
+    await p.settledIn();
+    const stalls: Pass = async (sink, accountId) => {
+      await live(bill("power"))(sink, accountId);
+      await new Promise(() => {});
+    };
+    let t = await p.open({ [ME]: [stalls] });
+    await t.backend.start();
+    await expect(t.check(SHORT)).resolves.toEqual({ finished: false });
+    expect(t.notices).toEqual([]);
+    await t.stop();
+    // the filter: mail it can't judge yet is said once its body is here
+    t = await p.open({ [ME]: [(sink, accountId) => sink.ingest([message(accountId, bill("gas", { providerMsgId: "late", gmailLabels: ["IMPORTANT"], bodyText: null, bodyState: "none" }))], { live: true })] });
+    await t.backend.store.filters.save({ name: "Parking", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "body", op: "contains", value: "parking" }], actions: [{ type: "archive" }] } }, 1);
+    await t.backend.start();
+    await t.check();
+    expect(t.notices.map((x) => x.subject)).toEqual(["power bill"]);
+    await t.stop();
+    t = await p.open({ [ME]: [async (sink) => {
+      await sink.setBody(sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE provider_msg_id = 'late'")!.id, billText("gas"), null);
+    }] });
+    await t.backend.start();
+    await t.check();
+    expect(t.notices.map((x) => x.subject)).toEqual(["gas bill"]);
+    expect(await readLeft(t.backend.store)).toEqual([]);
+  });
+
+  it("iOS lets the stalled pass finish after its wake: said once, and not again by the next (Codex review 1)", async () => {
+    const p = phone();
+    await p.settledIn();
+    let finish!: () => void;
+    const t = await p.open({ [ME]: [async (sink, accountId) => {
+      await live(bill("power"))(sink, accountId);
+      await new Promise<void>((r) => (finish = r));
+    }] });
+    await t.backend.start();
+    await t.check(SHORT);
+    expect(await readLeft(t.backend.store)).toHaveLength(1);
+    const next = t.check();
+    finish();
+    await next;
+    await t.check();
+    expect(t.notices.map((x) => x.subject)).toEqual(["power bill"]);
+    expect(await readLeft(t.backend.store)).toEqual([]);
+  });
+
+  it("opened and left again under a wake's request: nothing more leaves from behind with its permission (Codex review 2)", async () => {
+    const p = phone();
+    await p.settledIn();
+    let answer!: () => void;
+    p.model.held = new Promise<void>((r) => (answer = r));
+    const t = await p.open({ [ME]: [live(ENROL)] });
+    await t.backend.start();
+    const check = t.check(SHORT);
+    await expect.poll(() => p.looks).toEqual([false]);
+    t.backend.away(false);
+    t.backend.away(true);
+    answer();
+    await check;
+    await new Promise((r) => setTimeout(r, 50));
+    expect(p.looks).toEqual([false]);
+    t.backend.away(false);
+    await expect.poll(() => p.looks.at(-1)).toBe(true);
+  });
+
+  it("launched by a wake, no pass runs before the check's own, which waits for Pro's proof and the reading (Codex review 3)", async () => {
+    const p = phone();
+    await p.settledIn();
+    let passes = 0;
+    const t = await p.open({ [ME]: [async (sink, accountId) => { passes++; await live(bill("power"))(sink, accountId); }] }, { autoSync: true });
+    await t.backend.start();
+    await new Promise((r) => setTimeout(r, 50));
+    expect(passes).toBe(0);
+    await t.check();
+    expect(passes).toBe(1);
+    expect(t.notices.map((x) => x.subject)).toEqual(["power bill"]);
+  });
+
+  it("a second look the screen began and a wake cut is asked again (Codex review 4)", async () => {
+    const p = phone();
+    const [accountId] = await p.settledIn();
+    p.model.heldLook = new Promise(() => {});
+    const t = await p.open({ [ME]: [live(bill("power"))] }, { away: false });
+    await t.backend.start();
+    await t.backend.ingestSliced([message(accountId!, ENROL)], true, undefined, undefined, undefined, undefined, undefined, true);
+    await expect.poll(() => p.looks).toEqual([false, true]);
+    t.backend.away(true);
+    await t.check();
+    p.model.heldLook = null;
+    t.backend.away(false);
+    await expect.poll(() => t.backend.store.dated.marks.count()).toBe(0);
+    expect(p.looks.filter((look) => look)).toHaveLength(2);
+  });
+
+  it("two messages still without their text don't keep an older one from being read (Codex review 9)", async () => {
+    const p = phone();
+    const [accountId] = await p.settledIn();
+    const t = await p.open({});
+    await t.backend.start();
+    const ingest = (mail: Partial<IncomingMessage>) => t.backend.ingestSliced([message(accountId!, mail)], true, undefined, undefined, undefined, undefined, undefined, true);
+    const ids: number[] = [];
+    for (const mail of [bill("gas"), ...["one", "two"].map((who) => bill(who, { bodyText: null, bodyState: "none" }))]) ids.unshift(...(await ingest(mail)).inserted);
+    await new LeftForNextWake(t.backend.store).keep(ids);
+    await t.check();
+    expect(p.asked).toEqual(["gas"]);
+    expect(t.notices.map((x) => x.subject)).toEqual(["gas bill"]);
+    expect(await readLeft(t.backend.store)).toHaveLength(2);
   });
 });

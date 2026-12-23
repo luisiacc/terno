@@ -85,6 +85,8 @@ export interface AttentionOptions {
   relay?: { wanted(): boolean; holdMs: number; say(rows: ArrivalRow[]): void };
   /** plan 540 stage 3, on a phone: what another device's alerts share with its own notices */
   peer?: NoticePeer;
+  /** plan 540, on a phone: these were just said (a wake before may have kept them for the next) */
+  said?(messageIds: number[]): void;
 }
 
 /** Plan 540 stage 3: the same mail has the same notice on this phone, whichever device says it. */
@@ -153,6 +155,10 @@ export class Attention {
   private seq = 0;
   /** plan 335: codes said (by message, oldest first, bounded) */
   private readonly codesSaid = new Set<number>();
+  /** plan 540: what passes still under way inserted, and what they ended with that hasn't been looked at */
+  private readonly unscreened = new Map<Set<number>, number>();
+  /** plan 540: said in this life (bounded): mail a pass and an earlier wake both held is said once */
+  private readonly mailSaid = new Set<number>();
   private stopped = false;
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
@@ -222,6 +228,7 @@ export class Attention {
     const epoch = this.epochOf(accountId);
     const ids = new Set<number>();
     let ended = false;
+    this.unscreened.set(ids, accountId);
     return {
       add: (messageIds) => {
         if (ended) return;
@@ -231,10 +238,9 @@ export class Attention {
       end: () => {
         if (ended) return;
         ended = true;
-        if (generation !== this.generation || epoch !== this.epochOf(accountId)) return;
         trim(ids);
-        if (ids.size === 0 && ![...this.waiting.values()].some((w) => w.accountId === accountId)) return;
-        const screen = () => this.screen(accountId, epoch, generation, ids);
+        if (generation !== this.generation || epoch !== this.epochOf(accountId) || (ids.size === 0 && ![...this.waiting.values()].some((w) => w.accountId === accountId))) return void this.unscreened.delete(ids);
+        const screen = () => this.screen(accountId, epoch, generation, ids).finally(() => this.unscreened.delete(ids));
         this.screening = this.screening.then(screen, screen).catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
       },
     };
@@ -252,6 +258,7 @@ export class Attention {
     for (const [id, m] of this.important) if (m.accountId === accountId) this.important.delete(id);
     for (const [id, w] of this.waiting) if (w.accountId === accountId) this.waiting.delete(id);
     for (const [id, r] of this.reading) if (r.accountId === accountId) this.reading.delete(id);
+    for (const [ids, of] of this.unscreened) if (of === accountId) this.unscreened.delete(ids);
   }
 
   private epochOf(accountId: number): number {
@@ -355,8 +362,8 @@ export class Attention {
   }
 
   /**
-   * Plan 540 (2c): mail an earlier wake neither read nor said waits for its reading again, if it's still news: this wake's
-   * settle says it once it counts. A wake is often a new process, so what waited then isn't in memory.
+   * Plan 540 (2c): mail an earlier wake neither read nor said, whatever it waited for, is judged again if it's still news:
+   * this wake's settle says it once it counts. A wake is often a new process, so what waited then isn't in memory.
    */
   async resume(ids: readonly number[]): Promise<void> {
     if (!this.notifications || this.stopped || !ids.length) return;
@@ -364,12 +371,20 @@ export class Attention {
     const rows = await this.o.store.sync.arrivals(ids.slice(0, MAX_IMPORTANT));
     if (generation !== this.generation || this.stopped) return;
     const now = this.o.now();
-    for (const m of rows) if (stillNew(m, now)) this.waitReading(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, since: this.timers.now(), until: null });
+    for (const m of rows) {
+      if (!stillNew(m, now) || this.mailSaid.has(m.id) || this.reading.has(m.id) || this.waiting.has(m.id)) continue;
+      this.important.set(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, since: this.timers.now(), until: null });
+    }
+    this.trimImportant();
   }
 
-  /** Plan 540 (2c): what still waits for its reading, newest first: kept for the next wake. */
-  get unread(): number[] {
-    return [...this.reading].sort((a, b) => b[1].date - a[1].date || b[0] - a[0]).map(([id]) => id);
+  /**
+   * Plan 540 (2c): news nobody was told of yet, newest first (ids grow with insertion), kept for the next wake: what waits
+   * for its reading, its body or its notice, and what a pass still under way (a server that stalled) already saved.
+   */
+  get unsaid(): number[] {
+    const ids = new Set([...this.reading.keys(), ...this.waiting.keys(), ...this.important.keys(), ...[...this.unscreened.keys()].flatMap((s) => [...s])]);
+    return [...ids].filter((id) => !this.mailSaid.has(id)).sort((a, b) => b - a);
   }
 
   private queueRecheck(): void {
@@ -429,7 +444,7 @@ export class Attention {
       if (this.timely(w.until)) retries.set(id, w);
       this.waiting.delete(id);
     }
-    const ids = [...new Set([...passIds, ...retries.keys()])].sort((a, b) => b - a);
+    const ids = [...new Set([...passIds, ...retries.keys()])].filter((id) => !this.mailSaid.has(id)).sort((a, b) => b - a);
     if (ids.length === 0) return;
     const bodyFilters = await this.bodyFilters();
     // still news, read in bounded chunks, then judged together (What matters' verdict is one projection, Codex critique #8);
@@ -539,6 +554,11 @@ export class Attention {
     // plan 540: what an alert from another device already showed isn't said again; one message keeps the id they share
     const peer = news.length ? await this.o.peer?.known(news).catch(() => null) : null;
     if (generation !== this.generation || this.stopped) return;
+    if (news.length) {
+      for (const m of news) this.mailSaid.add(m.id);
+      for (const id of this.mailSaid) if (this.mailSaid.size > LOOKS_KEPT) this.mailSaid.delete(id); else break;
+      this.o.said?.(news.map((m) => m.id));
+    }
     const unsaid = peer ? news.filter((m) => !peer.shown.has(peer.ids.get(m.id) ?? "")) : news;
     const notice = summarize(unsaid, (unsaid.length === 1 && peer?.ids.get(unsaid[0]!.id)) || `mail-${now.toString(36)}-${++this.seq}`);
     if (!notice) return;
@@ -600,6 +620,7 @@ export class Attention {
     this.important.clear();
     this.waiting.clear();
     this.reading.clear();
+    this.unscreened.clear();
     this.lookedAt.clear();
     if (this.timer !== null) this.timers.clearTimeout(this.timer);
     this.timer = null;

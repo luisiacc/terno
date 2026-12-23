@@ -50,7 +50,7 @@ import { SignatureBook } from "./signatures";
 import { Attention, type AttentionHost, type PassArrivals } from "./attention";
 import { AlertedPhone, PhoneAlerts, type PhoneNoticePort } from "./sync/alerts";
 import { FrontGate } from "./front-gate";
-import { keepLeft, readLeft, WakeReading } from "./wake-reading";
+import { LeftForNextWake, WakeReading } from "./wake-reading";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
 import { Categorizer } from "./categorizer";
 import { FactsBackfill } from "./facts";
@@ -1236,6 +1236,7 @@ export class BackendCore {
     // the web build has no process of its own to be awake in: only a Mac speaks for the phone
     if ((options.host?.kind ?? "desktop") === "desktop")
       this.phoneAlerts = new PhoneAlerts({ store: this.store, engine: () => this.devices.records(), now: () => this.now(), yieldTurn: () => this.platform.yield(), whatMatters: (arrivals) => this.today.noticeVerdict(arrivals) });
+    this.left = new LeftForNextWake(this.store);
     this.attention = new Attention({
       store: this.store,
       host: options.attention ?? null,
@@ -1246,7 +1247,7 @@ export class BackendCore {
       yieldTurn: () => this.platform.yield(),
       // plan 273: with What matters first, what it counts
       whatMatters: (arrivals) => this.today.noticeVerdict(arrivals),
-      ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const }),
+      ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const, said: (ids: number[]) => void this.left.said(ids).catch(() => {}) }),
       ...(this.alerted && { peer: this.alerted }),
     });
     this.gate.onChange((changes) => this.switchesChanged(changes));
@@ -1634,7 +1635,9 @@ export class BackendCore {
         this.connectivity.track(account.id);
         void this.recheckSignIn(account.id, "start");
       } else {
-        this.startAccount(account);
+        // plan 540: launched behind, the check's own pass is the first (or the front's wake): one before it would bring mail
+        // its reading and Pro's proof aren't ready for
+        this.startAccount(account, !this.front.away);
         // plan 264: a Gmail session the keychain wouldn't open last time may open now
         if (isOAuthKind(account.kind) && (await this.accountStatus(account.id)).keychainRefused) void this.recheckSignIn(account.id, "start");
       }
@@ -1703,9 +1706,11 @@ export class BackendCore {
     if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
     this.resumeBehind();
-    // plan 540: what was left for the front is read now; the app is open, so no later wake announces it
+    // plan 540: what was left for the front is read now; the app is open, so no later wake announces it, and one still
+    // under way reads nothing more from behind if the app leaves again
+    this.wakeReading?.revoke();
     this.dated.wake();
-    void keepLeft(this.store, []).catch(() => {});
+    void this.left.keep([]).catch(() => {});
     const start = this.atFront;
     this.atFront = null;
     // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
@@ -1855,18 +1860,20 @@ export class BackendCore {
    * wakes left. `end` stops it, waits for it to be still, and leaves what it didn't reach for the next wake.
    */
   private wakeReading: WakeReading | null = null;
+  private readonly left: LeftForNextWake;
 
-  private async readBehind(): Promise<WakeReading> {
-    const left = await readLeft(this.store).catch(() => []);
+  private async readBehind(until: number, signal?: AbortSignal): Promise<void> {
+    const left = await this.left.read().catch(() => []);
     await this.attention.resume(left);
-    const reading = this.wakeReading = new WakeReading(left);
-    this.dated.readBehind(reading);
-    return reading;
+    // the front may have come meanwhile: it reads the whole queue
+    if (!this.front.away || this.stopped) return;
+    this.dated.readBehind(this.wakeReading = new WakeReading(left, { until, signal }));
   }
 
   private async endReading(by: number): Promise<void> {
     // back in front meanwhile, the reader has the whole queue: what it's asking about goes on
     if (this.front.away) this.wakeReading?.end();
+    else this.wakeReading?.revoke();
     this.wakeReading = null;
     this.dated.readBehind(null);
     if (this.front.away) await within(this.dated.settled(), by);
@@ -1880,6 +1887,15 @@ export class BackendCore {
   }
 
   private async checkMail(o: { until: number; signal?: AbortSignal; hint?: MailHint }, done?: ReadonlyMap<number, number>): Promise<{ finished: boolean }> {
+    try {
+      return await this.checkWithin(o, done);
+    } finally {
+      // whatever threw: no permission to read outlives its wake
+      if (this.wakeReading) await this.endReading(0);
+    }
+  }
+
+  private async checkWithin(o: { until: number; signal?: AbortSignal; hint?: MailHint }, done?: ReadonlyMap<number, number>): Promise<{ finished: boolean }> {
     if (this.stopped) return { finished: true };
     // iOS's expiry (Astra's review, 6): nothing more is waited for, and the ops go quiet with what time is left
     const signal = o.signal;
@@ -1888,7 +1904,7 @@ export class BackendCore {
     // a send started here has BACKGROUND_DRAIN_MS to finish before the settle (Astra's review, 4)
     const drainFrom = settleBy - BACKGROUND_DRAIN_MS;
     await this.renewProof(signal);
-    if (this.front.away) await this.readBehind();
+    if (this.front.away) await this.readBehind(settleBy, signal);
     // the ops a check before this one left quiet (below) go again
     this.resumeBehind();
     // scheduled sends that came due while the phone slept go now (plan 370 §8 4), queued actions with them
@@ -1977,7 +1993,7 @@ export class BackendCore {
     await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake
     await within(this.attention.settle(), o.until, signal);
-    if (this.front.away) await within(keepLeft(this.store, this.attention.unread).catch(() => {}), o.until, signal);
+    if (this.front.away) await within(this.left.keep(this.attention.unsaid).catch(() => {}), o.until, signal);
     return { finished: finished && !signal?.aborted };
   }
 
@@ -3602,7 +3618,7 @@ export class BackendCore {
     return release;
   }
 
-  startAccount(account: Account): void {
+  startAccount(account: Account, sync = true): void {
     if (this.stopped) return;
     const life = this.lifetime(account.id);
     if (!this.current(life)) return;
@@ -3612,7 +3628,7 @@ export class BackendCore {
       if (!provider || !this.current(life)) return;
       this.watchAccount(account.id, provider);
     }, () => {});
-    this.syncInBackground(account.id);
+    if (sync) this.syncInBackground(account.id);
   }
 
   private watchAccount(accountId: number, known?: MailProvider): void {

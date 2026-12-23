@@ -1269,7 +1269,7 @@ export class DatedWorker {
 
   /** Plan 540 (2c): behind other apps, what may be read there; null: in front (everything may), or nothing may. */
   private get granted(): WakeReading | null {
-    return this.host.front?.away && this.wakeReading && !this.wakeReading.ended ? this.wakeReading : null;
+    return this.host.front?.away && this.wakeReading?.open ? this.wakeReading : null;
   }
 
   /** in front, or behind with a wake's reading */
@@ -1496,6 +1496,8 @@ export class DatedWorker {
    */
   private async pass(generation: AbortController): Promise<void> {
     const reading = this.granted;
+    // a wake that brought nothing yet: the queue isn't even ordered (its mail wakes the reader)
+    if (reading && !reading.messages.size) return;
     const order = await this.ordered();
     const queued = new Map(order.map((m) => [m.messageId, m.threadId]));
     const heldThreads = new Set<number>();
@@ -1510,10 +1512,12 @@ export class DatedWorker {
   }
 
   private async walk(order: readonly DatedMark[], queued: ReadonlyMap<number, number>, generation: AbortController, reading: WakeReading | null, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
+    const newFirst = reading?.newFirst;
     for (const mark of order) {
       if (generation !== this.generation || !this.isActive) return;
-      // plan 540: the phone left, came back, or a wake began or ended: another pass has another order (or none)
-      if (reading !== this.granted || !this.mayRead) return void (this.again = true);
+      // plan 540: the phone left, came back, or a wake began or ended: another pass has another order (or none); so does one
+      // whose leftovers had their calls
+      if (reading !== this.granted || !this.mayRead || reading?.newFirst !== newFirst) return void (this.again = true);
       // plan 239: new mail that came during the pass, or an older mark it joined to new mail, reads before what's left: the
       // pass starts over (the drain goes again) and reads it next. Asked once a wake, and only for a mark this pass hasn't
       // seen, so a stream of wakes (bodies arriving) can't keep the rest from being read
@@ -1666,6 +1670,7 @@ export class DatedWorker {
         if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
       };
       live();
+      reading?.asking(src.id);
       const read = async (i: typeof input) => {
         const r = await ai.readDates(i, signal, reading?.priority);
         live();
@@ -1735,8 +1740,9 @@ export class DatedWorker {
       // a second look that failed after the reading was written: its provider's hold or pause, the mark already gone
       return looked.error === undefined ? "next" : await this.failed(null, looked.error, src.senderKey);
     } catch (error) {
-      // plan 540: a wake that ended under it leaves the message to be read again whole, its second look too
-      if (reading?.ended && claimedAt !== null) await store.dated.marks.releaseLook(src.id, claimedAt);
+      // plan 540: cut (by a wake's end, or to make way for its mail), the message is read again whole, its second look too; a
+      // quit keeps the claim, so one that ends the app is never asked twice
+      if ((reading?.ended || stop.signal.aborted) && claimedAt !== null) await store.dated.marks.releaseLook(src.id, claimedAt);
       // Spam or Trash meanwhile: never asked about again; an open item gone to Spam: asked again without it
       if (stop.signal.aborted) {
         const now = await store.dated.source(src.id);

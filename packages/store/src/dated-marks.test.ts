@@ -18,4 +18,12 @@ describe("plan 540 (2c): the marks a wake may read", () => {
     expect(upTo(marks, [5, 3, 4, 99])).toEqual([5, 1, 3, 4]);
     expect(upTo(marks, [])).toEqual([]);
   });
+
+  it("a long chain asked for whole is walked once (Codex review 12)", () => {
+    let reads = 0;
+    const n = 2000;
+    const long = new Proxy(Array.from({ length: n }, (_, i) => mark(i + 1, i, "ana@a.test")), { get: (a, k) => { if (typeof k === "string" && /^\d+$/.test(k)) reads++; return Reflect.get(a, k); } });
+    expect(marksUpTo(long, new Set(Array.from({ length: n }, (_, i) => n - i)))).toHaveLength(n);
+    expect(reads).toBeLessThan(n * 10);
+  });
 });

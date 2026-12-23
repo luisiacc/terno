@@ -127,18 +127,19 @@ export function marksUpTo(marks: readonly RawMark[], wanted: ReadonlySet<number>
     else chains.set(chainOf[i]!, [i]);
     if (wanted.has(m.messageId)) at.set(m.messageId, i);
   });
-  const taken = new Set<number>();
+  // how much of each chain is taken: a long one (days of one sender's mail) is walked once
+  const next = new Map<number, number>();
   const out: DatedMark[] = [];
   for (const id of wanted) {
     const last = at.get(id);
     if (last === undefined) continue;
-    for (const i of chains.get(chainOf[last]!)!) {
-      if (i > last) break;
-      if (taken.has(i)) continue;
-      taken.add(i);
-      const m = marks[i]!;
+    const chain = chains.get(chainOf[last]!)!;
+    let k = next.get(chainOf[last]!) ?? 0;
+    for (; k < chain.length && chain[k]! <= last; k++) {
+      const m = marks[chain[k]!]!;
       out.push({ messageId: m.messageId, threadId: m.threadId, arrivedAt: m.arrivedAt, queuedAt: m.queuedAt, source: m.source, lane: 0 });
     }
+    next.set(chainOf[last]!, k);
   }
   return out;
 }
