@@ -315,7 +315,7 @@ describe("plan 381 §4: a tap or an action", () => {
     expect(await asked.allowed()).toBe(true);
     await asked.keep({ install: "i", epoch: 1, key: "k", preview: true });
     await asked.keep(null);
-    expect(kept).toEqual(['{"install":"i","epoch":1,"key":"k","preview":true}', null]);
+    expect(kept).toEqual(['{"install":"i","epoch":1,"key":"k","preview":true,"noSubject":"(no subject)"}', null]);
     expect(await asked.shown()).toEqual(["a", "b"]);
     expect(noticePort({ ...port, keepNoticeKeys: undefined })).toBeUndefined();
   });

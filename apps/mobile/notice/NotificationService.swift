@@ -17,7 +17,7 @@ final class NotificationService: UNNotificationServiceExtension {
          let words = SealedNotice.open(sealed, id: id, epoch: epoch, keys: keys) {
         if keys.preview {
           content.title = words.sender
-          content.body = words.subject
+          content.body = words.body(keys)
         }
         // where a tap opens (`notices.ts`), whether or not the words show
         var alert = ["holds": words.holds]

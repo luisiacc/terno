@@ -364,7 +364,7 @@ export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" 
   if (!keepNoticeKeys || !shownNotices) return undefined;
   return {
     allowed: async () => ["granted", "provisional"].includes(await port.permission()),
-    keep: (keys) => keepNoticeKeys.call(port, keys && JSON.stringify(keys)),
+    keep: (keys) => keepNoticeKeys.call(port, keys && JSON.stringify({ ...keys, noSubject: t("common.noSubject") })),
     // one the extension had no time for is still in Notification Center, under the same id
     shown: async () => [...new Set([...(await shownNotices.call(port)), ...(await port.delivered()).map((d) => d.id)])],
   };

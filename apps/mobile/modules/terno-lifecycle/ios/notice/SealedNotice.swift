@@ -14,6 +14,8 @@ enum SealedNotice {
     /** K_notice, base64url */
     let key: String
     let preview: Bool
+    /** "(no subject)", as the app says it */
+    let noSubject: String
   }
 
   struct Words: Codable {
@@ -21,6 +23,9 @@ enum SealedNotice {
     let subject: String
     let holds: String
     let ref: String?
+
+    /** the line under the sender, never empty */
+    func body(_ keys: Keys) -> String { subject.isEmpty ? keys.noSubject : subject }
   }
 
   /** null for anything that isn't this iPhone's, this epoch's and this notice's */

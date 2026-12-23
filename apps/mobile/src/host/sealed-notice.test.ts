@@ -18,7 +18,8 @@ const vectors = JSON.parse(readFileSync(join(here, "../../../../packages/sync/sr
 const DRIVER = `import Foundation
 struct Ask: Decodable { let keys: SealedNotice.Keys; let id: String; let epoch: Int; let sealed: String }
 let asks = try JSONDecoder().decode([Ask].self, from: FileHandle.standardInput.readDataToEndOfFile())
-let out = asks.map { SealedNotice.open($0.sealed, id: $0.id, epoch: $0.epoch, keys: $0.keys) }
+struct Said: Encodable { let words: SealedNotice.Words; let body: String }
+let out = asks.map { ask in SealedNotice.open(ask.sealed, id: ask.id, epoch: ask.epoch, keys: ask.keys).map { Said(words: $0, body: $0.body(ask.keys)) } }
 print(String(data: try JSONEncoder().encode(out), encoding: .utf8)!)
 `;
 
@@ -33,12 +34,13 @@ describe.runIf(process.platform === "darwin")("the notification extension's open
 
   const { key, install, epoch, notices } = vectors;
   const first = notices[0]!;
-  const ask = (o: { sealed?: string; id?: string; epoch?: number; keys?: object } = {}) => ({ sealed: first.sealed, id: first.id, epoch, ...o, keys: { install, epoch, key, preview: true, ...o.keys } });
-  const open = (asks: object[]) => JSON.parse(execFileSync(join(dir, "open"), { input: JSON.stringify(asks) }).toString()) as (Record<string, string> | null)[];
+  const ask = (o: { sealed?: string; id?: string; epoch?: number; keys?: object } = {}) => ({ sealed: first.sealed, id: first.id, epoch, ...o, keys: { install, epoch, key, preview: true, noSubject: "(no subject)", ...o.keys } });
+  const open = (asks: object[]) => JSON.parse(execFileSync(join(dir, "open"), { input: JSON.stringify(asks) }).toString()) as ({ words: Record<string, string>; body: string } | null)[];
 
-  it("the words of every vector", () => {
+  it("the words of every vector, and one without a subject says so", () => {
     expect(notices.length).toBeGreaterThan(1);
-    expect(open(notices.map((n) => ask({ sealed: n.sealed, id: n.id })))).toEqual(notices.map((n) => n.words));
+    expect(open(notices.map((n) => ask({ sealed: n.sealed, id: n.id })))).toEqual(notices.map((n) => ({ words: n.words, body: n.words.subject || "(no subject)" })));
+    expect(notices.some((n) => !n.words.subject)).toBe(true);
   });
 
   it("nothing of one changed on the way, another notice's, another phone's, another epoch's or another key's", () => {
