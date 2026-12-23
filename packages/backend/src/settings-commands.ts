@@ -7,7 +7,7 @@ import type { BackendCore as Backend } from "./core";
 import { editPeoplePins, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
 
 /** settings a change of which every window shows at once */
-const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi", "calendarEnabled", "addAccountCalendar", "calendarWorkHours", "calendarDefaults"] as const satisfies readonly (keyof SettingsPatch)[];
+const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi", "tips", "calendarEnabled", "addAccountCalendar", "calendarWorkHours", "calendarDefaults"] as const satisfies readonly (keyof SettingsPatch)[];
 
 /**
  * The general settings' writes, one at a time in order, each followed by what it sets off (the workers, the policy, the

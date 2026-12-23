@@ -1,6 +1,6 @@
 # 542. "Your calendar, in Terno": told once, set up in one press
 
-- **Status:** planned, not built.
+- **Status:** built 2026-12-23. Nobody outside a local build sees it until `calendarsOffered` opens.
 - **Builds on:** plan 475 (Calendar, opt-in; §3's provider checks), 532 (Add calendars), 533 (Email or Email + Calendar), 297 and 334 (the sidebar's Pro card), 465 (the Christmas card), 333 (Settings → Tips).
 
 ## The request
@@ -68,7 +68,8 @@ One pure function, `calendarOfferShown(facts)`, in `calendar/calendar-offer.ts`.
 
 - `calendarsOffered`: Google's and Outlook's calendars are open. The card for other accounts waits for it too, so everyone
   hears once, and new accounts are already being asked by then (plan 533's two cards follow the same gate).
-- Calendar is off here, and the card isn't done.
+- The card isn't done, and Calendar is off here; or it's on, with a Google or Outlook account and none of them ever asked for
+  its calendar (see the revision after 1.1.14).
 - They never picked between Email and Email + Calendar (`addAccountCalendar` is null).
 - The window (its space) has a Google or Outlook account; or the whole device has neither, and at least one account. A space
   with only IMAP waits, or its press would use up the offer before the Gmail space was ever seen.
@@ -77,8 +78,8 @@ One pure function, `calendarOfferShown(facts)`, in `calendar/calendar-offer.ts`.
 **Done, for good,** when any of these happens, in whichever window, whether or not the card is up:
 
 - it's used or closed;
-- Calendar goes on any other way. Heard at boot and on every settings change, not by the card, which may not be mounted. So
-  someone who turned it off again isn't told about it;
+- Calendar is turned on or off any other way, heard as it changes and not by the card, which may not be mounted. So someone
+  who turned it off again isn't told about it;
 - an account is connected with the two cards showing, even with the choice left as it stood. `addAccountCalendar` itself
   isn't written then: null there means the next account follows whether Calendar is on;
 - a week has passed since it was first **seen**: on screen, in the window in front, nothing over it.
@@ -131,16 +132,12 @@ A few comparisons on state the window already holds. No request, no timer, and C
 - Opening Google's or Outlook's calendars: Google's approval and the checks with real accounts come first.
 - Opening one provider before the other. Add account's choice comes before the provider is known, so it would ask Google too:
   that choice has to wait for both, or be asked per provider.
-- Someone who turned Calendar on while their provider was closed. It only happens if a release carries Calendar before that
-  (see the question below).
 - The phone, which has no way to connect a provider's calendar yet.
 - Announcements from the server (plan 362's branch): not merged, and its buttons can't do this.
 
 ## For the owner
 
-1. **Will a release carry Calendar before Google approves it?** Suggested: no. Otherwise Gmail users can turn Calendar on, find
-   "Not available yet", and this card would skip them later, because it was on.
-2. **Pro's offer waits up to a week** behind this card. Suggested: yes.
+1. **Pro's offer waits up to a week** behind this card. Suggested, and built: yes.
 
 ## Revisions after the Codex critique
 
@@ -156,3 +153,19 @@ Twelve points; all are in the text above. What changed most:
 - Done is noticed outside the card, and the invitation tip doesn't repeat it (#9, #10).
 - The week starts when the card is seen. The shared frame for four cards is dropped: they differ too much inside (#11).
 - The e2e says which fixtures it needs (#12).
+
+## Revision while building: 1.1.14 carried Calendar
+
+1.1.14 shipped Calendar and announced it, with Google's and Outlook's calendars still closed. So some people turned it on, found
+"Not available yet", and the rule above would have skipped exactly them. Now:
+
+- Nothing ends the card while the calendars are closed: what happened before they open doesn't count.
+- After that, turning Calendar on or off ends it; being on already doesn't.
+- With Calendar on, someone with a Google or Outlook account sees the same card, as long as none of those accounts was ever
+  asked for its calendar. Its press skips turning Calendar on. Other accounts have their calendar already, so they see nothing.
+- An account's calendars asked for, from anywhere, ends it: a later disconnect doesn't bring it back.
+- That takes one read of the calendars, only for someone who has Calendar on and may still be told.
+
+Also decided while building: the request to open Add calendars isn't kept anywhere. It's made once the calendars are read, and
+Calendar's sidebar hears it or it's gone. "Seen" (this window in front, nothing over it) is `lib/seen.ts`, shared with Pro's
+card, which counts its hour with it.

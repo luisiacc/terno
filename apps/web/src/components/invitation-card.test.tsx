@@ -11,7 +11,13 @@ const answered = vi.fn(async () => {});
 const watched = vi.fn();
 vi.mock("~/lib/invitations", async (real) => ({ ...(await real<typeof import("~/lib/invitations")>()), answerInvitation: answered, useInvitationsRead: watched }));
 
+vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+vi.stubGlobal("IntersectionObserver", class { constructor(private seen: (e: unknown[]) => void) {} observe() { this.seen([{ intersectionRatio: 1 }]); } disconnect() {} });
+
 const { useInvitations } = await import("~/lib/invitations");
+const { useOfferMark } = await import("~/calendar/calendar-offer");
+const { useTips } = await import("~/lib/tips");
+const { setApp } = await import("~/state/app");
 const { InvitationCards } = await import("./invitation-card");
 
 const host = document.createElement("div");
@@ -77,4 +83,19 @@ it("the full message and its inert original have distinct tip anchors", () => {
   act(() => root.render(<><div inert><InvitationCards message={message} /></div><InvitationCards message={message} /></>));
   const anchors = [...host.querySelectorAll<HTMLElement>("[data-invitation]")].map((el) => el.dataset.invitation);
   expect(new Set(anchors).size).toBe(2);
+});
+
+it("plan 542: the Calendar tip waits while the sidebar's card says the same", () => {
+  localStorage.clear();
+  setApp({ devAi: {}, demo: false, spaces: [], spaceId: null, accounts: [{ id: 1, kind: "imap" }], settings: { tips: true, calendarEnabled: false, addAccountCalendar: null } } as never);
+  // (with no layout in jsdom, the tip finds its line out of view and lets go: what counts is that it was offered)
+  const offered: unknown[] = [];
+  const stop = useTips.subscribe((s) => s.pending && offered.push(s.pending));
+  show(view());
+  expect(offered).toEqual([]);
+  // the card's week is over, unused: the tip's moment is its own again
+  act(() => useOfferMark.setState({ mark: "done" }));
+  expect(offered).toEqual([{ id: "calendar-invitation", target: 11 }]);
+  stop();
+  act(() => setApp({ devAi: null, accounts: [], settings: null }));
 });

@@ -4,6 +4,7 @@ import { t } from "@terno/i18n";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { CalendarDays, Check, Settings2 } from "@terno/ui/icons";
 import { useEffect, useId, useState } from "react";
+import { useCalendarOfferHoldsTip } from "~/calendar/calendar-offer";
 import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
 import { offerTip, tipShown, usePendingTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
@@ -83,9 +84,11 @@ function CalendarTip({ attachment, anchor }: { attachment: number; anchor: strin
   const [offered, setOffered] = useState(false);
   const selector = `[data-invitation="${anchor}"]`;
   const off = useApp((s) => s.settings != null && !s.settings.calendarEnabled && s.settings.tips);
+  // plan 542: the sidebar's card says the same
+  const held = useCalendarOfferHoldsTip();
   const target = usePendingTip("calendar-invitation");
   useEffect(() => {
-    if (!off || tipShown("calendar-invitation")) return;
+    if (!off || held || tipShown("calendar-invitation")) return;
     // The reader can mount a folded or offscreen message before its line is visible.
     const line = document.querySelector(selector);
     if (!line) return;
@@ -97,8 +100,8 @@ function CalendarTip({ attachment, anchor }: { attachment: number; anchor: strin
     }, { threshold: 1 });
     observer.observe(line);
     return () => observer.disconnect();
-  }, [off, attachment, selector]);
-  if (!offered || target !== attachment) return null;
+  }, [off, held, attachment, selector]);
+  if (!offered || held || target !== attachment) return null;
   return (
     <Tip
       id="calendar-invitation"

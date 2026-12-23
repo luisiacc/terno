@@ -49,6 +49,11 @@ it("kept across a restart, refused when malformed, heard by every window, and ne
   await first.a.call("settings.update", { uiSounds: true });
   await first.a.call("settings.update", { firstScreen: "whatMatters" });
   await expect.poll(() => others.at(-1)).toEqual([true, "whatMatters"]);
+  // plan 542: and Tips off, which hides the sidebar's Calendar card
+  const tips: boolean[] = [];
+  first.b.on("settings", (s) => tips.push(s.tips));
+  await first.a.call("settings.update", { tips: false });
+  await expect.poll(() => tips.at(-1)).toBe(false);
   await expect(first.a.call("settings.update", { sidebarPinnedAccounts: [0] })).rejects.toBeTruthy();
   await expect(first.a.call("settings.update", { sidebarPinnedAccounts: Array.from({ length: SIDEBAR_PINNED_MAX + 1 }, (_, i) => i + 1) })).rejects.toBeTruthy();
   await first.close();

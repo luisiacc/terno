@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from "react";
 import { create } from "zustand";
 import { motionMs } from "./appearance";
-import { unreachable } from "./covered";
+import { onSeenChange, seenNow } from "./seen";
 
 /**
  * Plan 334: the sidebar's Pro box says one of these, and moves to the next after it has been seen for an hour, so a
@@ -125,7 +125,6 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>, shows: Show
     // the message the stretch is for: if another window moved on meanwhile, the stretch was for one no longer shown
     let from: ProBoxMessage | null = null;
     let timer: ReturnType<typeof setTimeout> | undefined;
-    const seenNow = () => document.hasFocus() && document.visibilityState === "visible" && el.isConnected && !unreachable(el);
     const settle = (): Rotation => {
       const stored = read();
       const ms = since === null ? 0 : performance.now() - since;
@@ -140,7 +139,7 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>, shows: Show
       clearTimeout(timer);
       timer = undefined;
       let r = settle();
-      if (!seenNow()) return;
+      if (!seenNow(el)) return;
       // a message that can't show now (too little unread mail) gives way to the next, quietly, with a fresh hour
       if (!showsNow.current(r.id)) {
         r = { id: nextShown(r.id, showsNow.current), seen: 0 };
@@ -167,25 +166,16 @@ export function useProBoxMessage(ref: RefObject<HTMLElement | null>, shows: Show
       setTurnedTo(null);
       sync();
     };
-    window.addEventListener("focus", sync);
-    window.addEventListener("blur", sync);
-    window.addEventListener("pageshow", sync);
+    const offSeen = onSeenChange(el, sync);
     window.addEventListener("pagehide", leave);
     window.addEventListener("storage", external);
-    document.addEventListener("visibilitychange", sync);
-    const covers = new MutationObserver(sync);
-    for (let a: Element | null = el; a; a = a.parentElement) covers.observe(a, { attributes: true, attributeFilter: ["inert", "aria-hidden"] });
     syncNow.current = sync;
     sync();
     return () => {
       syncNow.current = null;
-      window.removeEventListener("focus", sync);
-      window.removeEventListener("blur", sync);
-      window.removeEventListener("pageshow", sync);
+      offSeen();
       window.removeEventListener("pagehide", leave);
       window.removeEventListener("storage", external);
-      document.removeEventListener("visibilitychange", sync);
-      covers.disconnect();
       leave();
     };
   }, [ref]);

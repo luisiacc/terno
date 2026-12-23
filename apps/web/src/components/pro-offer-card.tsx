@@ -102,6 +102,20 @@ function hidePause(until: number): void {
 /** a date kept on one line ("December 1", "1 de diciembre") */
 const dayMonth = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "numeric", month: "long" }).format(ms).replace(/ /g, "\u00a0");
 
+/** What the subscriber's prompt says now, or null: AI paused until a date, or a bigger plan worth naming. */
+export function useUpgradePrompt() {
+  const upgrade = useApp((s) => s.plan.upgrade);
+  const suggest = useApp((s) => s.plan.suggestUpgrade === true);
+  const managed = useApp((s) => s.settings?.ai?.managed);
+  const hiddenUntil = usePauseHidden((s) => s.until);
+  const setup = useSetup((s) => s.open);
+  // plan 505: nothing about AI or a bigger plan while AI is hidden
+  const hidden = useApp(aiHidden);
+  const until = managed?.state === "paused" && managed.pausedUntil !== null && managed.pausedUntil > Date.now() ? managed.pausedUntil : null;
+  const pausedUntil = until === hiddenUntil ? null : until;
+  return hidden || setup || (pausedUntil === null && !(suggest && upgrade)) ? null : { upgrade, pausedUntil };
+}
+
 /**
  * Plan 308 and the owner (2026-11-29): Terno AI's allowance, in the offer's place for a Pro subscriber, in two moments.
  * Past the amount Terno set (the relay's hint) while a bigger plan is sold: what stops when it runs out, and the date
@@ -109,18 +123,12 @@ const dayMonth = (ms: number) => new Intl.DateTimeFormat(localeTag(), { day: "nu
  * offer; "See {name}" opens My Account on the upgrade; the × hides the nudge until next month, the pause until it ends.
  */
 export function ProUpgradePrompt() {
-  const upgrade = useApp((s) => s.plan.upgrade);
-  const suggest = useApp((s) => s.plan.suggestUpgrade === true);
+  const prompt = useUpgradePrompt();
   const renews = useApp((s) => s.plan.aiRenews ?? null);
-  const managed = useApp((s) => s.settings?.ai?.managed);
-  const hiddenUntil = usePauseHidden((s) => s.until);
-  const setup = useSetup((s) => s.open);
   const card = useRef<HTMLDivElement>(null);
-  const pausedUntil = managed?.state === "paused" && managed.pausedUntil !== null && managed.pausedUntil > Date.now() ? managed.pausedUntil : null;
-  const paused = pausedUntil !== null && hiddenUntil !== pausedUntil;
-  // plan 505: nothing about AI or a bigger plan while AI is hidden
-  const hidden = useApp(aiHidden);
-  if (hidden || setup || (!paused && !(suggest && upgrade))) return null;
+  if (!prompt) return null;
+  const { upgrade, pausedUntil } = prompt;
+  const paused = pausedUntil !== null;
   const name = upgrade ? tierName(upgrade) : null;
   const dismiss = () => {
     // focus that was in the card goes to the footer, the next thing down

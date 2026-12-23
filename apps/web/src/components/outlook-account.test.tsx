@@ -36,6 +36,7 @@ const { default: SignInPanel } = await import("./sign-in-panel");
 const { AccountRemoveDialog, MICROSOFT_APPS } = await import("./account-remove-dialog");
 const { AccountsTab, serviceLabel } = await import("./settings/accounts-tab");
 const { OwnerCard } = await import("./settings/owner-card");
+const { useOfferMark } = await import("~/calendar/calendar-offer");
 const { NO_ATTEMPT } = await import("~/lib/connect-attempt");
 const { resetSignIn } = await import("~/lib/sign-in");
 const { getApp, setApp, useApp } = await import("~/state/app");
@@ -161,6 +162,22 @@ describe("Add account (plan 259)", () => {
       // an address that connects with Microsoft instead brings its own
       await type(q<HTMLInputElement>("imap-email")!, "ana@outlook.com");
       expect(q("account-bring-imap")).toBeNull();
+    });
+
+    // plan 542
+    it("an account connected with the choice as it stood ends the sidebar's card, and leaves the choice unmade", async () => {
+      localStorage.clear();
+      useOfferMark.setState({ mark: null });
+      having({ calendarEnabled: false, addAccountCalendar: null });
+      await render(<Form />);
+      await act(async () => q("connect-microsoft")!.click());
+      await settle(undefined, new Error("closed"));
+      expect(useOfferMark.getState().mark).toBeNull();
+      await act(async () => q("connect-microsoft")!.click());
+      await settle({ email: "ana@outlook.com" });
+      expect(useOfferMark.getState().mark).toBe("done");
+      expect(getApp().settings!.addAccountCalendar).toBeNull();
+      expect(calls.map((c) => c.method)).toEqual(["accounts.connectMicrosoft", "accounts.connectMicrosoft"]);
     });
 
     it("starts where it was left, or as Calendar is here when it was never picked", async () => {

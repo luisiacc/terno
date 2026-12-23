@@ -2,6 +2,7 @@
 // title bar's line where Mail's has it, the month to pick a day from, and the calendars with their checks; then the
 // stretch shown (Day, Week, Month or List) under its toolbar, with the selected event floating above it.
 
+import { onAddCalendars } from "./add-request";
 import { PendingUpdates } from "./pending-updates";
 import { CalendarSets } from "./sets";
 import { SidebarAsk, SidebarFooter } from "~/components/sidebar-footer";
@@ -37,7 +38,7 @@ import { useRowClose } from "./row-close";
 import { SidebarTitleBar, SurfaceSwitch, WINDOW_BUTTON_LINE } from "./surface-switch";
 import { cn } from "@terno/ui/lib/utils";
 import { ChevronLeft, ChevronRight, Columns2, Lock, PanelLeft, Plus } from "@terno/ui/icons";
-import { useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useShallow } from "zustand/react/shallow";
 import { setCalendarVisibility, updateCalendar } from "./calendar-preferences";
 import { useApp } from "~/state/app";
@@ -99,6 +100,7 @@ function CalendarPicker({ pick }: { pick: PickCalendarFile }) {
   const accounts = useApp((s) => s.accounts);
   const groups = useMemo(() => calendarGroups(calendars), [calendars]);
   const [request, setRequest] = useState<CalendarAction | null>(null);
+  useEffect(() => onAddCalendars(() => setRequest({ action: "add" })), []);
   const parents = calendars.filter((c) => canAdd(c, accounts));
   const owners = useApp(useShallow((s) => {
     const scope = windowAccounts(s);

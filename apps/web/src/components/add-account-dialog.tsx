@@ -13,6 +13,7 @@ import { addRequest, adviceFor, EMPTY_IMAP_FORM, withEmail, withServer, type Ima
 import { microsoftDomain, serversFor } from "@terno/mail/mail-servers";
 import { useEffect, useId, useRef, useState } from "react";
 import { cn } from "@terno/ui/lib/utils";
+import { finishCalendarOffer } from "~/calendar/calendar-offer";
 import { calendarsOffered } from "~/calendar/connect";
 import { NO_ATTEMPT, type ConnectAttempt, type ConnectPlace } from "~/lib/connect-attempt";
 import { hideFocusRing } from "~/lib/focus-ring";
@@ -204,6 +205,8 @@ export function AddAccountForm({ draft, onDraft, attempt, onAttempt, onDone }: F
     let failed: ConnectAttempt["error"] = null;
     try {
       snack.success(await work());
+      // plan 542: they were asked here, whichever they left it on
+      if (offered) finishCalendarOffer();
       onDone();
     } catch (error) {
       failed = { method: started.busy, text: attemptError(error) };
