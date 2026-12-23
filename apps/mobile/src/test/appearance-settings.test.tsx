@@ -27,6 +27,7 @@ vi.mock("react", async (actual) => ({ ...(await actual<typeof import("react")>()
 vi.mock("../ui/thread-row", () => ({ ThreadRowStill: "ThreadRowStill" }));
 vi.mock("expo-router", () => ({ Stack: { Screen: "Screen" } }));
 vi.mock("../host/lifecycle-native", () => ({ lifecycleNative: () => ({ registerPhone: () => {} }) }));
+vi.mock("../host/phone-notices", () => ({ phoneNotices: {} }));
 vi.mock("../client-context", () => ({ useClient: () => ({ call: async (method: string) => (h.calls.push(method), { ok: true }) }) }));
 vi.mock("../lib/boot", () => ({
   useBoot: () => h.boot,
@@ -70,6 +71,16 @@ it("keeps mail push separate from visible notifications and shows provider discl
   h.paired = false;
   const open = [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.label === t("mobile.settings.mailPush"))!;
   expect(open.props.accessory).toMatchObject({ disabled: false });
+  h.paired = true;
+});
+
+it("plan 540 stage 3: says a synced Mac may tell this iPhone, only where the person's devices are set up", () => {
+  page(2, "above");
+  const section = [...elements(General())].find((e) => typeof e.type === "function" && "permission" in e.props)!;
+  const note = () => [...elements((section.type as (p: object) => ReactNode)(section.props))].find((e) => e.props.title === t("settings.general.notifications"))!.props.note as string;
+  expect(note()).toContain(t("mobile.settings.notify.synced"));
+  h.paired = false;
+  expect(note()).not.toContain(t("mobile.settings.notify.synced"));
   h.paired = true;
 });
 

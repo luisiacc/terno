@@ -5518,6 +5518,8 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.settings.mailPush.hint": "Requires Pro. If push is unavailable, regular checks continue. Google sends your email address and a change number. Microsoft sends account and message IDs to Terno. Terno discards these details. iCloud and IMAP accounts are only faster while Terno is open on a synced Mac.",
   "mobile.settings.notify.hint": "New mail from people you’ve written to, replies in your conversations, and mail Gmail marks important, found when Terno checks in the background. iOS decides how often it checks.",
   "mobile.settings.notify.hintWhatMatters": "New mail that needs you in “What matters”, found when Terno checks in the background. iOS decides how often it checks.",
+  // plan 540 stage 3: after either hint, once the person's devices are set up
+  "mobile.settings.notify.synced": "When a synced Mac finds it first, the Mac tells this iPhone. The sender and subject travel encrypted, so neither Terno nor Apple can read them.",
   "mobile.settings.notify.denied": "Notifications from Terno are off in iOS Settings. Allow them there to hear about new mail.",
   "mobile.settings.notify.openSettings": "Open Settings",
   "mobile.settings.notify.details": "Copy Notification Details",

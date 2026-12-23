@@ -5447,6 +5447,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.settings.mailPush.hint": "Requiere Pro. Si el servicio no está disponible, las revisiones habituales continúan. Google envía tu dirección de correo y un número de cambio. Microsoft envía identificadores de cuenta y mensaje a Terno. Terno descarta estos datos. Las cuentas de iCloud e IMAP solo van más rápido mientras Terno está abierto en un Mac sincronizado.",
   "mobile.settings.notify.hint": "Correo nuevo de personas a las que has escrito, respuestas en tus conversaciones y lo que Gmail marca como importante, cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
   "mobile.settings.notify.hintWhatMatters": "Correo nuevo que te necesita en «Lo importante», cuando Terno revisa en segundo plano. iOS decide cada cuánto revisa.",
+  // plan 540 stage 3: after either hint, once the person's devices are set up
+  "mobile.settings.notify.synced": "Si un Mac sincronizado lo encuentra antes, el Mac avisa a este iPhone. El remitente y el asunto viajan cifrados: ni Terno ni Apple pueden leerlos.",
   "mobile.settings.notify.denied": "Las notificaciones de Terno están desactivadas en Ajustes de iOS. Actívalas allí para enterarte del correo nuevo.",
   "mobile.settings.notify.openSettings": "Abrir Ajustes",
   "mobile.settings.notify.details": "Copiar detalles de las notificaciones",

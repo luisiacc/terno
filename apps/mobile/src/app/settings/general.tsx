@@ -5,6 +5,7 @@ import { t } from "@terno/i18n";
 import { Stack } from "expo-router";
 import { Linking, Platform, ScrollView, StyleSheet } from "react-native";
 import { lifecycleNative } from "../../host/lifecycle-native";
+import { phoneNotices } from "../../host/phone-notices";
 import { useBoot, useChangeSettings } from "../../lib/boot";
 import { languageName, perAppLanguage } from "../../lib/settings";
 import { useMailbox } from "../../lib/mailbox-context";
@@ -100,7 +101,9 @@ function Notifications({ settings: s, matters, permission, request, change }: {
     change({ notifications: next });
   };
   const lead = leadScreen(s.firstScreen, matters);
-  const hint = matters ? t("mobile.settings.notify.hintWhatMatters") : t("mobile.settings.notify.hint");
+  const found = matters ? t("mobile.settings.notify.hintWhatMatters") : t("mobile.settings.notify.hint");
+  // plan 540 stage 3: only where another device can say it (an extension in this build, the person's devices set up)
+  const hint = state?.status === "paired" && phoneNotices ? `${found} ${t("mobile.settings.notify.synced")}` : found;
   return (
     <>
       <Section title={t("settings.general.notifications")} note={denied ? t("mobile.settings.notify.denied") : hint}>
