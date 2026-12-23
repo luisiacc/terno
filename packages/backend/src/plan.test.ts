@@ -562,6 +562,28 @@ describe("plan 298: Codex Astra's review", () => {
     expect(back.backend.pro.isPro()).toBe(true);
   });
 
+  it("plan 540 (2c): a wake past the grace asks for the proof again, once it's needed and only while Pro was there to renew", async () => {
+    const fake = await cloud();
+    const { backend } = await proRun(fake);
+    const asked = () => paths(fake).filter((p) => p === "/v1/entitlement").length;
+    const before = asked();
+    // it holds: nothing asked
+    await backend.pro.renewBehind();
+    expect(asked()).toBe(before);
+    clock.now = NOW + 40 * DAY;
+    fake.subscription("ana@example.com", { status: "active", periodEnd: NOW + 60 * DAY });
+    await backend.pro.renewBehind();
+    expect(backend.pro.isPro()).toBe(true);
+    expect(asked()).toBe(before + 1);
+    // Pro really over: the server says so once, and no later wake asks again
+    clock.now = NOW + 80 * DAY;
+    fake.subscription("ana@example.com", { status: "scheduled_cancel", periodEnd: NOW + 60 * DAY });
+    await backend.pro.renewBehind();
+    await backend.pro.renewBehind();
+    expect(backend.pro.isPro()).toBe(false);
+    expect(asked()).toBe(before + 2);
+  });
+
   it("#4: Get Pro a day later asks about the old purchase first: paid, it's confirmed, never replaced", async () => {
     const fake = await cloud();
     const { client, backend, opened } = setup({ cloud: fake });

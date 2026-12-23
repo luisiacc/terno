@@ -53,15 +53,8 @@ export interface RawMarkKey {
   messageId: number;
 }
 
-/**
- * Plan 239 (the owner: "lets do the new email first"): the marks in reading order, both stores. New mail first: every live
- * mark, and with it every mark joined to one by its conversation or its sender (`addressKey`, as the reader settles by),
- * through any chain of them (Codex review 1: A and B in one conversation, B and a live C from one sender), so what may settle
- * an item is still read after it (revision 5); then the rest of a check. `marks` come oldest first (the stores read them by
- * their date index), so each lane keeps that order: linear, no sort (the Codex code review: a queue of tens of thousands).
- */
-export function markOrder(marks: readonly RawMark[], order: "oldest" | "newest-live" = "oldest"): DatedMark[] {
-  // one set per chain: a mark's conversation and its sender are joined (union-find over numbered nodes), each address read once
+/** each mark's chain: the marks joined to it by conversation or sender share a number (union-find, each address read once) */
+function chainsOf(marks: readonly RawMark[]): number[] {
   const node = new Map<string, number>();
   const parent: number[] = [];
   const of = (key: string): number => {
@@ -88,24 +81,66 @@ export function markOrder(marks: readonly RawMark[], order: "oldest" | "newest-l
     }
     return t;
   });
+  return threadOf.map(root);
+}
+
+/**
+ * Plan 239 (the owner: "lets do the new email first"): the marks in reading order, both stores. New mail first: every live
+ * mark, and with it every mark joined to one by its conversation or its sender (`addressKey`, as the reader settles by),
+ * through any chain of them (Codex review 1: A and B in one conversation, B and a live C from one sender), so what may settle
+ * an item is still read after it (revision 5); then the rest of a check. `marks` come oldest first (the stores read them by
+ * their date index), so each lane keeps that order: linear, no sort (the Codex code review: a queue of tens of thousands).
+ */
+export function markOrder(marks: readonly RawMark[], order: "oldest" | "newest-live" = "oldest"): DatedMark[] {
+  const chainOf = chainsOf(marks);
   // Plan 488: the phone walks the complete queue. Visit chains by their newest live mail, retaining chronological
   // order inside each one. A paged walk always needs the original chronological order within each lane.
   const chains = order === "newest-live" ? new Map<number, DatedMark[]>() : null;
   const fresh = new Set<number>();
   for (let i = marks.length - 1; i >= 0; i--) {
-    if (marks[i]!.source === "live") fresh.add(root(threadOf[i]!));
+    if (marks[i]!.source === "live") fresh.add(chainOf[i]!);
   }
   if (chains) for (const id of fresh) chains.set(id, []);
   const first: DatedMark[] = [];
   const rest: DatedMark[] = [];
   marks.forEach((m, i) => {
-    const id = root(threadOf[i]!);
+    const id = chainOf[i]!;
     const lane = fresh.has(id) ? 0 : 1;
     const queue = lane === 0 ? chains?.get(id) ?? first : rest;
     queue.push({ messageId: m.messageId, threadId: m.threadId, arrivedAt: m.arrivedAt, queuedAt: m.queuedAt, source: m.source, lane });
   });
   if (chains) for (const chain of chains.values()) for (const mark of chain) first.push(mark);
   return first.concat(rest);
+}
+
+/**
+ * Plan 540 (2c): only these messages, and what must be read before each (the older marks of its chain, a request before its
+ * cancellation), in the order they're asked for. `marks` come oldest first.
+ */
+export function marksUpTo(marks: readonly RawMark[], wanted: ReadonlySet<number>): DatedMark[] {
+  const chainOf = chainsOf(marks);
+  const chains = new Map<number, number[]>();
+  const at = new Map<number, number>();
+  marks.forEach((m, i) => {
+    const chain = chains.get(chainOf[i]!);
+    if (chain) chain.push(i);
+    else chains.set(chainOf[i]!, [i]);
+    if (wanted.has(m.messageId)) at.set(m.messageId, i);
+  });
+  const taken = new Set<number>();
+  const out: DatedMark[] = [];
+  for (const id of wanted) {
+    const last = at.get(id);
+    if (last === undefined) continue;
+    for (const i of chains.get(chainOf[last]!)!) {
+      if (i > last) break;
+      if (taken.has(i)) continue;
+      taken.add(i);
+      const m = marks[i]!;
+      out.push({ messageId: m.messageId, threadId: m.threadId, arrivedAt: m.arrivedAt, queuedAt: m.queuedAt, source: m.source, lane: 0 });
+    }
+  }
+  return out;
 }
 
 /** `markOrder` strictly after a key, at most `limit` (a store's `page`). */

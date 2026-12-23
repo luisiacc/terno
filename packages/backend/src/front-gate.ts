@@ -1,7 +1,10 @@
+import type { AwayPass } from "@terno/ai";
+
 /**
  * Plan 381 (plan 370 §3, Codex 7): a phone behind other apps makes no model calls. While the host says it's away, a
  * background task's request waits here, keeping its place and its abort signal, and goes once the phone is on the screen
- * again. Hosts that never say so (the desktop, the web) are never away.
+ * again. Hosts that never say so (the desktop, the web) are never away. Plan 540: a request with a wake's pass goes from
+ * behind while the pass is open.
  */
 export class FrontGate {
   private back: { promise: Promise<void>; open: () => void } | null = null;
@@ -24,9 +27,9 @@ export class FrontGate {
   }
 
   /** at once in front; away, once back, or rejected with the signal's reason when it aborts first */
-  wait(signal: AbortSignal): Promise<void> {
+  wait(signal: AbortSignal, pass?: AwayPass): Promise<void> {
     const back = this.back;
-    if (!back) return Promise.resolve();
+    if (!back || pass?.open()) return Promise.resolve();
     if (signal.aborted) return Promise.reject(signal.reason);
     return new Promise<void>((resolve, reject) => {
       const aborted = () => reject(signal.reason);

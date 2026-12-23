@@ -81,7 +81,7 @@ export interface AiOptions {
    * Plan 381: resolves once a task may start (a phone back in front); the call cache and the deadline wait for it, so a
    * task held while the phone is away neither leases a shared answer nor runs out its time. Rejects when `signal` aborts.
    */
-  ready?: (signal: AbortSignal | undefined) => Promise<void>;
+  ready?: (signal: AbortSignal | undefined, priority?: RequestPriority) => Promise<void>;
 }
 
 export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTasks {
@@ -104,10 +104,10 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
    * and only an accepted answer to the very request hashed (never a downgraded one) is published.
    */
   const ready = options.ready
-    ? (signal: AbortSignal | undefined) => options.ready!(signal).catch(() => { throw new AiError(L("errors.ai.cancelled"), "cancelled"); })
+    ? (signal: AbortSignal | undefined, priority?: RequestPriority) => options.ready!(signal, priority).catch(() => { throw new AiError(L("errors.ai.cancelled"), "cancelled"); })
     : null;
   const run = async <W, T>(task: StructuredTask<W, T>, signal?: AbortSignal, priority?: RequestPriority): Promise<T> => {
-    if (ready) await ready(signal);
+    if (ready) await ready(signal, priority);
     if (!share) return unshared(task, signal, priority);
     const output = capabilities.output;
     // built once: the snapshot hashed is the one sent
@@ -213,8 +213,8 @@ export function createAi(config: ProviderConfig, options: AiOptions = {}): AiTas
       return run(readTheirMailTask(input), signal);
     },
 
-    readDates(input, signal) {
-      return run(readDatesTask(input), signal);
+    readDates(input, signal, priority) {
+      return run(readDatesTask(input), signal, priority);
     },
 
     compilePreferences(input, signal) {

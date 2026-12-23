@@ -1,4 +1,4 @@
-import { AiError, costAt, estimateInputTokens, priceOf, UNKNOWN_CLOUD_PRICE, worstCaseUsd, type CompletionRequest, type ModelPrice, type ModelTransport, type RequestPriority, type StreamEvent, type Usage } from "@terno/ai";
+import { AiError, type AwayPass, costAt, estimateInputTokens, priceOf, UNKNOWN_CLOUD_PRICE, worstCaseUsd, type CompletionRequest, type ModelPrice, type ModelTransport, type RequestPriority, type StreamEvent, type Usage } from "@terno/ai";
 import { L } from "@terno/i18n";
 import type { AiTaskName } from "@terno/core";
 import type { AiUsageReport } from "@terno/core/rpc";
@@ -112,7 +112,7 @@ export interface AiLimiterHost {
    * plan 381: the phone's place (a background task's model call waits while it's away, and looks again at the last moment
    * before it leaves); absent: never away
    */
-  front?: { readonly away: boolean; wait(signal: AbortSignal): Promise<void> };
+  front?: { readonly away: boolean; wait(signal: AbortSignal, pass?: AwayPass): Promise<void> };
 }
 
 const cancelledError = (error: unknown): boolean => error instanceof AiError && error.kind === "cancelled";
@@ -283,7 +283,8 @@ export class AiLimiter {
       const admitted = await this.admitOnce(o, counted, req, preempt, again);
       // plan 381 (Astra's review, 7): the phone went behind while this waited for its minute, the local model or its last
       // look: it never left, so it isn't counted and gives its slot back, and goes once the phone is in front again
-      if (o.foreground || !this.host.front?.away) return admitted;
+      // (plan 540: one with a wake's pass goes from behind, counted here, as it leaves)
+      if (o.foreground || !this.host.front?.away || req.priority?.away?.take()) return admitted;
       this.forget(admitted.reservation);
       admitted.release();
       again = true;
@@ -296,7 +297,7 @@ export class AiLimiter {
     const task = o.task as BackgroundTask;
     if (!o.foreground) {
       // plan 381: a phone behind other apps calls no model; the work goes once it's back in front
-      if (this.host.front) await this.host.front.wait(req.signal).catch(() => { throw stoppedBy(req.signal); });
+      if (this.host.front) await this.host.front.wait(req.signal, req.priority?.away).catch(() => { throw stoppedBy(req.signal); });
       const book = await this.bookFor(false);
       this.checkCeilings(book!, task, worst, await this.host.monthlyLimitUsd());
       // (a preempted request going again already had its share: Codex critique #2)

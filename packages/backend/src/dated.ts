@@ -4,7 +4,7 @@ import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, na
 import { captureError } from "@terno/core/diag";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
-import { markOrder, readNothingAsked, ROUTE_REPAIR_MS, type DatedMark, type DatedSource, type DatedWrite, type MailStore, type RawMark, type RawMarkKey } from "@terno/store";
+import { markOrder, marksUpTo, readNothingAsked, ROUTE_REPAIR_MS, type DatedMark, type DatedSource, type DatedWrite, type MailStore, type RawMark, type RawMarkKey } from "@terno/store";
 import { DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { ReaderRetry } from "./ai-retry";
 import { silenced, silenceOf, withoutMuted } from "./dated-mutes";
@@ -20,6 +20,7 @@ import type { AccountGate } from "./account-gate";
 import { AccountChecks, DATED_CHECKED_KEY } from "./account-checks";
 import { byDueThenMade } from "./content-order";
 import { inWords } from "./in-words";
+import type { WakeReading } from "./wake-reading";
 
 /**
  * Plan 204 §3: the dated reader. Reads live mail the user got (and, with a yes, the last 14 days), oldest first, and keeps
@@ -46,6 +47,8 @@ export interface DatedHost {
   /** plan 211: the accounts' switches: its mail is read only where both AI and What matters are on */
   readonly gate: Pick<AccountGate, "reads" | "readsOff">;
   forTask(): Promise<AiTasks>;
+  /** plans 381, 540: behind other apps nothing is read but a wake's own mail; absent: never behind */
+  readonly front?: { readonly away: boolean };
   /** plan 320 §4.6: the addresses prompts call the reader's own (every device's accounts); absent: this device's */
   promptIdentity?(): Promise<ReadonlySet<string>>;
   /** a request a change of provider aborts */
@@ -1188,6 +1191,10 @@ export class DatedWorker {
   private stopped = false;
   private running = false;
   private again = false;
+  /** the drain under way, for whoever waits for the reader to be still (a wake's end) */
+  private draining: Promise<void> | null = null;
+  /** plan 540 (2c): what this wake may read (null: none, or it's over) */
+  private wakeReading: WakeReading | null = null;
   /** plan 239: woken while a pass ran: new mail may be behind its cursor */
   private woken = false;
   private wokeReaders = false;
@@ -1260,7 +1267,34 @@ export class DatedWorker {
     this.retry.clear();
   }
 
-  /** New mail, a body, the network. A no-op when off, paused, or while a provider that failed is left alone (plan 362). */
+  /** Plan 540 (2c): behind other apps, what may be read there; null: in front (everything may), or nothing may. */
+  private get granted(): WakeReading | null {
+    return this.host.front?.away && this.wakeReading && !this.wakeReading.ended ? this.wakeReading : null;
+  }
+
+  /** in front, or behind with a wake's reading */
+  private get mayRead(): boolean {
+    return !this.host.front?.away || this.granted !== null;
+  }
+
+  /** Plan 540 (2c): a wake's reading begins; null: it's over, and what's left waits for the next one or the front. */
+  readBehind(reading: WakeReading | null): void {
+    this.wakeReading = reading;
+    if (!reading) return;
+    // a request held at the front since the phone left would keep the wake's mail behind it: asked again in its turn
+    this.leaving?.stop.abort();
+    this.wake();
+  }
+
+  /** Resolves once nothing is under way. */
+  async settled(): Promise<void> {
+    while (this.draining) await this.draining;
+  }
+
+  /**
+   * New mail, a body, the network, the front. A no-op when off, paused, while a provider that failed is left alone (plan
+   * 362), or behind other apps with no wake's reading (plan 540: coming to the front wakes it).
+   */
   wake(o: { network?: boolean } = {}): void {
     if (!this.isActive || this.paused) return;
     if (o.network) this.retry.release();
@@ -1271,6 +1305,7 @@ export class DatedWorker {
       this.limited = null;
       this.host.statusChanged(this.status());
     }
+    if (!this.mayRead) return;
     void this.drain().catch((error: unknown) => {
       captureError(error, { code: "ai.failed" });
       this.host.log("warn", "dated reader stopped", error instanceof Error ? error.name : "error");
@@ -1360,6 +1395,8 @@ export class DatedWorker {
     }
     this.running = true;
     this.wokeReaders = false;
+    let over!: () => void;
+    this.draining = new Promise((resolve) => (over = resolve));
     try {
       do {
         this.again = false;
@@ -1368,9 +1405,11 @@ export class DatedWorker {
         await this.repairRoutes();
         await this.pass(this.generation);
         // a wake during a failing call waits out the provider like any other (plan 362, Codex review 6)
-      } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding);
+      } while (this.again && this.isActive && !this.paused && !this.limited && !this.retry.holding && this.mayRead);
     } finally {
       this.running = false;
+      this.draining = null;
+      over();
       this.host.caughtUp();
     }
   }
@@ -1456,22 +1495,25 @@ export class DatedWorker {
    * whole queue: Codex review 5) and walked as read; a mark gone meanwhile is consumed already or cleared with the generation.
    */
   private async pass(generation: AbortController): Promise<void> {
+    const reading = this.granted;
     const order = await this.ordered();
     const queued = new Map(order.map((m) => [m.messageId, m.threadId]));
     const heldThreads = new Set<number>();
     const heldSenders = new Set<string>();
     const seen = new Set<number>();
     try {
-      await this.walk(order, queued, generation, heldThreads, heldSenders, seen);
+      await this.walk(order, queued, generation, reading, heldThreads, heldSenders, seen);
     } finally {
       // plan 362: messages left waiting out a failure come back when the first may go
       this.retry.ended();
     }
   }
 
-  private async walk(order: readonly DatedMark[], queued: ReadonlyMap<number, number>, generation: AbortController, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
+  private async walk(order: readonly DatedMark[], queued: ReadonlyMap<number, number>, generation: AbortController, reading: WakeReading | null, heldThreads: Set<number>, heldSenders: Set<string>, seen: Set<number>): Promise<void> {
     for (const mark of order) {
       if (generation !== this.generation || !this.isActive) return;
+      // plan 540: the phone left, came back, or a wake began or ended: another pass has another order (or none)
+      if (reading !== this.granted || !this.mayRead) return void (this.again = true);
       // plan 239: new mail that came during the pass, or an older mark it joined to new mail, reads before what's left: the
       // pass starts over (the drain goes again) and reads it next. Asked once a wake, and only for a mark this pass hasn't
       // seen, so a stream of wakes (bodies arriving) can't keep the rest from being read
@@ -1493,7 +1535,7 @@ export class DatedWorker {
         if (waiting.holds !== undefined) heldSenders.add(waiting.holds);
         continue;
       }
-      const next = await this.consider(mark, generation, heldSenders);
+      const next = await this.consider(mark, generation, reading, heldSenders);
       this.host.looked?.(mark.messageId);
       if (next === "stop") return;
       // Let a new reply or show rule go early. Each wake can revisit every blocked reply, so only once per drain.
@@ -1535,12 +1577,12 @@ export class DatedWorker {
       const chunk = await this.host.store.dated.marks.raw(after, MARKS_CHUNK);
       raw.push(...chunk);
       const last = chunk.at(-1);
-      if (chunk.length < MARKS_CHUNK || !last) return markOrder(raw, this.host.newestLiveFirst ? "newest-live" : "oldest");
+      if (chunk.length < MARKS_CHUNK || !last) return this.granted ? marksUpTo(raw, this.granted.messages) : markOrder(raw, this.host.newestLiveFirst ? "newest-live" : "oldest");
       after = { arrivedAt: last.arrivedAt, messageId: last.messageId };
     }
   }
 
-  private async consider(mark: DatedMark, generation: AbortController, heldSenders: ReadonlySet<string>): Promise<"next" | "stop" | { hold: string }> {
+  private async consider(mark: DatedMark, generation: AbortController, reading: WakeReading | null, heldSenders: ReadonlySet<string>): Promise<"next" | "stop" | { hold: string }> {
     const { store } = this.host;
     const clearGeneration = store.dated.clearGeneration();
     const settings = await this.host.settings();
@@ -1598,6 +1640,9 @@ export class DatedWorker {
     const asked = this.host.begin(`dated:${mark.messageId}`, "dated-worker");
     const stop = new AbortController();
     this.leaving = { messageId: src.id, threadId: src.threadId, accountId: src.accountId, senderKey: src.senderKey, date: src.date, open: open.map((r) => r.id), stop };
+    // a wake began or ended while this was being looked at: its request isn't this pass's to make
+    if (reading !== this.granted) stop.abort();
+    let claimedAt: number | null = null;
     try {
       const ai = await this.host.forTask();
       const language = await this.readerLanguage(settings);
@@ -1616,16 +1661,18 @@ export class DatedWorker {
       // the third panel round: "a person" as the ask's local check reads it (a role address you never wrote to isn't one)
       const input = fitDates({ text, subject: src.subject, from: { name: src.fromName || src.fromEmail.split("@")[0]!, automated: src.automated || !person }, reader, to: src.to.map(nameOf), cc: src.cc.map(nameOf), receivedAt: inWords(src.date, language), zone: readerZone(), open: [...[...labels].map(([label, r]) => ({ label, kind: r.kind as DatedKind | "promise", text: r.text, due: r.dated ? r.dueDay : null, time: r.timed ? clockOf(r.dueAt) : null })), ...[...promises].map(([label, p]) => ({ label, kind: "promise" as const, text: p.text, due: p.dated ? dayKeyOf(p.dueAt) : null }))], language, outputTokens: budget.outputTokens }, budget.promptChars);
       // a change of provider or key, the setting, Spam meanwhile: each stops it, at the provider too
-      const signal = AbortSignal.any([generation.signal, asked.signal, stop.signal]);
-      if (signal.aborted) return await drop();
-      const read = async (i: typeof input) => {
-        const r = await ai.readDates(i, signal);
+      const signal = AbortSignal.any([generation.signal, asked.signal, stop.signal, ...(reading ? [reading.signal] : [])]);
+      const live = () => {
         if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");
+      };
+      live();
+      const read = async (i: typeof input) => {
+        const r = await ai.readDates(i, signal, reading?.priority);
+        live();
         return r;
       };
       // plan 210 (iteration 5, revision 3): a dated sentence the reading noted nothing for is asked about once more, before
       // the one finish: Spam, a mute and the settings read again first, its one claim on the mark, the text already read
-      let claimedAt: number | null = null;
       const looked = await secondLook(await read(input), { text, subject: src.subject, arrivedAt: src.date, automated: input.from.automated, listed: src.automated, addressed: reader.addressed, from: input.from.name, now: this.host.now(), shown: input.open, input, promptChars: budget.promptChars }, {
         recheck: async () => {
           const current = await this.host.settings();
@@ -1688,6 +1735,8 @@ export class DatedWorker {
       // a second look that failed after the reading was written: its provider's hold or pause, the mark already gone
       return looked.error === undefined ? "next" : await this.failed(null, looked.error, src.senderKey);
     } catch (error) {
+      // plan 540: a wake that ended under it leaves the message to be read again whole, its second look too
+      if (reading?.ended && claimedAt !== null) await store.dated.marks.releaseLook(src.id, claimedAt);
       // Spam or Trash meanwhile: never asked about again; an open item gone to Spam: asked again without it
       if (stop.signal.aborted) {
         const now = await store.dated.source(src.id);

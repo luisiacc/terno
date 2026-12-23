@@ -49,6 +49,7 @@ import { WritingService } from "./writing";
 import { SignatureBook } from "./signatures";
 import { Attention, type AttentionHost } from "./attention";
 import { FrontGate } from "./front-gate";
+import { keepLeft, readLeft, WakeReading } from "./wake-reading";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
 import { Categorizer } from "./categorizer";
 import { FactsBackfill } from "./facts";
@@ -252,6 +253,10 @@ export const BACKGROUND_SETTLE_MS = 4000;
  * starts later than this before the settle, so iOS never suspends the app with a send still talking to its server
  */
 export const BACKGROUND_DRAIN_MS = 5000;
+/** Plan 540 (2c): how long a wake asks for Pro's proof before it goes on without it */
+const PROOF_MS = 2000;
+/** Plan 540 (2c): how much of the settle a stopped reading may take to put its mark back */
+const READING_END_MS = 500;
 
 /** One background check: the accounts it caught up, with when each one's pass began, and whether it brought mail */
 interface MailGrant {
@@ -819,6 +824,7 @@ export class BackendCore {
       allowed: async (settings) => aiFeaturesAvailable(settings) && (await aiAllowed(this.store)),
       gate: this.gate,
       forTask: () => this.aiService.forTask("dated", { foreground: false, share: true }),
+      front: this.front,
       promptIdentity: () => this.promptIdentity(),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       changed: () => this.today.changed(),
@@ -1676,6 +1682,9 @@ export class BackendCore {
     if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
     this.resumeBehind();
+    // plan 540: what was left for the front is read now; the app is open, so no later wake announces it
+    this.dated.wake();
+    void keepLeft(this.store, []).catch(() => {});
     const start = this.atFront;
     this.atFront = null;
     // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
@@ -1740,6 +1749,7 @@ export class BackendCore {
   /** A decision wake only refreshes the local projection and its notifications. */
   async decisionWake(signal: AbortSignal): Promise<"idle" | "updated" | "failed"> {
     if (!this.front.away || this.stopped || signal.aborted) return "idle";
+    await this.renewProof(signal);
     // The headless engine hasn't run start(). A reminder can post during application itself.
     await this.attention.refresh();
     const finished = await this.devices.pullDecisions(signal);
@@ -1785,6 +1795,33 @@ export class BackendCore {
     return { finished: finished && (!o.hint.accounts.length || ids.length > 0), updated: grant.inserted };
   }
 
+  /** Plan 540 (2c): Pro's proof ran out while the phone slept: asked for again, for this long at most, before what needs it. */
+  private async renewProof(signal?: AbortSignal): Promise<void> {
+    if (this.front.away && this.connectivity.online) await within(this.pro.renewBehind().catch(() => {}), performance.now() + PROOF_MS, signal);
+  }
+
+  /**
+   * Plan 540 (2c): What matters' reader reads this wake's mail, beside the passes that bring it, starting with what the last
+   * wakes left. `end` stops it, waits for it to be still, and leaves what it didn't reach for the next wake.
+   */
+  private wakeReading: WakeReading | null = null;
+
+  private async readBehind(): Promise<WakeReading> {
+    const left = await readLeft(this.store).catch(() => []);
+    await this.attention.resume(left);
+    const reading = this.wakeReading = new WakeReading(left);
+    this.dated.readBehind(reading);
+    return reading;
+  }
+
+  private async endReading(by: number): Promise<void> {
+    // back in front meanwhile, the reader has the whole queue: what it's asking about goes on
+    if (this.front.away) this.wakeReading?.end();
+    this.wakeReading = null;
+    this.dated.readBehind(null);
+    if (this.front.away) await within(this.dated.settled(), by);
+  }
+
   async mailHint(signal: AbortSignal): Promise<MailHint | null> {
     if (!this.options.watchPhone || !this.front.away || this.stopped) return null;
     return resolveMailHint(this.store, async () => {
@@ -1800,6 +1837,8 @@ export class BackendCore {
     const settleBy = o.until - BACKGROUND_SETTLE_MS;
     // a send started here has BACKGROUND_DRAIN_MS to finish before the settle (Astra's review, 4)
     const drainFrom = settleBy - BACKGROUND_DRAIN_MS;
+    await this.renewProof(signal);
+    if (this.front.away) await this.readBehind();
     // the ops a check before this one left quiet (below) go again
     this.resumeBehind();
     // scheduled sends that came due while the phone slept go now (plan 370 §8 4), queued actions with them
@@ -1870,6 +1909,11 @@ export class BackendCore {
     // Astra's, 4), and stays quiet until the next wake or the front; the passes themselves may go on to settleBy
     const drained = within(all, drainFrom, signal).then(() => this.quietForBackground(signal?.aborted ? 0 : Math.max(0, settleBy - performance.now())));
     let finished = (await within(all, settleBy, signal)) ?? false;
+    // plan 540: the reading of what the passes brought, for what's left before the settle
+    if (this.wakeReading) {
+      if (finished) await within(this.dated.settled(), settleBy, signal);
+      await this.endReading(settleBy + READING_END_MS);
+    }
     // nothing the worker sent is cut here (Codex code review 5, checked): ops share the passes' one session, in order, a
     // move waits for the pass (plan 107), and the drain stops the worker as the passes end; only a change queued behind a
     // pass the settle cuts is left unknown, as iOS's deadline would leave it
@@ -1883,6 +1927,7 @@ export class BackendCore {
     await this.sendCounts().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     // bounded too: a screen still reading the store when iOS's time ends says its notice on the next wake
     await within(this.attention.settle(), o.until, signal);
+    if (this.front.away) await within(keepLeft(this.store, this.attention.unread).catch(() => {}), o.until, signal);
     return { finished: finished && !signal?.aborted };
   }
 
@@ -3806,6 +3851,7 @@ export class BackendCore {
       const sink: SyncSink = {
         ...(captureRetry && { captureRetry: { locator: captureRetry.locator, revision: captureRetry.revision } }),
         ...(o.quick && { quick: true as const }),
+        ...(this.front.away && { brief: true as const }),
         // plan 387: a background check's pass ends at the check's settle
         signal: o.signal ? AbortSignal.any([life.abort.signal, o.signal]) : life.abort.signal,
         blockCapture: async (locator, reason, revision) => {
@@ -3827,7 +3873,7 @@ export class BackendCore {
             newMail = true;
             await this.forwardHomes.beforeIngest(accountId);
           }
-          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); this.wakeReading?.add(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
           if (o?.live && inserted.length && this.mailGrant) this.mailGrant.inserted = true;
           if (interested && !assisted && before && o?.live && inserted.length && this.current(life) && this.devices.records() === assist.engine) {
             assisted = await assistedArrival(assist, this.store, before, inserted, this.abort.signal, this.now()).catch(() => false);
@@ -4859,6 +4905,9 @@ export class BackendCore {
     this.summaries.wake();
     this.followups.wake();
     this.aiAssist.wake();
+    // plan 540: What matters' readers too (IMAP brings the text after the headers): new mail waited here for the next to come
+    this.dated.wake();
+    this.words.worker.wake();
     if (!this.forwards.isActive) return;
     this.planForwards({ messageIds: [messageId] });
     void this.forwards.filesArrived({ messageIds: [messageId] }).catch(() => {});

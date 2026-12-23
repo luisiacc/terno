@@ -411,6 +411,18 @@ export class ProService implements ProAccess {
     this.focused();
   }
 
+  /**
+   * Plan 540 (2c): a wake finds the proof run out, though Terno's server woke the phone because Pro goes on: asked for once
+   * more. Nothing is asked while it holds (its grace included), signed out, or when the account has no Pro to give.
+   */
+  async renewBehind(): Promise<void> {
+    if (!this.client) return;
+    const record = await this.verify();
+    if (!record.entitlement || this.pro(record) || !this.refreshable(record)) return;
+    await this.refreshEntitlement();
+    await this.publish();
+  }
+
   /** A window came to the front (plan 176's focus): a pending purchase asked about, a due entitlement refreshed. */
   focused(): void {
     if (!this.client) return;

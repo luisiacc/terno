@@ -108,6 +108,16 @@ export interface RequestPriority {
   readonly promoted: boolean;
   /** called once when promoted; returns how to stop listening */
   onPromote(listener: () => void): () => void;
+  /** plan 540: it may go while the phone is behind other apps (absent: it waits for the front, plan 381) */
+  readonly away?: AwayPass;
+}
+
+/** Plan 540 (2c): a request's leave to go while the phone is away, counted by whoever gives it. */
+export interface AwayPass {
+  /** still good: the request needn't wait for the front */
+  open(): boolean;
+  /** one request is about to reach the provider from behind: false, it may not */
+  take(): boolean;
 }
 
 export interface CompletionRequest {
@@ -214,7 +224,7 @@ export interface AiTasks {
   /** plan 280: what a person's message promises you, and which of their open promises to you it keeps, moves or withdraws */
   readTheirMail(input: import("./their-promises").TheirMailInput, signal?: AbortSignal): Promise<import("./their-promises").TheirMailResult>;
   /** plan 204: what a message you got has with a date that matters to you, and which of your open items it settles */
-  readDates(input: DatedInput, signal?: AbortSignal): Promise<DatedResult>;
+  readDates(input: DatedInput, signal?: AbortSignal, priority?: RequestPriority): Promise<DatedResult>;
   /** plan 249: the What matters box's words into checked rules (sees no mail) */
   compilePreferences(input: import("./preferences").CompilePreferencesInput, signal?: AbortSignal): Promise<import("@terno/core").CompiledPreferences>;
   /** plan 249: which semantic rules apply to which of a few rows, each with evidence from the row */

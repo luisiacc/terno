@@ -26,6 +26,7 @@ import {
   type RelayAccess,
   type RelayUpstream,
   type StreamEvent,
+  type RequestPriority,
 } from "@terno/ai";
 import { RELAY_PATHS } from "@terno/cloud-protocol";
 import { isDevAiProvider, messageOf, routeFor, textRef, type AiJob } from "@terno/core";
@@ -137,7 +138,7 @@ export class AiService {
   private remembering: Promise<void> | null = null;
 
   /** plan 381: a background task's start, held while the phone is away (before the call cache and the deadline) */
-  private readonly untilFront = (signal: AbortSignal | undefined): Promise<void> => this.b.front.wait(signal ?? this.b.abort.signal);
+  private readonly untilFront = (signal: AbortSignal | undefined, priority?: RequestPriority): Promise<void> => this.b.front.wait(signal ?? this.b.abort.signal, priority?.away);
 
   /** the limiter's host: its last look before a request leaves is a shared hit's too (plan 320 §1.3) */
   private readonly limiterHost: AiLimiterHost;

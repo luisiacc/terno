@@ -326,6 +326,24 @@ export class Attention {
     if (this.reading.has(messageId)) this.queueRecheck();
   }
 
+  /**
+   * Plan 540 (2c): mail an earlier wake neither read nor said waits for its reading again, if it's still news: this wake's
+   * settle says it once it counts. A wake is often a new process, so what waited then isn't in memory.
+   */
+  async resume(ids: readonly number[]): Promise<void> {
+    if (!this.notifications || this.stopped || !ids.length) return;
+    const generation = this.generation;
+    const rows = await this.o.store.sync.arrivals(ids.slice(0, MAX_IMPORTANT));
+    if (generation !== this.generation || this.stopped) return;
+    const now = this.o.now();
+    for (const m of rows) if (stillNew(m, now)) this.waitReading(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, until: null });
+  }
+
+  /** Plan 540 (2c): what still waits for its reading, newest first: kept for the next wake. */
+  get unread(): number[] {
+    return [...this.reading].sort((a, b) => b[1].date - a[1].date || b[0] - a[0]).map(([id]) => id);
+  }
+
   private queueRecheck(): void {
     if (this.reading.size === 0 || this.recheckQueued || this.stopped) return;
     this.recheckQueued = true;

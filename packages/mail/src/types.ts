@@ -196,6 +196,8 @@ export interface SyncSink {
    * pass; one that can't go on from its cursor (history expired) asks for one with `again()` and stops.
    */
   quick?: true;
+  /** plan 540: a phone's wake has seconds: the Inbox's newest text comes right after its new mail, before any other folder */
+  brief?: true;
   /** plan 103: how far a first sync or a backfill has got (the host throttles what it writes) */
   progress?(progress: import("@terno/core").SyncProgress): void;
   backfillDone?(request: import("@terno/core").BackfillRequest): Promise<void>;

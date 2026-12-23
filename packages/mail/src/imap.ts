@@ -784,6 +784,8 @@ export function toProviderError(error: unknown): ProviderError {
   return new ProviderError(`IMAP: ${message}`, true);
 }
 
+/** plan 540: the Inbox bodies a phone's wake takes before the other folders */
+const BRIEF_BODIES = 10;
 /** plan 267: how many refused-but-unrecorded bodies a body run looks past (the repair list holds 1,000) */
 const UNRECORDED_MAX = 2000;
 
@@ -1704,9 +1706,9 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
    * Downloads bodies newest-first (search, snippets and body filters depend on them). Plan 266: `announced` says IDLE
    * announced new Inbox mail since the pass began: after the body under way (one at least), the rest waits for the
    * next pass, which the announcement already asked for and which reads the new mail first. A mailbox the server won't
-   * open (not temporarily) keeps its bodies pending and the others go on.
+   * open (not temporarily) keeps its bodies pending and the others go on. `only`: one mailbox's newest few (plan 540).
    */
-  async function syncBodies(c: ImapFlow, sink: SyncSink, announced: () => boolean = () => false) {
+  async function syncBodies(c: ImapFlow, sink: SyncSink, announced: () => boolean = () => false, only?: string) {
     const requested = sink.captureRetry;
     const repair = requested?.locator.kind === "imap" ? await store.repairs?.get(ctx.account.id, requested.locator) : undefined;
     const source = repair?.state === "pending" && repair.revision === requested?.revision && repair.locator.kind === "imap" ? repair.locator : undefined;
@@ -1717,7 +1719,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       : unrecorded.size ? (await store.pendingBodies(limit + unrecorded.size)).filter((p) => !unrecorded.has(p.id)).slice(0, limit)
       : await store.pendingBodies(limit);
     const byMailbox = new Map<string, { id: number; uid: number; uidvalidity: number }[]>();
-    for (const p of pending) byMailbox.set(p.mailbox, [...(byMailbox.get(p.mailbox) ?? []), p]);
+    for (const p of only === undefined ? pending : pending.filter((p) => p.mailbox === only).slice(0, BRIEF_BODIES)) byMailbox.set(p.mailbox, [...(byMailbox.get(p.mailbox) ?? []), p]);
     let fetched = false;
     const yielding = () => fetched && announced();
     for (const [mailbox, all] of byMailbox) {
@@ -2197,6 +2199,16 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             tolerate(error);
           }
         };
+        // bodies ahead of the rest are a head start, never a gate: one the server won't give comes with the rest
+        const headStart = async (only?: string) => {
+          try {
+            await syncBodies(c, sink, announced, only);
+          } catch (error) {
+            // read like `tolerate` does: a refused login comes raw from the client, and stops the pass
+            const e = toProviderError(error);
+            if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
+          }
+        };
         // plan 266: the Inbox's new mail first, before a STATUS per folder and every sweep (a large folder, or one the
         // server refuses, never keeps it waiting). It acknowledges nothing: the read after the sweeps takes the same UIDs
         // again (what this one stored is found by its place); mail with a stored twin (moved in by another app) is left
@@ -2206,6 +2218,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         if (r.inbox && cursor.mailboxes[r.inbox]) {
           await syncMailbox(c, r.inbox, cursor, sink, touched, { introduced: early, seen, arrivals: true });
           if (sink.signal.aborted) return;
+          if (sink.brief) await headStart(r.inbox);
         }
         // the custom folders to read this pass: new ones, and known ones STATUS says changed
         // (a pass owing a full check reads every folder: STATUS may have skipped where a moved message went, Codex R9)
@@ -2317,14 +2330,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             cursor.previewed = Object.assign(Object.create(null) as Record<string, number>, { [r.inbox]: previewed });
             await ctx.saveCursor(cursor);
           }
-          // the preview's bodies are a head start, never a gate: one the server won't give comes with the rest
-          try {
-            await syncBodies(c, sink, announced);
-          } catch (error) {
-            // read like `tolerate` does: a refused login comes raw from the client, and stops the pass
-            const e = toProviderError(error);
-            if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
-          }
+          await headStart();
           if (sink.signal.aborted) return;
         }
         // plan 103: a first read says how far it is, a folder at a time (a regular pass says nothing)

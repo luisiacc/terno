@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { AiError, newPriority, type CompletionRequest, type ModelTransport } from "@terno/ai";
 import { AiLimiter, DAILY_GUARD, DailyLimitError, MonthlyLimitError } from "./ai-limiter";
 import { FrontGate } from "./front-gate";
+import { WAKE_CALLS, WakeReading } from "./wake-reading";
 
 const dayKey = (ms: number) => {
   const d = new Date(ms);
@@ -54,6 +55,27 @@ describe("AiLimiter", () => {
     // in front, nothing waits
     await background.complete(req());
     expect(calls).toBe(3);
+  });
+
+  it("plan 540 (2c): behind, only a request with a wake's pass goes, counted as it leaves; past its calls the pass ends rather than wait", async () => {
+    const gate = new FrontGate();
+    gate.set(true);
+    let sent = 0;
+    const limiter = new AiLimiter({ ...host(), front: gate });
+    const transport = limiter.wrap({ complete: async () => (sent++, { text: "", stop: "end" as const }) }, { task: "dated", model: "m", local: false, foreground: false });
+    const reading = new WakeReading();
+    // another worker's request of the same task, with no pass: it waits
+    const other = new AbortController();
+    const waiting = transport.complete(req(other.signal));
+    waiting.catch(() => {});
+    for (let i = 0; i < WAKE_CALLS; i++) await transport.complete({ ...req(reading.signal), priority: reading.priority });
+    expect(sent).toBe(WAKE_CALLS);
+    await expect(transport.complete({ ...req(reading.signal), priority: reading.priority })).rejects.toMatchObject({ kind: "cancelled" });
+    expect(reading.ended).toBe(true);
+    expect(sent).toBe(WAKE_CALLS);
+    gate.set(false);
+    await waiting;
+    expect(sent).toBe(WAKE_CALLS + 1);
   });
 
   it("plan 381 (Astra's review, 7): a background call admitted in front waits again if the phone goes behind before it leaves, uncounted meanwhile", async () => {

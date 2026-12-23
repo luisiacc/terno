@@ -332,6 +332,23 @@ describe("plan 320 §4.3, §4.7 item 5: joining with a code", () => {
     });
   });
 
+  it("plan 540 (2c): woken cold, a paired phone may look up the AI work its devices share; a switch off, or no Pro, it may not", async () => {
+    let away = false;
+    const { n } = await paired({ away: () => away });
+    await n.devices.records()!.settled();
+    n.devices.stop();
+    away = true;
+    const cold = n.again([memoryKind("act", null).adapter]);
+    // nothing known of its devices until the wake's own first step
+    expect(await cold.devices.aiShare()).toBeNull();
+    await cold.devices.prepareDecisions();
+    expect(await cold.devices.aiShare()).toMatchObject({ epoch: 1 });
+    n.access.pro = false;
+    const free = n.again([memoryKind("act", null).adapter]);
+    await free.devices.prepareDecisions();
+    expect(await free.devices.aiShare()).toBeNull();
+  });
+
   it("stops a background pull after server eligibility loss even with a cached Pro session", async () => {
     let away = false;
     const { n, share } = await paired({ away: () => away });

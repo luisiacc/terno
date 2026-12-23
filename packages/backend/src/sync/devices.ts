@@ -383,7 +383,12 @@ export class DevicesService {
 
   /** "Share AI work between devices" is on and this Mac is paired (the call cache's gate) */
   sharesAiWork(): boolean {
-    return this.status === "paired" && this.local.switches.shareAiWork;
+    return (this.status === "paired" || this.woken()) && this.local.switches.shareAiWork;
+  }
+
+  /** plan 540: a wake's cold engine: paired as last written down, the status not read until the front */
+  private woken(): boolean {
+    return this.coldEngine && this.local.paired;
   }
 
   /**
@@ -418,7 +423,7 @@ export class DevicesService {
   private memberKey(): string | null {
     const access = this.access;
     const epoch = this.local.epoch;
-    if (!access || epoch === null || this.local.stopped || (this.status !== "paired" && this.status !== "lapsed")) return null;
+    if (!access || epoch === null || this.local.stopped || (this.status !== "paired" && this.status !== "lapsed" && !this.woken())) return null;
     return `${access.accountId}\u0000${access.session}\u0000${epoch}`;
   }
 

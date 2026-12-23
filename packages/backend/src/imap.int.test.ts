@@ -2982,6 +2982,27 @@ describe("plan 266: the Inbox's new mail first, whatever another folder does", (
     expect(count(backend, "SELECT 1 FROM messages WHERE subject IN ('New in Inbox', 'New in Archive', 'Sent before')")).toBe(3);
   });
 
+  it("plan 540 (2c): in a phone's check the Inbox's new text is here before another folder is opened", async () => {
+    const { imap, backend, addAccount } = await setup();
+    const ctl = imap.server.control;
+    const account = await addAccount(imap.port);
+    await backend.syncAccount(account.id);
+    ctl.addMessage("INBOX", { raw: raw({ subject: "New", body: "Can you call me today?" }) });
+    ctl.addMessage("Sent", { raw: raw({ subject: "Sent elsewhere", from: "Luis <luis@test.local>", to: "Ana <ana@example.com>" }) });
+    const text = () => sqlDb(backend.store).get<{ body_state: string }>("SELECT body_state FROM messages WHERE subject = 'New'")?.body_state;
+    /** the new mail's text as each other folder is opened */
+    const opened: (string | undefined)[] = [];
+    const watch = imap.server.script.add({ on: "command", run: true, when: (ctx) => {
+      if (ctx.command === "SELECT" && !String((ctx as { data?: unknown }).data).includes("INBOX")) opened.push(text());
+      return false;
+    } });
+    backend.away(true);
+    await backend.backgroundCheck({ until: performance.now() + 25_000 });
+    watch.remove();
+    expect(opened.length).toBeGreaterThan(0);
+    expect(new Set(opened)).toEqual(new Set(["full"]));
+  });
+
   it("a Sent the server won't open keeps its pending body; the pass and the other bodies go on (Codex critique #4)", async () => {
     const { imap, backend, client, addAccount } = await setup();
     const ctl = imap.server.control;
