@@ -8,7 +8,7 @@ Use the existing Terno mail application registration for each provider. The perm
 
 | Provider | Permission | Purpose |
 | --- | --- | --- |
-| Google | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | Terno lists the calendars the user can see, shows their names and colors and uses their access roles to distinguish writable calendars. This lets the user choose which calendars appear alongside mail. |
+| Google | `https://www.googleapis.com/auth/calendar.calendarlist.readonly` | Terno lists the calendars the user can see, shows their names (in Terno's own colors, not Google's) and uses their access roles to distinguish writable calendars. This lets the user choose which calendars appear alongside mail. |
 | Google | `https://www.googleapis.com/auth/calendar.events` | Terno reads events into its calendar views, saves edits to writable events, creates and deletes events at the user's request, and records the user's answer to a meeting invitation opened in mail. Read access alone cannot save those changes. |
 | Google | `https://www.googleapis.com/auth/calendar.events.freebusy` | Check shared availability for the guest and room addresses the organizer explicitly selects. Existing grants without this permission still support private Calendar sync. |
 | Microsoft | `Calendars.ReadWrite` (delegated) | Terno shows Outlook calendars and events, syncs edits in both directions and sends the user's meeting responses through Microsoft Graph. |
@@ -21,7 +21,7 @@ Google marks only `calendar.events` as sensitive, so its form asks for that one'
 
 **`calendar.calendarlist.readonly`**
 
-> Terno is a desktop email client with an optional calendar. When a user connects their Google Calendar, Terno calls calendarList.list to show their calendars in the sidebar with the names and colors they already use, let them choose which ones to show, and mark the ones they can't edit as read-only. calendar.events can't list calendars. calendar.readonly is broader (it can read and download every calendar), and calendar.calendarlist can also add and remove subscriptions. The read-only list is the narrowest scope that works. The list is stored only on the user's device and is removed when they disconnect the calendar.
+> Terno is a desktop email client with an optional calendar. When a user connects their Google Calendar, Terno calls calendarList.list to show their calendars in the sidebar under the names they already use, let them choose which ones to show, and mark the ones they can't edit as read-only. calendar.events can't list calendars. calendar.readonly is broader (it can read and download every calendar), and calendar.calendarlist can also add and remove subscriptions. The read-only list is the narrowest scope that works. The list is stored only on the user's device and is removed when they disconnect the calendar.
 
 **`calendar.events`**
 
@@ -49,7 +49,7 @@ Before pressing Submit for verification:
 Use a clean test profile with synthetic events and consenting test recipients. Keep all addresses, codes, tokens and unrelated mail out of recordings. Repeat on Google, Outlook personal and Microsoft 365 work accounts. Record the build, platform, account type, date, results and any failure for each run.
 
 1. Add mail with Calendar off. Show mail working and the separate Calendar switch. Turn Calendar on, choose the test account and show the additional consent prompt. Decline it once and confirm that mail still works. Then remove the account, turn Calendar off and add it with Email + Calendar: once allowing everything, once leaving the calendar unticked (Google), and once with an account whose organization blocks it. Mail comes in and Calendar goes on in the first two; the third says to choose Email.
-2. Connect successfully. Compare the primary calendar and another calendar with the provider. Toggle visibility, check colors and confirm a read-only calendar cannot be edited. This demonstrates the calendar-list permission.
+2. Connect successfully. Compare the primary calendar and another calendar with the provider. Toggle visibility and confirm a read-only calendar cannot be edited. This demonstrates the calendar-list permission.
 3. Create an event without guests in Terno. Verify it in the provider. Move it in the provider, return to Calendar and check the new time. Edit its title in Terno, check the provider and then delete it. This demonstrates event access.
 4. Check all-day dates, a series spanning a daylight-saving change, a moved occurrence and a cancelled occurrence. Compare the original and changed times in both directions. Only use actions offered for the selected event.
 5. Open a test invitation in Mail and answer it. Confirm the provider shows that answer and the organizer receives one response. Check that a provider meeting with unsupported edits explains where it can be changed.
@@ -63,8 +63,9 @@ Use a clean test profile with synthetic events and consenting test recipients. K
 | Automated provider fixtures and local transport tests | Covered by the Calendar suites |
 | Google permissions in the console | Added and saved 2026-12-22: the three above. `calendar.events` is sensitive, the other two aren't. Gmail's approval and the verified brand stay; data access reads as not verified until the review |
 | Google Calendar API in `terno-512816` | On since 2026-12-22, with the owner's yes to Google's API, Workspace API billing and AI tools terms (the ones Gmail's API is already under). The project's Standard tier is free, 10,000 requests a minute ([quotas](https://developers.google.com/workspace/calendar/api/guides/quota)) |
-| Google consent, live sync and review recording | Pending: the review recording and a real account |
-| Google scope submission and approval | Not submitted. The form is missing only the demo video |
+| Google consent and live sync, one Workspace account (2026-12-22, Mac, development build of 1.1.14) | Passed: the consent screen lists the three permissions beside Gmail's; the calendar list with its visibility; an event created, moved, renamed and deleted in Terno and seen in Google; a time changed in Google seen in Terno (17 to 36 s); a guest's busy time left out of Find a time. This account belongs to the project's organization, so Google showed no unverified app screen. Still to do: a personal Google account, declining, a repeating series, invitations, offline edits, disconnecting |
+| Google review recording | Made 2026-12-22 (2:51, English captions, both clients; the iPhone asks for mail only). Not uploaded: the owner watches it first |
+| Google scope submission and approval | Not submitted. The form is missing only the demo video's link |
 | Microsoft registration and live personal and work checks | Pending |
 
 Keep the provider controls in Dev mode pending these checks. A successful fixture run cannot confirm the registration, consent screens, delivered mail or provider approval.
