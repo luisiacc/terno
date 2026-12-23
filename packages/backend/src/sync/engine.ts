@@ -1,4 +1,5 @@
 import {
+  alertResponse,
   formatHlc,
   fromBase64Url,
   hlcTooFar,
@@ -22,7 +23,7 @@ import {
 } from "@terno/cloud-protocol";
 import { RpcError } from "@terno/core/rpc";
 import { newerClock, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxWrite, type SyncRecord, type SyncRecordsStore, type SyncStateWrite } from "@terno/store";
-import { addressToken, holdsToken, openRecord, recordId, sealRecord, SealTooLarge, type ShareKeys } from "@terno/sync";
+import { addressToken, holdsToken, noticeId, openRecord, recordId, sealNotice, sealRecord, SealTooLarge, type ShareKeys } from "@terno/sync";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "../slicer";
 import { CLOCK_KEY, readClock, SyncClock } from "./clock";
 import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type PastRecords, type RemoteChange } from "./kinds";
@@ -222,6 +223,8 @@ export interface EngineHost {
   pulled?(): void;
   renewMail?(): void;
   pushChanged?(invalidate: boolean): void;
+  /** plan 540 stage 3: which of the account's phones want alerts changed */
+  alertingChanged?(): void;
   /**
    * Plan 475 stage 5: the records held now (`holdRefused` kinds the server refused, or too large to seal), each with why
    * (the server's code, or `too_large`); an empty list once none is
@@ -805,6 +808,48 @@ export class RecordsEngine implements SendsLink {
     return !this.halted && this.pushEligible && this.host.now() < this.interestUntil && this.listening.has(this.mailHandle(account));
   }
 
+  /** plan 540 stage 3: the account's other phones that want alerts, by mailbox, as the last pull said */
+  private alerts = new Map<string, string[]>();
+  private noteAlerting(alerting: RecordsPullResponse["alerting"]) {
+    const next = new Map<string, string[]>();
+    for (const { install, holds } of alerting ?? []) for (const h of holds) next.set(h, [...(next.get(h) ?? []), install]);
+    const changed = JSON.stringify([...next]) !== JSON.stringify([...this.alerts]);
+    this.alerts = next;
+    if (changed) this.host.alertingChanged?.();
+  }
+
+  get alerting(): boolean {
+    return !this.halted && this.alerts.size > 0;
+  }
+
+  alertsFor(account: MailAccountRef): string[] {
+    return this.halted || !this.pushEligible ? [] : (this.alerts.get(this.mailHandle(account)) ?? []);
+  }
+
+  /** a message's notice on one phone, whichever device names it */
+  noticeId(install: string, account: MailAccountRef, ref: string): string {
+    return b64(noticeId(this.host.keys.kNoticeId, install, this.mailHandle(account), ref));
+  }
+
+  /** what this device's notification extension opens alerts with */
+  get noticeKeys(): { install: string; epoch: number; key: string } {
+    return { install: this.host.installId, epoch: this.host.epoch, key: b64(this.host.keys.kNotice) };
+  }
+
+  /** One phone's alert, its words sealed for it; the server's word on it, or null when it couldn't be asked. */
+  async alert(install: string, account: MailAccountRef, ref: string, words: { sender: string; subject: string }): Promise<string | null> {
+    const { keys, epoch } = this.host;
+    const holds = this.mailHandle(account);
+    const id = this.noticeId(install, account, ref);
+    const ct = b64(await sealNotice(keys.kNotice, { install, epoch, id }, { ...words, holds, ref }));
+    const t = this.halted ? null : await this.host.transport();
+    if (!t || this.halted) return null;
+    const res = await t.call("alert", { epoch, to: install, holds, id, ct }, alertResponse, { sign: { keys, epoch, route: "alert" }, signal: this.abort.signal }).catch(() => null);
+    if (!res) return null;
+    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure);
+    return res.ok ? res.value.state : null;
+  }
+
   mailHandle(account: MailAccountRef): string {
     return this.token(accountKey(account))!;
   }
@@ -881,6 +926,7 @@ export class RecordsEngine implements SendsLink {
       }
       this.listening = new Set(page.listening);
       this.interestUntil = this.host.now() + 3600000;
+      this.noteAlerting(page.pushEligible ? page.alerting : undefined);
       if (addrs.length) {
         this.lastHomes = this.pulledHomes(page.homes, began);
         this.host.homes?.(this.lastHomes);

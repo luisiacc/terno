@@ -10,4 +10,5 @@ export * from "./secret-cipher";
 export { bakedCloud, type CloudSetup } from "./cloud/config";
 // plan 445: website icons over a host's own sockets (the phone)
 export { socketIconTransport, type ByteSocket, type IconSockets } from "./icons/socket-transport";
+export type { NoticeKeys, PhoneNoticePort } from "./sync/alerts";
 export type { IconTransport } from "./icons/transport";

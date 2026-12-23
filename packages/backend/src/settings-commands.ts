@@ -136,7 +136,7 @@ export class SettingsCommands {
       b.mailWatches?.changed(true);
     }
     // plan 41: the badge follows at once; notifications turned off drop what was pending; plan 207: so does its number
-    if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.hideAi !== was.hideAi || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.attention.refresh();
+    if (next.dockBadge !== was.dockBadge || next.firstScreen !== was.firstScreen || next.hideAi !== was.hideAi || next.notifications !== was.notifications || next.notificationPreview !== was.notificationPreview) await b.noticesChanged();
     // plan 475: Calendar on makes the Terno calendars; either way the windows hear of it
     if (next.calendarEnabled !== was.calendarEnabled) {
       await b.calendar.settingsChanged();

@@ -1,4 +1,5 @@
 import {
+  alertRequest,
   CLOCK_SKEW_MAX_MS,
   compareHlc,
   devicesRemoveRequest,
@@ -32,6 +33,7 @@ import {
   STEP_UP_MS,
   stepUpVerifyRequest,
   verifySharedSignature,
+  type AlertRequest,
   type PairStep,
   type ShareRoute,
   type ShareSigRoute,
@@ -63,6 +65,10 @@ export class FakeShare {
   push = true;
   /** the phones registered, by install (plan 540: epoch 0 is one alone) */
   readonly phones = new Map<string, number>();
+  /** plan 540 stage 3: the mailboxes each phone wants alerts for, the alerts sent, and the ids said */
+  readonly wants = new Map<string, readonly string[]>();
+  readonly alerts: AlertRequest[] = [];
+  readonly said = new Set<string>();
   now = () => Date.now();
   epoch = 0;
   seq = 0;
@@ -180,7 +186,9 @@ export class FakeShare {
         if (p.epoch !== this.epoch) return this.notMember();
         if (p.target) this.phones.set(s.installId, p.epoch);
         else this.phones.delete(s.installId);
+        this.wants.set(s.installId, (p.target && p.alerts) || []);
       }
+      if ("said" in p) for (const id of p.said) this.said.add(id);
       return Response.json({ registered: this.phones.has(s.installId), delivered: false });
     }
     switch (route as ShareRoute) {
@@ -202,7 +210,16 @@ export class FakeShare {
           return { holds: c.holds, after: this.seq };
         });
         const pushEligible = s.pro && this.push;
-        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible, ...(pushEligible && { renewMail: this.renewMail }) });
+        return this.ok({ records: out.map((r) => ({ id: r.id, kind: r.kind, holds: r.holds, hlc: r.hlc, ct: r.ct, ...(r.expires ? { expires: r.expires } : {}), ...(r.thread ? { thread: r.thread } : {}) })), cursors, more, homes: [], pushEligible, ...(pushEligible && { renewMail: this.renewMail, alerting: [...this.wants].filter(([install, holds]) => install !== s.installId && holds.length).map(([install, holds]) => ({ install, holds: [...holds] })) }) });
+      }
+      case "alert": {
+        if (!member) return this.notMember();
+        const a = alertRequest.parse(body);
+        if (!this.wants.get(a.to)?.includes(a.holds)) return this.ok({ state: "unwanted" });
+        if (this.said.has(a.id)) return this.ok({ state: "said" });
+        this.said.add(a.id);
+        this.alerts.push(a);
+        return this.ok({ state: "sent" });
       }
       case "records/push": {
         if (!member) return this.notMember();

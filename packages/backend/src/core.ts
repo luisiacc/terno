@@ -47,7 +47,8 @@ import { WhatMattersWords } from "./preferences";
 import { SummaryWorker } from "./summaries";
 import { WritingService } from "./writing";
 import { SignatureBook } from "./signatures";
-import { Attention, type AttentionHost } from "./attention";
+import { Attention, type AttentionHost, type PassArrivals } from "./attention";
+import { AlertedPhone, PhoneAlerts, type PhoneNoticePort } from "./sync/alerts";
 import { FrontGate } from "./front-gate";
 import { keepLeft, readLeft, WakeReading } from "./wake-reading";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
@@ -151,6 +152,8 @@ export interface BackendCoreOptions {
    */
   signingWorker?: () => SignerPort;
   watchPhone?: WatchPhone;
+  /** plan 540 stage 3, a phone: what its notification extension keeps */
+  phoneNotices?: PhoneNoticePort;
   aiFactory?: AiFactory;
   /** offer the offline demo model in Settings (dev, demo and test hosts) */
   demoAi?: boolean;
@@ -267,6 +270,9 @@ interface MailGrant {
 
 /** Plan 540: this check's pass of the account began after the hint, so what the hint is about was there to find. */
 const heard = (grant: MailGrant, accountId: number, hint: MailHint) => (grant.checked.get(accountId) ?? -Infinity) >= hint.at;
+
+/** plan 540: a tapped alert whose mail isn't here yet waits this long for it, then opens its mailbox */
+const TAP_SYNC_MS = 5000;
 
 /** Plan 381: `work`'s answer, or undefined once the monotonic clock passes `by` or `signal` aborts (iOS's time is up) */
 async function within<T>(work: Promise<T>, by: number, signal?: AbortSignal): Promise<T | undefined> {
@@ -571,6 +577,9 @@ export class BackendCore {
   readonly photos: ContactPhotos;
   /** plan 41: the Dock badge and notifications for important new mail */
   readonly attention: Attention;
+  /** plan 540 stage 3: a Mac telling the person's phones, and a phone asking to be told */
+  private readonly phoneAlerts: PhoneAlerts | null = null;
+  private readonly alerted: AlertedPhone | null = null;
   /** plan 381: the phone behind other apps: background tasks' model calls wait for the front */
   readonly front: FrontGate = new FrontGate();
   /** plan 87: reminders: one timer for the next one, a snapshot to the windows when they change */
@@ -694,6 +703,7 @@ export class BackendCore {
         this.server.emit("devices", state, { origins: ["renderer", "dev"] });
         // plan 321 §5: a device removed may be a home to take over at once; syncing on or off changes the dialog
         this.devicesState = state;
+        void this.alerted?.refresh();
         this.takeover?.refresh();
         this.forwardHomes?.standingChanged();
       },
@@ -714,6 +724,8 @@ export class BackendCore {
       watchPhone: options.watchPhone,
       phoneChanged: (force) => this.mailWatches?.changed(force),
       mailPush: () => holdsMailPush(this.store),
+      alerts: () => this.alerted?.wants ?? [],
+      alertingChanged: () => void this.phoneAlerts?.attention.refresh(),
       online: () => this.connectivity.online,
       // plan 381 (Astra's review, 5): behind other apps, nothing of Devices reaches Terno's server
       away: () => this.front.away,
@@ -836,7 +848,9 @@ export class BackendCore {
         this.words.worker.wake();
       },
       // plan 273: a notice that waits for this reading
-      looked: (messageId) => this.attention.readerLooked(messageId),
+      looked: (messageId) => {
+        for (const a of this.deciders) a.readerLooked(messageId);
+      },
       statusChanged: (status) => this.server.emit("datedStatus", status, { origins: ["renderer", "dev"] }),
       runBudgeted: (items, work) => this.runBudgeted(items, work),
       log: (level, message, extra) => this.log(level, message, extra),
@@ -1218,6 +1232,10 @@ export class BackendCore {
     if (options.online === false) this.icons.network(false);
     // plan 381: a background launch starts away, before anything can call a model or Terno's server
     if (options.away) this.front.set(true);
+    if (options.phoneNotices) this.alerted = new AlertedPhone({ store: this.store, port: options.phoneNotices, link: () => this.devices.alertLink(), changed: () => this.devices.updateListener() });
+    // the web build has no process of its own to be awake in: only a Mac speaks for the phone
+    if ((options.host?.kind ?? "desktop") === "desktop")
+      this.phoneAlerts = new PhoneAlerts({ store: this.store, engine: () => this.devices.records(), now: () => this.now(), yieldTurn: () => this.platform.yield(), whatMatters: (arrivals) => this.today.noticeVerdict(arrivals) });
     this.attention = new Attention({
       store: this.store,
       host: options.attention ?? null,
@@ -1229,6 +1247,7 @@ export class BackendCore {
       // plan 273: with What matters first, what it counts
       whatMatters: (arrivals) => this.today.noticeVerdict(arrivals),
       ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const }),
+      ...(this.alerted && { peer: this.alerted }),
     });
     this.gate.onChange((changes) => this.switchesChanged(changes));
     this.ready = this.init();
@@ -1513,7 +1532,7 @@ export class BackendCore {
     await this.attention.start().catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
     if (this.stopped) return;
     // plan 381: an account synced in an earlier life brings news from its first pass in this one (a first sync doesn't)
-    if (this.options.catchUpIsNews) for (const account of await this.store.accounts.list()) if (account.syncState.lastSyncAt != null) this.attention.prime(account.id);
+    if (this.options.catchUpIsNews) for (const account of await this.store.accounts.list()) if (account.syncState.lastSyncAt != null) for (const a of this.deciders) a.prime(account.id);
     // plan 17: old mail's facts, and threads requeued before a quit, in slices
     this.facts.wake();
     // plan 321 §1: categories and filters made before v91 get their name on every device, in slices
@@ -1667,6 +1686,8 @@ export class BackendCore {
     if (focused) this.pro.focused();
     // plan 320 §4.5: a paired Mac pulls its devices' records when it comes to the front
     if (focused) this.devices.wake();
+    // plan 540: iOS's permission may have changed in Settings meanwhile
+    if (focused) void this.alerted?.refresh();
     // plan 475: a window showing Calendar back in front reads its connected calendars
     if (focused) this.calendar.remote.front();
   }
@@ -1733,6 +1754,35 @@ export class BackendCore {
       this.resume();
     }
     return quiet;
+  }
+
+  /** plan 540 stage 3: who hears of arriving mail: this device's own notices, and the person's phones */
+  private get deciders(): Attention[] {
+    return this.phoneAlerts ? [this.attention, this.phoneAlerts.attention] : [this.attention];
+  }
+
+  private beginArrivals(accountId: number): PassArrivals {
+    const all = this.deciders.map((a) => a.beginPass(accountId));
+    return { add: (ids) => all.forEach((a) => a.add(ids)), end: () => all.forEach((a) => a.end()) };
+  }
+
+  /** the person's notification switches changed */
+  async noticesChanged(): Promise<void> {
+    await this.attention.refresh();
+    await this.alerted?.refresh();
+  }
+
+  /** Plan 540 stage 3: where a tapped alert opens: its message, or its mailbox once that was checked; null: neither is here. */
+  async alertTarget(holds: string, ref: string | undefined, signal: AbortSignal): Promise<{ accountId: number; threadId: number | null } | null> {
+    const accountId = await this.alerted?.accountOf(holds);
+    if (!accountId) return null;
+    const find = async () => (ref ? ((await this.store.drafts.findMessage(accountId, ref))?.threadId ?? null) : null);
+    let threadId = await find();
+    if (ref && threadId === null && !signal.aborted) {
+      await within(this.syncAccount(accountId).catch(() => {}), performance.now() + TAP_SYNC_MS, signal);
+      threadId = await find();
+    }
+    return { accountId, threadId };
   }
 
   /** plan 381: the ops a background end left quiet run again (a new check, an action, the front) */
@@ -2427,7 +2477,7 @@ export class BackendCore {
     if (this.syncTimer) clearInterval(this.syncTimer);
     if (this.idleTimer) clearInterval(this.idleTimer);
     if (this.countsTimer) clearTimeout(this.countsTimer);
-    this.attention.stop();
+    for (const a of this.deciders) a.stop();
     this.front.set(false);
     this.reminders.stop();
     this.calendar.stop();
@@ -2920,6 +2970,7 @@ export class BackendCore {
   async emitAccounts(): Promise<void> {
     const stored = await this.store.accounts.list();
     this.mailWatches?.accounts(stored);
+    void this.alerted?.refresh();
     // plan 211: the workers hear of a switch before any window does
     this.gate.set(stored);
     const accounts = await this.accountViews(stored);
@@ -3589,7 +3640,7 @@ export class BackendCore {
     this.connectivity.untrack(accountId);
     if (options.remove) this.syncTrace.forget(accountId);
     else this.syncTrace.retire(accountId);
-    this.attention.forget(accountId);
+    for (const a of this.deciders) a.forget(accountId);
     this.unwatch.get(accountId)?.();
     this.unwatch.delete(accountId);
     this.admissionSync.delete(accountId);
@@ -3812,7 +3863,7 @@ export class BackendCore {
       if (!o.quick) this.admissionSync.delete(accountId);
       // plan 41: live mail this pass inserts is news once the account synced in this life (no first sync, no catch-up
       // at launch); it's looked at when the pass is over (its flags, filters and bodies settled)
-      const arrivals = this.attention.beginPass(accountId);
+      const arrivals = this.beginArrivals(accountId);
       // plan 191: what it inserts as live mail, for agents waiting on the account once the pass is over; only while one
       // listens, and bounded per slice (a catch-up inserts thousands)
       let agentArrivals: number[] = [];
@@ -4025,7 +4076,7 @@ export class BackendCore {
         // nor one stopped early (a background check out of time, plan 381: Codex code review #2)
         if (!o.quick && caughtUp && !o.signal?.aborted && (this.connectivity.online || startedOffline)) this.mailChecked(accountId, passStartedAt);
         this.evictions.passDone(accountId, pass);
-        this.attention.prime(accountId);
+        for (const a of this.deciders) a.prime(accountId);
         this.connectivity.succeeded(accountId);
         if (!this.connectivity.online && !startedOffline) {
           // the host went offline while this pass ran: what it fetched is in, the account says offline,
@@ -4084,7 +4135,7 @@ export class BackendCore {
         const retryable = error instanceof ProviderError && error.retryable;
         // plan 102 (Codex review): what a pass brought in before failing is in; what the next one finds is new (a
         // first chunk that failed mustn't leave the retry's new mail unannounced)
-        if (retryable) this.attention.prime(accountId);
+        if (retryable) for (const a of this.deciders) a.prime(accountId);
         if (error instanceof ProviderCooldownError && error.cooldown.kind === "capacity") this.admissionSync.add(accountId);
         // offline or a sign-in to redo is the provider's verdict (expected); anything else is ours
         captureError(error, { code: "sync.failed", fields: { accountKind, retryable } });

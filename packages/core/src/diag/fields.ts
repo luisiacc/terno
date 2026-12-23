@@ -104,6 +104,8 @@ export const FIELD_TYPES = {
   component: enumOf("signIn", "refresh", "mailLogin", "renewal", "recheck", "revoke", "removal", "ai", "settings", "migration", "other"),
   /** plan 293 (CASA 4.1.4): a cryptographic failure's category, the only thing logged of it */
   errorCategory: enumOf("secret_storage_failed"),
+  /** plan 540: what the server said of a phone's alert */
+  alert: enumOf("sent", "said", "unwanted", "limited", "failed"),
   outcome: enumOf("closed", "sending", "forced", "timeout", "other", "unsaved", "rolled-back", "completed"),
   op: enumOf("encrypt", "decrypt", "legacy", "sync", "send", "move", "import", "export", "persist", "rebuild", "restore", "generate", "test", "classify", "other"),
   opKind: enumOf(...THREAD_ACTIONS, "send", "move", "moveToFolder", "leaveFolder", "returnTo", "other"),

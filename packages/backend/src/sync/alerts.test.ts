@@ -1,0 +1,161 @@
+import { fromBase64Url } from "@terno/cloud-protocol";
+import { createAccount, ingestMessages, sqlDb, type IncomingMessage } from "@terno/db";
+import type { MailStore } from "@terno/store";
+import { openNotice } from "@terno/sync";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { ALERT_HOLD_MS, AlertedPhone, PhoneAlerts, type NoticeKeys } from "./alerts";
+import { FakeShare } from "./testing/fake-share";
+import { cleanup, codeShown, macOn, until, yieldTurn } from "./testing/fixtures";
+
+/** Plan 540 stage 3: a Mac that is awake and the person's phone, over the share object's contract: one email is said once. */
+afterEach(cleanup);
+
+const ME = { kind: "gmail" as const, email: "me@example.com" };
+const mail = (accountId: number, n: number, over: Partial<IncomingMessage> = {}): IncomingMessage => ({
+  accountId, providerMsgId: `p${n}`, providerThreadId: null, rfcMessageId: `<m${n}@x>`, inReplyTo: null, references: [],
+  from: { name: "Dana Whitfield", email: "dana@else.example" }, to: [{ name: "Me", email: ME.email }], cc: [], bcc: [],
+  subject: `Contract ${n}`, date: Date.now() - 1000, snippet: "", bodyText: "Please sign.", bodyHtml: null, bodyState: "full", listId: null,
+  isRead: false, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 10, ...over,
+});
+
+async function together() {
+  const share = new FakeShare();
+  let speaker: PhoneAlerts | null = null;
+  let asker: AlertedPhone | null = null;
+  const token = { token: "ab".repeat(32), sandbox: true };
+  const mac = macOn(share, { install: "inst_oooooooo", name: "Studio", held: [ME], alerting: { alertingChanged: () => void speaker?.attention.refresh() } });
+  const phone = macOn(share, { install: "inst_nnnnnnnn", name: "iPhone", held: [ME], watchPhone: (tell) => (tell(token), () => {}), alerting: { alerts: () => asker?.wants ?? [] } });
+  await mac.devices.start();
+  await phone.devices.start();
+  await phone.devices.enterCode(await codeShown(mac, phone));
+  await phone.devices.records()!.settled();
+
+  const [macAccount, phoneAccount] = [mac, phone].map((m) => createAccount(sqlDb(m.store), { ...ME, displayName: "Me", color: "blue" }).id) as [number, number];
+  const kept: (NoticeKeys | null)[] = [];
+  const port = { allow: true, shown: [] as string[] };
+  asker = new AlertedPhone({
+    store: phone.store,
+    port: { allowed: async () => port.allow, keep: async (k) => void kept.push(k), shown: async () => port.shown },
+    link: () => phone.devices.alertLink(),
+    changed: () => phone.devices.updateListener(),
+  });
+  // the Mac's clock and timers, moved by hand: nothing waits 30 s here
+  let now = 0;
+  const due: { at: number; fn: () => void }[] = [];
+  const counted = { on: true };
+  speaker = new PhoneAlerts({
+    store: mac.store, engine: () => mac.devices.records(), now: Date.now, yieldTurn,
+    whatMatters: async (rows) => ({ counted: new Set(counted.on ? rows.map((r) => r.id) : []), reading: new Set() }),
+    timers: { now: () => now, clearTimeout: (t) => void due.splice(due.indexOf(t as never), 1), setTimeout: (fn, ms) => { const t = { at: now + ms, fn }; due.push(t); return t; } },
+  });
+  const quiet = async () => { for (let i = 0; i < 30; i++) await yieldTurn(); };
+  const pass = async (n: number, over: Partial<IncomingMessage> = {}) => {
+    const arrivals = speaker!.attention.beginPass(macAccount);
+    const ids = ingest(mac.store, mail(macAccount, n, over));
+    arrivals.add(ids);
+    arrivals.end();
+    await quiet();
+    return ids[0]!;
+  };
+  const advance = async (ms: number) => {
+    now += ms;
+    for (const t of due.splice(0).filter((x) => x.at <= now || (due.push(x), false))) t.fn();
+    await quiet();
+  };
+  /** the phone asks, and the Mac hears of it */
+  const asked = async () => {
+    await asker!.refresh();
+    await until(() => share.wants.get("inst_nnnnnnnn")?.join() === asker!.wants.join(), () => [...share.wants]);
+    await mac.devices.records()!.pull();
+    await quiet();
+  };
+  speaker.attention.prime(macAccount);
+  await speaker.attention.refresh();
+  return { share, mac, phone, asker, speaker, port, kept, counted, pass, advance, asked, phoneAccount, macAccount };
+}
+
+const ingest = (store: MailStore, message: IncomingMessage) => ingestMessages(sqlDb(store), [message]).inserted;
+
+describe("alerts from a Mac that is awake", () => {
+  it("nothing is read or sent until a phone asks; then one sealed alert, half a minute later, that only that phone opens", async () => {
+    const t = await together();
+    await t.pass(1);
+    await t.advance(ALERT_HOLD_MS);
+    expect(t.share.alerts).toEqual([]);
+
+    await t.asked();
+    expect(t.asker.wants).toHaveLength(1);
+    await t.pass(2);
+    await t.advance(ALERT_HOLD_MS - 1);
+    expect(t.share.alerts).toEqual([]);
+    await t.advance(1);
+    await until(() => t.share.alerts.length === 1, () => t.share.calls.slice(-5));
+    const [a] = t.share.alerts;
+    expect(JSON.stringify(a)).not.toMatch(/Dana|Contract|example/);
+    const keys = t.kept.at(-1)!;
+    expect(await openNotice(fromBase64Url(keys.key)!, { install: keys.install, epoch: keys.epoch, id: a!.id }, fromBase64Url(a!.ct)!)).toEqual({ sender: "Dana Whitfield", subject: "Contract 2", holds: t.asker.wants[0], ref: "m2@x" });
+    expect(await t.asker.accountOf(a!.holds)).toBe(t.phoneAccount);
+    expect(await t.asker.accountOf("another")).toBeNull();
+  });
+
+  it("each email has its own half minute, and one read, archived or done at the Mac meanwhile is never sent", async () => {
+    const t = await together();
+    await t.asked();
+    await t.pass(1);
+    const read = await t.pass(2);
+    await t.advance(20_000);
+    await t.pass(3);
+    sqlDb(t.mac.store).prepare("UPDATE messages SET is_read = 1 WHERE id = ?").run(read);
+    await t.advance(10_000);
+    await until(() => t.share.alerts.length === 1, () => t.share.alerts.length);
+    t.counted.on = false;
+    await t.advance(20_000);
+    expect(t.share.alerts).toHaveLength(1);
+  });
+
+  it("what the phone said by itself the Mac doesn't repeat, and what an alert showed the phone doesn't", async () => {
+    const t = await together();
+    await t.asked();
+    const ids = ingest(t.phone.store, mail(t.phoneAccount, 1));
+    const rows = await t.phone.store.sync.arrivals(ids);
+    const { ids: names, shown } = await t.asker.known(rows);
+    expect(shown.size).toBe(0);
+    await t.asker.said([...names.values()]);
+    await t.pass(1);
+    await t.advance(ALERT_HOLD_MS);
+    await until(() => t.share.calls.some((c) => c.route === "alert"), () => t.share.calls.slice(-5));
+    expect(t.share.alerts).toEqual([]);
+
+    // the other way: the Mac's alert has the very id the phone would use
+    await t.pass(2);
+    await t.advance(ALERT_HOLD_MS);
+    await until(() => t.share.alerts.length === 1, () => t.share.alerts.length);
+    t.port.shown = [t.share.alerts[0]!.id];
+    const second = await t.phone.store.sync.arrivals(ingest(t.phone.store, mail(t.phoneAccount, 2)));
+    const known = await t.asker.known(second);
+    expect(known.shown.has(known.ids.get(second[0]!.id)!)).toBe(true);
+  });
+
+  it("notifications off, on the phone or in iOS, means it asks for none and its extension keeps no key; a moment's doubt changes nothing", async () => {
+    const t = await together();
+    await t.asked();
+    expect(t.kept.at(-1)).toMatchObject({ install: "inst_nnnnnnnn", epoch: 1, preview: true });
+    await t.phone.store.settings.set("app", { notificationPreview: false });
+    await t.asker.refresh();
+    expect(t.kept.at(-1)).toMatchObject({ preview: false });
+    t.port.allow = false;
+    await t.asked();
+    expect([t.kept.at(-1), t.asker.wants]).toEqual([null, []]);
+    await t.pass(1);
+    await t.advance(ALERT_HOLD_MS);
+    expect(t.share.calls.filter((c) => c.route === "alert")).toEqual([]);
+
+    t.port.allow = true;
+    await t.asked();
+    const before = t.kept.length;
+    vi.spyOn(t.phone.devices, "alertLink").mockReturnValue(undefined);
+    await t.asker.refresh();
+    expect(t.kept).toHaveLength(before);
+    expect(t.asker.wants).toHaveLength(1);
+  });
+});

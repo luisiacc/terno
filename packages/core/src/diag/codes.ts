@@ -137,6 +137,8 @@ export const CODES = {
   "autocomplete.disabled": c("model", "errorClass"),
   // notifications (plan 41): how many messages a notice stood for, never a name or a subject
   "notify.shown": c("count"),
+  // plan 540: another of the person's devices was asked to say it: the server's word (sent, said, unwanted…)
+  "notify.alerted": c("alert"),
   "notify.failed": c("errorClass"),
   // plan 335: a code's notification: copied from it, and its read that failed (never the code)
   "notify.code_copied": c(),

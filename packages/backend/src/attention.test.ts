@@ -1,6 +1,6 @@
 import type { ArrivalRow, Counts, MailNotice } from "@terno/core";
 import { describe, expect, it } from "vitest";
-import { Attention, BODY_WAITS, GATHER_MS, MAX_CODES, MAX_PENDING, NOTICE_GAP_MS, READ_CHUNK, READING_WAIT_MS } from "./attention";
+import { Attention, BODY_WAITS, GATHER_MS, MAX_CODES, MAX_PENDING, NOTICE_GAP_MS, READ_CHUNK, READING_WAIT_MS, type NoticePeer } from "./attention";
 
 const NOW = Date.UTC(2026, 9, 26, 12);
 const counts = (inboxUnread: number): Counts => ({ inboxUnread, inboxUnreadByAccount: {}, categoryUnread: {}, categoryTotal: {}, categorySuggestions: {} });
@@ -14,7 +14,7 @@ function person(id: number, o: Partial<ArrivalRow> = {}): ArrivalRow {
 }
 
 /** A fake clock and timers, a fake store answering from `rows`, and the host's calls. */
-function setup(o: { announces?: "whatMatters"; settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
+function setup(o: { announces?: "whatMatters"; peer?: NoticePeer; settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
   // plan 273: What matters' verdict, as the test sets it (`shown` false: it isn't shown, null)
   const whatMatters = { shown: true, counted: new Set<number>(), reading: new Set<number>(), asked: [] as number[][], hold: null as Promise<void> | null };
   const filters = { body: o.bodyFilter ?? false };
@@ -49,6 +49,7 @@ function setup(o: { announces?: "whatMatters"; settings?: Record<string, unknown
     publishCounts: () => void published++,
     now: () => now,
     ...(o.announces && { announces: o.announces }),
+    ...(o.peer && { peer: o.peer }),
     whatMatters: async (arrivals) => {
       whatMatters.asked.push(arrivals.map((m) => m.id));
       // read when asked, as the store's reads are: what changes while it's on its way isn't in it (Codex code review #2)
@@ -1042,5 +1043,43 @@ describe("plan 381: a background wake settles what's queued before the app is su
     release();
     await done;
     expect(t.notices).toHaveLength(1);
+  });
+});
+
+describe("plan 540 stage 3: one email, one notice, whichever device says it", () => {
+  const peer = (shown: string[] = [], fail = false) => ({
+    known: async (rows: readonly ArrivalRow[]) => {
+      if (fail) throw new Error("offline");
+      return { ids: new Map(rows.map((m) => [m.id, `n${m.id}`])), shown: new Set(shown) };
+    },
+  });
+  const arrive = async (t: ReturnType<typeof setup>, ids: number[]) => {
+    for (const id of ids) t.rows.set(id, person(id));
+    const pass = t.attention.beginPass(1);
+    pass.add(ids);
+    pass.end();
+    await t.advance(GATHER_MS);
+  };
+
+  it("leaves out what an alert showed, names a single email by the shared id, and reports what it said", async () => {
+    const reported: string[][] = [];
+    const t = setup({ peer: { known: peer(["n1", "n4"]).known, said: async (ids) => void reported.push(ids) } });
+    await primed(t);
+    await arrive(t, [1, 2]);
+    expect(t.notices).toMatchObject([{ id: "n2", count: 1, senders: ["Person 2"] }]);
+    await t.advance(NOTICE_GAP_MS);
+    await arrive(t, [4]);
+    expect(t.notices).toHaveLength(1);
+    await arrive(t, [5, 6]);
+    expect(t.notices[1]).toMatchObject({ count: 2 });
+    expect(t.notices[1]!.id).toMatch(/^mail-/);
+    expect(reported.map((r) => [...r].sort())).toEqual([["n2"], ["n5", "n6"]]);
+  });
+
+  it("says it all the same when the other device can't be asked", async () => {
+    const t = setup({ peer: { known: peer([], true).known, said: async () => { throw new Error("offline"); } } });
+    await primed(t);
+    await arrive(t, [1]);
+    expect(t.notices).toMatchObject([{ count: 1, senders: ["Person 1"] }]);
   });
 });

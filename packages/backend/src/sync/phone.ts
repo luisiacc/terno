@@ -13,8 +13,8 @@ export const phoneMark = (epoch: number, installId: string) => `phone:${epoch}:$
 export class PhoneRegistration {
   private off?: () => void;
   private target: PhoneTarget | null = null;
-  private sent: { session: string; target: PhoneTarget | null; epoch: number; at: number } | null = null;
-  private wanted: { access: ShareAccess; epoch: number; enabled: boolean } | null = null;
+  private sent: { session: string; target: PhoneTarget | null; epoch: number; alerts: string; at: number } | null = null;
+  private wanted: { access: ShareAccess; epoch: number; enabled: boolean; alerts: readonly string[] } | null = null;
   private pending = false;
   private generation = 0;
   private no: { session: string; epoch: number } | null = null;
@@ -39,9 +39,10 @@ export class PhoneRegistration {
     return this.no?.session === session && this.no.epoch === epoch;
   }
 
-  update(access: ShareAccess | null, epoch: number | null, enabled: boolean, online: boolean) {
+  /** `alerts`: the mailboxes another device may alert this phone about (plan 540 stage 3) */
+  update(access: ShareAccess | null, epoch: number | null, enabled: boolean, online: boolean, alerts: readonly string[] = []) {
     if (this.stop.signal.aborted) return;
-    this.wanted = access && epoch !== null && online ? { access, epoch, enabled } : null;
+    this.wanted = access && epoch !== null && online ? { access, epoch, enabled, alerts } : null;
     if (!enabled || !access || epoch === null || (!online && !this.target)) {
       this.off?.();
       this.off = undefined;
@@ -60,11 +61,12 @@ export class PhoneRegistration {
     const wanted = this.wanted;
     if (this.pending || !wanted || this.stop.signal.aborted) return;
     const { access, epoch, enabled } = wanted;
+    const alerts = wanted.alerts.join();
     const target = enabled ? this.target : null;
     if (enabled && (!target || this.refused(wanted.access.session, epoch))) return;
     const { client, session, accountId, installId } = access;
     const sent = this.sent;
-    if (sent?.session === session && sent.epoch === epoch && sent.target?.token === target?.token &&
+    if (sent?.session === session && sent.epoch === epoch && sent.target?.token === target?.token && sent.alerts === alerts &&
         sent.target?.sandbox === target?.sandbox && this.now() - sent.at < 86_400_000) return;
     this.pending = true;
     this.sent = null;
@@ -76,11 +78,11 @@ export class PhoneRegistration {
         await this.state.set(accountId, [{ k: key, v: "1" }]);
       } else if (!await this.state.get(accountId, key)) return;
       if (generation !== this.generation || this.target !== target || this.wanted?.access.session !== session ||
-          this.wanted.epoch !== epoch || this.wanted.enabled !== enabled) return;
-      const result = await client.post(PHONE_PATH, { epoch, target }, phoneResponse, { session }, this.stop.signal);
+          this.wanted.epoch !== epoch || this.wanted.enabled !== enabled || this.wanted.alerts.join() !== alerts) return;
+      const result = await client.post(PHONE_PATH, { epoch, target, ...(target && alerts && { alerts: wanted.alerts }) }, phoneResponse, { session }, this.stop.signal);
       if (result.registered !== !!target) return;
       if (!target) await this.state.set(accountId, [{ k: key, v: null }]);
-      if (generation === this.generation) this.sent = { session, target, epoch, at: this.now() };
+      if (generation === this.generation) this.sent = { session, target, epoch, alerts, at: this.now() };
     };
     void submit().catch(async (error: unknown) => {
       if (!(error instanceof CloudRequestError) || error.status !== 403 || error.code !== "not_member") return;

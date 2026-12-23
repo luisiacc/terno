@@ -18,6 +18,9 @@
  *
  * Plan 335: mail carrying a verification code is said at once in a notice of its own (no gather, no gap), whatever
  * either rule says, and never as mail too.
+ *
+ * Plan 540 stage 3: with `relay` it decides for the person's phones instead (`sync/alerts.ts`): message by message, each
+ * after it held a while, with no badge and no codes.
  */
 import { badgeCount, codeArrival, codeNotice, importance, ruleAwaitsBody, redact, stillNew, summarize, type ArrivalRow, type Counts, type FirstScreen, type MailNotice } from "@terno/core";
 import { captureError, log } from "@terno/core/diag";
@@ -75,6 +78,21 @@ export interface AttentionOptions {
   whatMatters?: WhatMattersVerdict;
   /** plan 540: the screen whose rule says which mail is announced here, whatever the setting (the phone's); absent: the first screen's */
   announces?: FirstScreen;
+  /**
+   * Plan 540 stage 3: said to the person's phones while one wants it, each message by itself, once it was held `holdMs` and
+   * is still news: read, archived or done here meanwhile, the person is here and nothing goes.
+   */
+  relay?: { wanted(): boolean; holdMs: number; say(rows: ArrivalRow[]): void };
+  /** plan 540 stage 3, on a phone: what another device's alerts share with its own notices */
+  peer?: NoticePeer;
+}
+
+/** Plan 540 stage 3: the same mail has the same notice on this phone, whichever device says it. */
+export interface NoticePeer {
+  /** those messages' notices (none: this phone isn't paired), and which of them an alert already showed */
+  known(rows: readonly ArrivalRow[]): Promise<{ ids: ReadonlyMap<number, string>; shown: ReadonlySet<string> }>;
+  /** said here: no alert needs to */
+  said(ids: string[]): Promise<void>;
 }
 
 /** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing). */
@@ -86,6 +104,8 @@ interface Held {
   accountId: number;
   epoch: number;
   date: number;
+  /** when it was first looked at (monotonic): what a relay's hold counts from */
+  since: number;
   /** plan 273: once it waited for What matters' reader, the moment (monotonic) past which it's no longer said, whatever queue it's in */
   until: number | null;
 }
@@ -137,6 +157,8 @@ export class Attention {
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
   constructor(private readonly o: AttentionOptions) {
+    // for the phones: nothing is collected until one asks
+    if (o.relay) this.notifications = false;
     this.timers = o.timers ?? {
       setTimeout: (fn, ms) => {
         const h = setTimeout(fn, ms);
@@ -156,6 +178,12 @@ export class Attention {
 
   /** Settings changed (or at start): the badge follows at once; turned off, notifications drop what was pending. */
   async refresh(): Promise<void> {
+    if (this.o.relay) {
+      const wanted = this.o.relay.wanted();
+      if (this.notifications && !wanted) this.drop();
+      this.notifications = wanted;
+      return;
+    }
     const s = await readAttention(this.o.store);
     this.dockBadge = s.dockBadge;
     // plan 273: what waits for What matters' reader was kept by its rule: another first screen lets it go
@@ -336,7 +364,7 @@ export class Attention {
     const rows = await this.o.store.sync.arrivals(ids.slice(0, MAX_IMPORTANT));
     if (generation !== this.generation || this.stopped) return;
     const now = this.o.now();
-    for (const m of rows) if (stillNew(m, now)) this.waitReading(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, until: null });
+    for (const m of rows) if (stillNew(m, now)) this.waitReading(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, since: this.timers.now(), until: null });
   }
 
   /** Plan 540 (2c): what still waits for its reading, newest first: kept for the next wake. */
@@ -421,7 +449,7 @@ export class Attention {
     const dates = new Map(fresh.map((m) => [m.id, m.date]));
     for (const [id, verdict] of verdicts) {
       const retry = retries.get(id);
-      const held: Held = { accountId, epoch, date: dates.get(id)!, until: retry?.until ?? null };
+      const held: Held = { accountId, epoch, date: dates.get(id)!, since: this.timers.now(), until: retry?.until ?? null };
       if (verdict === "say") this.important.set(id, held);
       else if (verdict === "reading") this.waitReading(id, held);
       // a filter may still archive or read it once its body is here
@@ -435,7 +463,8 @@ export class Attention {
   private schedule(): void {
     if (this.timer !== null || this.flushing || this.important.size === 0 || this.stopped) return;
     const now = this.timers.now();
-    const at = Math.max(now + GATHER_MS, this.lastNoticeAt + NOTICE_GAP_MS);
+    const { relay } = this.o;
+    const at = relay ? Math.max(now, Math.min(...[...this.important.values()].map((h) => h.since)) + relay.holdMs) : Math.max(now + GATHER_MS, this.lastNoticeAt + NOTICE_GAP_MS);
     this.timer = this.timers.setTimeout(() => {
       this.timer = null;
       this.flushing = this.flush()
@@ -480,8 +509,9 @@ export class Attention {
    */
   private async flush(o: { reading?: boolean } = {}): Promise<void> {
     const generation = this.generation;
-    const queued = new Map(this.important);
-    this.important.clear();
+    const held = this.timers.now() - (this.o.relay?.holdMs ?? 0);
+    const queued = new Map([...this.important].filter(([, h]) => !this.o.relay || h.since <= held));
+    for (const id of queued.keys()) this.important.delete(id);
     if (o.reading) {
       for (const [id, r] of this.reading) if (!queued.has(id)) queued.set(id, r);
       this.reading.clear();
@@ -505,12 +535,22 @@ export class Attention {
       return verdict === "say";
     });
     this.trimReading(seq);
-    const notice = summarize(news, `mail-${now.toString(36)}-${++this.seq}`);
+    if (this.o.relay) return void (news.length && this.o.relay.say(news));
+    // plan 540: what an alert from another device already showed isn't said again; one message keeps the id they share
+    const peer = news.length ? await this.o.peer?.known(news).catch(() => null) : null;
+    if (generation !== this.generation || this.stopped) return;
+    const unsaid = peer ? news.filter((m) => !peer.shown.has(peer.ids.get(m.id) ?? "")) : news;
+    const notice = summarize(unsaid, (unsaid.length === 1 && peer?.ids.get(unsaid[0]!.id)) || `mail-${now.toString(36)}-${++this.seq}`);
     if (!notice) return;
     this.lastNoticeAt = this.timers.now();
     // "Show sender and subject" off: nothing about the mail leaves the backend
     const out = this.preview ? notice : redact(notice);
-    if (this.o.host) return this.o.host.notify(out);
+    if (this.o.host) {
+      this.o.host.notify(out);
+      const ids = unsaid.flatMap((m) => peer?.ids.get(m.id) ?? []);
+      if (ids.length) await this.o.peer?.said(ids).catch(() => {});
+      return;
+    }
     // desktop main records it when the banner shows; here it's the page's to show
     log.info("notify.shown", { count: out.count });
     this.o.emit(out);
@@ -521,7 +561,7 @@ export class Attention {
    * gap, which mail notices keep to themselves. A message's code is said once.
    */
   private sayCodes(rows: readonly (ArrivalRow & { code: string })[]): void {
-    if (this.stopped || !this.notifications) return;
+    if (this.stopped || !this.notifications || this.o.relay) return;
     const codes = rows
       .filter((m) => !this.codesSaid.has(m.id))
       .sort((a, b) => b.date - a.date || b.id - a.id)

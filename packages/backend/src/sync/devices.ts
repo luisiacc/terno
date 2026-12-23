@@ -116,6 +116,9 @@ export interface DevicesHost {
   phoneChanged?(force?: boolean): void;
   /** plan 540: the person has mail push on here, or its mailboxes aren't let go yet (`holdsMailPush`) */
   mailPush?(): Promise<boolean>;
+  /** plan 540 stage 3, a phone: the mailboxes it wants alerts for; and on any device, that the other phones' changed */
+  alerts?(): readonly string[];
+  alertingChanged?(): void;
   store: Pick<MailStore, "syncRecords" | "secrets">;
   secrets: SecretAccess;
   pro: DevicesPro;
@@ -313,6 +316,16 @@ export class DevicesService {
   mailAccess(registered = false): MailAccess | null {
     const as = this.pushAs();
     return as && (!registered || this.phone?.registered) ? { engine: as.engine, access: this.access! } : null;
+  }
+
+  /**
+   * Plan 540 stage 3: this device's place among the person's, for alerts. Undefined while it isn't known (starting, or an
+   * unreachable server), so a phone's extension never loses its key to a moment's doubt.
+   */
+  alertLink(): { engine: RecordsEngine; access: ShareAccess } | null | undefined {
+    const engine = this.records();
+    if (engine && this.access) return { engine, access: this.access };
+    return this.status === "paired" || this.status === "unavailable" ? undefined : null;
   }
 
   /** plan 540: mail push was turned on or off here, or its mailboxes were let go: a phone alone registers for it only */
@@ -536,7 +549,8 @@ export class DevicesService {
     const push = this.pushAs();
     if (!this.stopped && this.status !== "unavailable") this.phone?.update(
       engine && !engine.pushConfirmed ? null : access, push?.epoch ?? epoch ?? 0, !!push && (!push.solo || this.soloOn),
-      !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.());
+      !this.behind() && this.host.online?.() !== false && !!this.host.inFront?.(),
+      push && !push.solo ? (this.host.alerts?.() ?? []) : []);
     if (this.stopped || !open || !engine || epoch === null || !access?.pro || this.status !== "paired" || this.behind() || !this.host.inFront?.() || this.host.online?.() === false) return this.stopListening();
     if (this.listener?.engine === engine && this.listener.access.session === access.session) return;
     this.stopListening();
@@ -897,6 +911,7 @@ export class DevicesService {
             homes: (homes: HomeView[]) => this.host.homes?.(homes),
             deviceSeen: (installId: string, value: string) => this.deviceSeen(installId, value),
             renewMail: () => this.host.phoneChanged?.(true),
+            alertingChanged: () => this.host.alertingChanged?.(),
             pushChanged: (invalidate: boolean) => {
               if (this.engine !== engine || this.stopped) return;
               if (invalidate) this.phone?.invalidate();
