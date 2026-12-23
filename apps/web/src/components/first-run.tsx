@@ -84,6 +84,8 @@ export function FirstRun() {
   const [forward, setForward] = useState(true);
   /** the last step change was between the first step and the next: the picture came over, so it doesn't fade in too */
   const [travelled, setTravelled] = useState(false);
+  /** plan 543: from the first step to "What matters", the picture on its way: once it's there, its three emails become the lines */
+  const [arriving, setArriving] = useState<Promise<boolean> | null>(null);
   const [draft, setDraft] = useState(() => kept.draft);
   /** the account's connection: while one is in flight, Back, Skip and Esc wait for it */
   const attempt = useSetup((s) => s.attempt);
@@ -158,13 +160,16 @@ export function FirstRun() {
 
   const go = (next: Step) => {
     moved.current = true;
+    let landed: (there: boolean) => void;
+    const travel = new Promise<boolean>((resolve) => (landed = resolve));
     const change = () => {
+      setArriving(step === "welcome" && next === "matters" ? travel : null);
       setForward(STEPS.indexOf(next) > STEPS.indexOf(step));
-      setTravelled(step === "welcome" && motionMs() > 0);
+      setTravelled(step === "welcome" && pictured && motionMs() > 0);
       moveSetup(next);
     };
     // two steps with the same column have the same things in the same places: nothing travels
-    if (step === "welcome" || next === "welcome") setupMove(whole.current, "step", change);
+    if (step === "welcome" || next === "welcome") void setupMove(whole.current, "step", change).then((there) => landed(there));
     else change();
   };
   /** past the offer, either way: the account (a preview ends there) */
@@ -512,7 +517,7 @@ export function FirstRun() {
               ) : (
                 <div key={step} className={cn("relative size-full", !travelled && "animate-in fade-in-0 duration-base ease-motion")} data-setup-glide="picture">
                   {step === "matters" ? (
-                    <SetupTour ai {...look} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
+                    <SetupTour ai arriving={arriving} {...look} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
                   ) : (
                     <SetupSoundTrial on={sounds}>
                       <FirstRunPreview scope={appScope} {...look} layout={settings.layout} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />

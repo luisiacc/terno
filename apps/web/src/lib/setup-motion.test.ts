@@ -3,7 +3,7 @@ import { beforeEach, expect, test, vi } from "vitest";
 
 let motion = 75;
 vi.mock("~/lib/appearance", () => ({ motionMs: () => motion }));
-const { setupMove } = await import("./setup-motion");
+const { finishMoves, setupMove } = await import("./setup-motion");
 
 /** Plan 306: setup's moves play on the picture's own parts (never a picture of it whole), and leave nothing behind. (Where
  * things land, and that what doesn't move stays the same pixels, is e2e's: jsdom lays nothing out.) */
@@ -115,4 +115,24 @@ test("new lines leave a layout's move under way to finish", () => {
   const before = [...played];
   setupMove(scope, "layout", () => {});
   expect(before.filter((p) => !p.el.closest("[data-setup-ghost]")).every((p) => p.cancelled)).toBe(true);
+});
+
+test("a move says whether it played to its end; finishMoves ends all of it, copies too, and says whether there was anything (plan 543)", async () => {
+  const scope = picture();
+  const native = HTMLElement.prototype.animate;
+  HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Parameters<typeof native>) {
+    const a = native.apply(this, args);
+    a.finish = played.at(-1)!.finish;
+    return a;
+  } as typeof native;
+  expect(finishMoves(scope)).toBe(false);
+  const ended = setupMove(scope, "layout", toList);
+  expect(ghosts()).toHaveLength(2);
+  expect(finishMoves(scope)).toBe(true);
+  await settle();
+  expect(await ended).toBe(true);
+  expect(ghosts()).toEqual([]);
+  expect(finishMoves(scope)).toBe(false);
+  motion = 0;
+  expect(await setupMove(picture(), "layout", toList)).toBe(false);
 });

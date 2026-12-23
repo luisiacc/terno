@@ -2,7 +2,7 @@
  * Plan 98: a fresh install's setup. Plan 501: what Terno is, on a sample morning that can be tried, then "What matters" on
  * the same one (where Pro is sold); the look, previewed as the whole app; Pro's offer; the first account.
  */
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 import { sampleMailbox } from "@terno/client/first-run-sample";
 import type { IncomingMessage } from "@terno/store";
 import { E2E_NOW } from "./constants";
@@ -1503,7 +1503,7 @@ test.describe("first-run setup: its opening (plan 541)", () => {
   const opening = (page: Page) => page.getByTestId("setup-opening");
   const playing = (page: Page, id: string) => page.evaluate((name) => document.getAnimations().filter((a) => a.id === name).length, id);
   /** as on a new install; `held`: a move named so stops at its start, until `release` */
-  async function fresh(page: Page, held?: "setup-opening" | "setup-step") {
+  async function fresh(page: Page, held?: "setup-opening" | "setup-step" | "setup-gather") {
     await page.addInitScript(() => {
       const own = Element.prototype.animate;
       Element.prototype.animate = function (this: Element, ...args: Parameters<typeof own>) {
@@ -1514,7 +1514,7 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     });
     await page.evaluate((name) => {
       sessionStorage.setItem("held", name ?? "");
-      if (name !== "setup-step") localStorage.removeItem("terno:first-run");
+      if (name === undefined || name === "setup-opening") localStorage.removeItem("terno:first-run");
     }, held);
     await page.reload();
   }
@@ -1609,6 +1609,81 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     await release(page);
     await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
     expect(near(await places(), from)).toBe(true);
+  });
+
+  // plan 543
+  const cards = (page: Page) => page.locator("[data-setup-gather]");
+  const at = (page: Page, ms: number) => page.evaluate((to) => { for (const a of document.getAnimations()) if (a.id === "setup-gather") a.currentTime = to; }, ms);
+
+  test("Continue: the Inbox arrives as it was, its three emails lift out of it, and each lands on its own line of “What matters”; nothing is left", async ({ app: page }) => {
+    await fresh(page, "setup-gather");
+    await expect(step(page)).toBeVisible();
+    // another email open, far down the list: the three are there all the same
+    await preview(page).getByRole("listbox").focus();
+    await page.keyboard.press("End");
+    await page.getByTestId("first-run-continue").click();
+    await expect(cards(page)).toHaveCount(3);
+    const boxes = async (of: Locator) => Object.fromEntries(await of.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return [(el as HTMLElement).dataset.setupGather ?? (el as HTMLElement).dataset.threadId!, [b.x, b.y, b.width, b.height]]; }))) as Record<string, number[]>;
+    const ids = await cards(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.setupGather!));
+    // each starts where its email was in the Inbox: in one column, down the list
+    await expect(cards(page).filter({ hasText: "Dinner on Friday?" })).toHaveCount(1);
+    await expect(cards(page).filter({ hasText: "A reminder about your account" })).toHaveCount(1);
+    await expect(cards(page).filter({ hasText: "Q3 roadmap, final draft" })).toHaveCount(1);
+    const start = await boxes(cards(page));
+    expect(new Set(Object.values(start).map(([x]) => Math.round(x!))).size).toBe(1);
+    // the line under the picture is this step's from the start, and the replies aren't there yet
+    await expect(page.getByTestId("first-run-hint")).toHaveText("Sample mail. Press a line to open its email.");
+    await at(page, 2299);
+    const lines = preview(page).locator("[data-testid=wm-item]:not([data-digest])");
+    const [ends, real] = [await boxes(cards(page)), await boxes(lines)];
+    for (const id of ids) ends[id]!.forEach((n, i) => expect(Math.abs(n - real[id]![i]!), `${id} ${i}`).toBeLessThanOrEqual(1));
+    await release(page);
+    await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
+    expect(await playing(page, "setup-gather")).toBe(0);
+    await expect(lines).toHaveCount(3);
+    // it's the step as it always was
+    await lines.filter({ hasText: "Can you make dinner" }).getByRole("button").click();
+    await expect(preview(page)).toContainText("I’ll be there");
+  });
+
+  test("a press on the picture goes to the end of it, on its way there too, and presses nothing; Back, Continue and motion off", async ({ app: page, server }) => {
+    const lines = preview(page).getByTestId("wm-item");
+    const first = async () => { const b = (await lines.first().boundingBox())!; await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2); };
+    for (const held of ["setup-gather", "setup-step"] as const) {
+      await page.evaluate(() => localStorage.setItem("terno:first-run", "welcome"));
+      await fresh(page, held);
+      await page.getByTestId("first-run-continue").click();
+      if (held === "setup-gather") await expect(cards(page)).toHaveCount(3);
+      const box = (await preview(page).boundingBox())!;
+      await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
+      if (held === "setup-step") await release(page);
+      await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
+      await expect(cards(page)).toHaveCount(0);
+      await expect(lines).toHaveCount(4);
+      // nothing opened, and the next press is an ordinary one
+      await expect(preview(page).getByTestId("preview-conversation")).toHaveCount(0);
+      expect(await page.evaluate(() => !!document.activeElement?.closest("[data-testid=first-run-preview]"))).toBe(false);
+      await first();
+      await expect(preview(page).getByTestId("preview-conversation")).toBeVisible();
+    }
+    // Continue halfway goes on to the look; Back from there finds the three lines at once
+    await page.evaluate(() => localStorage.setItem("terno:first-run", "welcome"));
+    await fresh(page, "setup-gather");
+    await page.getByTestId("first-run-continue").click();
+    await expect(cards(page)).toHaveCount(3);
+    await page.getByTestId("first-run-continue").click();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
+    await page.getByTestId("first-run-back").click();
+    await expect(lines).toHaveCount(4);
+    await expect(cards(page)).toHaveCount(0);
+    // off: straight to them
+    await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
+    await page.evaluate(() => localStorage.setItem("terno:first-run", "welcome"));
+    await fresh(page, "setup-gather");
+    await page.getByTestId("first-run-continue").click();
+    await expect(lines).toHaveCount(4);
+    await expect(cards(page)).toHaveCount(0);
   });
 
   test("a window too small for the picture keeps what was opened in it; one too short for the words scrolls to Continue and Skip", async ({ app: page }) => {

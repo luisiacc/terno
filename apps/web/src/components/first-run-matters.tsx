@@ -31,7 +31,8 @@ const nothing = () => {};
 export function MattersPane({ design, now, counts, rows, threads, automated, open = null, onOpen = nothing, onRest = nothing }: Props) {
   return (
     <section className="flex flex-col pb-4" data-testid="sample-matters">
-      <header className="shrink-0 pb-2">
+      {/* (what comes in after the three, plan 543) */}
+      <header data-setup-gathers="title" className="shrink-0 pb-2">
         <div className={cn(COLUMN, LEFT_EDGE)}>
           <div className="flex h-(--pane-bar) items-center">
             <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])}>{t("today.title")}</h1>
@@ -55,7 +56,7 @@ export function MattersPane({ design, now, counts, rows, threads, automated, ope
           </div>
         );
       })}
-      <div className={cn(COLUMN, "@container py-px")}>
+      <div data-setup-gathers="rest" className={cn(COLUMN, "@container py-px")}>
         <Item row={{ id: "sample:automated", threadId: 0, group: "waiting" }} sentence={t("today.digest.automatedRow", { count: automated })} meta={t("whatMatters.automatedLine")} when={null} tone="none" task={undefined} open={false} later={false} digest picture={{ onOpen: onRest }} />
       </div>
     </section>

@@ -1,6 +1,8 @@
 import { flushSync } from "react-dom";
 import { motionMs } from "~/lib/appearance";
 import { motionToken } from "~/lib/flash";
+import { gather } from "~/lib/setup-gather";
+import { boxIn, ghostOf, opacityOf, parts, px, scaleOf, type Kind } from "~/lib/setup-ghosts";
 
 /**
  * Plan 306: setup's moves, in the setup's pictures only. What moves is the picture's own rows and panes (Web Animations);
@@ -14,8 +16,9 @@ import { motionToken } from "~/lib/flash";
  * - `pro`: the old example fades, the new one rising a little.
  * - `step` (plan 541): from one step to the next, what both have goes from its place on one to its place on the other (the
  *   mark, Continue, the app's picture), while the old words fade as a copy. The first step's parts cross the window: 400 ms.
+ * - `gather` (plan 543): the Inbox's three emails that need an answer lift out of it and become "What matters"'s lines.
  */
-export type SetupMove = "lines" | "layout" | "pro" | "step";
+export type SetupMove = "lines" | "layout" | "pro" | "step" | "gather";
 
 /** as --motion-setup (globals.css), which Pro's tab slides on */
 const MS = 240;
@@ -25,41 +28,9 @@ const IN = { duration: MS * 0.75, delay: MS * 0.25 };
 
 /** what plays on each picture's own parts: a second choice meanwhile takes over from where they are. (Copies aren't in it:
  * each fades to its end and goes, whatever comes after it.) */
-const running = new WeakMap<HTMLElement, { kind: SetupMove; animations: Animation[]; ghosts: HTMLElement[] }[]>();
+const running = new WeakMap<HTMLElement, { kind: SetupMove; animations: Animation[]; ghosts: HTMLElement[]; all: Animation[] }[]>();
 
 const motionOn = () => motionMs() > 0 && document.documentElement.dataset.motion !== "off" && !document.documentElement.classList.contains("motion-paused");
-
-const GHOST = "[data-setup-ghost]";
-/** the picture's own parts, never a copy's */
-const parts = (root: HTMLElement, selector: string) => [...root.querySelectorAll<HTMLElement>(selector)].filter((el) => !el.closest(GHOST));
-const opacityOf = (el: HTMLElement) => parseFloat(getComputedStyle(el).opacity || "1");
-
-/** A still copy of something the choice takes away, laid where it was: no ids or field names to meet the original's, and no copy in it. */
-function ghostOf(el: HTMLElement, box: { left: number; top: number; width: number; height: number }): HTMLElement {
-  const ghost = el.cloneNode(true) as HTMLElement;
-  for (const part of [ghost, ...ghost.querySelectorAll<HTMLElement>("[id], [name]")]) {
-    part.removeAttribute("id");
-    part.removeAttribute("name");
-  }
-  for (const older of ghost.querySelectorAll(GHOST)) older.remove();
-  ghost.dataset.setupGhost = "";
-  ghost.setAttribute("aria-hidden", "true");
-  ghost.inert = true;
-  Object.assign(ghost.style, { position: "absolute", margin: "0", left: `${box.left}px`, top: `${box.top}px`, width: `${box.width}px`, height: `${box.height}px` });
-  return ghost;
-}
-/** (measured through the picture's scale: a hundredth of a px is no difference) */
-const px = (n: number) => Math.round(n * 100) / 100;
-const scaleOf = (scope: HTMLElement) => scope.getBoundingClientRect().width / scope.offsetWidth || 1;
-/** where it is in `into`, in the picture's own px */
-function boxIn(into: HTMLElement, el: HTMLElement, scale: number) {
-  const [a, b] = [into.getBoundingClientRect(), el.getBoundingClientRect()];
-  return { left: px((b.left - a.left) / scale), top: px((b.top - a.top) / scale), width: el.offsetWidth, height: el.offsetHeight };
-}
-
-type Play = (el: HTMLElement, frames: Keyframe[], timing?: KeyframeAnimationOptions) => void;
-/** A move: what it reads before the choice; then, once the choice is in, what it plays. */
-type Kind = (scope: HTMLElement) => (play: Play, add: (ghost: HTMLElement, into: HTMLElement, at?: "first") => void) => void;
 
 const snippetOf = (row: HTMLElement) => parts(row, "[data-testid=row-snippet]")[0]?.parentElement ?? null;
 const GLIDES = ["[data-row-avatar]", "[data-testid=row-subject]"];
@@ -231,15 +202,18 @@ const step: Kind = (scope) => {
   };
 };
 
-const KINDS: Record<SetupMove, Kind> = { lines, layout, pro, step };
+const KINDS: Record<SetupMove, Kind> = { lines, layout, pro, step, gather };
 
 /**
  * Runs `update` (a choice, applied synchronously: the appearance's optimistic commit, or local state) as a move of
- * `scope`. Motion off, paused or reduced, or no picture in view: it runs at once.
+ * `scope`. Motion off, paused or reduced, or no picture in view: it runs at once. Answers whether it played, to its end.
  */
-export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: () => void): void {
+export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: () => void): Promise<boolean> {
   // a picture not shown (the narrow window's hidden panel) has nothing to move (Codex code review #5)
-  if (!scope || !motionOn() || scope.checkVisibility?.() === false) return update();
+  if (!scope || !motionOn() || scope.checkVisibility?.() === false) {
+    update();
+    return Promise.resolve(false);
+  }
   const easing = motionToken("--motion-ease-drawer") || "ease-out";
   // read before what's under way ends: it goes on from where it is. New lines leave a layout's move to finish: it plays on other things
   const play = KINDS[kind](scope);
@@ -252,14 +226,16 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
     if (kind === "step") for (const ghost of m.ghosts) ghost.remove();
   }
   flushSync(update);
-  const move = { kind, animations: [] as Animation[], ghosts: [] as HTMLElement[] };
+  const move = { kind, animations: [] as Animation[], ghosts: [] as HTMLElement[], all: [] as Animation[] };
   running.set(scope, [...kept, move]);
   const copies = new Map<HTMLElement, Animation[]>();
   play(
     (el, frames, timing) => {
       const copy = copies.get(el);
       // (a copy holds its end until it goes; the picture's own parts end as they are)
-      (copy ?? move.animations).push(el.animate(frames, { id: `setup-${kind}`, duration: MS, easing, fill: copy ? "both" : "backwards", ...timing }));
+      const animation = el.animate(frames, { id: `setup-${kind}`, duration: MS, easing, fill: copy ? "both" : "backwards", ...timing });
+      (copy ?? move.animations).push(animation);
+      move.all.push(animation);
     },
     (ghost, into, at) => {
       copies.set(ghost, []);
@@ -270,5 +246,15 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
   );
   const over = (animations: Animation[]) => Promise.allSettled(animations.map((a) => a.finished));
   for (const [ghost, animations] of copies) void over(animations).then(() => ghost.remove());
-  void over(move.animations).then(() => running.set(scope, (running.get(scope) ?? []).filter((m) => m !== move)));
+  return over(move.animations).then((ends) => {
+    running.set(scope, (running.get(scope) ?? []).filter((m) => m !== move));
+    return ends.every((e) => e.status === "fulfilled");
+  });
+}
+
+/** Whatever plays on `scope` is at its end now. Answers whether anything was. */
+export function finishMoves(scope: HTMLElement | null): boolean {
+  const moves = (scope && running.get(scope)) || [];
+  for (const m of moves) for (const a of m.all) a.finish();
+  return moves.length > 0;
 }
