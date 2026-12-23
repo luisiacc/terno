@@ -285,6 +285,8 @@ test.describe("Pro's offer", () => {
     await expect(msg).toHaveAttribute("data-message", "replies");
     expect((await animation()).name).toBe("none");
     await page.emulateMedia({ reducedMotion: "no-preference" });
+    // the app hears of that change by an event, and writes "on" itself: only then can "off" stay
+    await expect(page.locator("html")).toHaveAttribute("data-motion", "on");
     await page.evaluate(() => (document.documentElement.dataset.motion = "off"));
     await page.clock.fastForward("01:00:01");
     await expect(msg).toHaveAttribute("data-message", "followups");
