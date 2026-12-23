@@ -17,7 +17,7 @@ The source lists are in [gmail-api.ts](../packages/mail/src/gmail-api.ts) and [m
 
 ### What to paste into Google's form
 
-For Data Access → scope justification in the `terno-512816` project (each under 1,000 characters):
+Google marks only `calendar.events` as sensitive, so its form asks for that one's reason alone (under 1,000 characters). This is the text saved there on 2026-12-22; the other two are kept in case a reviewer asks.
 
 **`calendar.calendarlist.readonly`**
 
@@ -25,7 +25,7 @@ For Data Access → scope justification in the `terno-512816` project (each unde
 
 **`calendar.events`**
 
-> Terno shows the user's Google Calendar events next to their email, in day, week, month and list views. The user can create, move, edit and delete events in Terno, and answer a meeting invitation they open in their mail; each change is saved to Google Calendar. calendar.events.readonly can't save those changes. calendar.events.owned would leave out the shared calendars the user can see or edit. The full calendar scope could also delete calendars and change their sharing, which Terno doesn't do. Events are synced directly between Google and the user's device and stored there.
+> Terno shows the user's Google Calendar events next to their email. The user can create, move, edit and delete events in Terno, and answer a meeting invitation they open in their mail; each change is saved to Google Calendar. calendar.events.readonly can't save those changes. calendar.events.owned would leave out shared calendars the user can see or edit. The full calendar scope could also delete calendars and change their sharing, which Terno doesn't do. Events sync directly between Google and the user's device and are stored there. If the user has AI on, then to read an unclear email about a meeting, Terno sends the AI that email with the title and time of up to five events already linked to that conversation. AI tools the user connects on their own computer can also read events. Events are never used for advertising or to train AI models.
 
 **`calendar.events.freebusy`**
 
@@ -33,11 +33,14 @@ For Data Access → scope justification in the `terno-512816` project (each unde
 
 Before pressing Submit for verification:
 
-- The privacy page live on terno.app names these permissions. Reviewers read the live page.
+- The privacy page live on terno.app names these permissions and what AI is told of events. Reviewers read the live page.
 - An unlisted demo video in English shows the consent screen with every permission (Gmail's too), the client ID in the address
   bar, and each permission doing something ([Verification requirements](https://support.google.com/cloud/answer/13464321)).
+  The form says it must cover every OAuth client of the project (Terno Desktop and Terno iPhone), and that the unverified app
+  screen is expected in it. Until this link is there, Confirm stays off.
 - The released app doesn't ask for them. Google warns that a verified app that starts asking before approval shows its users the
-  unverified app screen and counts toward the 100-user cap
+  unverified app screen and counts toward the 100-user cap (17 used on 2026-12-22; it lasts the project's life and can't be
+  reset)
   ([Changes to approved app](https://support.google.com/cloud/answer/13464018)). The same page says that adding scopes doesn't
   need another security assessment.
 
@@ -58,8 +61,10 @@ Use a clean test profile with synthetic events and consenting test recipients. K
 | Check | Status |
 | --- | --- |
 | Automated provider fixtures and local transport tests | Covered by the Calendar suites |
-| Google consent, live sync and review recording | Pending |
-| Google scope submission and approval | Pending |
+| Google permissions in the console | Added and saved 2026-12-22: the three above. `calendar.events` is sensitive, the other two aren't. Gmail's approval and the verified brand stay; data access reads as not verified until the review |
+| Google Calendar API in `terno-512816` | Off. Turning it on accepts Google's API, Workspace API billing and AI tools terms (the ones Gmail's API is already under), so the owner decides. The project's Standard tier is free, 10,000 requests a minute ([quotas](https://developers.google.com/workspace/calendar/api/guides/quota)) |
+| Google consent, live sync and review recording | Pending, needs the API on |
+| Google scope submission and approval | Not submitted. The form is missing only the demo video |
 | Microsoft registration and live personal and work checks | Pending |
 
 Keep the provider controls in Dev mode pending these checks. A successful fixture run cannot confirm the registration, consent screens, delivered mail or provider approval.
