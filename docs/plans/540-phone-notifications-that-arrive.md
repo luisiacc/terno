@@ -94,6 +94,9 @@ can just have a nice popup indicating if they want notifications and it needs to
   visit to Add your mail don't pass it: the pop-up asks those people once their mail is there. A purchase made in setup
   turns on faster checks with the same press, as Terno can't be asked about the account yet; one waiting for
   approval doesn't. Show Setup Again shows the step whatever was answered, unless iOS refused; its Not Now notes nothing.
+- At very large text the picture gave way to the words, which filled the screen (the owner: "that 2nd picture looks
+  terrible fix that"). Now the picture stays, and the title, words and buttons grow only as far as they keep their shape
+  (`GROWS`); the smallest phones have the smaller picture in setup, and none on the pop-up.
 - The pop-up goes by itself, unanswered, when its question no longer holds or something else takes the screen.
 
 ### Stage 2: the phone alone

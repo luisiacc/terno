@@ -24,8 +24,17 @@ const SIZES = {
 };
 const EDGE = 5;
 
-/** the system's text size, from which the words stand alone: the picture's room is theirs, so the buttons stay in sight */
-export const PICTURE_UNDER = 1.5;
+/**
+ * The question's words and buttons grow with the system's text, up to here: past it the title broke in three, the button in
+ * two and the picture had no room (the owner). Both screens keep their picture and buttons in sight this way.
+ */
+export const GROWS = { title: 1.1, body: 1.5, button: 1.4 };
+
+/** how much of the phone there's room for: large text on a small phone has the pop-up's on setup's page, and none on the pop-up */
+export function pictureSize(on: keyof typeof SIZES, o: { height: number; fontScale: number }): keyof typeof SIZES | null {
+  if (o.height >= 700 || o.fontScale < 1.3) return on;
+  return on === "page" ? "sheet" : null;
+}
 
 /** Plan 540: the top of a locked phone with a notification from Terno, as iOS draws one: a picture, hidden from screen readers */
 export function LockScreen({ size }: { size: keyof typeof SIZES }) {

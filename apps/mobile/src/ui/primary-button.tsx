@@ -6,7 +6,7 @@ import { ripple, showsPressed } from "./kit";
  * Plan 386: the page's one filled action (the intro's Continue), a 52 pt capsule in the accent, as tall as the provider
  * buttons it leads to. Pressed dims it on iOS; Android ripples.
  */
-export function PrimaryButton({ label, onPress, busy = false, disabled = false }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean }) {
+export function PrimaryButton({ label, onPress, busy = false, disabled = false, grows }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean; /** how far the label grows with the system's text; none: all the way */ grows?: number }) {
   const p = usePalette();
   return (
     <Pressable
@@ -18,7 +18,7 @@ export function PrimaryButton({ label, onPress, busy = false, disabled = false }
       onPress={onPress}
       style={({ pressed }) => [styles.button, { backgroundColor: p.accent }, (showsPressed(pressed) || disabled) && styles.dim]}
     >
-      {busy ? <ActivityIndicator color={p.onAccent} /> : <Text style={[styles.label, { color: p.onAccent }]}>{label}</Text>}
+      {busy ? <ActivityIndicator color={p.onAccent} /> : <Text maxFontSizeMultiplier={grows} style={[styles.label, { color: p.onAccent }]}>{label}</Text>}
     </Pressable>
   );
 }

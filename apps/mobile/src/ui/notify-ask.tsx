@@ -11,7 +11,7 @@ import { useNotifyTurnOn } from "../lib/notify-turn-on";
 import { useShown } from "../lib/use-shown";
 import { metrics, usePalette } from "../theme";
 import { useMenuSheetClose } from "./action-sheet";
-import { LockScreen, PICTURE_UNDER } from "./lock-screen";
+import { GROWS, LockScreen, pictureSize } from "./lock-screen";
 import { menuSheet } from "./menu-store";
 import { PrimaryButton } from "./primary-button";
 import { OfferTextButton } from "./pro-offer";
@@ -89,16 +89,17 @@ export function NotifyAsk() {
 export function AskSheet({ ask, onTurnOn }: { ask: Ask; onTurnOn: () => Promise<void> }) {
   const p = usePalette();
   const close = useMenuSheetClose();
-  const { fontScale } = useWindowDimensions();
+  const picture = pictureSize("sheet", useWindowDimensions());
   const [busy, setBusy] = useState(false);
   return (
     <View style={styles.sheet}>
-      {fontScale < PICTURE_UNDER && <LockScreen size="sheet" />}
+      {picture && <LockScreen size={picture} />}
       <View style={styles.words}>
-        <Text accessibilityRole="header" maxFontSizeMultiplier={1.8} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
-        <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t(ask === "notify" ? "mobile.notify.lede" : "mobile.notify.faster.lede")}</Text>
+        <Text accessibilityRole="header" maxFontSizeMultiplier={GROWS.title} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
+        <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t(ask === "notify" ? "mobile.notify.lede" : "mobile.notify.faster.lede")}</Text>
       </View>
       <PrimaryButton
+        grows={GROWS.button}
         label={t(ask === "notify" ? "mobile.notify.turnOn" : "mobile.notify.faster.turnOn")}
         busy={busy}
         onPress={() => {
@@ -106,13 +107,14 @@ export function AskSheet({ ask, onTurnOn }: { ask: Ask; onTurnOn: () => Promise<
           void onTurnOn();
         }}
       />
-      <OfferTextButton label={t("install.offer.notNow")} disabled={busy} onPress={() => close(() => {})} />
+      <OfferTextButton grows={GROWS.button} label={t("install.offer.notNow")} disabled={busy} onPress={() => close(() => {})} />
     </View>
   );
 }
 
 const styles = StyleSheet.create({
   sheet: { paddingHorizontal: metrics.gutter, paddingTop: 8, gap: 4 },
-  words: { gap: 8, paddingHorizontal: 12, paddingTop: 20, paddingBottom: 20 },
+  words: { gap: 8, paddingTop: 20, paddingBottom: 20 },
   center: { textAlign: "center" },
+  lede: { paddingHorizontal: 12 },
 });

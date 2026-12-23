@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { notifyRecord } from "../host/notify-record";
 import { useNotifyTurnOn } from "../lib/notify-turn-on";
 import { metrics, usePalette } from "../theme";
-import { LockScreen, PICTURE_UNDER } from "./lock-screen";
+import { GROWS, LockScreen, pictureSize } from "./lock-screen";
 import { useOnboardingFlow } from "./onboarding-flow";
 import { GAP, overlayStack } from "./overlay-stack";
 import { PrimaryButton } from "./primary-button";
@@ -21,7 +21,7 @@ import { type } from "./type";
 export function NotifyStep() {
   const p = usePalette();
   const insets = useSafeAreaInsets();
-  const { fontScale } = useWindowDimensions();
+  const picture = pictureSize("page", useWindowDimensions());
   const router = useRouter();
   const navigation = useNavigation();
   const flow = useOnboardingFlow();
@@ -49,15 +49,15 @@ export function NotifyStep() {
   return (
     <View style={[styles.screen, { backgroundColor: p.bg }]}>
       <ScrollView style={styles.screen} contentContainerStyle={[styles.page, { paddingTop: insets.top + 52 }]}>
-        {fontScale < PICTURE_UNDER && <LockScreen size="page" />}
+        {picture && <LockScreen size={picture} />}
         <View style={styles.words}>
-          <Text accessibilityRole="header" maxFontSizeMultiplier={1.8} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
-          <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.notify.lede")}</Text>
+          <Text accessibilityRole="header" maxFontSizeMultiplier={GROWS.title} lineBreakStrategyIOS="push-out" style={[type.title, styles.center, { color: p.ink }]}>{t("mobile.notify.title")}</Text>
+          <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t("mobile.notify.lede")}</Text>
         </View>
       </ScrollView>
       <View onLayout={(e) => setBar(e.nativeEvent.layout.height)} style={[styles.bar, { paddingBottom: insets.bottom + 4 }]}>
-        <PrimaryButton label={t("mobile.notify.turnOn")} busy={busy} onPress={() => void yes()} />
-        <OfferTextButton label={t("install.offer.notNow")} disabled={busy} onPress={notNow} />
+        <PrimaryButton grows={GROWS.button} label={t("mobile.notify.turnOn")} busy={busy} onPress={() => void yes()} />
+        <OfferTextButton grows={GROWS.button} label={t("install.offer.notNow")} disabled={busy} onPress={notNow} />
       </View>
     </View>
   );
@@ -66,7 +66,8 @@ export function NotifyStep() {
 const styles = StyleSheet.create({
   screen: { flex: 1 },
   page: { flexGrow: 1, paddingHorizontal: metrics.gutter, paddingBottom: 12 },
-  words: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingHorizontal: 12, paddingTop: 24 },
+  words: { flex: 1, alignItems: "center", justifyContent: "center", gap: 10, paddingTop: 24 },
   center: { textAlign: "center" },
+  lede: { paddingHorizontal: 12 },
   bar: { paddingHorizontal: metrics.gutter, paddingTop: 12, gap: 4 },
 });

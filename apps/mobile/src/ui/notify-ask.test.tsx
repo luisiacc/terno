@@ -17,6 +17,7 @@ const h = vi.hoisted(() => ({
   segments: ["(tabs)", "(matters)"],
   front: true,
   fontScale: 1,
+  height: 874,
   record: { answered: false, fasterAnswered: false },
   listeners: new Set<() => void>(),
 }));
@@ -24,7 +25,7 @@ const button = ({ label, onPress }: { label: string; onPress: () => void }) => c
 vi.mock("react-native", async () => {
   const { createElement: e } = await import("react");
   const box = ({ children }: { children?: unknown }) => e("div", null, children as never);
-  return { View: box, Text: box, StyleSheet: { create: <T,>(s: T) => s }, useWindowDimensions: () => ({ fontScale: h.fontScale }) };
+  return { View: box, Text: box, StyleSheet: { create: <T,>(s: T) => s }, useWindowDimensions: () => ({ fontScale: h.fontScale, height: h.height }) };
 });
 vi.mock("react-native-reanimated", () => {
   const frame = { duration: () => frame, delay: () => frame };
@@ -90,7 +91,7 @@ beforeEach(() => {
   root = createRoot(page);
   menuSheet.clear();
   thisLaunch.asked = false;
-  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], saving: null, which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, record: { answered: false, fasterAnswered: false } });
+  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], saving: null, which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, height: 874, record: { answered: false, fasterAnswered: false } });
   h.boot = { settings: { notifications: true, phoneMailPush: false, hideAi: false }, accounts: [{ kind: "gmail" }] };
 });
 afterEach(async () => {
@@ -150,11 +151,14 @@ describe("plan 540 stage 1: the notifications pop-up", () => {
     expect(h.record.answered).toBe(true);
   });
 
-  it("gives the picture's room to the largest text, so the buttons stay in sight", async () => {
+  it("keeps its picture at the largest text; only a small phone gives its room to the words, so the buttons stay in sight", async () => {
     await draw();
     await wait();
     expect(page.textContent).toContain("9:41");
-    h.fontScale = 2;
+    h.fontScale = 3;
+    await again();
+    expect(page.textContent).toContain("9:41");
+    h.height = 667;
     await again();
     expect(page.textContent).toContain(t("mobile.notify.title"));
     expect(page.textContent).not.toContain("9:41");

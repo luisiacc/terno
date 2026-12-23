@@ -32,7 +32,7 @@ vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: "mail" })
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: "notDetermined", request: async () => h.answer }) }));
 vi.mock("../lib/pro", () => ({ useDevicesState: () => ({ state: null }) }));
 vi.mock("../theme", () => ({ metrics: { gutter: 20 }, usePalette: () => ({}) }));
-vi.mock("./lock-screen", () => ({ LockScreen: () => null, PICTURE_UNDER: 1.5 }));
+vi.mock("./lock-screen", () => ({ LockScreen: () => null, GROWS: {}, pictureSize: () => null }));
 vi.mock("./onboarding-flow", () => ({ useOnboardingFlow: () => ({ way: h.preview ? PREVIEW_WAY : WELCOME_WAY }) }));
 vi.mock("./primary-button", () => ({ PrimaryButton: button }));
 vi.mock("./pro-offer", () => ({ OfferTextButton: button }));

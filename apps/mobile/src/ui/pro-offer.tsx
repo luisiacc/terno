@@ -244,7 +244,7 @@ function OfferTerms({ text, shown, first = false }: { text: string; shown: boole
 }
 
 /** a quiet action in the accent: the page's ways on, and its small links (44 pt tall to the touch) */
-export function OfferTextButton({ label, a11y, onPress, disabled = false, strong = false, small = false }: { label: string; a11y?: string; onPress: () => void; disabled?: boolean; strong?: boolean; small?: boolean }) {
+export function OfferTextButton({ label, a11y, onPress, disabled = false, strong = false, small = false, grows }: { label: string; a11y?: string; onPress: () => void; disabled?: boolean; strong?: boolean; small?: boolean; grows?: number }) {
   const p = usePalette();
   return (
     <Pressable
@@ -257,7 +257,7 @@ export function OfferTextButton({ label, a11y, onPress, disabled = false, strong
       hitSlop={small ? 6 : 0}
       style={({ pressed }) => [small ? styles.small : styles.text, showsPressed(pressed) && styles.pressed, disabled && styles.dim]}
     >
-      <Text style={[small ? type.footnote : type.body, styles.center, { color: p.accent }, strong && styles.strong]}>{label}</Text>
+      <Text maxFontSizeMultiplier={grows} style={[small ? type.footnote : type.body, styles.center, { color: p.accent }, strong && styles.strong]}>{label}</Text>
     </Pressable>
   );
 }
