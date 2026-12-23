@@ -277,7 +277,7 @@ for the next wake).
 
 **Before it ships.** The server first, then the app: an older server refuses what this app asks. The extension's App Store
 profile must be named "Terno Notice App Store", on the same certificate as the app's; `testflight.mjs` refuses to sign without
-it. The site's privacy page covers Mac and Linux only; when the phone app is announced it has to say that Terno's server wakes a
+it. The App ID and that profile exist since 2026-12-22 and expire on 2027-12-10. The site's privacy page covers Mac and Linux only; when the phone app is announced it has to say that Terno's server wakes a
 Pro phone, that it learns when a mailbox has something new but not what, and that an alert from a Mac passes through Terno and
 Apple encrypted.
 
