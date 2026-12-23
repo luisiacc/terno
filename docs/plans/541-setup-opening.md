@@ -141,7 +141,7 @@ Nine findings on `eb60947da`; eight fixed:
 8. Back halfway: the picture's copy starts at the size it was drawn at, and the copied words as far come in as they were. (e2e)
 9. The doorway's tests read the path the browser is given.
 
-Left for the owner: 6, the opening's 1.72 s and the travel's 400 ms, over the 240 ms they had allowed setup.
+Left for the owner: 6, the opening's 1.72 s and the travel's 400 ms, over the 240 ms they had allowed setup. Confirmed by the owner, 2026-12-22.
 
 Found while looking at the frames, before the review: the new step's Back, Skip and footer line were there at once, over the old picture; all
 that doesn't travel now fades in.

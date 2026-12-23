@@ -73,7 +73,7 @@ The phone's reel; the site's film; narration.
 7, 8. The copied Inbox's three rows are hidden under their cards, each line shows once its card lands; a style without avatars has the tile
    come in with the line. The open email's fill is there already: it only lifts.
 9. `finishMoves` ends copies and live parts alike.
-10. The length is stated above as the owner's to confirm.
+10. The length is stated above as the owner's to confirm. Confirmed by the owner, 2026-12-22.
 
 ## As built, and what the Codex code review changed
 
