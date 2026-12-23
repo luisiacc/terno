@@ -9,12 +9,13 @@ import { useShallow } from "zustand/react/shallow";
 import { WEB } from "~/lib/diag";
 import { useSetup } from "~/lib/first-run";
 import { snack } from "~/lib/snack";
-import { windowAccountList } from "~/lib/spaces";
+import { focusFooter } from "~/lib/sidebar-footer";
+import { spaceKey, windowAccountList } from "~/lib/spaces";
 import { retireTip } from "~/lib/tips";
 import { updateSettings } from "~/lib/update-settings";
 import { getApp, useApp, type AppState } from "~/state/app";
 import { openAddCalendars } from "./add-request";
-import { calendarsOffered } from "./connect";
+import { calendarsOffered, useConnecting } from "./connect";
 import { setSurface, useCalendar, useCalendarState } from "./state";
 
 export const CALENDAR_OFFER_KEY = "terno:calendar-offer";
@@ -77,6 +78,10 @@ useApp.subscribe((s, prev) => {
   const on = s.settings?.calendarEnabled, was = prev.settings?.calendarEnabled;
   if (on !== undefined && was !== undefined && on !== was) finishCalendarOffer();
 });
+// pressed, whatever becomes of the sign-in (one closed in the browser leaves the grant as it was)
+useConnecting.subscribe((s) => {
+  if (s.accounts.size) finishCalendarOffer();
+});
 const asked = (connections: readonly CalendarConnection[]) => connections.some((c) => c.grant !== "none");
 useCalendar.subscribe((s, prev) => {
   if (s.state !== prev.state && asked(s.state.connections)) finishCalendarOffer();
@@ -108,14 +113,12 @@ export function calendarOfferFor(s: OfferState, { mark, setup, now, web = WEB }:
   return !offer.on && s.accounts.length > 0 && !has(s.accounts, "gmail") && !has(s.accounts, "outlook") ? offer : null;
 }
 
-function useOfferFor(): CalendarOffer | null {
+/** The rule on the window's state now. */
+export function useOfferFor(): CalendarOffer | null {
   const mark = useOfferMark((s) => s.mark);
   const setup = useSetup((s) => s.open);
   return useApp(useShallow((s) => calendarOfferFor(s, { mark, setup, now: Date.now() })));
 }
-
-/** The card is up and turns Calendar on: the invitation tip, which says the same, holds. */
-export const useCalendarOfferHoldsTip = (): boolean => useOfferFor()?.on === false;
 
 /** What the card offers now, or null. The calendars are read only for someone who has Calendar on and may still be told. */
 export function useCalendarOffer(): CalendarOffer | null {
@@ -133,9 +136,11 @@ export function closeCalendarOffer(): void {
 
 /**
  * The card's press: Calendar on, then shown in this window, then Add calendars over it where there's an account to connect.
- * A save that fails says so and changes nothing, so the card is still there to press.
+ * A save that fails says so and changes nothing, so the card is still there to press; another space gone to meanwhile is
+ * where they are now, so it stays in Mail.
  */
 export async function setUpCalendar(offer: CalendarOffer): Promise<void> {
+  const space = spaceKey(getApp());
   if (!offer.on) {
     try {
       await updateSettings({ calendarEnabled: true }, { quiet: true });
@@ -145,6 +150,10 @@ export async function setUpCalendar(offer: CalendarOffer): Promise<void> {
     }
   }
   closeCalendarOffer();
+  if (spaceKey(getApp()) !== space) return;
+  // the button goes with the card: what Mail gives the keys back to is the next thing down
+  const at = document.activeElement;
+  if (at === null || at === document.body || at.closest("[data-testid=calendar-offer]")) focusFooter();
   setSurface("calendar");
-  if (offer.google || offer.outlook) await openAddCalendars();
+  if (offer.google || offer.outlook) openAddCalendars();
 }

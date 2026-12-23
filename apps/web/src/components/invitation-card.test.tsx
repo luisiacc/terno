@@ -96,6 +96,14 @@ it("plan 542: the Calendar tip waits while the sidebar's card says the same", ()
   // the card's week is over, unused: the tip's moment is its own again
   act(() => useOfferMark.setState({ mark: "done" }));
   expect(offered).toEqual([{ id: "calendar-invitation", target: 11 }]);
+  // a subscriber's prompt has the card's place: the tip waits for nothing
+  localStorage.clear();
+  offered.length = 0;
+  act(() => root.render(null));
+  act(() => useOfferMark.setState({ mark: null }));
+  act(() => setApp({ plan: { plan: { tier: "pro" }, suggestUpgrade: true, upgrade: { id: "pro_plus", name: "Pro+" } } } as never));
+  show(view());
+  expect(offered).toEqual([{ id: "calendar-invitation", target: 11 }]);
   stop();
   act(() => setApp({ devAi: null, accounts: [], settings: null }));
 });

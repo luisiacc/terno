@@ -6145,7 +6145,7 @@ It contains none of your mail, contacts, settings or keys.
   "calendar.exportPublic": "Public titles and times (90 days)…",
   "calendar.exportFile": "Full calendar (.ics)…",
   "calendar.addSender": "Add sender · {email}",
-  "calendar.noCalendar": "There’s no calendar here to add events to. Add one with + beside Calendars.",
+  "calendar.noCalendar": "There’s no calendar here to add events to. Switch to All accounts to use another calendar.",
   "calendar.offer.title": "Your calendar, in Terno",
   "calendar.offer.google": "See your Google Calendar events beside your email.",
   "calendar.offer.outlook": "See your Outlook events beside your email.",

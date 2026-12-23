@@ -7,6 +7,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => ({})), on: () => () => {}, onAttach: () => () => {}, connectionVersion: 1 } }));
 const { CALENDAR_OFFER_KEY, CALENDAR_OFFER_MS, calendarOfferFor, calendarOfferSeen, closeCalendarOffer, finishCalendarOffer, parseMark, useOfferMark } = await import("./calendar-offer");
 const { NO_CALENDAR } = await import("@terno/client/calendar/engine");
+const { useConnecting } = await import("./connect");
 const { useCalendar } = await import("./state");
 const { tipShown } = await import("~/lib/tips");
 const { setApp } = await import("~/state/app");
@@ -110,11 +111,20 @@ describe("found another way", () => {
   const connections = (grant: CalendarConnection["grant"]) =>
     useCalendar.setState({ state: { enabled: true, calendars: [], revision: 1, connections: [{ accountId: 1, provider: "google", grant, trouble: null, checkedAt: null }] } });
 
-  it("Calendar turned on elsewhere ends it, off again or not; being on already doesn't", () => {
+  it("Calendar turned on or off elsewhere ends it; being on already doesn't", () => {
+    enabled(true);
+    expect(mark()).toBe("done");
+    useOfferMark.setState({ mark: null });
     setApp({ settings: null });
     enabled(true);
     expect(mark()).toBeNull();
     enabled(false);
+    expect(mark()).toBe("done");
+  });
+
+  it("an account's Connect pressed ends it, whatever becomes of the sign-in", () => {
+    useConnecting.setState({ accounts: new Set([1]) });
+    useConnecting.setState({ accounts: new Set() });
     expect(mark()).toBe("done");
   });
 

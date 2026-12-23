@@ -19,7 +19,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const { NO_CALENDAR } = await import("@terno/client/calendar/engine");
 const { SidebarOffer } = await import("~/components/sidebar-offer");
-const { useCalendar } = await import("./state");
+const { calendar, setSurface, useCalendar, useCalendarState } = await import("./state");
 const { useOfferMark } = await import("./calendar-offer");
 const { onAddCalendars } = await import("./add-request");
 const { useSnack } = await import("~/lib/snack");
@@ -79,8 +79,12 @@ it("one press turns Calendar on, shows it and opens its accounts; pressed again 
   await settle("settings.update", { ...SETTINGS, calendarEnabled: true });
   expect([getApp().surface, card(), useOfferMark.getState().mark]).toEqual(["calendar", null, "done"]);
   expect(open).not.toHaveBeenCalled();
+  // Calendar, coming up, reads once: the same read opens the list
+  const off = calendar.start();
   await settle("calendar.state", { enabled: true, calendars: [], connections: [], revision: 1 });
+  await settle("calendar.range", []);
   expect(open).toHaveBeenCalledTimes(1);
+  off();
   stop();
 });
 
@@ -109,6 +113,12 @@ it("Calendar on since before Google opened: told only if its accounts were never
   expect(card()).not.toBeNull();
   await act(async () => button().click());
   expect([getApp().surface, asked("settings.update").length, card()]).toEqual(["calendar", 0, null]);
+  const open = vi.fn();
+  const stops = [onAddCalendars(open), calendar.start()];
+  await settle("calendar.state", state("none"));
+  await settle("calendar.range", []);
+  expect(open).toHaveBeenCalledTimes(1);
+  for (const stop of stops) stop();
 
   await act(async () => root.render(null));
   useOfferMark.setState({ mark: null });
@@ -140,4 +150,53 @@ it("one offer at a time: Pro's waits behind it, a subscriber's prompt goes befor
   useOfferMark.setState({ mark: null });
   await show(["gmail"], {}, { plan: { tier: "pro" }, suggestUpgrade: true, upgrade: { ...PRO, id: "pro_plus", name: "Pro+" } });
   expect(shown()).toEqual(["pro-upgrade-prompt"]);
+});
+
+it("the week starts only once it's in front of someone: this window's, with nothing over it", async () => {
+  const focus = vi.spyOn(document, "hasFocus").mockReturnValue(false);
+  await show(["gmail"]);
+  expect([card() !== null, localStorage.getItem("terno:calendar-offer")]).toEqual([true, null]);
+  host.setAttribute("inert", "");
+  focus.mockReturnValue(true);
+  await act(async () => window.dispatchEvent(new Event("focus")));
+  expect(localStorage.getItem("terno:calendar-offer")).toBeNull();
+  await act(async () => host.removeAttribute("inert"));
+  expect(Number(localStorage.getItem("terno:calendar-offer"))).toBeGreaterThan(0);
+  focus.mockRestore();
+});
+
+it("another space gone to while it saves: Calendar is on and the card gone, but this window stays where it went", async () => {
+  await show(["gmail", "imap"], { useSpaces: true });
+  await act(async () => setApp({ spaces: [{ id: "a", name: "A", accounts: [1] }, { id: "b", name: "B", accounts: [2] }], spaceId: "a" } as never));
+  await act(async () => button().click());
+  await act(async () => setApp({ spaceId: "b" }));
+  await settle("settings.update", { ...SETTINGS, useSpaces: true, calendarEnabled: true });
+  expect([getApp().surface, getApp().spaceId, card(), useOfferMark.getState().mark]).toEqual(["mail", "b", null, "done"]);
+});
+
+it("back in Mail, the keys are at the footer: the button went with the card", async () => {
+  vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => { run(0); return 0; });
+  const footer = document.createElement("button");
+  footer.dataset.testid = "open-ask";
+  document.body.append(footer);
+  await show(["imap"]);
+  button().focus();
+  await act(async () => button().click());
+  await settle("settings.update", { ...SETTINGS, calendarEnabled: true });
+  footer.blur();
+  await act(async () => setSurface("mail"));
+  expect(document.activeElement).toBe(footer);
+  footer.remove();
+});
+
+it("done, the sidebar takes nothing from the calendars as they change", async () => {
+  let renders = 0;
+  function Reader() {
+    useCalendarState(false);
+    renders++;
+    return null;
+  }
+  await act(async () => root.render(<Reader />));
+  for (let revision = 1; revision <= 3; revision++) await act(async () => useCalendar.setState({ state: { ...NO_CALENDAR.state, enabled: true, revision } }));
+  expect(renders).toBe(1);
 });

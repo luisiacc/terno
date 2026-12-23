@@ -45,18 +45,18 @@ export function connectionHint(c: CalendarConnection): string {
   return t(c.trouble === "failed" ? "settings.calendar.connect.failed" : "settings.calendar.connect.granted");
 }
 
-/** Accounts being connected or disconnected: one closed dialog's sign-in is still under way in the next, and in Settings. */
-const useBusy = create<{ accounts: ReadonlySet<number> }>(() => ({ accounts: new Set() }));
+/** Accounts being connected or disconnected (what `useCalendarConnection` is about): one closed dialog's sign-in is still under way in the next, and in Settings. */
+export const useConnecting = create<{ accounts: ReadonlySet<number> }>(() => ({ accounts: new Set() }));
 
 /** Connects (the provider's sign-in, in the browser) and disconnects an account; a failure is the caller's to say. */
 export function useCalendarConnection(accountId: number) {
-  const busy = useBusy((s) => s.accounts.has(accountId));
+  const busy = useConnecting((s) => s.accounts.has(accountId));
   const during = async <T,>(act: () => Promise<T>): Promise<T> => {
-    useBusy.setState(({ accounts }) => ({ accounts: new Set(accounts).add(accountId) }));
+    useConnecting.setState(({ accounts }) => ({ accounts: new Set(accounts).add(accountId) }));
     try {
       return await act();
     } finally {
-      useBusy.setState(({ accounts }) => ({ accounts: new Set([...accounts].filter((id) => id !== accountId)) }));
+      useConnecting.setState(({ accounts }) => ({ accounts: new Set([...accounts].filter((id) => id !== accountId)) }));
     }
   };
   return {

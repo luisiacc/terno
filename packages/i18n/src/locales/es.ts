@@ -6072,7 +6072,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "calendar.exportPublic": "Títulos y horarios públicos (90 días)…",
   "calendar.exportFile": "Calendario completo (.ics)…",
   "calendar.addSender": "Añadir remitente · {email}",
-  "calendar.noCalendar": "Aquí no hay ningún calendario donde añadir eventos. Añade uno con + junto a Calendarios.",
+  "calendar.noCalendar": "Aquí no hay ningún calendario donde añadir eventos. Cambia a Todas las cuentas para usar otro calendario.",
   "calendar.offer.title": "Tu calendario, en Terno",
   "calendar.offer.google": "Mira tus eventos de Google Calendar junto a tu correo.",
   "calendar.offer.outlook": "Mira tus eventos de Outlook junto a tu correo.",

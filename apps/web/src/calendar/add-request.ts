@@ -1,11 +1,10 @@
 /**
  * Plan 542: Add calendars asked for from outside Calendar (the sidebar's card), which has just been shown. It opens once
- * the calendars have been read: before that, a Gmail account would read as having only a Terno calendar.
+ * Calendar's own first read is in: before that, a Gmail account would read as having only a Terno calendar.
  */
 import { spaceKey } from "~/lib/spaces";
-import { client } from "~/rpc/connection";
 import { getApp, shownSurface, useApp } from "~/state/app";
-import { calendar } from "./state";
+import { useCalendar } from "./state";
 
 const listeners = new Set<() => void>();
 /** Calendar's sidebar opens its list. Nothing waits for it: asked with no sidebar there, it's dropped, never opened later. */
@@ -15,21 +14,21 @@ export function onAddCalendars(open: () => void): () => void {
 }
 
 /** A failed read opens nothing (Calendar says its own trouble); neither does another space, or Calendar left meanwhile. */
-export async function openAddCalendars(): Promise<void> {
+export function openAddCalendars(): void {
   const space = spaceKey(getApp());
   const here = () => shownSurface(getApp()) === "calendar" && spaceKey(getApp()) === space;
-  let left = !here();
-  const stop = useApp.subscribe(() => {
-    if (!here()) left = true;
+  if (!here()) return;
+  const stop = () => {
+    offApp();
+    offRead();
+  };
+  const offApp = useApp.subscribe(() => {
+    if (!here()) stop();
   });
-  try {
-    const state = await client.call("calendar.state", {});
-    if (left || !state.enabled) return;
-    calendar.take(state);
-    for (const open of listeners) open();
-  } catch {
-    // Calendar's own read says it
-  } finally {
+  const offRead = useCalendar.subscribe((s, prev) => {
+    // a read that ends brings the calendars with it, or it failed
+    if (!prev.loading || s.loading) return;
     stop();
-  }
+    if (s.state !== prev.state && s.state.enabled) for (const open of listeners) open();
+  });
 }

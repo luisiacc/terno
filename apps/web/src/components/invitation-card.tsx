@@ -4,11 +4,11 @@ import { t } from "@terno/i18n";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { CalendarDays, Check, Settings2 } from "@terno/ui/icons";
 import { useEffect, useId, useState } from "react";
-import { useCalendarOfferHoldsTip } from "~/calendar/calendar-offer";
 import { answerInvitation, useInvitations, useInvitationsRead } from "~/lib/invitations";
 import { offerTip, tipShown, usePendingTip } from "~/lib/tips";
 import { useApp } from "~/state/app";
 import { CALENDAR_CARD } from "./ai-card";
+import { useCalendarOfferHoldsTip } from "./sidebar-offer";
 import { Tip } from "./tip";
 import { TipPicture, TipRow } from "./tip-picture";
 

@@ -59,8 +59,8 @@ Christmas card has its tree. A × closes it, named "Hide this".
 
 Closing the list without adding leaves Calendar on. The list is under + and in Settings. Nothing asks again. A space holding
 only a Gmail account then has no calendar to write to, if another space has an IMAP one, and "New event" says to turn Calendar
-off and on, which doesn't help there. That line changes to: "There's no calendar here to add events to. Add one with + beside
-Calendars." (`calendar.noCalendar`, both languages).
+off and on, which doesn't help there. That line changes to: "There's no calendar here to add events to. Switch to All accounts
+to use another calendar." (`calendar.noCalendar`, both languages: the phone and a closed provider have no + to point at).
 
 ### Who sees it
 
@@ -166,6 +166,18 @@ Twelve points; all are in the text above. What changed most:
 - An account's calendars asked for, from anywhere, ends it: a later disconnect doesn't bring it back.
 - That takes one read of the calendars, only for someone who has Calendar on and may still be told.
 
-Also decided while building: the request to open Add calendars isn't kept anywhere. It's made once the calendars are read, and
-Calendar's sidebar hears it or it's gone. "Seen" (this window in front, nothing over it) is `lib/seen.ts`, shared with Pro's
+Also decided while building: the request to open Add calendars isn't kept anywhere. It's made once Calendar's own first read is
+in, and Calendar's sidebar hears it or it's gone. "Seen" (this window in front, nothing over it) is `lib/seen.ts`, shared with Pro's
 card, which counts its hour with it.
+
+## Revisions after the Codex code review
+
+Seven defects and three weak tests, all fixed, each with a test:
+
+- Another space gone to while the press saves: Calendar is on, but the window stays where it went.
+- Connect pressed anywhere ends the card, even if the sign-in is then closed in the browser.
+- The list opens on Calendar's own first read, not on a second one that could fail or succeed by itself.
+- The no-calendar line no longer points at a + that isn't always there.
+- After the press by key, going back to Mail puts the keys on the footer rather than nowhere.
+- The invitation tip waits only while this card is really the one up, not behind a subscriber's prompt.
+- Once the card is done, the sidebar no longer renders again when the calendars change.

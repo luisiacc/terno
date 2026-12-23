@@ -94,7 +94,8 @@ export function useCalendarState(enabled: boolean): { state: CalendarState; read
       setRead(false);
     };
   }, [enabled]);
-  return { state: useCalendar((s) => s.state), read };
+  // (off, a change of the calendars is nothing to the one asking)
+  return { state: useCalendar((s) => (enabled ? s.state : NO_CALENDAR.state)), read };
 }
 
 export { setSurface } from "~/lib/surface";

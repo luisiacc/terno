@@ -1,4 +1,4 @@
-import { useCalendarOffer } from "~/calendar/calendar-offer";
+import { useCalendarOffer, useOfferFor } from "~/calendar/calendar-offer";
 import { CalendarOfferCard } from "~/calendar/calendar-offer-card";
 import { ProOfferCard, ProUpgradePrompt, useUpgradePrompt } from "./pro-offer-card";
 
@@ -11,4 +11,10 @@ export function SidebarOffer() {
   const calendar = useCalendarOffer();
   if (prompt) return <ProUpgradePrompt />;
   return calendar ? <CalendarOfferCard offer={calendar} /> : <ProOfferCard />;
+}
+
+/** Calendar's card is the one up, and turns Calendar on: the invitation tip, which says the same, holds. */
+export function useCalendarOfferHoldsTip(): boolean {
+  const prompt = useUpgradePrompt() !== null;
+  return useOfferFor()?.on === false && !prompt;
 }
