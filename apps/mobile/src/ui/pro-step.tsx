@@ -9,6 +9,7 @@ import { appStore } from "../../modules/terno-iap";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot, useCounts } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
+import { useSetupAsks } from "../lib/notify-turn-on";
 import { proStepNext, type ProStepNext } from "../lib/onboarding";
 import { offerButtons } from "../lib/pro-offer";
 import { usePro } from "../lib/pro";
@@ -41,6 +42,8 @@ export function ProStep() {
   const router = useRouter();
   const onboarding = useOnboardingFlow();
   const addMailRoute = onboarding.way.route("add-mail") as Href;
+  // plan 540: the notifications step while they're unanswered; "Already have Pro? Add your mail first." says where it goes
+  const nextRoute = onboarding.way.route(useSetupAsks(onboarding.way.preview) ? "notify" : "add-mail") as Href;
   const boot = useBoot();
   const counts = useCounts();
   const pro = usePro();
@@ -76,7 +79,7 @@ export function ProStep() {
     onboarding.note({ proHandedOff: true });
     const onward = () => {
       snack.show(t(next.line));
-      router.replace(addMailRoute);
+      router.replace(nextRoute);
     };
     if (next.confirmed) welcome(onward);
     else onward();
@@ -111,7 +114,7 @@ export function ProStep() {
             {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}
             {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={styles.waiting} /> : null}
             {why ? <OfferLine text={t(why)} /> : null}
-            <OfferTextButton label={t("mobile.onboarding.pro.skip")} onPress={addMail} disabled={busy !== null} strong />
+            <OfferTextButton label={t("mobile.onboarding.pro.skip")} onPress={() => router.push(nextRoute)} disabled={busy !== null} strong />
             {line ? <OfferLine text={line} alarm={alarm} alert /> : null}
             <OfferTextButton small label={t("mobile.onboarding.pro.already")} onPress={addMail} disabled={busy !== null} />
             <OfferLinks>

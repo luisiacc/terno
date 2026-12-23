@@ -37,6 +37,8 @@ export interface MenuShown {
 
 let current: MenuShown | null = null;
 let nextId = 1;
+/** menus with a modal of their own that are open now (the Mail menu) */
+let others = 0;
 const listeners = new Set<() => void>();
 const publish = (m: MenuShown | null) => {
   current = m;
@@ -60,11 +62,27 @@ export const menuSheet = {
     publish(null);
   },
   current: (): MenuShown | null => current,
+  /** any menu is open, here or in a modal of its own: a second modal wouldn't come up over it */
+  busy: (): boolean => current !== null || others > 0,
   subscribe(l: () => void): () => void {
     listeners.add(l);
     return () => listeners.delete(l);
   },
 };
+
+const count = (by: 1 | -1) => {
+  others += by;
+  for (const l of listeners) l();
+};
+
+/** a menu that's a modal of its own says so while it's open */
+export function useOwnModal(open: boolean): void {
+  useEffect(() => {
+    if (!open) return;
+    count(1);
+    return () => count(-1);
+  }, [open]);
+}
 
 /** An entry's submenu, built now if it's built on demand */
 export const choicesOf = (m: MenuEntry): MenuEntry[] | null => (m.choices === undefined ? null : typeof m.choices === "function" ? m.choices() : m.choices);

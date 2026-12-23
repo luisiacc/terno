@@ -5439,6 +5439,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "mobile.notify.now": "ahora",
   "mobile.notify.turnOn": "Activar notificaciones",
   "mobile.notify.faster.lede": "Terno puede avisarte en cuanto llega el correo, siempre que iOS lo permita.",
+  "mobile.notify.faster.turnOn": "Activar revisiones más rápidas",
   "mobile.settings.notify": "Avisarme del correo nuevo",
   "mobile.settings.mailPush": "Revisar el correo más rápido",
   "mobile.settings.mailPush.hint": "Requiere Pro. Si el servicio no está disponible, las revisiones habituales continúan. Google envía tu dirección de correo y un número de cambio. Microsoft envía identificadores de cuenta y mensaje a Terno. Terno descarta estos datos. Las cuentas de iCloud e IMAP solo van más rápido mientras Terno está abierto en un Mac sincronizado.",

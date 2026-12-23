@@ -29,6 +29,8 @@ export function OnboardingStack({ close }: { close?: () => void }) {
       <Stack.Screen name="index" options={{ title: "Terno" }} />
       {/* Back to the pages (or Terno Pro): the system's own back, on a bar that shows nothing else */}
       <Stack.Screen name="pro" options={{ ...bare, title: t("mobile.pro.title") }} />
+      {/* plan 540: notifications, before Add your mail */}
+      <Stack.Screen name="notify" options={{ ...bare, title: t("mobile.notify.title") }} />
       <Stack.Screen name="add-mail" options={{ ...bare, title: t("mobile.onboarding.addMail.title") }} />
       {/* plan 387: iCloud and other mail, the IMAP form, on a bar with its title */}
       {/* Back names Add your mail on both paths: pushed after the pages, or at index on a later visit (Astra's review 5) */}

@@ -35,6 +35,7 @@ const h = vi.hoisted(() => ({
   announced: [] as string[],
   os: "ios",
   asked: 0,
+  asks: false,
 }));
 h.pro = { readPlans: h.readPlans };
 h.client = {
@@ -126,6 +127,7 @@ vi.mock("../../modules/terno-iap", () => ({ appStore: h.store }));
 vi.mock("../host/expo", () => ({ restoreMark: { get: async () => false, set: async () => {} } }));
 vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { note: (change: unknown) => h.noted.push(change) } }));
 vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useCounts: () => (h.boot as { counts?: unknown } | null)?.counts ?? null }));
+vi.mock("../lib/notify-turn-on", () => ({ useSetupAsks: () => h.asks }));
 vi.mock("../lib/pro", () => ({ usePro: () => h.pro }));
 vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic }));
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
@@ -183,6 +185,7 @@ beforeEach(() => {
   for (const list of [h.pushed, h.replaced, h.shown, h.errors, h.prevent, h.noted, h.announced]) list.length = 0;
   h.os = "ios";
   h.asked = 0;
+  h.asks = false;
   h.screen = {};
   vi.clearAllMocks();
 });
@@ -245,6 +248,17 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     await press(t("mobile.onboarding.pro.skip"));
     expect(h.pushed).toEqual([ADD_MAIL, ADD_MAIL]);
     expect(h.replaced).toEqual([]);
+  });
+
+  it("notifications unanswered: Continue without Pro and a purchase go by their step; Add your mail first goes where it says (plan 540)", async () => {
+    h.asks = true;
+    await render();
+    await press(t("mobile.onboarding.pro.already"));
+    await press(t("mobile.onboarding.pro.skip"));
+    expect(h.pushed).toEqual([ADD_MAIL, "/welcome/notify"]);
+    await press(GET);
+    await welcomeHeld();
+    expect(h.replaced).toEqual(["/welcome/notify"]);
   });
 });
 

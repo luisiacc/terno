@@ -5510,6 +5510,7 @@ It contains none of your mail, contacts, settings or keys.
   "mobile.notify.now": "now",
   "mobile.notify.turnOn": "Turn On Notifications",
   "mobile.notify.faster.lede": "Terno can tell you as soon as mail arrives, whenever iOS allows it.",
+  "mobile.notify.faster.turnOn": "Turn On Faster Checks",
   "mobile.settings.notify": "Notify me of new mail",
   "mobile.settings.mailPush": "Faster mail checks",
   "mobile.settings.mailPush.hint": "Requires Pro. If push is unavailable, regular checks continue. Google sends your email address and a change number. Microsoft sends account and message IDs to Terno. Terno discards these details. iCloud and IMAP accounts are only faster while Terno is open on a synced Mac.",

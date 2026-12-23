@@ -9,6 +9,7 @@ import { haptic } from "../lib/haptics";
 import type { MenuRow, MenuSection } from "../lib/mailboxes";
 import { markOf, metrics, OffField, usePalette } from "../theme";
 import { Icon } from "./icon";
+import { useOwnModal } from "./menu-store";
 import { useReduceMotion } from "./reduce-motion";
 import { type } from "./type";
 
@@ -73,6 +74,7 @@ function Menu({ open, top, sections, onClose, onRow }: MenuProps) {
       if (done) scheduleOnRN(finish, opening);
     });
   };
+  useOwnModal(open);
   const card = useAnimatedStyle(() => ({ opacity: shown.value, transform: reduced ? [] : [{ scale: 0.96 + 0.04 * shown.value }] }));
   const room = height - top - insets.bottom - metrics.tabBar - 16;
   return (

@@ -3,7 +3,7 @@ import { t } from "@terno/i18n";
 import { act, createElement, useSyncExternalStore } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { menuSheet } from "./menu-store";
+import { menuSheet, useOwnModal } from "./menu-store";
 
 /** Plan 540 stage 1: the notifications pop-up: when it comes up, what its press turns on, and that closing it is an answer */
 const h = vi.hoisted(() => ({
@@ -59,7 +59,7 @@ vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false }));
 vi.mock("./snack-store", () => ({ snack: { error() {} } }));
 vi.mock("./type", () => ({ type: {} }));
 
-const { ASK_AFTER_MS, NotifyAsk } = await import("./notify-ask");
+const { ASK_AFTER_MS, NotifyAsk, thisLaunch } = await import("./notify-ask");
 
 /** the app, and the sheet at its root */
 function App() {
@@ -74,6 +74,7 @@ const wait = (ms = ASK_AFTER_MS) => act(async () => void (await vi.advanceTimers
 const press = async (label: string) => act(async () => [...page.querySelectorAll("button")].find((b) => b.textContent === label)!.click());
 /** another launch */
 const again = async () => {
+  thisLaunch.asked = false;
   await act(async () => root.unmount());
   menuSheet.clear();
   root = createRoot(page);
@@ -87,6 +88,7 @@ beforeEach(() => {
   page = document.createElement("div");
   root = createRoot(page);
   menuSheet.clear();
+  thisLaunch.asked = false;
   Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, record: { answered: false, fasterAnswered: false } });
   h.boot = { settings: { notifications: true, phoneMailPush: false, hideAi: false }, accounts: [{ kind: "gmail" }] };
 });
@@ -124,7 +126,8 @@ describe("plan 540 stage 1: the notifications pop-up", () => {
     await draw();
     await wait();
     expect(page.textContent).toContain(t("mobile.notify.faster.lede"));
-    await press(t("mobile.notify.turnOn"));
+    // and says which (Codex's review of the pop-up, 4)
+    await press(t("mobile.notify.faster.turnOn"));
     expect([h.saved, h.record.fasterAnswered, menuSheet.current()]).toEqual([[{ phoneMailPush: true }], true, null]);
   });
 
@@ -174,5 +177,39 @@ describe("plan 540 stage 1: the notifications pop-up", () => {
     await act(async () => menuSheet.clear());
     await wait();
     expect(menuSheet.current()!.bare).toBe(true);
+  });
+
+  it("goes, unanswered, when its question no longer holds or something else takes the screen (Codex's review of the pop-up, 2, 3)", async () => {
+    Object.assign(h, { push: true, permission: "granted" });
+    for (const change of [{ permission: "denied" }, { segments: ["(tabs)", "mail", "[id]"] }]) {
+      Object.assign(h, { permission: "granted", segments: ["(tabs)", "mail"] });
+      await again();
+      expect(menuSheet.current()).not.toBeNull();
+      Object.assign(h, change);
+      await draw();
+      expect([menuSheet.current(), h.saved, h.record.fasterAnswered]).toEqual([null, [], false]);
+    }
+  });
+
+  it("asks once a launch, though the last account is removed and setup comes back between (Codex's review of the pop-up, 5)", async () => {
+    h.answer = null;
+    await draw();
+    await wait();
+    await press(t("mobile.notify.turnOn"));
+    await act(async () => root.render(null));
+    await draw();
+    await wait();
+    expect(menuSheet.current()).toBeNull();
+  });
+
+  it("waits for the Mail menu, a modal of its own (Codex's review of the pop-up, 1)", async () => {
+    const Menu = ({ open }: { open: boolean }) => (useOwnModal(open), null);
+    const both = (open: boolean) => act(async () => root.render(createElement("div", null, createElement(App), createElement(Menu, { open }))));
+    await both(true);
+    await wait();
+    expect(menuSheet.current()).toBeNull();
+    await both(false);
+    await wait();
+    expect(menuSheet.current()).not.toBeNull();
   });
 });

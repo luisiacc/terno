@@ -7,7 +7,7 @@ import type { Connected, ConnectMethod } from "./sign-in";
 
 /**
  * Plan 386: the phone's onboarding, in the protected Welcome slot. Two intro pages (Terno, What matters), the Terno Pro step
- * where the App Store offers it (§3), then Add your mail. The intro shows once (`introSeen`, this phone's record), and Add
+ * where the App Store offers it (§3), notifications while they're unanswered (plan 540), then Add your mail. The intro shows once (`introSeen`, this phone's record), and Add
  * your mail opens directly whenever the person has been past Welcome before.
  */
 
@@ -76,7 +76,7 @@ export function offersPro(plan: PlanState | undefined, o: { storeKit: boolean; b
  * live under /setup and note nothing, and offer Terno Pro wherever this build sells it, whatever the plan reads now
  * (there's nothing to hand off: a purchase made in it is a real one, and the record stays as it was).
  */
-export type OnboardingStep = "pro" | "add-mail" | "other-mail";
+export type OnboardingStep = "pro" | "notify" | "add-mail" | "other-mail";
 
 export interface OnboardingWay {
   preview: boolean;

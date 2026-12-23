@@ -88,6 +88,13 @@ can just have a nice popup indicating if they want notifications and it needs to
 - With Pro, the same button turns on faster checks. Pro that came later is asked once, for those alone, in the same pop-up.
 - What faster checks share is said beside their switch in Settings, not in the pop-up. The privacy rule holds: one press by
   the person turns them on, and the same switch turns them off.
+- In setup too (the owner, 2026-12-23: "also lets include that in the onboarding as well"): the same picture, words and
+  buttons are a step before Add your mail, after the pages and Terno Pro. Either answer goes on, in the step's place, and
+  the pop-up then has nothing left to ask. Skip on the first page, "Already have Pro? Add your mail first." and a later
+  visit to Add your mail don't pass it: the pop-up asks those people once their mail is there. A purchase made in setup
+  turns on faster checks with the same press, as Terno can't be asked about the account yet. Show Setup Again shows the
+  step whatever was answered, unless iOS refused; its Not Now notes nothing.
+- The pop-up goes by itself, unanswered, when its question no longer holds or something else takes the screen.
 
 ### Stage 2: the phone alone
 
@@ -315,3 +322,10 @@ Apple encrypted.
 8. Fetched mail could cancel the retry of another device's decision.
 9. A Mac that left sync kept reading for the phone.
 10. While a certificate is being replaced, the signing script takes the newest certificate both profiles have.
+
+### The pop-up's Codex review (2026-12-23)
+
+Five findings, each fixed with a test: it waits for the Mail menu, a modal of its own; it closes when iOS's permission or
+the screen under it changes, so an old one can't turn anything on or stay over a mail opened from a notification; for
+faster checks alone the button says **Turn On Faster Checks**; once a launch holds even when setup comes back between.
+Not covered: iOS's own long-press preview opened within the first 0.9 s, which the app isn't told about.

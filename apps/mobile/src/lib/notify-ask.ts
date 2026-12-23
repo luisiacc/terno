@@ -2,8 +2,8 @@ import type { AccountKind } from "@terno/core";
 import type { Permission } from "../host/lifecycle-native";
 
 /**
- * Plan 540 stage 1: when the phone asks to notify: one pop-up over What matters or the Inbox, once the first account's
- * mail is there; iOS's own prompt follows only a press. With Pro the same press turns on faster mail checks (what those
+ * Plan 540 stage 1: when the phone asks to notify: a step of setup, or for a phone that wasn't asked there, one pop-up over
+ * What matters or the Inbox; iOS's own prompt follows only a press. With Pro the same press turns on faster mail checks (what those
  * share is in Settings, beside their switch); Pro that came later asks once more, for those alone. The record is this
  * phone's (`Documents/notify.json`), like the permission it stands for.
  */
@@ -39,5 +39,14 @@ export function asksOf(o: { record: AskRecord; permission: Permission | null; no
   return allowed && o.notifications && o.faster && !o.record.fasterAnswered ? "faster" : null;
 }
 
-/** where it may come up: What matters or the Inbox themselves, never over a mail being read, Settings or setup */
+/**
+ * Setup's own step (before Add your mail) asks while iOS has no answer and the person gave none. Show Setup Again shows it
+ * whatever was answered, unless iOS refused, where Turn On could do nothing; never over the sample mail.
+ */
+export function asksInSetup(o: { preview: boolean; sample: boolean; permission: Permission | null; record: AskRecord }): boolean {
+  if (o.sample || o.permission === null || o.permission === "denied") return false;
+  return o.preview || (o.permission === "notDetermined" && !o.record.answered);
+}
+
+/** where the pop-up may come up: What matters or the Inbox themselves, never over a mail being read, Settings or setup */
 export const asksOver = (segments: readonly string[]): boolean => segments.length === 2 && segments[0] === "(tabs)" && (segments[1] === "(matters)" || segments[1] === "mail");

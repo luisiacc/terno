@@ -57,7 +57,9 @@ vi.mock("../../modules/terno-iap", () => ({
     return storeKit ? {} : null;
   },
 }));
-vi.mock("../lib/boot", () => ({ useBoot: () => ({ plan }) }));
+vi.mock("../lib/boot", () => ({ useBoot: () => ({ plan, settings: { hideAi: false } }) }));
+let asks = false;
+vi.mock("../lib/notify-turn-on", () => ({ useSetupAsks: () => asks }));
 const record = { introSeen: false, mailShown: false, proHandedOff: false };
 vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { read: () => record, note: (change: Partial<typeof record>) => Object.assign(record, change) } }));
 let which = "mail";
@@ -113,6 +115,7 @@ beforeEach(() => {
   storeKit = false;
   shown = true;
   preview = false;
+  asks = false;
   closed.mockClear();
   which = "mail";
   switched.length = 0;
@@ -157,6 +160,19 @@ describe("plan 386 §3: the last page's Continue (plan 497: page 3)", () => {
     states = [];
     finish();
     expect(pushed).toEqual(["/welcome/add-mail", "/welcome/add-mail"]);
+  });
+
+  it("goes by the notifications step while they're unanswered, after Terno Pro's where that's offered; Skip goes past it (plan 540)", () => {
+    asks = true;
+    plan = free;
+    finish();
+    storeKit = true;
+    states = [];
+    finish();
+    expect(pushed).toEqual(["/welcome/notify", "/welcome/pro"]);
+    states = [];
+    (render().tree.find((e) => e.type === "Pressable" && e.props.accessibilityRole === "button")!.props.onPress as () => void)();
+    expect(pushed.at(-1)).toBe("/welcome/add-mail");
   });
 
   // the step noted it (pro-step.test.tsx): Ask to Buy, or a purchase Terno couldn't confirm yet, leaves the plan Free and offered

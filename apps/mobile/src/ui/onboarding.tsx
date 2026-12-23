@@ -7,6 +7,7 @@ import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { appStore } from "../../modules/terno-iap";
 import { onboardingRecord } from "../host/onboarding-record";
 import { useBoot } from "../lib/boot";
+import { useSetupAsks } from "../lib/notify-turn-on";
 import { useMailbox, useSwitchMailbox } from "../lib/mailbox-context";
 import { metrics, usePalette } from "../theme";
 import { AskReel } from "./ask-reel";
@@ -29,7 +30,7 @@ const PAGES = 3;
  * Plan 386's intro: three pages, swiped or stepped with Continue (page 1, Terno; page 2, What matters; page 3, Ask: plan
  * 497), each a preview of the real rows over its words, pages 2 and 3 playing theirs as they come into view. Skip (page 1)
  * goes on to Add your mail; page 3's Continue to the Terno Pro step where the App Store offers it (§3, `offersPro`, read as it's pressed) and the step hasn't already handed a purchase off, otherwise to
- * Add your mail. With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or the last
+ * Add your mail, by the notifications step while they're unanswered (plan 540; Skip leaves that to the pop-up). With Reduce Motion, Continue changes the page without moving it. The intro's seen (Skip, or the last
  * page finished: plan 386, Astra's review 6) is noted in Welcome's flow only; Show Setup Again's preview (plan 400) notes
  * nothing and has Close at the bar's start.
  */
@@ -40,6 +41,7 @@ export function IntroPager() {
   const boot = useBoot();
   const reduced = useReduceMotion();
   const flow = useOnboardingFlow();
+  const asks = useSetupAsks(flow.way.preview);
   const introSeen = () => flow.note({ introSeen: true });
   const { width, height, fontScale } = useWindowDimensions();
   const scroller = useRef<ScrollViewInstance>(null);
@@ -94,7 +96,7 @@ export function IntroPager() {
   const onward = () => {
     introSeen();
     const { proHandedOff } = onboardingRecord.read();
-    router.push(flow.way.route(flow.way.offerPro(boot?.plan, { storeKit: !!appStore, proHandedOff, aiHidden: boot?.settings.hideAi === true }) ? "pro" : "add-mail") as Href);
+    router.push(flow.way.route(flow.way.offerPro(boot?.plan, { storeKit: !!appStore, proHandedOff, aiHidden: boot?.settings.hideAi === true }) ? "pro" : asks ? "notify" : "add-mail") as Href);
   };
   const settled = (e: NativeSyntheticEvent<NativeScrollEvent>) => setPage(Math.round(e.nativeEvent.contentOffset.x / width));
   const scrolled = (e: NativeSyntheticEvent<NativeScrollEvent>) => {
