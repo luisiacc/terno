@@ -934,6 +934,25 @@ describe("plan 320 §3.4: a Terno account whose mailbox isn't on this Mac", () =
     await client.call("sync.focus", { focused: true });
     await expect.poll(() => paths(fake).filter((p) => p === "/v1/claims/status").length).toBe(1);
     fake.pay();
+    // the account is connected without waiting for the server's answer
+    const release = fake.hold("/v1/claims/status");
+    await client.call("accounts.addImap", imap("ana@example.com"));
+    expect(backend.pro.isPro()).toBe(false);
+    release();
+    await expect.poll(() => backend.pro.isPro()).toBe(true);
+  });
+
+  it("a purchase known as paid starts with the account, whatever a status request would say", async () => {
+    const fake = await cloud();
+    const { client, backend } = setup({ cloud: fake });
+    await backend.start();
+    await client.call("plan.checkout", {});
+    fake.pay();
+    await client.call("sync.focus", { focused: true });
+    await expect.poll(async () => (await claimsOf(backend))[0]?.state).toBe("paid");
+    fake.onRequest = async (path) => {
+      if (path === "/v1/claims/status") throw new Error("down for a moment");
+    };
     await client.call("accounts.addImap", imap("ana@example.com"));
     await expect.poll(() => backend.pro.isPro()).toBe(true);
   });

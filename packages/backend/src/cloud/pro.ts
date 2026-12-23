@@ -582,10 +582,12 @@ export class ProService implements ProAccess {
     // the account's key is gone before this says it left (G11)
     await this.hooks;
     await this.publish();
-    // plan 344: a purchase paid before there was an owner (or for the one before) starts for this one. One last heard of as
-    // not paid yet is asked about again: it may be by now, and a window that isn't left has no wake-up to ask
-    if ((await this.ownerNow()) && (await this.load()).claims.some(asked)) await this.claimStatus();
-    else await this.redeemOnWake();
+    // plan 344: a purchase paid before there was an owner (or for the one before) starts for this one
+    await this.redeemOnWake();
+    // a checkout last heard of as not paid yet is asked about again: it may be by now, and a window that isn't left has no
+    // wake-up to ask. The account being connected (or removed) doesn't wait for the answer
+    if ((await this.ownerNow()) && (await this.load()).claims.some((c) => c.state === "pending" && asked(c)))
+      void this.claimStatus().catch((error: unknown) => this.host.log("warn", "the purchase couldn't be asked about", error instanceof RpcError ? error.message : error instanceof Error ? error.name : error));
   }
 
   /** Plan 320 §3.5: Sign out, chosen in My Account. This Mac leaves the Terno account and unpairs; its purchases stay. */
