@@ -15,6 +15,32 @@ Use the existing Terno mail application registration for each provider. The perm
 
 The source lists are in [gmail-api.ts](../packages/mail/src/gmail-api.ts) and [microsoft-scopes.ts](../packages/mail/src/microsoft-scopes.ts). The English and Spanish privacy pages describe the calendar consent, local copies and disconnect behavior. Publish and check both pages before referring reviewers to the change.
 
+### What to paste into Google's form
+
+For Data Access → scope justification in the `terno-512816` project (each under 1,000 characters):
+
+**`calendar.calendarlist.readonly`**
+
+> Terno is a desktop email client with an optional calendar. When a user connects their Google Calendar, Terno calls calendarList.list to show their calendars in the sidebar with the names and colors they already use, let them choose which ones to show, and mark the ones they can't edit as read-only. calendar.events can't list calendars. calendar.readonly is broader (it can read and download every calendar), and calendar.calendarlist can also add and remove subscriptions. The read-only list is the narrowest scope that works. The list is stored only on the user's device and is removed when they disconnect the calendar.
+
+**`calendar.events`**
+
+> Terno shows the user's Google Calendar events next to their email, in day, week, month and list views. The user can create, move, edit and delete events in Terno, and answer a meeting invitation they open in their mail; each change is saved to Google Calendar. calendar.events.readonly can't save those changes. calendar.events.owned would leave out the shared calendars the user can see or edit. The full calendar scope could also delete calendars and change their sharing, which Terno doesn't do. Events are synced directly between Google and the user's device and stored there.
+
+**`calendar.events.freebusy`**
+
+> When the user plans a meeting in Terno, they can add guests or rooms and look for a time that suits everyone. Terno calls freebusy.query for only the addresses the user entered, and shows when each one is busy, never the event details. The user can leave this permission unticked and still use the rest of the calendar. calendar.events can't make this request, and calendar.readonly would give access to far more than busy times. The availability is used to show open times.
+
+Before pressing Submit for verification:
+
+- The privacy page live on terno.app names these permissions. Reviewers read the live page.
+- An unlisted demo video in English shows the consent screen with every permission (Gmail's too), the client ID in the address
+  bar, and each permission doing something ([Verification requirements](https://support.google.com/cloud/answer/13464321)).
+- The released app doesn't ask for them. Google warns that a verified app that starts asking before approval shows its users the
+  unverified app screen and counts toward the 100-user cap
+  ([Changes to approved app](https://support.google.com/cloud/answer/13464018)). The same page says that adding scopes doesn't
+  need another security assessment.
+
 ## Demonstration and acceptance
 
 Use a clean test profile with synthetic events and consenting test recipients. Keep all addresses, codes, tokens and unrelated mail out of recordings. Repeat on Google, Outlook personal and Microsoft 365 work accounts. Record the build, platform, account type, date, results and any failure for each run.
