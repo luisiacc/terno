@@ -110,7 +110,7 @@ export class Phones {
       : sql.exec<Destination & { alerts: string }>("SELECT * FROM phones WHERE install=? AND epoch=? AND expires>?", to, epochOf(this.core), now).toArray()[0];
     if (!phone || !(JSON.parse(phone.alerts) as string[]).includes(holds)) return "unwanted";
     if (sql.exec("SELECT 1 FROM notices WHERE id=? AND at>?", id, now - DAY).toArray().length) return "said";
-    if (sql.exec<{ n: number }>("SELECT count(*) AS n FROM notices WHERE install=? AND at>? AND sent=1", to, now - HOUR).one().n >= ALERTS_PER_HOUR) return "limited";
+    if (sql.exec<{ n: number }>("SELECT count(*) AS n FROM notices WHERE install=? AND at>? AND sent>0", to, now - HOUR).one().n >= ALERTS_PER_HOUR) return "limited";
     // claimed before anything is awaited: two devices never send one notice
     sql.exec("INSERT OR REPLACE INTO notices(id,install,at,sent) VALUES(?,?,?,1)", id, to, now);
     this.core.armAlarm();
@@ -119,8 +119,12 @@ export class Phones {
     try {
       const live = await this.env.DB.prepare("SELECT 1 FROM sessions WHERE token_hash=? AND install_id=? AND revoked_at IS NULL AND expires_at>?").bind(phone.session, to, Date.now()).first();
       const result = live ? await deliver(this.env, { token: phone.token, sandbox: !!phone.sandbox }, current, fetch, { id, epoch, ct }) : "expired";
-      if (result === "accepted") return "sent";
-      if (this.wiped()) return "failed";
+      if (this.wiped()) return result === "accepted" ? "sent" : "failed";
+      if (result === "accepted") {
+        // it was shown: it counts for the hour, whatever the phone says of it later
+        sql.exec("UPDATE notices SET sent=2 WHERE id=?", id);
+        return "sent";
+      }
       if (result === "expired") sql.exec("DELETE FROM phones WHERE install=? AND generation=?", to, phone.generation);
     } catch {
       if (this.wiped()) return "failed";
@@ -134,7 +138,7 @@ export class Phones {
   private said(install: string, ids: string[]) {
     const { sql } = this.core;
     if (!isMember(this.core, install)) return;
-    sql.exec("INSERT INTO notices(id,install,at,sent) SELECT value,?,?,0 FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET sent=0", install, this.core.now(), JSON.stringify(ids));
+    sql.exec("INSERT INTO notices(id,install,at,sent) SELECT value,?,?,0 FROM json_each(?) WHERE true ON CONFLICT(id) DO UPDATE SET sent=0 WHERE sent=1", install, this.core.now(), JSON.stringify(ids));
     sql.exec("DELETE FROM notices WHERE id IN (SELECT id FROM notices ORDER BY at DESC LIMIT -1 OFFSET ?)", NOTICES_KEPT);
     this.core.armAlarm();
   }
@@ -146,7 +150,7 @@ export class Phones {
   /** One trailing wake, persisted even when the object hibernates. Never wait on Apple on a record write. */
   changed(writer: string) {
     const now = this.core.now();
-    this.core.sql.exec("UPDATE phones SET sync_due=1 WHERE sync_due=0 AND install!=? AND expires>?", writer, now);
+    this.core.sql.exec("UPDATE phones SET sync_due=1 WHERE sync_due!=1 AND install!=? AND expires>?", writer, now);
     const scheduled = this.core.sql.exec<{ due: number }>(
       "UPDATE phones SET due = max(?, next - ?) WHERE install != ? AND expires > ? AND due IS NULL RETURNING due", now + 500, spacing, writer, now,
     ).toArray();
@@ -168,7 +172,7 @@ export class Phones {
       sql.exec("UPDATE phones SET mail=?1,hint=?2,mail_due=CASE WHEN ?2 IS NULL THEN 0 ELSE mail_due END WHERE install=?3", JSON.stringify(current), hints.length ? JSON.stringify(hints) : null, install);
       if (ack && hints.length) this.mailDue(install);
       // nothing more to fetch: a wake due for mail alone would spend one on nothing; decisions keep their own time
-      else if (!hints.length) sql.exec("UPDATE phones SET due=CASE WHEN sync_due THEN max(due,next-?) END WHERE install=? AND due IS NOT NULL", spacing, install);
+      else if (!hints.length) sql.exec("UPDATE phones SET due=CASE WHEN sync_due=1 THEN max(due,next-?) END WHERE install=? AND due IS NOT NULL", spacing, install);
     }
     const removed = before.filter((h) => !current.includes(h));
     if (removed.length) {
@@ -213,7 +217,7 @@ export class Phones {
     const { sql } = this.core;
     const now = this.core.now();
     sql.exec("DELETE FROM phones WHERE expires <= ?", now);
-    const rows = sql.exec<Destination>(`UPDATE phones SET next = max(next, ?1) + ?2, due = NULL, sync_due = 0, attempts = attempts + 1
+    const rows = sql.exec<Destination>(`UPDATE phones SET next = max(next, ?1) + ?2, due = NULL, sync_due = min(sync_due, 1) * 2, attempts = attempts + 1
       WHERE install IN (SELECT install FROM phones WHERE due <= ?1 ORDER BY mail_due DESC, due LIMIT 6) RETURNING *`, now, spacing).toArray();
     if (rows.length) {
       const db = this.env.DB;
@@ -250,7 +254,7 @@ export class Phones {
       if (!current()) return;
       if (result === "expired") sql.exec("DELETE FROM phones WHERE install = ?", row.install);
       else if (result === "retry") this.retry(row);
-      else sql.exec(`UPDATE phones SET attempts=0, delivered=?, mail_due=CASE WHEN hint IS ? THEN 0 ELSE mail_due END
+      else sql.exec(`UPDATE phones SET attempts=0, delivered=?, mail_due=CASE WHEN hint IS ? THEN 0 ELSE mail_due END, sync_due=sync_due % 2
         WHERE install=?`, Number(result === "accepted"), row.hint, row.install);
     } catch {
       if (current()) this.retry(row);
@@ -259,7 +263,7 @@ export class Phones {
 
   private retry(row: Destination) {
     const { sql } = this.core;
-    if (row.attempts >= 3) sql.exec("UPDATE phones SET attempts = 0 WHERE generation = ?", row.generation);
-    else sql.exec("UPDATE phones SET due = ? WHERE generation = ?", Math.max(this.core.now() + again, row.next - (row.mail_due ? 2 : 1) * spacing), row.generation);
+    if (row.attempts >= 3) sql.exec("UPDATE phones SET attempts = 0, sync_due = sync_due % 2 WHERE generation = ?", row.generation);
+    else sql.exec("UPDATE phones SET due = ?, sync_due = min(sync_due, 1) WHERE generation = ?", Math.max(this.core.now() + again, row.next - (row.mail_due ? 2 : 1) * spacing), row.generation);
   }
 }

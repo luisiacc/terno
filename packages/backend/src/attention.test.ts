@@ -14,7 +14,7 @@ function person(id: number, o: Partial<ArrivalRow> = {}): ArrivalRow {
 }
 
 /** A fake clock and timers, a fake store answering from `rows`, and the host's calls. */
-function setup(o: { announces?: "whatMatters"; peer?: NoticePeer; settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
+function setup(o: { announces?: "whatMatters"; peer?: NoticePeer; said?: (ids: number[]) => void; shown?: ((taken: boolean) => void | Promise<void>)[]; settings?: Record<string, unknown>; host?: boolean; rows?: Map<number, ArrivalRow>; bodyFilter?: boolean } = {}) {
   // plan 273: What matters' verdict, as the test sets it (`shown` false: it isn't shown, null)
   const whatMatters = { shown: true, counted: new Set<number>(), reading: new Set<number>(), asked: [] as number[][], hold: null as Promise<void> | null };
   const filters = { body: o.bodyFilter ?? false };
@@ -44,12 +44,13 @@ function setup(o: { announces?: "whatMatters"; peer?: NoticePeer; settings?: Rec
         },
       },
     } as never,
-    host: o.host === false ? null : { badge: (n) => badges.push(n), notify: (n, code) => void (notices.push(n), code !== undefined && copies.push(code)) },
+    host: o.host === false ? null : { badge: (n) => badges.push(n), notify: (n, code, shown) => void (notices.push(n), code !== undefined && copies.push(code), shown && (o.shown ? o.shown.push(shown) : void shown(true))) },
     emit: (n) => emitted.push(n),
     publishCounts: () => void published++,
     now: () => now,
     ...(o.announces && { announces: o.announces }),
     ...(o.peer && { peer: o.peer }),
+    ...(o.said && { said: o.said }),
     whatMatters: async (arrivals) => {
       whatMatters.asked.push(arrivals.map((m) => m.id));
       // read when asked, as the store's reads are: what changes while it's on its way isn't in it (Codex code review #2)
@@ -1074,6 +1075,43 @@ describe("plan 540 stage 3: one email, one notice, whichever device says it", ()
     expect(t.notices[1]).toMatchObject({ count: 2 });
     expect(t.notices[1]!.id).toMatch(/^mail-/);
     expect(reported.map((r) => [...r].sort())).toEqual([["n2"], ["n5", "n6"]]);
+  });
+
+  it("only what the phone took is said: refused, it's kept for the next wake and is still the Mac's to say (second Codex review 2)", async () => {
+    const reported: string[][] = [], said: number[][] = [], shown: ((taken: boolean) => void | Promise<void>)[] = [];
+    const t = setup({ peer: { known: peer().known, said: async (ids) => void reported.push(ids) }, said: (ids) => void said.push(ids), shown });
+    await primed(t);
+    await arrive(t, [1]);
+    expect(t.notices).toHaveLength(1);
+    expect([said, reported, t.attention.unsaid]).toEqual([[], [], [1]]);
+    // the phone still tries: not said a second time meanwhile
+    await t.attention.resume([1]);
+    await t.attention.settle();
+    expect(t.notices).toHaveLength(1);
+    await shown[0]!(false);
+    expect(t.attention.unsaid).toEqual([1]);
+    await t.attention.resume([1]);
+    await t.attention.settle();
+    expect(t.notices).toHaveLength(2);
+    await shown[1]!(true);
+    expect([said, reported, t.attention.unsaid]).toEqual([[[1]], [["n1"]], []]);
+  });
+
+  it("a phone iOS only suspended: what waited for its reading is still news at the next wake (second Codex review 1)", async () => {
+    const t = setup({ announces: "whatMatters", rows: new Map([[1, person(1, { written: false })]]) });
+    await primed(t);
+    t.whatMatters.reading.add(1);
+    const pass = t.attention.beginPass(1);
+    pass.add([1]);
+    pass.end();
+    await t.attention.settle();
+    expect([t.notices.length, t.attention.unsaid]).toEqual([0, [1]]);
+    await t.advance(4 * READING_WAIT_MS);
+    t.whatMatters.reading.clear();
+    t.whatMatters.counted.add(1);
+    await t.attention.resume([1]);
+    await t.attention.settle();
+    expect(t.notices).toMatchObject([{ count: 1, senders: ["Person 1"] }]);
   });
 
   it("says it all the same when the other device can't be asked", async () => {

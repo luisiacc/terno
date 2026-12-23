@@ -42,10 +42,10 @@ async function together() {
   // the Mac's clock and timers, moved by hand: nothing waits 30 s here
   let now = 0;
   const due: { at: number; fn: () => void }[] = [];
-  const counted = { on: true };
+  const counted = { on: true, reading: false };
   speaker = new PhoneAlerts({
     store: mac.store, engine: () => mac.devices.records(), now: Date.now, yieldTurn,
-    whatMatters: async (rows) => ({ counted: new Set(counted.on ? rows.map((r) => r.id) : []), reading: new Set() }),
+    whatMatters: async (rows) => ({ counted: new Set(counted.on ? rows.map((r) => r.id) : []), reading: new Set(counted.reading ? rows.map((r) => r.id) : []) }),
     timers: { now: () => now, clearTimeout: (t) => void due.splice(due.indexOf(t as never), 1), setTimeout: (fn, ms) => { const t = { at: now + ms, fn }; due.push(t); return t; } },
   });
   const quiet = async () => { for (let i = 0; i < 30; i++) await yieldTurn(); };
@@ -71,7 +71,7 @@ async function together() {
   };
   speaker.attention.prime(macAccount);
   await speaker.attention.refresh();
-  return { share, mac, phone, asker, speaker, port, kept, counted, pass, advance, asked, phoneAccount, macAccount };
+  return { share, mac, phone, asker, speaker, port, kept, counted, quiet, pass, advance, asked, phoneAccount, macAccount };
 }
 
 const ingest = (store: MailStore, message: IncomingMessage) => ingestMessages(sqlDb(store), [message]).inserted;
@@ -111,6 +111,61 @@ describe("alerts from a Mac that is awake", () => {
     t.counted.on = false;
     await t.advance(20_000);
     expect(t.share.alerts).toHaveLength(1);
+  });
+
+  it("the first email of a pass that heard a phone wants alerts is sent, and one read slowly still waits its half minute (second Codex review 3, 5)", async () => {
+    const t = await together();
+    const arrivals = t.speaker.attention.beginPass(t.macAccount);
+    await t.asked();
+    arrivals.add(ingest(t.mac.store, mail(t.macAccount, 1)));
+    arrivals.end();
+    await t.quiet();
+    await t.advance(ALERT_HOLD_MS);
+    await until(() => t.share.alerts.length === 1, () => t.share.alerts.length);
+
+    Object.assign(t.counted, { on: false, reading: true });
+    const id = await t.pass(2);
+    await t.advance(ALERT_HOLD_MS + 5000);
+    Object.assign(t.counted, { on: true, reading: false });
+    t.speaker.attention.readerLooked(id);
+    await t.quiet();
+    const say = vi.spyOn(t.mac.devices.records()!, "alert");
+    await t.advance(ALERT_HOLD_MS - 1);
+    // long enough for one sent too soon to be on its way
+    await new Promise((r) => setTimeout(r, 50));
+    expect(say).not.toHaveBeenCalled();
+    await t.advance(1);
+    await until(() => t.share.alerts.length === 2, () => t.share.alerts.length);
+  });
+
+  it("settings sync off: on the Mac nothing more is read for the phone, on the phone its extension lets go of the key (second Codex review 6, 9)", async () => {
+    const t = await together();
+    await t.asked();
+    const arrivals = vi.spyOn(t.mac.store.sync, "arrivals");
+    await t.mac.devices.setSwitch("syncSettings", false);
+    await t.pass(1);
+    expect(arrivals).not.toHaveBeenCalled();
+
+    expect(t.kept.at(-1)).not.toBeNull();
+    await t.phone.devices.setSwitch("syncSettings", false);
+    await t.asker.refresh();
+    expect([t.kept.at(-1), t.asker.wants]).toEqual([null, []]);
+  });
+
+  it("the server out of reach, a switch turned off on the phone still takes the key from its extension (second Codex review 6)", async () => {
+    const t = await together();
+    await t.asked();
+    const link = vi.spyOn(t.phone.devices, "alertLink").mockReturnValue(undefined);
+    await t.phone.store.settings.set("app", { notificationPreview: false });
+    await t.asker.refresh();
+    expect(t.kept.at(-1)).toBeNull();
+    link.mockRestore();
+    await t.asker.refresh();
+    expect(t.kept.at(-1)).toMatchObject({ preview: false });
+    vi.spyOn(t.phone.devices, "alertLink").mockReturnValue(undefined);
+    t.port.allow = false;
+    await t.asker.refresh();
+    expect(t.kept.at(-1)).toBeNull();
   });
 
   it("what the phone said by itself the Mac doesn't repeat, and what an alert showed the phone doesn't", async () => {

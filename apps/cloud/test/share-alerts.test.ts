@@ -77,6 +77,9 @@ it("stops at the hour's limit, forgets a notice after a day, and lets go of a ph
   expect(await say(first)).toBe("sent");
   await objectSql(h, O.accountId, `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<${ALERTS_PER_HOUR - 1}) INSERT INTO notices SELECT 'n'||i, ?, ?, 1 FROM n`, N.id, Date.now());
   expect(await say(notice(N))).toBe("limited");
+  // the phone saying it had one too doesn't make room for another (second Codex review 7)
+  await N.share("phone", { said: [first.id] });
+  expect(await say(notice(N))).toBe("limited");
   await advance(h, O.accountId, HOUR + 1000);
   expect(await say(notice(N))).toBe("sent");
   await advance(h, O.accountId, DAY);

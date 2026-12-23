@@ -51,27 +51,30 @@ export const TARGETS = [{ target: "Terno", bundle: BUNDLE_ID, profile: PROFILE, 
 /** where each signed product is in the built app */
 export const productOf = (app, { bundle, target }) => (bundle === BUNDLE_ID ? app : join(app, "PlugIns", `${target}.appex`));
 
-/** Every target's profile, all on one certificate: the app's identity signs what it embeds. */
+/** Every target's newest profile on one certificate, the newest they all have: the app's identity signs what it embeds. */
 export function distributions(profiles, identities, now) {
-  const signing = TARGETS.map((t) => ({ ...t, ...distribution(profiles, identities, now, t) }));
-  if (new Set(signing.map((s) => s.hash)).size > 1) throw new Error(`The “${PROFILE}” and “${NOTICE.profile}” profiles were made with different certificates. Make both with the same one.`);
-  return signing;
+  const found = TARGETS.map((target) => ({ target, usable: candidates(profiles, identities, now, target) }));
+  const shared = found[0].usable.find((c) => found.every(({ usable }) => usable.some((u) => u.hash === c.hash)));
+  if (!shared) throw new Error(`The “${PROFILE}” and “${NOTICE.profile}” profiles were made with different certificates. Make both with the same one.`);
+  return found.map(({ target, usable }) => ({ ...target, ...usable.find((u) => u.hash === shared.hash) }));
 }
 
-export function distribution(profiles, identities, now, target = TARGETS[0]) {
+/** the profiles this Mac can sign the target with, each with a certificate it has the key of; the one that lasts longest first */
+function candidates(profiles, identities, now, target) {
   const hashes = new Set([...identities.matchAll(/^\s*\d+\) ([0-9A-F]{40}) "Apple Distribution: /gm)].map((m) => m[1]));
-  for (const p of profiles.toSorted((a, b) => b.ExpirationDate - a.ExpirationDate)) {
+  const usable = profiles.toSorted((a, b) => b.ExpirationDate - a.ExpirationDate).flatMap((p) => {
     if (p.Name !== target.profile || !(p.ExpirationDate > now) || !p.Platform?.includes("iOS") ||
         !p.TeamIdentifier?.includes(TEAM_ID) || p.ProvisionedDevices || p.ProvisionsAllDevices ||
-        p.Entitlements?.["beta-reports-active"] !== true || signedProblem(p.Entitlements, target, true)) continue;
-    for (const der of p.DeveloperCertificates) {
-      // Match the local identity to the exact certificate Apple included with this app's profile.
-      const hash = createHash("sha1").update(der).digest("hex").toUpperCase();
-      if (hashes.has(hash)) return { uuid: p.UUID, hash };
-    }
-  }
-  throw new Error(`Install the “${target.profile}” App Store profile ${target.push ? "with push enabled " : ""}for ${target.bundle} and its Apple Distribution identity (plans 492 and 540).`);
+        p.Entitlements?.["beta-reports-active"] !== true || signedProblem(p.Entitlements, target, true)) return [];
+    // Match the local identity to the exact certificate Apple included with this app's profile.
+    return p.DeveloperCertificates.map((der) => createHash("sha1").update(der).digest("hex").toUpperCase())
+      .filter((hash) => hashes.has(hash)).map((hash) => ({ uuid: p.UUID, hash }));
+  });
+  if (!usable.length) throw new Error(`Install the “${target.profile}” App Store profile ${target.push ? "with push enabled " : ""}for ${target.bundle} and its Apple Distribution identity (plans 492 and 540).`);
+  return usable;
 }
+
+export const distribution = (profiles, identities, now, target = TARGETS[0]) => candidates(profiles, identities, now, target)[0];
 
 // Modern codesign displays a human-readable summary unless asked for a plist.
 export function signedEntitlements(built, read) {

@@ -156,6 +156,35 @@ describe("plan 381 §4: what the phone posts", () => {
     expect(port.posted.map((n) => n.id)).toEqual(["n-1"]);
   });
 
+  it("the backend hears a notice was shown once iOS took it, however many tries it needed, and `posted` waits for what it does then (second Codex review 2)", async () => {
+    const port = fakePort();
+    let refuse = true;
+    port.post.mockImplementation(async (n: PostedNotice) => {
+      if (refuse) throw new Error("not now");
+      port.posted.push(n);
+    });
+    const heard: boolean[] = [];
+    const a = host(port, { active: () => false, now: Date.now });
+    a.notify(mail(), undefined, async (taken) => {
+      await new Promise((r) => setTimeout(r, 10));
+      heard.push(taken);
+    });
+    expect(await a.attention.posted(1000)).toBe(false);
+    expect(heard).toEqual([]);
+    refuse = false;
+    expect(await a.attention.posted(1000)).toBe(true);
+    expect(heard).toEqual([true]);
+    // given up for newer ones: it wasn't shown
+    refuse = true;
+    for (let i = 0; i < 21; i++) a.notify(mail({ id: `x${i}` }), undefined, (taken) => void heard.push(taken));
+    await a.attention.posted(1000);
+    expect(heard).toEqual([true, false]);
+    // on the screen already
+    const front = host(port, { active: () => true, now: Date.now });
+    front.notify(mail(), undefined, (taken) => void heard.push(taken));
+    expect(heard).toEqual([true, false, true]);
+  });
+
   it("a remote dismissal removes only obsolete reminders, preserving mail notices", async () => {
     const data = (threadId: number) => JSON.stringify({ target: { to: "inbox", accountId: null }, threadId });
     const port = fakePort([

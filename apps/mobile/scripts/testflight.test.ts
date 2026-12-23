@@ -75,6 +75,11 @@ describe("TestFlight steps (plan 373)", () => {
     const other = Buffer.from("another distribution certificate");
     const both = `${identities}\n  3) ${createHash("sha1").update(other).digest("hex").toUpperCase()} "Apple Distribution: Other"`;
     expect(() => distributions([profile, { ...noticeProfile, DeveloperCertificates: [other] }], both, 500)).toThrow("different certificates");
+    // a certificate being replaced: the app's newer profile is on the new one, which the extension's isn't yet (second Codex review 10)
+    const renewed = { ...profile, UUID: "renewed", ExpirationDate: new Date(2000), DeveloperCertificates: [other] };
+    expect(distributions([renewed, profile, noticeProfile], both, 500)).toEqual(signing);
+    const noticeToo = { ...noticeProfile, UUID: "notice-renewed", ExpirationDate: new Date(2000), DeveloperCertificates: [other] };
+    expect(distributions([profile, noticeProfile, renewed, noticeToo], both, 500).map((s) => s.uuid)).toEqual(["renewed", "notice-renewed"]);
     expect(signing.map((s) => productOf("/x/Terno.app", s))).toEqual(["/x/Terno.app", "/x/Terno.app/PlugIns/TernoNotice.appex"]);
     expect(signedProblem(noticeEntitlements, notice)).toBeNull();
     expect(signedProblem(entitlements, notice)).toContain(notice.bundle);

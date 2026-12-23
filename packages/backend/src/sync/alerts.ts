@@ -104,6 +104,8 @@ export class AlertedPhone implements NoticePeer {
   /** the handles its registration carries */
   wants: string[] = [];
   private kept: string | null = null;
+  /** "Show sender and subject", as it was last read */
+  private preview = false;
   private running: Promise<void> | null = null;
   private again = false;
 
@@ -127,9 +129,16 @@ export class AlertedPhone implements NoticePeer {
 
   private async read(): Promise<void> {
     const { store, port } = this.host;
-    if (this.host.link() === undefined) return;
     const s = await readAttention(store);
     const on = s.notifications && (await port.allowed());
+    const hidden = this.preview && !s.notificationPreview;
+    this.preview = s.notificationPreview;
+    // a switch turned off here is obeyed while the server can't be asked: without its key an alert keeps its general words
+    if (this.host.link() === undefined && (!on || hidden)) {
+      await port.keep(null);
+      this.kept = null;
+      return;
+    }
     const accounts = await store.accounts.list();
     const link = this.host.link();
     if (link === undefined) return;

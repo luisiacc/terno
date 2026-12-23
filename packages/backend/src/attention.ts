@@ -31,8 +31,11 @@ import { readAttention } from "./settings";
 export interface AttentionHost {
   /** the Inbox's unread count to show (0: none) */
   badge(count: number): void;
-  /** plan 335: a code's notice comes with its digits for Copy, even when the notice's text may not show them */
-  notify(notice: MailNotice, code?: string): void;
+  /**
+   * plan 335: a code's notice comes with its digits for Copy, even when the notice's text may not show them. `shown` (plan
+   * 540, a host whose system may refuse one: the phone): whether it was taken, once that's known, or given up
+   */
+  notify(notice: MailNotice, code?: string, shown?: (taken: boolean) => void | Promise<void>): void;
 }
 
 /** after a pass ends: other accounts' passes that end meanwhile join the same notice */
@@ -86,7 +89,7 @@ export interface AttentionOptions {
   /** plan 540 stage 3, on a phone: what another device's alerts share with its own notices */
   peer?: NoticePeer;
   /** plan 540, on a phone: these were just said (a wake before may have kept them for the next) */
-  said?(messageIds: number[]): void;
+  said?(messageIds: number[]): void | Promise<void>;
 }
 
 /** Plan 540 stage 3: the same mail has the same notice on this phone, whichever device says it. */
@@ -106,7 +109,7 @@ interface Held {
   accountId: number;
   epoch: number;
   date: number;
-  /** when it was first looked at (monotonic): what a relay's hold counts from */
+  /** when it was worth saying (monotonic): what a relay's hold counts from */
   since: number;
   /** plan 273: once it waited for What matters' reader, the moment (monotonic) past which it's no longer said, whatever queue it's in */
   until: number | null;
@@ -159,11 +162,13 @@ export class Attention {
   private readonly unscreened = new Map<Set<number>, number>();
   /** plan 540: said in this life (bounded): mail a pass and an earlier wake both held is said once */
   private readonly mailSaid = new Set<number>();
+  /** plan 540: said, and the host hasn't shown it yet, or couldn't: kept for the next wake with what wasn't said */
+  private readonly unshown = new Set<number>();
   private stopped = false;
   private readonly timers: NonNullable<AttentionOptions["timers"]>;
 
   constructor(private readonly o: AttentionOptions) {
-    // for the phones: nothing is collected until one asks
+    // for the phones: nothing is read until one asks
     if (o.relay) this.notifications = false;
     this.timers = o.timers ?? {
       setTimeout: (fn, ms) => {
@@ -220,10 +225,11 @@ export class Attention {
   /**
    * A pass of this account starts: what it inserts as live mail is news if
    * notifications are on and the account already completed a pass in this
-   * life (no first sync, no catch-up at launch).
+   * life (no first sync, no catch-up at launch). For the phones it's asked at the pass's end: the pass itself may bring the
+   * word that one wants alerts.
    */
   beginPass(accountId: number): PassArrivals {
-    if (!this.notifications || this.stopped || !this.primedAccounts.has(accountId)) return NONE;
+    if (!(this.notifications || this.o.relay) || this.stopped || !this.primedAccounts.has(accountId)) return NONE;
     const generation = this.generation;
     const epoch = this.epochOf(accountId);
     const ids = new Set<number>();
@@ -239,7 +245,7 @@ export class Attention {
         if (ended) return;
         ended = true;
         trim(ids);
-        if (generation !== this.generation || epoch !== this.epochOf(accountId) || (ids.size === 0 && ![...this.waiting.values()].some((w) => w.accountId === accountId))) return void this.unscreened.delete(ids);
+        if (!this.notifications || generation !== this.generation || epoch !== this.epochOf(accountId) || (ids.size === 0 && ![...this.waiting.values()].some((w) => w.accountId === accountId))) return void this.unscreened.delete(ids);
         const screen = () => this.screen(accountId, epoch, generation, ids).finally(() => this.unscreened.delete(ids));
         this.screening = this.screening.then(screen, screen).catch((error: unknown) => void captureError(error, { code: "notify.failed" }));
       },
@@ -363,7 +369,8 @@ export class Attention {
 
   /**
    * Plan 540 (2c): mail an earlier wake neither read nor said, whatever it waited for, is judged again if it's still news:
-   * this wake's settle says it once it counts. A wake is often a new process, so what waited then isn't in memory.
+   * this wake's settle says it once it counts. A wake is often a new process, so what waited then isn't in memory; in one iOS
+   * only suspended it is, and its wait starts over: the time asleep was nobody's reading.
    */
   async resume(ids: readonly number[]): Promise<void> {
     if (!this.notifications || this.stopped || !ids.length) return;
@@ -371,8 +378,14 @@ export class Attention {
     const rows = await this.o.store.sync.arrivals(ids.slice(0, MAX_IMPORTANT));
     if (generation !== this.generation || this.stopped) return;
     const now = this.o.now();
+    const until = this.timers.now() + READING_WAIT_MS;
     for (const m of rows) {
-      if (!stillNew(m, now) || this.mailSaid.has(m.id) || this.reading.has(m.id) || this.waiting.has(m.id)) continue;
+      if (!stillNew(m, now) || this.mailSaid.has(m.id)) continue;
+      const kept = this.reading.get(m.id) ?? this.waiting.get(m.id) ?? this.important.get(m.id);
+      if (kept) {
+        if (kept.until !== null) kept.until = until;
+        continue;
+      }
       this.important.set(m.id, { accountId: m.accountId, epoch: this.epochOf(m.accountId), date: m.date, since: this.timers.now(), until: null });
     }
     this.trimImportant();
@@ -380,11 +393,12 @@ export class Attention {
 
   /**
    * Plan 540 (2c): news nobody was told of yet, newest first (ids grow with insertion), kept for the next wake: what waits
-   * for its reading, its body or its notice, and what a pass still under way (a server that stalled) already saved.
+   * for its reading, its body or its notice, what a pass still under way (a server that stalled) already saved, and what the
+   * phone couldn't show.
    */
   get unsaid(): number[] {
     const ids = new Set([...this.reading.keys(), ...this.waiting.keys(), ...this.important.keys(), ...[...this.unscreened.keys()].flatMap((s) => [...s])]);
-    return [...ids].filter((id) => !this.mailSaid.has(id)).sort((a, b) => b - a);
+    return [...new Set([...[...ids].filter((id) => !this.mailSaid.has(id)), ...this.unshown])].sort((a, b) => b - a);
   }
 
   private queueRecheck(): void {
@@ -412,7 +426,8 @@ export class Attention {
     for (const [id, verdict] of verdicts) {
       const h = held.get(id)!;
       if (h.epoch !== this.epochOf(h.accountId)) continue;
-      if (verdict === "say") this.important.set(id, h);
+      // the reading took its time: a relay's hold starts now
+      if (verdict === "say") this.important.set(id, { ...h, since: this.timers.now() });
       else if (verdict === "reading") this.waitReading(id, h);
       else if (verdict === "body") this.wait(id, h.accountId, 0, h.until);
     }
@@ -557,23 +572,37 @@ export class Attention {
     if (news.length) {
       for (const m of news) this.mailSaid.add(m.id);
       for (const id of this.mailSaid) if (this.mailSaid.size > LOOKS_KEPT) this.mailSaid.delete(id); else break;
-      this.o.said?.(news.map((m) => m.id));
     }
     const unsaid = peer ? news.filter((m) => !peer.shown.has(peer.ids.get(m.id) ?? "")) : news;
+    if (unsaid.length < news.length) void this.o.said?.(news.filter((m) => !unsaid.includes(m)).map((m) => m.id));
     const notice = summarize(unsaid, (unsaid.length === 1 && peer?.ids.get(unsaid[0]!.id)) || `mail-${now.toString(36)}-${++this.seq}`);
     if (!notice) return;
     this.lastNoticeAt = this.timers.now();
     // "Show sender and subject" off: nothing about the mail leaves the backend
     const out = this.preview ? notice : redact(notice);
     if (this.o.host) {
-      this.o.host.notify(out);
-      const ids = unsaid.flatMap((m) => peer?.ids.get(m.id) ?? []);
-      if (ids.length) await this.o.peer?.said(ids).catch(() => {});
-      return;
+      if (!this.o.said && !this.o.peer) return this.o.host.notify(out);
+      const told = unsaid.map((m) => m.id);
+      const names = unsaid.flatMap((m) => peer?.ids.get(m.id) ?? []);
+      for (const id of told) this.unshown.add(id);
+      return this.o.host.notify(out, undefined, (taken) => this.showed(told, names, taken));
     }
     // desktop main records it when the banner shows; here it's the page's to show
     log.info("notify.shown", { count: out.count });
     this.o.emit(out);
+  }
+
+  /**
+   * Plan 540: only what the phone took is said: no wake says it again, and no other device's alert. What it couldn't show is
+   * news for the next wake, and still the Mac's to say.
+   */
+  private async showed(messageIds: readonly number[], names: string[], taken: boolean): Promise<void> {
+    if (!taken) {
+      for (const id of messageIds) this.mailSaid.delete(id);
+      return;
+    }
+    for (const id of messageIds) this.unshown.delete(id);
+    await Promise.all([this.o.said?.([...messageIds]), names.length ? this.o.peer?.said(names).catch(() => {}) : undefined]);
   }
 
   /**
@@ -621,6 +650,7 @@ export class Attention {
     this.waiting.clear();
     this.reading.clear();
     this.unscreened.clear();
+    this.unshown.clear();
     this.lookedAt.clear();
     if (this.timer !== null) this.timers.clearTimeout(this.timer);
     this.timer = null;

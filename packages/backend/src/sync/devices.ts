@@ -320,11 +320,13 @@ export class DevicesService {
 
   /**
    * Plan 540 stage 3: this device's place among the person's, for alerts. Undefined while it isn't known (starting, or an
-   * unreachable server), so a phone's extension never loses its key to a moment's doubt.
+   * unreachable server), so a phone's extension never loses its key to a moment's doubt. With settings sync off here nothing
+   * says what this phone wants, so it has none.
    */
   alertLink(): { engine: RecordsEngine; access: ShareAccess } | null | undefined {
     const engine = this.records();
     if (engine && this.access) return { engine, access: this.access };
+    if (this.status === "paired" && !this.local.switches.syncSettings) return null;
     return this.status === "paired" || this.status === "unavailable" ? undefined : null;
   }
 

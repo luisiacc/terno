@@ -247,3 +247,63 @@ Codex's reading, to confirm with a failing test as each is built:
 
 Kept against the advice: the lookup of shared answers behind. It is an existing path with a 1 s budget, and with a Mac awake
 it saves the call.
+
+## As built
+
+On `t3/phone-notifications`, in the order above. Where it differs from the design:
+
+- **Wakes an hour (2d).** Three, from a bucket on the server that keeps one for mail, so sync's own wakes never spend it.
+- **What a wake didn't finish (2c).** New mail a wake saved but never said is kept, whatever it waited for (its text, its
+  reading, the pass itself), and the next wake starts with it: at most two of its four calls, so new mail still gets its turn.
+- **IMAP (2c).** What matters didn't wake when an email's text came after its headers. It does now, on the Mac as well.
+- **The sealed words (stage 3).** Padded to 1024 bytes, so their length says nothing. The ids both devices share come from a
+  key of their own, which the extension never gets. Only the current epoch's key opens an alert: one from just before a device
+  was removed shows the general words. Verification codes are never relayed.
+- **General words.** The push names them (`loc-key`), so they are in the phone's language even when the extension doesn't run.
+- **Paired phones with settings sync off** use the account's shared mailbox handles too: one mailbox, one watch.
+- **A mail with no subject** says "(no subject)", in words the app hands the extension with its key.
+
+**Checked on the simulator (iOS 26.1, a Release build, a made-up mailbox):** the page after setup, the card and Settings in
+light and dark; iOS's permission; an alert in the general words; a tapped alert opening the Inbox. The simulator's push tool
+doesn't run notification extensions, so the extension's own code ran there by itself, on the same payloads and the real
+Keychain: words opened, another epoch's stayed general, "Show sender and subject" off hid them.
+
+**Not checked, needs an iPhone:** a real push of either kind; iOS starting the extension, its memory and time; how long What
+matters' reading takes in a wake (until it is measured, a reading that doesn't fit falls back to the general rule and is kept
+for the next wake).
+
+**Before it ships.** The server first, then the app: an older server refuses what this app asks. The extension's App Store
+profile must be named "Terno Notice App Store", on the same certificate as the app's; `testflight.mjs` refuses to sign without
+it. The site's privacy page covers Mac and Linux only; when the phone app is announced it has to say that Terno's server wakes a
+Pro phone, that it learns when a mailbox has something new but not what, and that an alert from a Mac passes through Terno and
+Apple encrypted.
+
+## Revisions after the code reviews
+
+**First (stages 0–2, twelve findings, all fixed with a test):**
+
+1. Mail saved by a pass that iOS ended was never announced: unscreened mail is kept and finished by the next wake.
+2. A wake's permission to use AI could outlive it: it ends with the wake, and the moment the app comes to the front.
+3. A cold launch behind started its own passes before Pro was renewed: the wake's check is now the only one.
+4. A second look stopped by a wake kept its claim: it is given back.
+5. A `listen` from before pairing could undo it: it carries its epoch, and a late one is refused.
+6. Signing out left the lone phone's key in memory: it goes with the account.
+7. Sync off gave a paired phone handles of its own, so two watches: see above.
+8. Mail waiting for a filter that reads text was lost across a restart: kept like the rest.
+9. Two unreadable leftovers could hold back all others: only what can be read counts.
+10. An ended Outlook subscription went unnoticed for up to a day: asked on opening, at most hourly.
+11. Mail already fetched could still spend a wake: acknowledging the last hint cancels it.
+12. Ordering many new messages of one chain was quadratic: each chain is walked once.
+
+**Second (stage 3 and the fixes above, ten findings, all fixed with a test):**
+
+1. In an app iOS only suspended, mail kept for the next wake had passed its five minutes: its wait starts over at each wake.
+2. The phone told the Mac, and forgot, before iOS took the notification: only what iOS took is said.
+3. The first email after a phone turned alerts on was missed: the pass asks at its end, not its start.
+4. The leftovers' share counted messages, not calls: a second look counts too.
+5. Mail that took long to read went out with no wait at the Mac: the half minute starts when it's worth saying.
+6. With settings sync off, or the server out of reach, a switch turned off on the phone left the extension its key.
+7. A phone's own word about an alert already sent made room for another in the hour's limit.
+8. Fetched mail could cancel the retry of another device's decision.
+9. A Mac that left sync kept reading for the phone.
+10. While a certificate is being replaced, the signing script takes the newest certificate both profiles have.

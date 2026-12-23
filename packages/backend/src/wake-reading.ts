@@ -21,7 +21,9 @@ export class WakeReading {
   private readonly stop = new AbortController();
   private readonly left: Set<number>;
   private readonly brought = new Set<number>();
-  private readonly leftAsked = new Set<number>();
+  /** the calls that went to what was left, and whether the message being read now is one of those */
+  private leftCalls = 0;
+  private readsLeft = false;
   private calls = WAKE_CALLS;
   private revoked = false;
   private readonly until: number;
@@ -49,14 +51,14 @@ export class WakeReading {
     return this.stop.signal.aborted;
   }
 
-  /** what it may read, in order: what's left first until it had its calls, one waiting for its body using none */
+  /** what it may read, in order: what's left first until it had its calls */
   get messages(): ReadonlySet<number> {
     return this.newFirst ? new Set([...this.brought, ...this.left]) : new Set([...this.left, ...this.brought]);
   }
 
   /** what was left had its share of the calls: the order changes */
   get newFirst(): boolean {
-    return this.leftAsked.size >= LEFT_FIRST;
+    return this.leftCalls >= LEFT_FIRST;
   }
 
   add(ids: readonly number[]): void {
@@ -66,9 +68,9 @@ export class WakeReading {
     }
   }
 
-  /** this message is about to be asked about */
+  /** this message is about to be asked about: each call it takes (a second look is another) is its queue's */
   asking(id: number): void {
-    if (!this.brought.has(id)) this.leftAsked.add(id);
+    this.readsLeft = !this.brought.has(id);
   }
 
   /** it may still ask */
@@ -85,7 +87,10 @@ export class WakeReading {
         if (!this.open) return false;
         // a request past the last call would wait for the front: the wake's reading is over instead
         if (this.calls === 0) this.end();
-        else this.calls--;
+        else {
+          this.calls--;
+          if (this.readsLeft) this.leftCalls++;
+        }
         return !this.ended;
       },
     },

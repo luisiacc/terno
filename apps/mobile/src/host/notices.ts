@@ -179,6 +179,10 @@ export interface PhoneAttention {
 /** posts that failed, kept to be tried again (at most this many: the newest win) */
 const MAX_UNPOSTED = 20;
 
+type Shown = Parameters<AttentionHost["notify"]>[2];
+/** a notification on its way to iOS, and who is told whether iOS took it */
+interface Posting { notice: PostedNotice; shown?: Shown }
+
 export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "delivered" | "setBadge" | "setCategories">, deps: PhoneAttentionDeps): PhoneAttention {
   /** the number the badge should show, and the one iOS last took (null: none, or it may not have shown it) */
   let desiredBadge: number | null = null;
@@ -189,7 +193,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
   /** posts go one at a time, in the order they were said (a burst's later notice replaces its earlier one under one id) */
   let posting: Promise<void> = Promise.resolve();
   /** posts iOS refused, by id, until one goes through */
-  const unposted = new Map<string, PostedNotice>();
+  const unposted = new Map<string, Posting>();
   let findAlert: FindAlert = async () => null;
   const failed = (what: string) => (error: unknown) => deps.log?.(`[notices] ${what}`, error);
 
@@ -199,19 +203,31 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
     void p.finally(() => outstanding.delete(p));
   };
 
-  /** a notification made (`make`: null for none), posted after those before it; one iOS refuses is kept to try again */
-  const post = (make: () => Promise<PostedNotice | null>) =>
+  /** plan 540: waited for as the posts are (`posted`), and never holding up the next one */
+  const tell = ({ shown }: Posting, taken: boolean) => {
+    if (shown) track((async () => shown(taken))());
+  };
+
+  /** a notification made, posted after those before it; one iOS refuses is kept to try again */
+  const post = (make: () => Promise<Posting>) =>
     track(
       (posting = posting.then(async () => {
-        const n = await make();
-        if (!n) return;
-        await port.post(n).then(
-          () => void unposted.delete(n.id),
+        const p = await make();
+        const { id } = p.notice;
+        await port.post(p.notice).then(
+          () => {
+            unposted.delete(id);
+            tell(p, true);
+          },
           (error: unknown) => {
             failed("post")(error);
-            unposted.delete(n.id);
-            unposted.set(n.id, n);
-            while (unposted.size > MAX_UNPOSTED) unposted.delete(unposted.keys().next().value!);
+            unposted.delete(id);
+            unposted.set(id, p);
+            for (const [oldest, lost] of unposted) {
+              if (unposted.size <= MAX_UNPOSTED) break;
+              unposted.delete(oldest);
+              tell(lost, false);
+            }
           },
         );
       })),
@@ -244,9 +260,9 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
     if (ids.length) port.remove(ids);
   };
 
-  const notify = (names: NoticeNames, notice: MailNotice, code?: string) => {
+  const notify = (names: NoticeNames, notice: MailNotice, code?: string, shown?: Shown) => {
     // Apple Mail's way: what's new is on the screen already; reminders, promises and the brief still come
-    if ((notice.kind === undefined || notice.kind === "code") && deps.active()) return;
+    if ((notice.kind === undefined || notice.kind === "code") && deps.active()) return void shown?.(true);
     const target = noticeTarget(notice);
     const text = noticeText(notice);
     // named at once, while the message is surely there (the notice is a moment old); posted in its turn
@@ -271,7 +287,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
         ...(category === "code" && code !== undefined && notice.expiresAt !== undefined && { code, expiresAt: notice.expiresAt }),
       };
     })();
-    post(() => made);
+    post(async () => ({ notice: await made, shown }));
   };
 
   return {
@@ -280,7 +296,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
         desiredBadge = Math.max(0, Math.floor(count));
         writeBadge();
       },
-      notify: (notice, code) => notify(names, notice, code),
+      notify: (notice, code, shown) => notify(names, notice, code, shown),
     }),
 
     categories() {
@@ -294,7 +310,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
       // what iOS refused goes again, once each (one refused again is kept again)
       const again = [...unposted.values()];
       unposted.clear();
-      for (const n of again) post(async () => n);
+      for (const p of again) post(async () => p);
       let timer: ReturnType<typeof setTimeout> | undefined;
       const all = (async () => {
         // a post can start another (a name resolved, then the post): until none is left
@@ -333,7 +349,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
       const obsolete = (_thread: string, data: NoticeData | null, id: string) =>
         id.startsWith("reminder-") && (data?.threadId === undefined ? current.size === 0 : !current.has(data.threadId));
       await posting;
-      for (const [id, notice] of unposted) if (obsolete(notice.thread, parseNoticeData(notice.data), id)) unposted.delete(id);
+      for (const [id, { notice }] of unposted) if (obsolete(notice.thread, parseNoticeData(notice.data), id)) unposted.delete(id);
       await sweep(obsolete).catch(failed("sweep"));
     },
 

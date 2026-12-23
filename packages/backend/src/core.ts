@@ -1247,7 +1247,7 @@ export class BackendCore {
       yieldTurn: () => this.platform.yield(),
       // plan 273: with What matters first, what it counts
       whatMatters: (arrivals) => this.today.noticeVerdict(arrivals),
-      ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const, said: (ids: number[]) => void this.left.said(ids).catch(() => {}) }),
+      ...(options.host?.kind === "mobile" && { announces: "whatMatters" as const, said: (ids: number[]) => this.left.said(ids).catch(() => {}) }),
       ...(this.alerted && { peer: this.alerted }),
     });
     this.gate.onChange((changes) => this.switchesChanged(changes));

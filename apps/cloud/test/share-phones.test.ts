@@ -285,6 +285,24 @@ it("plan 540: three wakes at once and one back every 20 minutes; decisions alone
   const forMail = (await due())!;
   await fetched();
   expect(await due()).toBeGreaterThan(forMail);
+  // a decision's wake that failed is tried again, whatever mail fetched meanwhile no longer needs (second Codex review 8)
+  await advance(h, O.accountId, 5 * 60 * MIN);
+  await obj.debug({ alarm: true });
+  await decide();
+  await h.db.prepare("ALTER TABLE subscriptions RENAME TO away").run();
+  await advance(h, O.accountId, 1000);
+  await obj.debug({ alarm: true });
+  await h.db.prepare("ALTER TABLE away RENAME TO subscriptions").run();
+  expect(await due()).not.toBeNull();
+  await mail();
+  await fetched();
+  expect(await due()).not.toBeNull();
+  await advance(h, O.accountId, 5 * MIN);
+  expect(await goes()).toBe(true);
+  // one that went leaves nothing to try again
+  await mail();
+  await fetched();
+  expect(await due()).toBeNull();
   // an hour's quiet fills it, and no further
   await advance(h, O.accountId, 5 * 60 * MIN);
   const sent = [];

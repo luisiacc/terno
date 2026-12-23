@@ -80,7 +80,7 @@ function phone() {
     const backend = new Backend({
       dbPath: join(dir, "terno.db"), version: "test", cipher: plaintextCipher, providers, autoSync: o.autoSync ?? false, catchUpIsNews: true, away: o.away ?? true,
       host: { kind: "mobile", capabilities: { imap: true, agents: false, backgroundSync: true, network: "browser" } },
-      attention: { badge: () => {}, notify: (x) => void notices.push(x) },
+      attention: { badge: () => {}, notify: (x, _code, shown) => void (notices.push(x), shown?.(true)) },
       demoAi: true,
       aiFactory: (config: ProviderConfig, options: AiOptions) => createAi(config, { ...options, transport: { complete: answer } }),
     });
@@ -258,6 +258,26 @@ describe("plan 540 (2c): the reading a wake may do", () => {
     await second.check();
     expect(p.looks).toEqual([false, true, false, true]);
     expect(await second.backend.store.dated.marks.count()).toBe(0);
+  });
+
+  it("what was left has half the calls, second looks counted: a new bill is read beside two that need one (second Codex review 4)", async () => {
+    const p = phone();
+    await p.settledIn();
+    p.model.held = new Promise(() => {});
+    const enrol = (who: string) => ({ ...ENROL, from: { name: who, email: `${who}@uni.test` }, subject: `Registration ${who}` });
+    const first = await p.open({ [ME]: [live(enrol("ana"), enrol("eva"))] });
+    await first.backend.start();
+    await first.check(SHORT);
+    expect(await readLeft(first.backend.store)).toHaveLength(2);
+    await first.stop();
+    p.model.held = null;
+    p.asked.length = 0;
+    const second = await p.open({ [ME]: [live(bill("power"))] });
+    await second.backend.start();
+    await second.check();
+    expect(p.asked).toHaveLength(WAKE_CALLS);
+    expect(p.asked).toContain("power");
+    expect(second.notices.flatMap((x) => x.senders)).toContain("power Co");
   });
 
   it("What matters off for the account: its mail is read behind no more than in front", async () => {

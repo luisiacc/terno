@@ -357,6 +357,8 @@ export class RecordsEngine implements SendsLink {
     this.abort.abort();
     if (this.pushTimer) clearTimeout(this.pushTimer.handle);
     this.pushTimer = null;
+    // plan 540: nobody's phone is told from here any more
+    this.noteAlerting(undefined);
   }
 
   get stopped(): boolean {
