@@ -10,21 +10,23 @@ const h = vi.hoisted(() => ({
   answer: "granted" as string | null,
   preview: false,
   focused: true,
-  bought: false,
+  params: {} as { pro?: string },
+  measured: [] as unknown[],
   saved: [] as unknown[],
   noted: [] as unknown[],
   replaced: [] as unknown[],
 }));
 const button = ({ label, onPress }: { label: string; onPress: () => void }) => createElement("button", { onClick: onPress }, label);
 vi.mock("react-native", async () => {
-  const { createElement: e } = await import("react");
-  const box = ({ children }: { children?: unknown }) => e("div", null, children as never);
+  const { createElement: e, useEffect } = await import("react");
+  // laid out at once, 130 pt tall
+  const box = ({ children, onLayout }: { children?: unknown; onLayout?: (e: unknown) => void }) => (useEffect(() => onLayout?.({ nativeEvent: { layout: { height: 130 } } }), []), e("div", null, children as never));
   return { View: box, Text: box, ScrollView: box, StyleSheet: { create: <T,>(s: T) => s }, useWindowDimensions: () => ({ fontScale: 1 }) };
 });
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));
-vi.mock("expo-router", () => ({ useRouter: () => ({ replace: (to: unknown) => h.replaced.push(to) }), useNavigation: () => ({ isFocused: () => h.focused }) }));
+vi.mock("expo-router", () => ({ useLocalSearchParams: () => h.params, useRouter: () => ({ replace: (to: unknown) => h.replaced.push(to) }), useNavigation: () => ({ isFocused: () => h.focused }) }));
 vi.mock("../host/notify-record", () => ({ notifyRecord: { note: (change: unknown) => h.noted.push(change), read: () => ({}), subscribe: () => () => {} } }));
-vi.mock("../host/onboarding-record", () => ({ onboardingRecord: { read: () => ({ proHandedOff: h.bought }) } }));
+vi.mock("./overlay-stack", () => ({ GAP: 12, overlayStack: { measure: (layer: string, height: number) => h.measured.push([layer, height]) } }));
 vi.mock("../lib/boot", () => ({ useBoot: () => ({ settings: { phoneMailPush: false }, accounts: [] }), useChangeSettings: () => async (patch: unknown) => (h.saved.push(patch), true) }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: "mail" }) }));
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: "notDetermined", request: async () => h.answer }) }));
@@ -52,7 +54,7 @@ beforeEach(() => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   page = document.createElement("div");
   root = createRoot(page);
-  Object.assign(h, { answer: "granted", preview: false, focused: true, bought: false });
+  Object.assign(h, { answer: "granted", preview: false, focused: true, params: {}, measured: [] });
 });
 afterEach(() => act(async () => root.unmount()));
 
@@ -69,7 +71,7 @@ describe("plan 540 stage 1: notifications in setup", () => {
   });
 
   it("after a purchase in setup, faster checks with it: nothing left to ask over What matters", async () => {
-    h.bought = true;
+    h.params = { pro: "1" };
     await answer(on);
     expect([h.saved, h.noted]).toEqual([[{ notifications: true, phoneMailPush: true }], [{ answered: true, fasterAnswered: true }]]);
   });
@@ -86,6 +88,13 @@ describe("plan 540 stage 1: notifications in setup", () => {
     h.preview = true;
     await answer(notNow);
     expect([h.noted, h.replaced]).toEqual([[], ["/setup/add-mail"]]);
+  });
+
+  it("keeps the purchase's snack off its buttons while it's there (Codex's review of the step, 2)", async () => {
+    await act(async () => root.render(createElement(NotifyStep)));
+    expect(h.measured.at(-1)).toEqual(["foot", 118]);
+    await act(async () => root.render(null));
+    expect(h.measured.at(-1)).toEqual(["foot", 0]);
   });
 
   it("left meanwhile, it takes no other screen's place", async () => {

@@ -43,7 +43,8 @@ export function ProStep() {
   const onboarding = useOnboardingFlow();
   const addMailRoute = onboarding.way.route("add-mail") as Href;
   // plan 540: the notifications step while they're unanswered; "Already have Pro? Add your mail first." says where it goes
-  const nextRoute = onboarding.way.route(useSetupAsks(onboarding.way.preview) ? "notify" : "add-mail") as Href;
+  const asks = useSetupAsks(onboarding.way.preview);
+  const nextRoute = onboarding.way.route(asks ? "notify" : "add-mail") as Href;
   const boot = useBoot();
   const counts = useCounts();
   const pro = usePro();
@@ -79,7 +80,8 @@ export function ProStep() {
     onboarding.note({ proHandedOff: true });
     const onward = () => {
       snack.show(t(next.line));
-      router.replace(nextRoute);
+      // bought, not waiting for approval (which may never come): faster checks can come with notifications
+      router.replace(asks && next.line !== "mobile.onboarding.pro.pending" ? (`${nextRoute}?pro=1` as Href) : nextRoute);
     };
     if (next.confirmed) welcome(onward);
     else onward();

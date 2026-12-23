@@ -12,6 +12,7 @@ const h = vi.hoisted(() => ({
   permission: "notDetermined" as string | null,
   answer: "granted" as string | null,
   saved: [] as unknown[],
+  saving: null as Promise<void> | null,
   which: "mail",
   segments: ["(tabs)", "(matters)"],
   front: true,
@@ -38,7 +39,7 @@ vi.mock("../host/notify-record", () => ({
     subscribe: (l: () => void) => (h.listeners.add(l), () => h.listeners.delete(l)),
   },
 }));
-vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useChangeSettings: () => async (patch: unknown) => (h.saved.push(patch), true) }));
+vi.mock("../lib/boot", () => ({ useBoot: () => h.boot, useChangeSettings: () => async (patch: unknown) => (await h.saving, h.saved.push(patch), true) }));
 vi.mock("../lib/composer", () => ({ composer: { current: () => null, subscribe: () => () => {} } }));
 vi.mock("../lib/mailbox-context", () => ({ useMailbox: () => ({ which: h.which }) }));
 vi.mock("../lib/notify-permission", () => ({ useNotifyPermission: () => ({ permission: h.permission, request: async () => h.answer }) }));
@@ -89,7 +90,7 @@ beforeEach(() => {
   root = createRoot(page);
   menuSheet.clear();
   thisLaunch.asked = false;
-  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, record: { answered: false, fasterAnswered: false } });
+  Object.assign(h, { push: false, permission: "notDetermined", answer: "granted", saved: [], saving: null, which: "mail", segments: ["(tabs)", "(matters)"], front: true, fontScale: 1, record: { answered: false, fasterAnswered: false } });
   h.boot = { settings: { notifications: true, phoneMailPush: false, hideAi: false }, accounts: [{ kind: "gmail" }] };
 });
 afterEach(async () => {
@@ -179,9 +180,9 @@ describe("plan 540 stage 1: the notifications pop-up", () => {
     expect(menuSheet.current()!.bare).toBe(true);
   });
 
-  it("goes, unanswered, when its question no longer holds or something else takes the screen (Codex's review of the pop-up, 2, 3)", async () => {
+  it("goes, unanswered, when its question no longer holds or something else takes the screen, the other tab too (Codex's reviews of the pop-up, 2 and 3, and of the step, 4)", async () => {
     Object.assign(h, { push: true, permission: "granted" });
-    for (const change of [{ permission: "denied" }, { segments: ["(tabs)", "mail", "[id]"] }]) {
+    for (const change of [{ permission: "denied" }, { segments: ["(tabs)", "mail", "[id]"] }, { segments: ["(tabs)", "(matters)"] }]) {
       Object.assign(h, { permission: "granted", segments: ["(tabs)", "mail"] });
       await again();
       expect(menuSheet.current()).not.toBeNull();
@@ -189,6 +190,17 @@ describe("plan 540 stage 1: the notifications pop-up", () => {
       await draw();
       expect([menuSheet.current(), h.saved, h.record.fasterAnswered]).toEqual([null, [], false]);
     }
+  });
+
+  it("stays until what was pressed is saved (Codex's review of the step, 3)", async () => {
+    let saved = () => {};
+    Object.assign(h, { push: true, permission: "granted", saving: new Promise<void>((r) => (saved = r)) });
+    await draw();
+    await wait();
+    await press(t("mobile.notify.faster.turnOn"));
+    expect([h.record.fasterAnswered, menuSheet.current() !== null]).toEqual([true, true]);
+    await act(async () => saved());
+    expect([h.saved, menuSheet.current()]).toEqual([[{ phoneMailPush: true }], null]);
   });
 
   it("asks once a launch, though the last account is removed and setup comes back between (Codex's review of the pop-up, 5)", async () => {

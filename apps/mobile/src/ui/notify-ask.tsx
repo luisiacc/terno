@@ -38,7 +38,8 @@ export function NotifyAsk() {
   const front = useShown();
   const busy = useSyncExternalStore(composer.subscribe, composing);
   const menu = useSyncExternalStore(menuSheet.subscribe, menuSheet.busy);
-  const over = asksOver(useSegments());
+  const segments: readonly string[] = useSegments();
+  const over = asksOver(segments) ? segments[1]! : null;
   const asks = which === "mail" && boot ? asksOf({ record, permission, notifications: boot.settings.notifications, faster }) : null;
 
   // the sheet outlives a render: it presses what's true then (whether faster checks can run is often known only later)
@@ -49,14 +50,16 @@ export function NotifyAsk() {
 
   // answered elsewhere, Settings changed, or something else has the screen (a notification opened its mail): the question
   // goes, and that's no answer
-  const up = useRef<{ id: number; ask: Ask } | null>(null);
+  const up = useRef<{ id: number; ask: Ask; over: string; pressed: boolean } | null>(null);
   useEffect(() => {
-    if (!up.current || (asks === up.current.ask && over && !busy)) return;
-    menuSheet.close(up.current.id);
+    const shown = up.current;
+    // pressed, its answer is what changes: it stays until that's saved
+    if (!shown || ((shown.pressed || asks === shown.ask) && over === shown.over && !busy)) return;
+    menuSheet.close(shown.id);
     up.current = null;
   }, [asks, over, busy]);
 
-  const ready = asks !== null && front && over && !busy && !menu;
+  const ready = asks !== null && front && over !== null && !busy && !menu;
   useEffect(() => {
     if (!ready || thisLaunch.asked) return;
     const timer = setTimeout(() => {
@@ -69,15 +72,16 @@ export function NotifyAsk() {
           ask={asks}
           onTurnOn={async () => {
             on = true;
+            if (up.current) up.current.pressed = true;
             await press.current(asks).finally(() => id !== null && menuSheet.close(id));
           }}
         />,
         { bare: true, onClosed: () => !on && notifyRecord.note(asks === "notify" ? { answered: true } : { fasterAnswered: true }) },
       );
-      up.current = id === null ? null : { id, ask: asks };
+      up.current = id === null ? null : { id, ask: asks, over: over!, pressed: false };
     }, ASK_AFTER_MS);
     return () => clearTimeout(timer);
-  }, [ready, asks]);
+  }, [ready, asks, over]);
   return null;
 }
 

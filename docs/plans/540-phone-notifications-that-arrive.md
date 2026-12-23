@@ -92,8 +92,8 @@ can just have a nice popup indicating if they want notifications and it needs to
   buttons are a step before Add your mail, after the pages and Terno Pro. Either answer goes on, in the step's place, and
   the pop-up then has nothing left to ask. Skip on the first page, "Already have Pro? Add your mail first." and a later
   visit to Add your mail don't pass it: the pop-up asks those people once their mail is there. A purchase made in setup
-  turns on faster checks with the same press, as Terno can't be asked about the account yet. Show Setup Again shows the
-  step whatever was answered, unless iOS refused; its Not Now notes nothing.
+  turns on faster checks with the same press, as Terno can't be asked about the account yet; one waiting for
+  approval doesn't. Show Setup Again shows the step whatever was answered, unless iOS refused; its Not Now notes nothing.
 - The pop-up goes by itself, unanswered, when its question no longer holds or something else takes the screen.
 
 ### Stage 2: the phone alone
@@ -329,3 +329,7 @@ Five findings, each fixed with a test: it waits for the Mail menu, a modal of it
 the screen under it changes, so an old one can't turn anything on or stay over a mail opened from a notification; for
 faster checks alone the button says **Turn On Faster Checks**; once a launch holds even when setup comes back between.
 Not covered: iOS's own long-press preview opened within the first 0.9 s, which the app isn't told about.
+
+**The setup step's (four findings, all fixed with a test):** a purchase waiting for approval turned on faster checks; the
+purchase's snack covered Not Now; the pop-up went before what was pressed in it was saved; it stayed when a notification
+opened the other tab under it.

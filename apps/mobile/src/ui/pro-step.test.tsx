@@ -256,9 +256,14 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     await press(t("mobile.onboarding.pro.already"));
     await press(t("mobile.onboarding.pro.skip"));
     expect(h.pushed).toEqual([ADD_MAIL, "/welcome/notify"]);
+    // waiting for approval isn't Pro: no faster checks for it (Codex's review of the step, 1)
+    const bought = h.purchase;
+    h.purchase = async () => ({ kind: "pending" });
+    await press(GET);
+    h.purchase = bought;
     await press(GET);
     await welcomeHeld();
-    expect(h.replaced).toEqual(["/welcome/notify"]);
+    expect(h.replaced).toEqual(["/welcome/notify", "/welcome/notify?pro=1"]);
   });
 });
 

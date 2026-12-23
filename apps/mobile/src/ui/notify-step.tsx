@@ -1,14 +1,14 @@
 import { t } from "@terno/i18n";
-import { useNavigation, useRouter, type Href } from "expo-router";
-import { useState } from "react";
+import { useLocalSearchParams, useNavigation, useRouter, type Href } from "expo-router";
+import { useEffect, useState } from "react";
 import { ScrollView, StyleSheet, Text, useWindowDimensions, View } from "react-native";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { notifyRecord } from "../host/notify-record";
-import { onboardingRecord } from "../host/onboarding-record";
 import { useNotifyTurnOn } from "../lib/notify-turn-on";
 import { metrics, usePalette } from "../theme";
 import { LockScreen, PICTURE_UNDER } from "./lock-screen";
 import { useOnboardingFlow } from "./onboarding-flow";
+import { GAP, overlayStack } from "./overlay-stack";
 import { PrimaryButton } from "./primary-button";
 import { OfferTextButton } from "./pro-offer";
 import { type } from "./type";
@@ -16,7 +16,7 @@ import { type } from "./type";
 /**
  * Plan 540 stage 1, in setup: the pop-up's question as the step before Add your mail, so a person who answers here isn't
  * asked again over What matters. Either answer goes on, in this step's place: Back never asks twice. A purchase made in
- * setup turns on faster checks with it, as the pop-up does for Pro (there's no account yet to ask Terno about).
+ * setup (`?pro=1`) turns on faster checks with it, as the pop-up does for Pro (there's no account yet to ask Terno about).
  */
 export function NotifyStep() {
   const p = usePalette();
@@ -25,15 +25,22 @@ export function NotifyStep() {
   const router = useRouter();
   const navigation = useNavigation();
   const flow = useOnboardingFlow();
+  const { pro } = useLocalSearchParams<{ pro?: string }>();
   const { faster, turnOn } = useNotifyTurnOn();
   const [busy, setBusy] = useState(false);
+  // what the overlays keep clear of, over their own foot: the purchase's snack stands above Not Now, never on it
+  const [bar, setBar] = useState(0);
+  useEffect(() => {
+    overlayStack.measure("foot", Math.max(0, bar - insets.bottom - GAP));
+    return () => overlayStack.measure("foot", 0);
+  }, [bar, insets.bottom]);
   const onward = () => {
     // Back, or the preview's Close, meanwhile: the screen in front now isn't this one's to replace
     if (navigation.isFocused()) router.replace(flow.way.route("add-mail") as Href);
   };
   const yes = async () => {
     setBusy(true);
-    await turnOn("notify", faster || (!flow.way.preview && onboardingRecord.read().proHandedOff)).finally(onward);
+    await turnOn("notify", faster || pro === "1").finally(onward);
   };
   const notNow = () => {
     if (!flow.way.preview) notifyRecord.note({ answered: true });
@@ -48,7 +55,7 @@ export function NotifyStep() {
           <Text lineBreakStrategyIOS="push-out" style={[type.body, styles.center, { color: p.ink2 }]}>{t("mobile.notify.lede")}</Text>
         </View>
       </ScrollView>
-      <View style={[styles.bar, { paddingBottom: insets.bottom + 4 }]}>
+      <View onLayout={(e) => setBar(e.nativeEvent.layout.height)} style={[styles.bar, { paddingBottom: insets.bottom + 4 }]}>
         <PrimaryButton label={t("mobile.notify.turnOn")} busy={busy} onPress={() => void yes()} />
         <OfferTextButton label={t("install.offer.notNow")} disabled={busy} onPress={notNow} />
       </View>
