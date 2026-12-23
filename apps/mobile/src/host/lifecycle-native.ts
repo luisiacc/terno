@@ -88,6 +88,10 @@ export interface LifecyclePort {
   requestPermission(): Promise<Permission>;
   /** absent in a build from before plan 540 */
   backgroundStatus?(): Promise<BackgroundStatus>;
+  /** plan 540 stage 3: what the notification extension opens alerts with, as JSON; null: nothing stays (absent: an older build) */
+  keepNoticeKeys?(json: string | null): Promise<void>;
+  /** the ids of the last alerts it showed */
+  shownNotices?(): Promise<string[]>;
   setCategories(categories: NoticeCategory[]): void;
   post(notice: PostedNotice): Promise<void>;
   remove(ids: string[]): void;

@@ -12,7 +12,7 @@ import { expect, it } from "vitest";
  */
 const read = (path: string) => JSON.parse(readFileSync(new URL(path, import.meta.url), "utf8"));
 
-it("the permission reasons iOS shows are the catalog's, in every language the app ships", () => {
+it("the permission reasons iOS shows, and an unopened alert's words, are the catalog's, in every language the app ships", () => {
   const app = read("../app.json").expo;
   const catalogs = { en, es } as const;
   expect(Object.keys(app.locales).sort()).toEqual(app.ios.infoPlist.CFBundleLocalizations.slice().sort());
@@ -23,6 +23,8 @@ it("the permission reasons iOS shows are the catalog's, in every language the ap
       NSCameraUsageDescription: catalog["mobile.permission.camera"],
       NSMicrophoneUsageDescription: catalog["mobile.permission.microphone"],
       NSSpeechRecognitionUsageDescription: catalog["mobile.permission.speech"],
+      // plan 540 stage 3: what an alert says until it's opened, by the name the server sends
+      "Localizable.strings": { "notice.generic": catalog["mobile.notify.generic"] },
     });
   }
   const plugin = (name: string) => app.plugins.find((p: unknown) => Array.isArray(p) && p[0] === name)[1];

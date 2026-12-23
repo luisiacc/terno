@@ -3,6 +3,9 @@
     "NSPhotoLibraryUsageDescription": "Terno opens your photos only when you choose ones to attach or to add to a signature.",
     "NSCameraUsageDescription": "Terno uses the camera only when you take a photo to attach.",
     "NSMicrophoneUsageDescription": "Terno listens only while you dictate a message, and only on this iPhone.",
-    "NSSpeechRecognitionUsageDescription": "Terno turns what you say into text on this iPhone, only while you dictate. What you say never leaves it."
+    "NSSpeechRecognitionUsageDescription": "Terno turns what you say into text on this iPhone, only while you dictate. What you say never leaves it.",
+    "Localizable.strings": {
+      "notice.generic": "You have new mail that needs you"
+    }
   }
 }

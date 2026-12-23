@@ -5505,6 +5505,8 @@ It contains none of your mail, contacts, settings or keys.
   // plan 381: notifications and the app icon's number on the phone
   "mobile.notify.title": "Know when something needs you",
   "mobile.notify.lede": "Terno tells you about new mail that needs you. Newsletters and the rest stay quiet.",
+  // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
+  "mobile.notify.generic": "You have new mail that needs you",
   "mobile.notify.now": "now",
   "mobile.notify.turnOn": "Turn On Notifications",
   "mobile.notify.shares": "This also turns on faster mail checks. Google sends Terno your email address and a change number, and Microsoft sends account and message IDs. Terno discards them. You can turn this off in Settings.",

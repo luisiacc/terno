@@ -171,7 +171,8 @@ final class LifecycleCenter: NSObject, UNUserNotificationCenterDelegate, @unchec
    * Neon's review, 5), never new mail or a code, which are on the screen: what it posts is shown.
    */
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
-    completionHandler([.banner, .list, .sound])
+    // plan 540 stage 3: with the app on the screen, new mail is there already, as for the phone's own notices
+    completionHandler(notification.request.content.userInfo["terno"] as? String == "alert" ? [] : [.banner, .list, .sound])
   }
 
   func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse, withCompletionHandler completionHandler: @escaping () -> Void) {

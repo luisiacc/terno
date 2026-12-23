@@ -12,11 +12,12 @@ vi.mock("../../modules/terno-socket", () => ({ ternoSocket: null }));
 vi.mock("../demo/corpus", () => ({ DEMO_CORPUS_GZ: "" }));
 vi.mock("../demo/seed", () => ({ demoSeedStopped: () => false, readCorpus: () => null, seedPhoneDemo: async () => {} }));
 const disk = { full: true };
-const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; network?: EngineOptions["network"] }[] = [];
+const started: { oauth?: unknown; cloud?: { cloudUrl: string }; deviceName?: string; attention?: unknown; phoneNotices?: unknown; network?: EngineOptions["network"] }[] = [];
 // plan 381: the phone's attention host and network, faked
 const phoneHost = { badge() {}, notify() {} };
+const phoneAlerts = { allowed: async () => true, keep: async () => {}, shown: async () => [] };
 const phoneNotices = { host: vi.fn(() => phoneHost) };
-vi.mock("./phone-notices", () => ({ notices: phoneNotices, watchPhone: undefined }));
+vi.mock("./phone-notices", () => ({ notices: phoneNotices, watchPhone: undefined, phoneNotices: phoneAlerts }));
 let networkChanged: (state: { type: string }) => void;
 vi.mock("expo-network", () => ({
   getNetworkStateAsync: async () => ({ isConnected: true, type: "WIFI" }),
@@ -64,6 +65,8 @@ describe("plan 379 §1: opening one of the phone's mailboxes", () => {
     expect(attention({ links: {}, drafts: {} })).toBe(phoneHost);
     expect(phoneNotices.host).toHaveBeenCalledOnce();
     expect(started[1]!.attention).toBeUndefined();
+    // plan 540 stage 3: nor does another device alert it
+    expect(started.map((o) => o.phoneNotices)).toEqual([phoneAlerts, undefined]);
     const network = started[0]!.network!;
     const changed = vi.fn();
     const stop = network.listen(changed);

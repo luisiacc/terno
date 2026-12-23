@@ -2,7 +2,7 @@ import type { BackendCoreOptions } from "@terno/backend/portable";
 import { AppState } from "react-native";
 import { lifecycleNative } from "./lifecycle-native";
 import { notedPort } from "./wake-record";
-import { phoneAttention, pendingOpen, type PhoneAttention } from "./notices";
+import { noticePort, phoneAttention, pendingOpen, type PhoneAttention } from "./notices";
 
 /**
  * Plan 381 §4: the phone's one attention host (yours gets it in `connect.ts`) and the tap waiting to be opened. Apart from
@@ -15,6 +15,9 @@ export const watchPhone: BackendCoreOptions["watchPhone"] = port?.registerPhone 
   port.registerPhone();
   return () => listener.remove();
 } : undefined;
+
+/** plan 540 stage 3: what other devices' alerts need of this phone */
+export const phoneNotices: BackendCoreOptions["phoneNotices"] = port ? noticePort(port) : undefined;
 
 export const notices: PhoneAttention | null = port
   ? phoneAttention(

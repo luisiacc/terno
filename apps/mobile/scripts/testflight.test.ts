@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import plist from "plist";
 import { describe, expect, it } from "vitest";
-import { archiveArgs, buildNumber, BUNDLE_ID, distribution, testflightCommand, iconProblem, KEY_VARS, preflight, PROFILE, signedEntitlements, signedProblem, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, BUNDLE_ID, distribution, distributions, testflightCommand, iconProblem, KEY_VARS, preflight, productOf, PROFILE, signedEntitlements, signedProblem, TARGETS, TEAM_ID, withDistribution } from "./testflight-steps.mjs";
 
 const env = { APPLE_API_KEY: "/keys/AuthKey_TEST.p8", APPLE_API_KEY_ID: "KEYID", APPLE_API_ISSUER: "issuer-uuid" };
 const ok = { env, exists: () => true, dirty: false, xcode: "Xcode 26.4", checkout: "/repo/terno" };
@@ -45,21 +45,43 @@ describe("TestFlight steps (plan 373)", () => {
   const entitlements = {
     "aps-environment": "production", "application-identifier": TEAM_ID + "." + BUNDLE_ID,
     "com.apple.developer.team-identifier": TEAM_ID, "get-task-allow": false, "beta-reports-active": true,
+    "keychain-access-groups": [`${TEAM_ID}.${BUNDLE_ID}`, `${TEAM_ID}.${BUNDLE_ID}.notice`],
   };
   const profile = {
     UUID: "profile", Name: PROFILE, Platform: ["iOS"], TeamIdentifier: [TEAM_ID], ExpirationDate: new Date(1000),
     DeveloperCertificates: [der], Entitlements: entitlements,
   };
-  const signing = { uuid: profile.UUID, hash };
+  const [app, notice] = TARGETS as [(typeof TARGETS)[number], (typeof TARGETS)[number]];
+  // plan 540 stage 3: the notification extension's: no push, its own App ID, only the shared Keychain group
+  const noticeEntitlements = { "application-identifier": `${TEAM_ID}.${notice.bundle}`, "com.apple.developer.team-identifier": TEAM_ID, "get-task-allow": false, "beta-reports-active": true, "keychain-access-groups": [`${TEAM_ID}.${notice.bundle}`] };
+  const noticeProfile = { ...profile, UUID: "notice-profile", Name: notice.profile, Entitlements: noticeEntitlements };
+  const signing = [{ ...app, uuid: profile.UUID, hash }, { ...notice, uuid: noticeProfile.UUID, hash }];
 
   it("selects only an unexpired App Store push profile and its local distribution certificate", () => {
-    expect(distribution([profile], identities, 500)).toEqual(signing);
+    expect(distribution([profile], identities, 500)).toEqual({ uuid: profile.UUID, hash });
     for (const invalid of [
       { Name: "Other" }, { Platform: ["MacOS"] }, { TeamIdentifier: ["OTHER"] }, { ExpirationDate: new Date(500) },
       { ProvisionedDevices: ["phone"] }, { ProvisionsAllDevices: true }, { DeveloperCertificates: [Buffer.from("other")] },
       { Entitlements: { ...entitlements, "beta-reports-active": false } },
     ]) expect(() => distribution([{ ...profile, ...invalid }], identities, 500)).toThrow(PROFILE);
     expect(() => distribution([profile], identities.replace("Distribution", "Development"), 500)).toThrow(PROFILE);
+  });
+
+  it("plan 540 stage 3: the notification extension is signed with its own profile, on the app's certificate", () => {
+    // a profile's Keychain groups are the team's wildcard
+    const wild = (p: typeof profile | typeof noticeProfile) => ({ ...p, Entitlements: { ...p.Entitlements, "keychain-access-groups": [`${TEAM_ID}.*`] } });
+    expect(distributions([wild(profile), wild(noticeProfile)], identities, 500)).toEqual(signing);
+    expect(() => distributions([profile], identities, 500)).toThrow(notice.profile);
+    const other = Buffer.from("another distribution certificate");
+    const both = `${identities}\n  3) ${createHash("sha1").update(other).digest("hex").toUpperCase()} "Apple Distribution: Other"`;
+    expect(() => distributions([profile, { ...noticeProfile, DeveloperCertificates: [other] }], both, 500)).toThrow("different certificates");
+    expect(signing.map((s) => productOf("/x/Terno.app", s))).toEqual(["/x/Terno.app", "/x/Terno.app/PlugIns/TernoNotice.appex"]);
+    expect(signedProblem(noticeEntitlements, notice)).toBeNull();
+    expect(signedProblem(entitlements, notice)).toContain(notice.bundle);
+    // the shared group first would put the app's secrets where the extension reads
+    for (const groups of [undefined, [...entitlements["keychain-access-groups"]].reverse(), [`${TEAM_ID}.${BUNDLE_ID}`]])
+      expect(signedProblem({ ...entitlements, "keychain-access-groups": groups })).toContain("Keychain groups");
+    expect(signedProblem({ ...noticeEntitlements, "keychain-access-groups": entitlements["keychain-access-groups"] }, notice)).toContain("Keychain groups");
   });
 
   it("requests XML even when codesign defaults to human-readable text", () => {
@@ -80,7 +102,7 @@ describe("TestFlight steps (plan 373)", () => {
     ]) expect(signedProblem({ ...entitlements, ...invalid })).toContain("production");
   });
 
-  it("limits manual signing to the app Release configuration and restores the project if archiving fails", () => {
+  it("limits manual signing to the Release configurations of the app and its extension and restores the project if archiving fails", () => {
     const dir = mkdtempSync(join(tmpdir(), "terno-signing-"));
     try {
       const filepath = join(dir, "project.pbxproj");
@@ -88,19 +110,21 @@ describe("TestFlight steps (plan 373)", () => {
       const configurations = {
         debug: { isa: "XCBuildConfiguration", name: "Debug", buildSettings: {} },
         release: { isa: "XCBuildConfiguration", name: "Release", buildSettings: { PRODUCT_BUNDLE_IDENTIFIER: BUNDLE_ID } },
+        notice: { isa: "XCBuildConfiguration", name: "Release", buildSettings: { PRODUCT_BUNDLE_IDENTIFIER: `"${notice.bundle}"` } },
         other: { isa: "XCBuildConfiguration", name: "Release", buildSettings: {} },
       };
       const project = {
         filepath, writeSync: () => "modified",
-        getTarget: () => ({ target: { name: "Terno", buildConfigurationList: "app" } }),
-        pbxXCConfigurationList: () => ({ app: { buildConfigurations: [{ value: "debug" }, { value: "release" }] } }),
+        pbxNativeTargetSection: () => ({ a: { name: "Terno", buildConfigurationList: "app" }, a_comment: "Terno", b: { name: '"TernoNotice"', buildConfigurationList: "notice" } }),
+        pbxXCConfigurationList: () => ({ app: { buildConfigurations: [{ value: "debug" }, { value: "release" }] }, notice: { buildConfigurations: [{ value: "notice" }] } }),
         pbxXCBuildConfigurationSection: () => configurations,
       };
       expect(() => withDistribution(project, signing, () => {
         expect(readFileSync(filepath, "utf8")).toBe("modified");
         expect(configurations.release.buildSettings).toMatchObject({
-          CODE_SIGN_STYLE: "Manual", CODE_SIGN_IDENTITY: hash, DEVELOPMENT_TEAM: TEAM_ID, PROVISIONING_PROFILE_SPECIFIER: signing.uuid,
+          CODE_SIGN_STYLE: "Manual", CODE_SIGN_IDENTITY: hash, DEVELOPMENT_TEAM: TEAM_ID, PROVISIONING_PROFILE_SPECIFIER: profile.UUID,
         });
+        expect(configurations.notice.buildSettings).toMatchObject({ CODE_SIGN_IDENTITY: hash, PROVISIONING_PROFILE_SPECIFIER: noticeProfile.UUID });
         expect(configurations.debug.buildSettings).toEqual({});
         expect(configurations.other.buildSettings).toEqual({});
         throw new Error("archive failed");
@@ -129,7 +153,7 @@ describe("TestFlight steps (plan 373)", () => {
       const { args, options } = command.prepareExport(paths);
       expect(plist.parse(options)).toEqual({
         method: "app-store-connect", destination: local ? "export" : "upload", teamID: TEAM_ID, signingStyle: "manual",
-        signingCertificate: hash, provisioningProfiles: { [BUNDLE_ID]: profile.UUID }, uploadSymbols: true,
+        signingCertificate: hash, provisioningProfiles: { [BUNDLE_ID]: profile.UUID, [notice.bundle]: noticeProfile.UUID }, uploadSymbols: true,
         manageAppVersionAndBuildNumber: false, testFlightInternalTestingOnly: true,
       });
       const expected = ["-exportArchive", "-archivePath", paths.archivePath, "-exportPath", paths.exportPath, "-exportOptionsPlist", paths.optionsPath];

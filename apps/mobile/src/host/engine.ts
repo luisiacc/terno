@@ -41,6 +41,8 @@ export interface EngineOptions {
   /** Terno's Pro server and the keys its entitlements are signed with (plan 380 §1); none, nothing offers or reaches it */
   cloud?: CloudSetup;
   watchPhone?: BackendCoreOptions["watchPhone"];
+  /** plan 540 stage 3: the notification extension's side of other devices' alerts, yours only */
+  phoneNotices?: BackendCoreOptions["phoneNotices"];
   /** this phone as the Terno account's other devices list it (plan 320) */
   deviceName?: string;
   /** a new mailbox's first contents (the demo account), with the engine built but not started; true if it seeded */
@@ -194,6 +196,7 @@ export async function startEngine(options: EngineOptions, transport: Transport):
         ...options.oauth,
         ...options.cloud,
         watchPhone: options.watchPhone,
+        ...(options.phoneNotices ? { phoneNotices: options.phoneNotices } : {}),
         ...(options.deviceName ? { deviceName: options.deviceName } : {}),
         ...(options.openExternal ? { openExternal: options.openExternal } : {}),
         host: mobileHost(options.imap === true),

@@ -5,7 +5,7 @@ import { backgroundChecks, POST_MS } from "./background";
 import { calendarAlerts } from "./calendar-alerts";
 import { phoneMailboxFiles } from "./connect";
 import { lifecycleNative } from "./lifecycle-native";
-import { answerResponse, storeFind, tapTarget, type FindMessage } from "./notices";
+import { answerResponse, storeFind, tapTarget, type FindAlert, type FindMessage } from "./notices";
 import { notices, noticeOpen } from "./phone-notices";
 import { notedPort, refreshWake, wakeRecord } from "./wake-record";
 
@@ -36,6 +36,14 @@ export function installLifecycle(): void {
     const engine = await yours();
     return engine ? storeFind(engine.store)(ref) : null;
   };
+
+  /** plan 540 stage 3: where another device's alert is about, once yours is open; a sweep never opens or checks a mailbox */
+  const findAlert: FindAlert = async ({ holds, ref }, sync) => {
+    const { engine, which } = mailbox.get();
+    if (!sync && (engine !== "ready" || which !== "mail")) return null;
+    return (await yours())?.backend.alertTarget(holds, ref, sync ? new AbortController().signal : AbortSignal.abort()) ?? null;
+  };
+  attention.findAlerts(findAlert);
 
   // plan 475 stage 5: the Calendar's alerts are iOS's while the app is behind other apps, yours' only
   const alerts = calendarAlerts(port, {
@@ -110,7 +118,7 @@ export function installLifecycle(): void {
   port.addListener("response", (e) => {
     void answerResponse(e, port, {
       // where it opens is read once yours is on the screen (a tap while the sample mail is open switches first)
-      open: (data) => noticeOpen.set({ resolve: () => tapTarget(data, find) }),
+      open: (data) => noticeOpen.set({ resolve: () => tapTarget(data, find, findAlert) }),
       find,
       async act(threadId, action) {
         const engine = await yours();

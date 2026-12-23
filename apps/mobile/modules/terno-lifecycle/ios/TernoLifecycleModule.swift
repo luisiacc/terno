@@ -80,6 +80,10 @@ public class TernoLifecycleModule: Module {
       }
     }
 
+    // plan 540 stage 3: what the notification extension opens alerts with (none: nothing stays), and the alerts it showed
+    AsyncFunction("keepNoticeKeys") { (json: String?) in try NoticeKeychain.keep(json) }
+    AsyncFunction("shownNotices") { () -> [String] in NoticeKeychain.shown }
+
     Function("setCategories") { (categories: [NoticeCategory]) in
       let set = Set(categories.map { c in
         UNNotificationCategory(identifier: c.id, actions: c.actions.map { UNNotificationAction(identifier: $0.id, title: $0.title, options: [.authenticationRequired]) }, intentIdentifiers: [], options: [])

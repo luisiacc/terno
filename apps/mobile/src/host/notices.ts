@@ -1,5 +1,5 @@
 import { noticeTarget, type NoticeTarget } from "@terno/client/notice-target";
-import type { AttentionHost } from "@terno/backend/portable";
+import type { AttentionHost, PhoneNoticePort } from "@terno/backend/portable";
 import { MESSAGE_ID_MAX, noticeText, type MailNotice } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
@@ -21,6 +21,13 @@ export interface MessageRef {
   rfcMessageId: string;
 }
 
+/** plan 540 stage 3: what an alert from another device was about, as the extension opened it: the mailbox's handle, and its message */
+export interface AlertRef {
+  holds: string;
+  /** absent: a Message-ID too long to carry */
+  ref?: string;
+}
+
 /** what a notification carries for a tap or an action (JSON in its userInfo; the digits never: Copy is native) */
 export interface NoticeData {
   target: NoticeTarget;
@@ -30,6 +37,8 @@ export interface NoticeData {
   ref?: MessageRef;
   /** a code's end: swept once past it */
   expiresAt?: number;
+  /** another device's alert: where it is is asked of yours, on a tap or a sweep */
+  alert?: AlertRef;
 }
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -39,6 +48,13 @@ function refOf(v: unknown): MessageRef | null {
   const o = v as Record<string, unknown>;
   if (!isId(o.accountId) || typeof o.rfcMessageId !== "string" || !o.rfcMessageId || o.rfcMessageId.length > MESSAGE_ID_MAX) return null;
   return { accountId: o.accountId, rfcMessageId: o.rfcMessageId };
+}
+
+function alertOf(v: unknown): AlertRef | null {
+  if (!v || typeof v !== "object") return null;
+  const { holds, ref } = v as Record<string, unknown>;
+  if (typeof holds !== "string" || !holds) return null;
+  return { holds, ...(typeof ref === "string" && ref && ref.length <= MESSAGE_ID_MAX && { ref }) };
 }
 
 /** a notification's data as an earlier post wrote it; null for anything else (an older build's, a broken one) */
@@ -60,11 +76,13 @@ export function parseNoticeData(text: string): NoticeData | null {
   else if (target.to === "calendar") parsed = { to: "calendar", ...(Number.isSafeInteger(target.day) && { day: target.day as number }) };
   else return null;
   const ref = refOf(o.ref);
+  const alert = alertOf(o.alert);
   return {
     target: parsed,
     ...(isId(o.threadId) && { threadId: o.threadId }),
     ...(ref && { ref }),
     ...(Number.isSafeInteger(o.expiresAt) && { expiresAt: o.expiresAt as number }),
+    ...(alert && { alert }),
   };
 }
 
@@ -149,6 +167,8 @@ export interface PhoneAttention {
   reapplyBadge(): void;
   /** a conversation was opened or acted on: its notifications go, as reading it in Apple Mail takes them away */
   sweepThreads(threadIds: readonly number[]): Promise<void>;
+  /** plan 540 stage 3: how an alert's conversation is found in yours (null: not here), once yours can be asked */
+  findAlerts(find: FindAlert): void;
   /** codes past their end go (the desktop removes them on a timer, which a suspended phone can't keep) */
   sweepCodes(): Promise<void>;
   sweepReminders(current: ReadonlySet<number>): Promise<void>;
@@ -170,6 +190,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
   let posting: Promise<void> = Promise.resolve();
   /** posts iOS refused, by id, until one goes through */
   const unposted = new Map<string, PostedNotice>();
+  let findAlert: FindAlert = async () => null;
   const failed = (what: string) => (error: unknown) => deps.log?.(`[notices] ${what}`, error);
 
   const track = (work: Promise<void>) => {
@@ -289,9 +310,23 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
       writeBadge();
     },
 
-    sweepThreads(threadIds) {
+    findAlerts(find) {
+      findAlert = find;
+    },
+
+    async sweepThreads(threadIds) {
       const ids = new Set(threadIds);
-      return sweep((thread, data) => (data?.threadId !== undefined && ids.has(data.threadId)) || [...ids].some((id) => thread === `thread-${id}`)).catch(failed("sweep"));
+      try {
+        const alerts = new Set<string>();
+        for (const d of await port.delivered()) {
+          const alert = parseNoticeData(d.data)?.alert;
+          const threadId = alert && (await findAlert(alert, false))?.threadId;
+          if (threadId && ids.has(threadId)) alerts.add(d.id);
+        }
+        await sweep((thread, data, id) => alerts.has(id) || (data?.threadId !== undefined && ids.has(data.threadId)) || [...ids].some((t) => thread === `thread-${t}`));
+      } catch (error) {
+        failed("sweep")(error);
+      }
     },
 
     async sweepReminders(current) {
@@ -320,11 +355,30 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
 /** where a name points now: the message and its conversation, or null once it's gone */
 export type FindMessage = (ref: MessageRef) => Promise<{ messageId: number; threadId: number } | null>;
 
+/** plan 540 stage 3: an alert's mailbox and conversation here (`threadId` null: not here yet); `sync`: its mailbox may be checked first */
+export type FindAlert = (alert: AlertRef, sync: boolean) => Promise<{ accountId: number; threadId: number | null } | null>;
+
+/** What the backend asks of this phone for other devices' alerts; none in a build from before the extension. */
+export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" | "keepNoticeKeys" | "shownNotices">): PhoneNoticePort | undefined {
+  const { keepNoticeKeys, shownNotices } = port;
+  if (!keepNoticeKeys || !shownNotices) return undefined;
+  return {
+    allowed: async () => ["granted", "provisional"].includes(await port.permission()),
+    keep: (keys) => keepNoticeKeys.call(port, keys && JSON.stringify(keys)),
+    // one the extension had no time for is still in Notification Center, under the same id
+    shown: async () => [...new Set([...(await shownNotices.call(port)), ...(await port.delivered()).map((d) => d.id)])],
+  };
+}
+
 /**
  * Where a tap opens now: a conversation through its message's name (gone, or never named: its account's Inbox, since an
  * id alone may name another conversation by now); anything else as it was posted
  */
-export async function tapTarget(data: NoticeData, find: FindMessage): Promise<NoticeTarget> {
+export async function tapTarget(data: NoticeData, find: FindMessage, findAlert?: FindAlert): Promise<NoticeTarget> {
+  if (data.alert) {
+    const at = await findAlert?.(data.alert, true).catch(() => null);
+    if (at) return at.threadId === null ? { to: "inbox", accountId: at.accountId } : { to: "thread", threadId: at.threadId, accountId: at.accountId };
+  }
   if (data.target.to !== "thread") return data.target;
   const accountId = data.ref?.accountId ?? data.target.accountId ?? null;
   const found = data.ref ? await find(data.ref).catch(() => null) : null;

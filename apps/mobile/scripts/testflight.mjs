@@ -6,7 +6,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import plugins from "expo/config-plugins";
 import plist from "plist";
-import { archiveArgs, buildNumber, distribution, testflightCommand, iconProblem, preflight, signedEntitlements, signedProblem, withDistribution } from "./testflight-steps.mjs";
+import { archiveArgs, buildNumber, distributions, testflightCommand, iconProblem, preflight, productOf, signedEntitlements, signedProblem, withDistribution } from "./testflight-steps.mjs";
 
 const { exportOnly, buildEnv, prepareExport } = testflightCommand(process.argv.slice(2), process.env);
 const app = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -22,11 +22,11 @@ function installedSigning() {
     if (!file.endsWith(".mobileprovision")) continue;
     try { profiles.push(profile(join(dir, file))); } catch { /* Ignore unreadable profiles for other apps. */ }
   }
-  return distribution(profiles, read("security", ["find-identity", "-v", "-p", "codesigning"]), Date.now());
+  return distributions(profiles, read("security", ["find-identity", "-v", "-p", "codesigning"]), Date.now());
 }
 
 // A locked keychain can otherwise hang the entire archive.
-function assertCanSign({ hash }) {
+function assertCanSign([{ hash }]) {
   const dir = mkdtempSync(join(tmpdir(), "terno-signcheck-"));
   try {
     const probe = join(dir, "probe");
@@ -39,12 +39,16 @@ function assertCanSign({ hash }) {
   }
 }
 
-function checkSignature(built, signing) {
-  run("codesign", ["--verify", "--strict", built]);
-  const problem = signedProblem(signedEntitlements(built, read));
-  if (problem) throw new Error(problem);
-  if (profile(join(built, "embedded.mobileprovision")).UUID !== signing.uuid)
-    throw new Error("The signed app used a different provisioning profile.");
+function checkSignature(app, signing) {
+  for (const target of signing) {
+    const built = productOf(app, target);
+    run("codesign", ["--verify", "--strict", built]);
+    const problem = signedProblem(signedEntitlements(built, read), target);
+    if (problem) throw new Error(problem);
+    if (profile(join(built, "embedded.mobileprovision")).UUID !== target.uuid)
+      throw new Error(`${target.target} was signed with a different provisioning profile.`);
+    if (info(join(built, "Info.plist")).CFBundleVersion !== build) throw new Error(`${target.target} doesn't have the upload's build number.`);
+  }
 }
 
 const problems = preflight({
@@ -70,7 +74,7 @@ if (info("ios/Terno/Terno.entitlements")["aps-environment"] !== "development")
 
 // prebuild writes app.json's buildNumber into Info.plist as a literal, so the upload's number goes there
 const build = buildNumber(new Date());
-run("/usr/libexec/PlistBuddy", ["-c", `Set :CFBundleVersion ${build}`, "ios/Terno/Info.plist"]);
+for (const plist of ["ios/Terno/Info.plist", "ios/TernoNotice/TernoNotice-Info.plist"]) run("/usr/libexec/PlistBuddy", ["-c", `Set :CFBundleVersion ${build}`, plist]);
 const version = read("/usr/libexec/PlistBuddy", ["-c", "Print :CFBundleShortVersionString", "ios/Terno/Info.plist"]);
 
 const out = mkdtempSync(join(tmpdir(), "terno-testflight-"));

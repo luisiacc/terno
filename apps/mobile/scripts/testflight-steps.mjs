@@ -1,7 +1,7 @@
 // Plans 373 and 492. A local export needs no App Store Connect credentials.
 import { createHash } from "node:crypto";
 import { readFileSync, writeFileSync } from "node:fs";
-import { isAbsolute, relative } from "node:path";
+import { isAbsolute, join, relative } from "node:path";
 import { parseArgs } from "node:util";
 import plugins from "expo/config-plugins";
 import plist from "plist";
@@ -45,20 +45,32 @@ const isInside = (dir, path) => {
 /** App Store distribution can sign this archive without a development device. */
 export const BUNDLE_ID = "dev.terno.mobile";
 export const PROFILE = "Terno App Store Push";
+/** plan 540 stage 3: the app's notification extension has an App ID and a profile of its own, and no push of its own */
+const NOTICE = { target: "TernoNotice", bundle: `${BUNDLE_ID}.notice`, profile: "Terno Notice App Store" };
+export const TARGETS = [{ target: "Terno", bundle: BUNDLE_ID, profile: PROFILE, push: true }, NOTICE];
+/** where each signed product is in the built app */
+export const productOf = (app, { bundle, target }) => (bundle === BUNDLE_ID ? app : join(app, "PlugIns", `${target}.appex`));
 
-export function distribution(profiles, identities, now) {
+/** Every target's profile, all on one certificate: the app's identity signs what it embeds. */
+export function distributions(profiles, identities, now) {
+  const signing = TARGETS.map((t) => ({ ...t, ...distribution(profiles, identities, now, t) }));
+  if (new Set(signing.map((s) => s.hash)).size > 1) throw new Error(`The “${PROFILE}” and “${NOTICE.profile}” profiles were made with different certificates. Make both with the same one.`);
+  return signing;
+}
+
+export function distribution(profiles, identities, now, target = TARGETS[0]) {
   const hashes = new Set([...identities.matchAll(/^\s*\d+\) ([0-9A-F]{40}) "Apple Distribution: /gm)].map((m) => m[1]));
   for (const p of profiles.toSorted((a, b) => b.ExpirationDate - a.ExpirationDate)) {
-    if (p.Name !== PROFILE || !(p.ExpirationDate > now) || !p.Platform?.includes("iOS") ||
+    if (p.Name !== target.profile || !(p.ExpirationDate > now) || !p.Platform?.includes("iOS") ||
         !p.TeamIdentifier?.includes(TEAM_ID) || p.ProvisionedDevices || p.ProvisionsAllDevices ||
-        p.Entitlements?.["beta-reports-active"] !== true || signedProblem(p.Entitlements)) continue;
+        p.Entitlements?.["beta-reports-active"] !== true || signedProblem(p.Entitlements, target, true)) continue;
     for (const der of p.DeveloperCertificates) {
       // Match the local identity to the exact certificate Apple included with this app's profile.
       const hash = createHash("sha1").update(der).digest("hex").toUpperCase();
       if (hashes.has(hash)) return { uuid: p.UUID, hash };
     }
   }
-  throw new Error(`Install the “${PROFILE}” App Store profile with push enabled for ${BUNDLE_ID} and its Apple Distribution identity (plan 492).`);
+  throw new Error(`Install the “${target.profile}” App Store profile ${target.push ? "with push enabled " : ""}for ${target.bundle} and its Apple Distribution identity (plans 492 and 540).`);
 }
 
 // Modern codesign displays a human-readable summary unless asked for a plist.
@@ -67,22 +79,30 @@ export function signedEntitlements(built, read) {
   return xml ? plist.parse(xml) : null;
 }
 
-export function signedProblem(entitlements) {
-  if (entitlements?.["aps-environment"] !== "production" || entitlements["application-identifier"] !== TEAM_ID + "." + BUNDLE_ID ||
+/** `profile`: these are a profile's, whose Keychain groups are the team's wildcard; a signed product names its own. */
+export function signedProblem(entitlements, target = TARGETS[0], profile = false) {
+  if ((target.push && entitlements?.["aps-environment"] !== "production") || entitlements?.["application-identifier"] !== TEAM_ID + "." + target.bundle ||
       entitlements["com.apple.developer.team-identifier"] !== TEAM_ID || entitlements["get-task-allow"] !== false)
-    return `Expected a distribution signature for ${BUNDLE_ID} with production aps-environment. Check the App Store profile.`;
+    return `Expected a distribution signature for ${target.bundle}${target.push ? " with production aps-environment" : ""}. Check the App Store profile.`;
+  // the app's own group first: iOS puts what names no group there, and only the notices' key is the extension's to read
+  const groups = (target.push ? [BUNDLE_ID, NOTICE.bundle] : [NOTICE.bundle]).map((g) => `${TEAM_ID}.${g}`);
+  if (!profile && entitlements["keychain-access-groups"]?.join() !== groups.join()) return `Expected ${target.bundle} to be signed with the Keychain groups ${groups.join(", ")}, in that order.`;
   return null;
 }
 
 /** Global build settings would apply to every Pods target too. Restore the generated project even on failure. */
 export function withDistribution(project, signing, archive) {
   const xcode = plugins.IOSConfig.XcodeUtils;
-  const { target } = xcode.getApplicationNativeTarget({ project, projectName: "Terno" });
-  const [, release] = xcode.getBuildConfigurationForListIdAndName(project, { configurationListId: target.buildConfigurationList, buildConfiguration: "Release" });
-  if (release.buildSettings.PRODUCT_BUNDLE_IDENTIFIER !== BUNDLE_ID) throw new Error("Unexpected Terno bundle identifier.");
-  Object.assign(release.buildSettings, {
-    CODE_SIGN_STYLE: "Manual", CODE_SIGN_IDENTITY: signing.hash, DEVELOPMENT_TEAM: TEAM_ID, PROVISIONING_PROFILE_SPECIFIER: signing.uuid,
-  });
+  const plain = (s) => String(s).replaceAll('"', "");
+  for (const { target: name, bundle, uuid, hash } of signing) {
+    const native = Object.values(project.pbxNativeTargetSection()).find((t) => t?.name && plain(t.name) === name);
+    if (!native) throw new Error(`The generated project has no ${name} target.`);
+    const [, release] = xcode.getBuildConfigurationForListIdAndName(project, { configurationListId: native.buildConfigurationList, buildConfiguration: "Release" });
+    if (plain(release.buildSettings.PRODUCT_BUNDLE_IDENTIFIER) !== bundle) throw new Error(`Unexpected ${name} bundle identifier.`);
+    Object.assign(release.buildSettings, {
+      CODE_SIGN_STYLE: "Manual", CODE_SIGN_IDENTITY: hash, DEVELOPMENT_TEAM: TEAM_ID, PROVISIONING_PROFILE_SPECIFIER: uuid,
+    });
+  }
   const original = readFileSync(project.filepath);
   try {
     writeFileSync(project.filepath, project.writeSync());
@@ -110,8 +130,8 @@ export function testflightCommand(argv, env) {
       destination: exportOnly ? "export" : "upload",
       teamID: TEAM_ID,
       signingStyle: "manual",
-      signingCertificate: signing.hash,
-      provisioningProfiles: { [BUNDLE_ID]: signing.uuid },
+      signingCertificate: signing[0].hash,
+      provisioningProfiles: Object.fromEntries(signing.map((s) => [s.bundle, s.uuid])),
       uploadSymbols: true,
       manageAppVersionAndBuildNumber: false,
       testFlightInternalTestingOnly: true,

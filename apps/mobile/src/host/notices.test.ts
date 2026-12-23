@@ -1,7 +1,7 @@
 import { BRIEF_NOTICE_THREAD, type MailNotice } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
 import type { DeliveredNotice, PostedNotice, ResponseEvent } from "./lifecycle-native";
-import { answerResponse, parseNoticeData, pendingOpen, phoneAttention, tapTarget, type NoticeNames, type PhoneAttentionDeps, type ResponseDeps } from "./notices";
+import { answerResponse, noticePort, parseNoticeData, pendingOpen, phoneAttention, tapTarget, type NoticeNames, type PhoneAttentionDeps, type ResponseDeps } from "./notices";
 
 /** Plan 381 §4: the phone's attention host and a notification's answers, against a fake of the module's port. */
 
@@ -284,5 +284,39 @@ describe("plan 381 §4: a tap or an action", () => {
     expect(parseNoticeData(JSON.stringify({ target: { to: "thread", threadId: -1 } }))).toBeNull();
     expect(parseNoticeData(JSON.stringify({ target: { to: "settings" } }))).toBeNull();
     expect(parseNoticeData(JSON.stringify({ target: { to: "followups" }, threadId: "7" }))).toEqual({ target: { to: "followups" } });
+  });
+
+  it("plan 540 stage 3: another device's alert opens its conversation, else its mailbox, else the Inbox; read, it goes", async () => {
+    const alert = { holds: "mine", ref: "<a@x>" };
+    const text = JSON.stringify({ target: { to: "inbox", accountId: null }, alert });
+    const data = parseNoticeData(text)!;
+    expect(data.alert).toEqual(alert);
+    expect(parseNoticeData(JSON.stringify({ target: { to: "inbox", accountId: null }, alert: { ref: "<a@x>" } }))).toEqual({ target: { to: "inbox", accountId: null } });
+    const none = async () => null;
+    expect(await tapTarget(data, none, async () => ({ accountId: 2, threadId: 7 }))).toEqual({ to: "thread", threadId: 7, accountId: 2 });
+    expect(await tapTarget(data, none, async () => ({ accountId: 2, threadId: null }))).toEqual({ to: "inbox", accountId: 2 });
+    expect(await tapTarget(data, none, none)).toEqual({ to: "inbox", accountId: null });
+    const port = fakePort([{ id: "alert-1", thread: "alert-mine", data: text }, { id: "alert-2", thread: "alert-other", data: JSON.stringify({ ...data, alert: { holds: "other" } }) }]);
+    const a = phoneAttention(port, { active: () => false, now: () => 0 });
+    const find = vi.fn(async (of: { holds: string }) => (of.holds === "mine" ? { accountId: 2, threadId: 7 } : null));
+    a.findAlerts(find);
+    await a.sweepThreads([8]);
+    expect(port.removed).toEqual([]);
+    await a.sweepThreads([7]);
+    expect(port.removed).toEqual([["alert-1"]]);
+    // looked up, never fetched: reading mail starts no check
+    expect(find.mock.calls.every((c) => (c as unknown[])[1] === false)).toBe(true);
+  });
+
+  it("plan 540 stage 3: what the backend asks of the extension: iOS's permission, its keys as JSON, what it showed or what still shows", async () => {
+    const kept: (string | null)[] = [];
+    const port = { ...fakePort([{ id: "b", thread: "", data: "{}" }]), permission: async () => "provisional" as const, keepNoticeKeys: async (json: string | null) => void kept.push(json), shownNotices: async () => ["a", "b"] };
+    const asked = noticePort(port)!;
+    expect(await asked.allowed()).toBe(true);
+    await asked.keep({ install: "i", epoch: 1, key: "k", preview: true });
+    await asked.keep(null);
+    expect(kept).toEqual(['{"install":"i","epoch":1,"key":"k","preview":true}', null]);
+    expect(await asked.shown()).toEqual(["a", "b"]);
+    expect(noticePort({ ...port, keepNoticeKeys: undefined })).toBeUndefined();
   });
 });

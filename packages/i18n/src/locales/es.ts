@@ -5434,6 +5434,8 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   // plan 381: notifications and the app icon's number on the phone
   "mobile.notify.title": "Entérate cuando algo te necesite",
   "mobile.notify.lede": "Terno te avisa del correo nuevo que te necesita. Los boletines y lo demás no hacen ruido.",
+  // plan 540 stage 3: an alert whose words this iPhone can't or shouldn't show
+  "mobile.notify.generic": "Tienes correo nuevo que te necesita",
   "mobile.notify.now": "ahora",
   "mobile.notify.turnOn": "Activar notificaciones",
   "mobile.notify.shares": "Esto también activa las revisiones más rápidas. Google envía a Terno tu dirección de correo y un número de cambio, y Microsoft envía identificadores de cuenta y mensaje. Terno descarta estos datos. Puedes desactivarlo en Ajustes.",
