@@ -3483,6 +3483,37 @@ test.describe("Google Calendar demo", () => {
     });
   });
 
+  test("Add calendars from Settings with many accounts fits the window, scrolls its list, and closes by a click outside", async ({ app: page, server }) => {
+    for (let i = 1; i <= 16; i++)
+      await server.backend.store.accounts.create({ kind: "gmail", email: `many${i}@example.test`, displayName: `Many ${i}`, color: "brown", now: E2E_NOW });
+    await server.backend.server.invoke("settings.update", { calendarEnabled: true }, { clientId: "setup", origin: "dev" as const });
+    await page.setViewportSize({ width: 1100, height: 640 });
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await page.getByTestId("open-settings").click();
+    await page.getByTestId("tab-calendar").click();
+    await page.getByTestId("settings-calendar-add").click();
+    const dialog = page.getByTestId("calendar-add-dialog");
+    const list = dialog.getByTestId("calendar-add-accounts");
+    await expect(list.getByRole("listitem").filter({ hasText: "many16@example.test" })).toHaveCount(1);
+    // the whole dialog in the window, its title and close too; the accounts scroll beneath them
+    await expect(dialog).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("heading", { name: "Add calendars" })).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    expect(await list.evaluate((el) => el.scrollHeight > el.clientHeight)).toBe(true);
+    await list.hover();
+    await page.mouse.wheel(0, 2000);
+    await expect(list.getByRole("listitem").last()).toBeInViewport({ ratio: 1 });
+    await expect(dialog.getByRole("button", { name: "Close" })).toBeInViewport({ ratio: 1 });
+    await shot(page, "add-calendars-many");
+    await axeBothModes(page, "[data-testid=calendar-add-dialog]");
+    // a click beside it closes it, and Settings stays
+    await page.mouse.click(8, 320);
+    await expect(dialog).toHaveCount(0);
+    await expect(page.getByTestId("settings-dialog")).toBeVisible();
+    await expect(page.getByTestId("settings-calendar-add")).toBeFocused();
+  });
+
   test("same-named destinations stay distinct and a long selected name fits beside the chevron", async ({ app: page, server }) => {
     await seedDemo(server.backend.store, { threads: 40, accounts: 4, edition: "demo" });
     await seedDemoCalendar(server.backend);

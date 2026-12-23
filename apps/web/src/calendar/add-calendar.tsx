@@ -41,15 +41,20 @@ export function AddCalendars({ first, parent, parents, accounts, close, finalFoc
   const offered = useApp(calendarsOffered);
   // the provider's question is said before it's asked, where there's one to ask
   const asks = useCalendar((s) => accounts.some((a) => accountCalendars(a.id, s.state, offered, a.syncState?.authRequired).kind === "add"));
+  const pressable = useCalendar((s) => accounts.some((a) => ["add", "signIn"].includes(accountCalendars(a.id, s.state, offered, a.syncState?.authRequired).kind)));
   const shared = { start: start!, parents, busy, setBusy, field, close, back: first === "accounts" ? () => setStep("accounts") : null };
+  const title = useId();
+  // within the window however many accounts there are: the title, its close and the steps stay, the accounts scroll;
+  // over Settings it brings its own scrim, so a click beside it closes it
   return <Dialog open onOpenChange={(open) => { if (!open && !busy) close(); }}>
-    <DialogContent className="sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={first === "create" ? () => field.current ?? true : undefined} finalFocus={finalFocus}>
+    <DialogContent nestedBackdrop className="flex max-h-[calc(100dvh-2rem)] flex-col sm:max-w-sm" data-testid="calendar-add-dialog" initialFocus={first === "create" ? () => field.current ?? true : undefined} finalFocus={finalFocus}>
       {step === "accounts" || !start ? <>
         <DialogHeader>
-          <DialogTitle>{t("calendar.manage.add")}</DialogTitle>
+          <DialogTitle id={title}>{t("calendar.manage.add")}</DialogTitle>
           {accounts.length > 0 && <DialogDescription>{t("calendar.manage.addHint")}{asks && ` ${t("calendar.manage.addAsks")}`}</DialogDescription>}
         </DialogHeader>
-        {accounts.length > 0 && <ul className="flex flex-col divide-y divide-border" data-testid="calendar-add-accounts">
+        {/* with no button in it, the list itself takes Tab so the keys can scroll it (plan 52: never a ring around a list) */}
+        {accounts.length > 0 && <ul tabIndex={pressable ? undefined : 0} aria-labelledby={title} className="-mx-6 flex min-h-0 flex-col divide-y divide-border overflow-y-auto overscroll-contain px-6 outline-none" data-testid="calendar-add-accounts">
           {accounts.map((a) => <AccountRow key={a.id} account={a} />)}
         </ul>}
         {start && <div className="flex flex-wrap gap-x-4 gap-y-1">
