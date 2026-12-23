@@ -1625,12 +1625,29 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     await expect(cards(page)).toHaveCount(3);
     const boxes = async (of: Locator) => Object.fromEntries(await of.evaluateAll((els) => els.map((el) => { const b = el.getBoundingClientRect(); return [(el as HTMLElement).dataset.setupGather ?? (el as HTMLElement).dataset.threadId!, [b.x, b.y, b.width, b.height]]; }))) as Record<string, number[]>;
     const ids = await cards(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.setupGather!));
-    // each starts where its email was in the Inbox: in one column, down the list
     await expect(cards(page).filter({ hasText: "Dinner on Friday?" })).toHaveCount(1);
     await expect(cards(page).filter({ hasText: "A reminder about your account" })).toHaveCount(1);
     await expect(cards(page).filter({ hasText: "Q3 roadmap, final draft" })).toHaveCount(1);
+    // each starts on its own email in the Inbox, as that row's fill
     const start = await boxes(cards(page));
-    expect(new Set(Object.values(start).map(([x]) => Math.round(x!))).size).toBe(1);
+    const inbox = await boxes(page.locator("[data-setup-ghost] > * [role=option][data-thread-id], [data-setup-ghost] [role=listbox] [data-thread-id]"));
+    const scale = await cards(page).first().evaluate((el) => el.getBoundingClientRect().width / (el as HTMLElement).offsetWidth);
+    for (const id of ids) [6, 1, -14, -2].forEach((inset, i) => expect(Math.abs(start[id]![i]! - inbox[id]![i]! - inset * scale), `${id} ${i}`).toBeLessThanOrEqual(1));
+    /** how each card is, the first down the list first, and what's under it: its email's row in the copy, its line */
+    const seen = () =>
+      page.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("[data-setup-gather]")]
+          .sort((a, b) => a.offsetTop - b.offsetTop)
+          .map((el) => {
+            const line = [...document.querySelectorAll<HTMLElement>("[data-testid=wm-item], [data-row-id]")].find((x) => x.dataset.threadId === el.dataset.setupGather && !x.closest("[data-setup-ghost]"))!;
+            return { lifted: Number(getComputedStyle(el).scale) > 1.04, line: getComputedStyle(line).opacity };
+          }),
+      );
+    // one after another, down the list; no line is there before its card
+    for (const [ms, lifted] of [[100, [false, false, false]], [385, [true, false, false]], [615, [true, true, false]], [1000, [true, true, true]]] as const) {
+      await at(page, ms);
+      expect(await seen(), `${ms} ms`).toEqual(lifted.map((l) => ({ lifted: l, line: "0" })));
+    }
     // the line under the picture is this step's from the start, and the replies aren't there yet
     await expect(page.getByTestId("first-run-hint")).toHaveText("Sample mail. Press a line to open its email.");
     await at(page, 2299);
@@ -1656,7 +1673,12 @@ test.describe("first-run setup: its opening (plan 541)", () => {
       if (held === "setup-gather") await expect(cards(page)).toHaveCount(3);
       const box = (await preview(page).boundingBox())!;
       await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3);
-      if (held === "setup-step") await release(page);
+      // (the film would stop at its start: were it to play after all, its cards would stay)
+      if (held === "setup-step")
+        await page.evaluate(() => {
+          sessionStorage.setItem("held", "setup-gather");
+          for (const a of document.getAnimations()) if (a.id === "setup-step") a.finish();
+        });
       await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
       await expect(cards(page)).toHaveCount(0);
       await expect(lines).toHaveCount(4);
@@ -1677,13 +1699,61 @@ test.describe("first-run setup: its opening (plan 541)", () => {
     await page.getByTestId("first-run-back").click();
     await expect(lines).toHaveCount(4);
     await expect(cards(page)).toHaveCount(0);
-    // off: straight to them
+    // off: straight to them, the Inbox not there even for a moment
     await server.backend.server.invoke("settings.update", { motionMs: 0 }, ctx);
     await page.evaluate(() => localStorage.setItem("terno:first-run", "welcome"));
     await fresh(page, "setup-gather");
+    await expect(preview(page).getByRole("listbox")).toBeVisible();
+    await page.evaluate(() => {
+      const seen = ((window as unknown as { inboxes: number }).inboxes = 0);
+      new MutationObserver(() => ((window as unknown as { inboxes: number }).inboxes += document.querySelectorAll("[data-step=matters] [role=listbox]").length)).observe(document.body, { childList: true, subtree: true, attributes: true });
+      return seen;
+    });
     await page.getByTestId("first-run-continue").click();
     await expect(lines).toHaveCount(4);
     await expect(cards(page)).toHaveCount(0);
+    expect(await page.evaluate(() => (window as unknown as { inboxes: number }).inboxes)).toBe(0);
+  });
+
+  test("what stops it halfway: motion reduced, a resized window; a right press spends no key; Tab passes over a picture on its way", async ({ app: page }) => {
+    const lines = preview(page).getByTestId("wm-item");
+    const film = async (held: "setup-gather" | "setup-step") => {
+      await page.emulateMedia({ reducedMotion: "no-preference" });
+      await page.evaluate(() => localStorage.setItem("terno:first-run", "welcome"));
+      await fresh(page, held);
+      await page.getByTestId("first-run-continue").click();
+      if (held === "setup-gather") await expect(cards(page)).toHaveCount(3);
+      else await expect.poll(() => playing(page, "setup-step")).toBeGreaterThan(0);
+    };
+    const size = page.viewportSize()!;
+    for (const stop of [() => page.emulateMedia({ reducedMotion: "reduce" }), () => page.setViewportSize({ ...size, height: size.height - 80 })]) {
+      await film("setup-gather");
+      await stop();
+      await expect(page.locator("[data-setup-ghost]")).toHaveCount(0);
+      expect(await playing(page, "setup-gather")).toBe(0);
+      await expect(lines).toHaveCount(4);
+    }
+    await page.setViewportSize(size);
+
+    await film("setup-gather");
+    const box = (await preview(page).boundingBox())!;
+    await page.mouse.click(box.x + box.width / 2, box.y + box.height / 3, { button: "right" });
+    await expect(cards(page)).toHaveCount(0);
+    await lines.first().getByRole("button").first().focus();
+    await page.keyboard.press("Enter");
+    await expect(preview(page).getByTestId("preview-conversation")).toBeVisible();
+
+    await film("setup-step");
+    await expect(step(page).getByRole("heading").first()).toBeFocused();
+    const on = () => page.evaluate(() => (document.activeElement as HTMLElement).dataset.testid);
+    // (the dialog hands the focus round from its start to its end)
+    for (const next of ["first-run-continue", "first-run-back", "first-run-skip"]) {
+      await page.keyboard.press("Shift+Tab");
+      await expect.poll(on).toBe(next);
+    }
+    await release(page);
+    await expect(lines).toHaveCount(4);
+    expect(await on()).toBe("first-run-skip");
   });
 
   test("a window too small for the picture keeps what was opened in it; one too short for the words scrolls to Continue and Skip", async ({ app: page }) => {

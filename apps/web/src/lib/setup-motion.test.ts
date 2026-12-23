@@ -2,7 +2,8 @@
 import { beforeEach, expect, test, vi } from "vitest";
 
 let motion = 75;
-vi.mock("~/lib/appearance", () => ({ motionMs: () => motion }));
+const heard = new Set<() => void>();
+vi.mock("~/lib/appearance", () => ({ motionMs: () => motion, useAppearance: { subscribe: (f: () => void) => (heard.add(f), () => heard.delete(f)) } }));
 const { finishMoves, setupMove } = await import("./setup-motion");
 
 /** Plan 306: setup's moves play on the picture's own parts (never a picture of it whole), and leave nothing behind. (Where
@@ -29,6 +30,7 @@ const toList = () => document.querySelector("[data-setup-morph=reader]:not([data
 const settle = () => new Promise((r) => setTimeout(r, 0));
 
 beforeEach(() => {
+  heard.clear();
   motion = 75;
   played = [];
   document.documentElement.removeAttribute("data-motion");
@@ -117,14 +119,19 @@ test("new lines leave a layout's move under way to finish", () => {
   expect(before.filter((p) => !p.el.closest("[data-setup-ghost]")).every((p) => p.cancelled)).toBe(true);
 });
 
-test("a move says whether it played to its end; finishMoves ends all of it, copies too, and says whether there was anything (plan 543)", async () => {
-  const scope = picture();
+/** the played ones can be ended from outside too */
+function finishable() {
   const native = HTMLElement.prototype.animate;
   HTMLElement.prototype.animate = function (this: HTMLElement, ...args: Parameters<typeof native>) {
     const a = native.apply(this, args);
     a.finish = played.at(-1)!.finish;
     return a;
   } as typeof native;
+}
+
+test("a move says whether it played to its end; finishMoves ends all of it, copies too, and says whether there was anything (plan 543)", async () => {
+  const scope = picture();
+  finishable();
   expect(finishMoves(scope)).toBe(false);
   const ended = setupMove(scope, "layout", toList);
   expect(ghosts()).toHaveLength(2);
@@ -135,4 +142,21 @@ test("a move says whether it played to its end; finishMoves ends all of it, copi
   expect(finishMoves(scope)).toBe(false);
   motion = 0;
   expect(await setupMove(picture(), "layout", toList)).toBe(false);
+});
+
+test("motion turned off or the window resized halfway: all of it is at its end, and nothing listens on (Codex, plan 543)", async () => {
+  finishable();
+  for (const stop of [() => ((motion = 0), heard.forEach((f) => f())), () => window.dispatchEvent(new Event("resize"))]) {
+    motion = 75;
+    const ended = setupMove(picture(), "layout", toList);
+    expect(heard.size).toBe(1);
+    heard.forEach((f) => f());
+    await settle();
+    expect(ghosts()).toHaveLength(2);
+    stop();
+    expect(await ended).toBe(true);
+    await settle();
+    expect(ghosts()).toEqual([]);
+    expect(heard.size).toBe(0);
+  }
 });

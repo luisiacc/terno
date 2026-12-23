@@ -1,5 +1,5 @@
 import { flushSync } from "react-dom";
-import { motionMs } from "~/lib/appearance";
+import { motionMs, useAppearance } from "~/lib/appearance";
 import { motionToken } from "~/lib/flash";
 import { gather } from "~/lib/setup-gather";
 import { boxIn, ghostOf, opacityOf, parts, px, scaleOf, type Kind } from "~/lib/setup-ghosts";
@@ -244,8 +244,16 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
       else into.append(ghost);
     },
   );
+  // where things go was measured: a window resized meanwhile, or motion turned off, has it all at its end (Codex, plan 543)
+  const end = () => void finishMoves(scope);
+  const unwatch = useAppearance.subscribe(() => motionOn() || end());
+  window.addEventListener("resize", end);
   const over = (animations: Animation[]) => Promise.allSettled(animations.map((a) => a.finished));
   for (const [ghost, animations] of copies) void over(animations).then(() => ghost.remove());
+  void over(move.all).then(() => {
+    unwatch();
+    window.removeEventListener("resize", end);
+  });
   return over(move.animations).then((ends) => {
     running.set(scope, (running.get(scope) ?? []).filter((m) => m !== move));
     return ends.every((e) => e.status === "fulfilled");

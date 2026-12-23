@@ -74,3 +74,18 @@ The phone's reel; the site's film; narration.
    come in with the line. The open email's fill is there already: it only lifts.
 9. `finishMoves` ends copies and live parts alike.
 10. The length is stated above as the owner's to confirm.
+
+## As built, and what the Codex code review changed
+
+Files: `lib/setup-gather.ts` (the film), `lib/setup-ghosts.ts` (what the moves share), `lib/setup-motion.ts`, `first-run-tour.tsx`.
+
+1. Motion reduced or turned off while a move plays ends it there (every kind of setup's moves, not only this one).
+2, 5. The picture on its way is inert: Tab passes over it, a wheel doesn't scroll it, a screen reader isn't read an Inbox that's about to go. A
+   press on it still skips. If one of the three isn't in the Inbox shown, nothing plays: "What matters" is there at once.
+3. Without motion the step starts as "What matters": the Inbox isn't there even for a frame.
+4. The press that ends the film spends only a mouse's own click. A right press, or a drag away, left the next Enter doing nothing.
+6. A window resized while a move plays ends it: where things go was measured.
+7. All measuring comes before anything is added (one layout), and a card's layout is contained. Declined: a card of one size, clipped, instead of
+   one that widens. Measured over the film: 0.02 ms of layout a frame, 1 to 1.2 ms of all work, no frame over 19 ms.
+8. The tests hold each card to its own email's row at the start, one lift after another, and no line before its card; the press during the travel
+   is checked with the film held, so it can't play unseen. The new tests fail without the fixes.

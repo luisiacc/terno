@@ -110,7 +110,8 @@ export function SetupTour({ ai, arriving = null, lead, sample, className, ...pic
         onMouseDownCapture={(e) => spent.current && e.preventDefault()}
         onFocusCapture={skip}
         onClickCapture={(e) => {
-          if (spent.current) e.stopPropagation();
+          // (a key's click, or a screen reader's, is never that press: a right press or a drag away leaves no click of its own)
+          if (spent.current && e.detail > 0) e.stopPropagation();
           spent.current = false;
         }}
         // a press on what's only drawn (inert, so it lands here): said, never silence
@@ -119,7 +120,10 @@ export function SetupTour({ ai, arriving = null, lead, sample, className, ...pic
           if (drawn && !(e.target as Element).closest("button, [role=option]") && soundFor(drawn)) press({ type: "miss" });
         }}
       >
-        <FirstRunPreview {...picture} scope={scope} layout="split" sample={sample} tour={{ tour, ai: ai && !waiting, shown, now, onPress: press }} />
+        {/* on its way it's only a picture: nothing in it to focus, scroll or read out, as it's about to go */}
+        <div className="size-full" inert={waiting}>
+          <FirstRunPreview {...picture} scope={scope} layout="split" sample={sample} tour={{ tour, ai: ai && !waiting, shown, now, onPress: press }} />
+        </div>
       </div>
     </Framed>
   );

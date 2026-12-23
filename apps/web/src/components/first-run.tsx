@@ -163,7 +163,8 @@ export function FirstRun() {
     let landed: (there: boolean) => void;
     const travel = new Promise<boolean>((resolve) => (landed = resolve));
     const change = () => {
-      setArriving(step === "welcome" && next === "matters" ? travel : null);
+      // (without motion it's never the Inbox there, not even for a frame)
+      setArriving(step === "welcome" && next === "matters" && wide && motionMs() > 0 ? travel : null);
       setForward(STEPS.indexOf(next) > STEPS.indexOf(step));
       setTravelled(step === "welcome" && pictured && motionMs() > 0);
       moveSetup(next);

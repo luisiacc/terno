@@ -61,12 +61,19 @@ export const gather: Kind = (scope) => {
     }),
   );
   return (play, add) => {
-    const lines = parts(scope, "[data-row-id][data-thread-id]").flatMap((line) => {
+    // all that's measured, before anything is added: one layout
+    const real = parts(scope, "[data-row-id][data-thread-id]");
+    const lines = real.flatMap((line) => {
       const row = rows.get(line.dataset.threadId!);
-      return row ? [{ id: line.dataset.threadId!, line, row }] : [];
+      const tile = line.querySelector<HTMLElement>("[data-testid=wm-tile] > *");
+      return row ? [{ id: line.dataset.threadId!, line, row, to: boxIn(scope, line, scale), tile: tile && boxIn(line, tile, scale) }] : [];
     });
-    // (what matters isn't in the Inbox in view: nothing to tell)
-    if (!lines.length) return;
+    // (one that matters isn't in the Inbox in view: nothing to tell)
+    if (!lines.length || lines.length < real.length) return;
+    const sidebar = [...nav(scope)].map(([said, el]) => {
+      const was = places.get(said);
+      return { el, moved: was === undefined ? null : px(was - el.getBoundingClientRect().top / scale) };
+    });
 
     for (const { side, ghost } of panes) {
       add(ghost, scope);
@@ -76,28 +83,26 @@ export const gather: Kind = (scope) => {
 
     // (the sidebar has no ground of its own, so only one of the two is ever seen; its rows start where the old ones were)
     for (const side of parts(scope, ":scope > aside")) play(side, track([[ROOM.at - 1, { opacity: 0 }], [ROOM.at, { opacity: 1 }]]), CLOCK);
-    for (const [said, el] of nav(scope)) {
-      const was = places.get(said);
-      const moved = was === undefined ? 0 : px(was - el.getBoundingClientRect().top / scale);
-      if (was === undefined) play(el, track([[ROOM.at + ROOM.for * 0.4, { opacity: 0 }], [ROOM.at + ROOM.for, { opacity: 1 }]]), CLOCK);
+    for (const { el, moved } of sidebar) {
+      if (moved === null) play(el, track([[ROOM.at + ROOM.for * 0.4, { opacity: 0 }], [ROOM.at + ROOM.for, { opacity: 1 }]]), CLOCK);
       else if (moved) play(el, track([[ROOM.at, { translate: `0 ${moved}px` }, SETTLE], [ROOM.at + ROOM.for, { translate: "0 0" }]]), CLOCK);
     }
 
     const down = [...lines].sort((a, b) => a.row.at.top - b.row.at.top);
     // the first to go is over the others: it may pass them
-    [...lines].reverse().forEach(({ id, line, row }) => {
+    [...lines].reverse().forEach(({ id, line, row, to, tile }) => {
       const lift = LIFT.at + down.findIndex((x) => x.id === id) * LIFT.each;
       const lifted = lift + LIFT.for;
       const go = GO.at + lines.findIndex((x) => x.id === id) * GO.each;
       const there = go + GO.for;
-      const to = boxIn(scope, line, scale);
       const from = { left: row.at.left + INSET.left, top: row.at.top + INSET.y, width: row.at.width - INSET.left - INSET.right, height: row.at.height - 2 * INSET.y };
 
       const card = box("rounded-(--row-radius)");
       card.dataset.setupGhost = card.dataset.setupGather = id;
       card.setAttribute("aria-hidden", "true");
       card.inert = true;
-      Object.assign(card.style, { position: "absolute", left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
+      // (its size is its own business: nothing outside it is laid out again as it widens)
+      Object.assign(card.style, { contain: "layout size", position: "absolute", left: `${from.left}px`, top: `${from.top}px`, width: `${from.width}px`, height: `${from.height}px` });
       const shadow = box("absolute inset-0 rounded-[inherit] shadow-popover");
       const paper = box("absolute inset-0 overflow-hidden rounded-[inherit] bg-pane");
       const wash = box("absolute inset-0 bg-row-selected");
@@ -114,9 +119,8 @@ export const gather: Kind = (scope) => {
       play(row.copy, track([[go + GO.for * 0.05, { opacity: 1 }], [go + GO.for * 0.4, { opacity: 0 }]]), COPY);
       play(words, track([[go + GO.for * 0.34, { opacity: 0 }], [go + GO.for * 0.7, { opacity: 1 }]]), COPY);
       // the face stays, whoever's words are beside it
-      const tile = line.querySelector<HTMLElement>("[data-testid=wm-tile] > *");
       if (row.face && tile) {
-        const [a, b] = [row.face.at, boxIn(line, tile, scale)];
+        const [a, b] = [row.face.at, tile];
         for (const x of [...row.copy.querySelectorAll<HTMLElement>("[data-row-avatar]"), ...words.querySelectorAll<HTMLElement>("[aria-hidden]")]) x.style.visibility = "hidden";
         const face = row.face.copy;
         face.style.transformOrigin = "0 0";
