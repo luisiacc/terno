@@ -1,7 +1,7 @@
 import { onboardingSample } from "@terno/client/onboarding-sample";
 import { t } from "@terno/i18n";
 import { DAWN_SKY, ON_DAWN } from "@terno/ui/themes/dawn";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { StyleSheet, Text, View } from "react-native";
 import Animated, { Easing, Keyframe, useAnimatedStyle, useSharedValue, withDelay, withSequence, withTiming } from "react-native-reanimated";
 import { haptic } from "../lib/haptics";
@@ -36,24 +36,28 @@ const EDGE = 5;
  */
 export const GROWS = { title: 1.1, body: 1.5, button: 1.4 };
 
-/** how much of the phone there's room for: large text on a small phone has the pop-up's on setup's page, and none on the pop-up */
+/** how much of the phone there's room for: larger text on a small phone has the pop-up's on setup's page, and none on the pop-up */
 export function pictureSize(on: keyof typeof SIZES, o: { height: number; fontScale: number }): keyof typeof SIZES | null {
-  if (o.height >= 700 || o.fontScale < 1.3) return on;
+  if (o.height >= 700 || o.fontScale <= 1.1) return on;
   return on === "page" ? "sheet" : null;
 }
 
 /** Plan 540: the top of a locked phone with a notification from Terno, as iOS draws one, that buzzes as it lands: a picture, hidden from screen readers */
-export function LockScreen({ size }: { size: keyof typeof SIZES }) {
+export function LockScreen({ size, here }: { size: keyof typeof SIZES; /** still what the person is looking at: it buzzes for no one who closed it */ here: () => boolean }) {
   const p = usePalette();
   const reduced = useReduceMotion();
   const [mail] = useState(() => onboardingSample().inbox[0]!);
   const s = SIZES[size];
   const glass = s.width - EDGE * 2;
   const turn = useSharedValue(0);
+  const stillHere = useRef(here);
+  useEffect(() => {
+    stillHere.current = here;
+  });
   useEffect(() => {
     if (reduced) return;
     turn.value = withDelay(BUZZ_AT, withSequence(...BUZZ.map((to) => withTiming(to, { duration: 55 }))));
-    const felt = setTimeout(haptic.landed, BUZZ_AT);
+    const felt = setTimeout(() => stillHere.current() && haptic.landed(), BUZZ_AT);
     return () => clearTimeout(felt);
   }, [reduced, turn]);
   const buzz = useAnimatedStyle(() => ({ transform: [{ rotateZ: `${turn.value}deg` }] }));

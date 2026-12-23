@@ -21,6 +21,7 @@ import { type } from "./type";
 /** the page is seen first, and whatever was over it (setup, a sign-in) has gone */
 export const ASK_AFTER_MS = 900;
 
+const menuOpen = () => menuSheet.current() !== null;
 const composing = () => composer.current() !== null;
 /** once a launch, whatever this component goes through (removing the last account brings setup back) */
 export const thisLaunch = { asked: false };
@@ -94,7 +95,7 @@ export function AskSheet({ ask, onTurnOn }: { ask: Ask; onTurnOn: () => Promise<
   const [busy, setBusy] = useState(false);
   return (
     <View style={styles.sheet}>
-      {picture && <LockScreen size={picture} />}
+      {picture && <LockScreen size={picture} here={menuOpen} />}
       <View style={styles.words}>
         <MarkedTitle text={t("mobile.notify.title")} mark={t("mobile.notify.title.mark")} after={picture ? BUZZ_AT : 0} grows={GROWS.title} />
         <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t(ask === "notify" ? "mobile.notify.lede" : "mobile.notify.faster.lede")}</Text>

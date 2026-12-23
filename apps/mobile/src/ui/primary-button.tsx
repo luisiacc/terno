@@ -15,7 +15,7 @@ const UP = { duration: 100, easing: Easing.bezier(0.34, 1.56, 0.64, 1) } as cons
 /**
  * Plan 386: the page's one filled action (the intro's Continue). A key in Terno's blue (the owner: "the buttons look kind
  * of flat … lets make that more fun"): lit from above, standing on a deeper base, it sinks under the finger and springs
- * back, felt both ways. The same in light and dark, as the brand's blue is.
+ * back, felt as it acts. The same in light and dark, as the brand's blue is.
  */
 export function PrimaryButton({ label, onPress, busy = false, disabled = false, grows }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean; /** how far the label grows with the system's text; none: all the way */ grows?: number }) {
   const reduced = useReduceMotion();
@@ -33,12 +33,14 @@ export function PrimaryButton({ label, onPress, busy = false, disabled = false, 
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPressIn={() => {
-        haptic.press();
+        // felt as it acts, not as it lands: a finger here may be starting a scroll (Codex's review)
         readyHaptic("pop");
         to(true);
       }}
       onPressOut={() => to(false)}
       onPress={() => {
+        // held as it was turned off: React Native still says it was pressed (Codex's review)
+        if (disabled || busy) return;
         haptic.pop();
         onPress();
       }}

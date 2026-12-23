@@ -202,7 +202,7 @@ function ActionSheet({ entries, title, head, bare = false, open, onClose, onGone
   );
   // a head takes room of its own: the whole panel then stays under the status bar with room to spare, the list (the
   // head with the entries) shrinking inside it so Cancel is always there (Codex's critique, 11); the entries alone keep theirs
-  const listMax = head ? Math.min(height * 0.85, height - top - 24) - CHROME - bottom - 8 : height * 0.6;
+  const listMax = head ? Math.min(height * 0.85, height - top - 24) - (bare ? CHROME - ROW : CHROME) - bottom - 8 : height * 0.6;
   // what a press in the head does: only while open, the sheet closing first, it once the sheet has gone
   const closeThen = (then: () => void) => {
     if (!open) return;

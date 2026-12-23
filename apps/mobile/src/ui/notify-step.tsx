@@ -50,7 +50,7 @@ export function NotifyStep() {
   return (
     <View style={[styles.screen, { backgroundColor: p.bg }]}>
       <ScrollView style={styles.screen} contentContainerStyle={[styles.page, { paddingTop: insets.top + 52 }]}>
-        {picture && <LockScreen size={picture} />}
+        {picture && <LockScreen size={picture} here={() => navigation.isFocused()} />}
         <View style={styles.words}>
           <MarkedTitle text={t("mobile.notify.title")} mark={t("mobile.notify.title.mark")} after={picture ? BUZZ_AT : 0} grows={GROWS.title} />
           <Text maxFontSizeMultiplier={GROWS.body} lineBreakStrategyIOS="push-out" style={[type.body, styles.center, styles.lede, { color: p.ink2 }]}>{t("mobile.notify.lede")}</Text>

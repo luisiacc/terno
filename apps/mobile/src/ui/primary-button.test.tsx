@@ -6,18 +6,18 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { KEY, palettes } from "../theme";
 
-const h = vi.hoisted(() => ({ felt: [] as string[], sunk: [] as number[], reduced: false }));
+const h = vi.hoisted(() => ({ felt: [] as string[], sunk: [] as number[], reduced: false, pressed: () => {} }));
 vi.mock("react-native", async () => {
   const { createElement: e } = await import("react");
-  const Pressable = ({ children, onPress, onPressIn, onPressOut, disabled }: { children?: never; onPress: () => void; onPressIn: () => void; onPressOut: () => void; disabled?: boolean }) => e("button", { disabled, onMouseDown: onPressIn, onMouseUp: onPressOut, onClick: onPress }, children);
+  const Pressable = ({ children, onPress, onPressIn, onPressOut, disabled }: { children?: never; onPress: () => void; onPressIn: () => void; onPressOut: () => void; disabled?: boolean }) => ((h.pressed = onPress), e("button", { disabled, onMouseDown: onPressIn, onMouseUp: onPressOut, onClick: onPress }, children));
   return { Pressable, Text: ({ children }: { children?: never }) => children, View: () => null, ActivityIndicator: () => "…", StyleSheet: { create: <T,>(s: T) => s }, Platform: { OS: "ios" }, useColorScheme: () => "light" };
 });
 vi.mock("react-native-reanimated", () => ({ default: { View: ({ children }: { children?: never }) => children }, Easing: { out: () => 0, quad: 0, bezier: () => 0 }, useAnimatedStyle: () => ({}), useSharedValue: () => ({ set value(v: number) { h.sunk.push(v); } }), withTiming: (v: number) => v }));
-vi.mock("../lib/haptics", () => ({ haptic: { press: () => h.felt.push("press"), pop: () => h.felt.push("pop") }, readyHaptic: () => {} }));
+vi.mock("../lib/haptics", () => ({ haptic: { pop: () => h.felt.push("pop") }, readyHaptic: () => {} }));
 vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 const { PrimaryButton } = await import("./primary-button");
 
-it("the filled key sinks under the finger, springs back and acts once, felt both ways; busy it does nothing; with Reduce Motion it stays put", async () => {
+it("the filled key sinks under the finger, springs back and acts once, felt as it acts; busy it does nothing; with Reduce Motion it stays put", async () => {
   (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const page = document.createElement("div");
   const root = createRoot(page);
@@ -32,9 +32,12 @@ it("the filled key sinks under the finger, springs back and acts once, felt both
     });
   };
   await press();
-  expect([h.felt, h.sunk, onPress.mock.calls.length]).toEqual([["press", "pop"], [4, 0], 1]);
+  expect([h.felt, h.sunk, onPress.mock.calls.length]).toEqual([["pop"], [4, 0], 1]);
   await press(true);
   expect([h.felt, h.sunk, onPress.mock.calls.length]).toEqual([[], [], 1]);
+  // turned off while held: React Native still says it was pressed (Codex's review)
+  await act(async () => h.pressed());
+  expect([h.felt, onPress.mock.calls.length]).toEqual([[], 1]);
   h.reduced = true;
   await press();
   expect([h.sunk, onPress.mock.calls.length]).toEqual([[], 2]);

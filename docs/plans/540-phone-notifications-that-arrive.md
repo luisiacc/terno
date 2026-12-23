@@ -341,3 +341,7 @@ Not covered: iOS's own long-press preview opened within the first 0.9 s, which t
 **The setup step's (four findings, all fixed with a test):** a purchase waiting for approval turned on faster checks; the
 purchase's snack covered Not Now; the pop-up went before what was pressed in it was saved; it stayed when a notification
 opened the other tab under it.
+
+**The keys' and the buzz's (four findings, all fixed with a test):** the key was felt as a finger landed to scroll, now only
+as it acts; one turned off while held still acted; larger text on a small phone hid Not Now; the phone buzzed for someone who
+had already closed the pop-up.
