@@ -57,7 +57,8 @@ describe("plan 540 stage 3: a notice sealed for one phone", () => {
       expect(sealed).toHaveLength(NOTICE_SEALED_BYTES);
       const opened = (await openNotice(kNotice, ad, sealed))!;
       expect(opened.holds).toBe(HOLDS);
-      expect(opened.sender.isWellFormed() && opened.subject.isWellFormed()).toBe(true);
+      // half an emoji doesn't encode
+      expect(() => encodeURIComponent(opened.sender + opened.subject)).not.toThrow();
       expect(opened.ref).toBe(words.ref && words.ref.length < 300 ? words.ref : undefined);
       if (words.sender.length > 100) expect(opened.sender.endsWith("…") && opened.subject.endsWith("…")).toBe(true);
     }
