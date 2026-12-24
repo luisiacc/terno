@@ -84,6 +84,9 @@ export function FirstRun() {
   const [forward, setForward] = useState(true);
   /** the last step change was between the first step and the next: the picture came over, so it doesn't fade in too */
   const [travelled, setTravelled] = useState(false);
+  /** plan 544: the step a slide brought (lib/setup-motion.ts): it doesn't fade in on its own as well. One another window
+   * moves to didn't slide here, so it does (Codex) */
+  const [slidTo, setSlidTo] = useState<Step | null>(null);
   /** plan 543: from the first step to "What matters", the picture on its way: once it's there, its three emails become the lines */
   const [arriving, setArriving] = useState<Promise<boolean> | null>(null);
   const [draft, setDraft] = useState(() => kept.draft);
@@ -162,16 +165,20 @@ export function FirstRun() {
     moved.current = true;
     let landed: (there: boolean) => void;
     const travel = new Promise<boolean>((resolve) => (landed = resolve));
+    const forth = STEPS.indexOf(next) > STEPS.indexOf(step);
+    const travels = step === "welcome" || next === "welcome";
     const change = () => {
       // (without motion it's never the Inbox there, not even for a frame)
       setArriving(step === "welcome" && next === "matters" && wide && motionMs() > 0 ? travel : null);
-      setForward(STEPS.indexOf(next) > STEPS.indexOf(step));
+      setForward(forth);
       setTravelled(step === "welcome" && pictured && motionMs() > 0);
+      setSlidTo(!travels && motionMs() > 0 ? next : null);
       moveSetup(next);
     };
-    // two steps with the same column have the same things in the same places: nothing travels
-    if (step === "welcome" || next === "welcome") void setupMove(whole.current, "step", change).then((there) => landed(there));
-    else change();
+    // plan 541: from or to the first step, what both have travels to its place; plan 544: two steps with the same column
+    // have the same things in the same places, so each side's step slides, Continue's way or Back's
+    if (travels) void setupMove(whole.current, "step", change).then((there) => landed(there));
+    else void setupMove(whole.current, forth ? "next" : "back", change);
   };
   /** past the offer, either way: the account (a preview ends there) */
   const pastOffer = () => {
@@ -208,11 +215,15 @@ export function FirstRun() {
     if (useSetup.getState().place === "done") return;
     if (!confirmsPurchase(getApp().plan, useSetup.getState().withoutPro)) return done();
     moved.current = true;
-    setForward(true);
     kept.draft = EMPTY_ACCOUNT_DRAFT;
-    moveSetup("confirm");
+    void setupMove(whole.current, "next", () => {
+      setForward(true);
+      setSlidTo(motionMs() > 0 ? "confirm" : null);
+      moveSetup("confirm");
+    });
   };
   const index = STEPS.indexOf(step);
+  const slid = slidTo === step;
   const stepOf = t("firstRun.step", { n: index + 1, total: STEPS.length });
   // in the font the style was given (plan 245)
   const design = withFont(designById(settings.design), settings.designFonts[settings.design]);
@@ -453,8 +464,9 @@ export function FirstRun() {
                 {/* decorative: the title names the step */}
                 <DawnMark className="size-8" data-testid="first-run-mark" data-setup-glide="mark" />
               </div>
-              {/* keyed by step: the new one comes in (one --motion-base fade and a 6 px slide from the side it came from); nothing fades out */}
-              <div key={step} className={cn("flex min-h-0 flex-1 flex-col animate-in fade-in-0 duration-base ease-motion", forward ? "slide-in-from-right-1.5" : "slide-in-from-left-1.5")}>
+              {/* keyed by step: the new one slides in as the old slides out (plan 544); from the first step, or resumed elsewhere, it
+                  comes in with one --motion-base fade and a 6 px slide from the side it came from */}
+              <div key={step} data-setup-slide="" className={cn("flex min-h-0 flex-1 flex-col", !slid && "animate-in fade-in-0 duration-base ease-motion", !slid && (forward ? "slide-in-from-right-1.5" : "slide-in-from-left-1.5"))}>
                 <div className="shrink-0 px-6 pt-3 pb-1">
                   <p className="sr-only">{stepOf}</p>
                   <DialogTitle ref={heading} tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">
@@ -506,7 +518,7 @@ export function FirstRun() {
                   (lib/setup-motion.ts) or repaints it in the window's own frame, never remounting it (a flash) */}
               {step === "pro" ? (
                 wide && (
-                  <div key="pro" className="relative size-full animate-in fade-in-0 duration-base ease-motion">
+                  <div key="pro" data-setup-slide="" className={cn("relative size-full", !slid && "animate-in fade-in-0 duration-base ease-motion")}>
                     <div ref={proScope} className="relative size-full">
                       <ProPreview feature={feature} {...look} caption={t("firstRun.pro.sampleNote")} />
                     </div>
@@ -514,9 +526,11 @@ export function FirstRun() {
                 )
               ) : (step === "account" || step === "confirm") && !WEB ? (
                 // nothing more to try: what connecting does, in words
-                <SetupNext key="next" pro={buying || step === "confirm"} className="relative animate-in fade-in-0 duration-base ease-motion" />
+                <div key="next" data-setup-slide="" className={cn("relative size-full", !slid && "animate-in fade-in-0 duration-base ease-motion")}>
+                  <SetupNext pro={buying || step === "confirm"} />
+                </div>
               ) : (
-                <div key={step} className={cn("relative size-full", !travelled && "animate-in fade-in-0 duration-base ease-motion")} data-setup-glide="picture">
+                <div key={step} data-setup-slide="" className={cn("relative size-full", !travelled && !slid && "animate-in fade-in-0 duration-base ease-motion")} data-setup-glide="picture">
                   {step === "matters" ? (
                     <SetupTour ai arriving={arriving} {...look} density={settings.density} previewLines={settings.previewLines} sample={sample} ask={ask} />
                   ) : (

@@ -27,8 +27,8 @@ const dots = (page: Page) => page.getByTestId("first-run-dots").locator("span");
 async function goTo(page: Page, to: string) {
   for (let i = 0; i < 5 && (await step(page).getAttribute("data-step")) !== to; i++) await page.getByTestId("first-run-continue").click();
   await expect(step(page)).toHaveAttribute("data-step", to);
-  // plan 541: what travelled there has arrived
-  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => a.id === "setup-step").length)).toBe(0);
+  // plan 541: what travelled there has arrived; plan 544: what slid there too
+  await expect.poll(() => page.evaluate(() => document.getAnimations().filter((a) => ["setup-step", "setup-next", "setup-back"].includes(a.id)).length)).toBe(0);
 }
 
 test.describe("first-run setup", () => {
@@ -1429,8 +1429,8 @@ test.describe("first-run setup: its moves (plan 306)", () => {
     expect(await preview(page).evaluate((el) => (el as unknown as { kept?: boolean }).kept === true)).toBe(true);
     expect((await moved(page)).kinds).toEqual([]);
 
-    // Pro's examples
-    await page.getByTestId("first-run-continue").click();
+    // Pro's examples (once the step has slid in)
+    await goTo(page, "pro");
     const features = page.getByTestId("first-run-pro-features").getByRole("radio");
     await record(page);
     await features.nth(2).click();
@@ -1462,6 +1462,73 @@ test.describe("first-run setup: its moves (plan 306)", () => {
         }),
     );
     expect(slide).toEqual({ duration: 240, between: true, landed: 0 });
+  });
+
+  test("plan 544: Continue slides the step in from the right as the old one leaves to the left, each within its side; Back the other way; nothing is left", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
+    await open(page);
+    await goTo(page, "matters");
+    const title = () => step(page).locator("[data-setup-leaves=''] > [data-setup-slide]:not([data-setup-ghost]) h2");
+    const rest = (await title().boundingBox())!.x;
+    for (const [press, kind, to, side] of [["first-run-continue", "setup-next", "look", 1], ["first-run-back", "setup-back", "matters", -1]] as const) {
+      await hold(page, 60);
+      await page.getByTestId(press).click();
+      await expect(step(page)).toHaveAttribute("data-step", to);
+      // the new step on its way in, from its side; the old one a copy going the other way, clipped to the column and the pane
+      expect(Math.sign((await title().boundingBox())!.x - rest)).toBe(side);
+      const old = step(page).locator("[data-setup-leaves=''] > [data-setup-ghost] h2");
+      expect(Math.sign((await old.boundingBox())!.x - rest)).toBe(-side);
+      expect(await page.locator("[data-setup-ghost]").evaluateAll((els) => els.map((el) => el.parentElement!.getAnimations().some((a) => a.id.startsWith("setup-"))))).toEqual([true, true]);
+      expect(await page.evaluate((id) => document.getAnimations().filter((a) => a.id === id).length, kind)).toBeGreaterThan(0);
+      await finish(page);
+      expect((await title().boundingBox())!.x).toBeCloseTo(rest, 0);
+      await expect(title()).toBeFocused();
+    }
+  });
+
+  test("plan 544 (Codex): pressed again halfway, the step goes on from where it was; Back twice reaches the first step; a step another window moves to comes in with its fade", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { motionMs: 100 }, ctx);
+    await open(page);
+    await goTo(page, "matters");
+    const title = () => step(page).locator("[data-setup-leaves=''] > [data-setup-slide]:not([data-setup-ghost]) h2");
+    const errors: Error[] = [];
+    page.on("pageerror", (e) => errors.push(e));
+    // Continue held 60 ms in; then Back, its own move held at its first frame: the look's words leave from where they were
+    await hold(page, 60);
+    await page.getByTestId("first-run-continue").click();
+    await expect(step(page)).toHaveAttribute("data-step", "look");
+    const was = (await title().boundingBox())!.x;
+    await page.evaluate(() => { for (const a of document.getAnimations()) if (a.id === "setup-next") a.pause(); });
+    await page.evaluate(() => {
+      const own = (window as unknown as { __own: typeof Element.prototype.animate }).__own;
+      Element.prototype.animate = function (this: Element, ...args: Parameters<typeof own>) {
+        const a = own.apply(this, args);
+        if (a.id === "setup-back") {
+          a.pause();
+          a.currentTime = 0;
+        }
+        return a;
+      };
+    });
+    await page.getByTestId("first-run-back").click();
+    await expect(step(page)).toHaveAttribute("data-step", "matters");
+    const leaving = step(page).locator("[data-setup-leaves=''] > [data-setup-ghost] h2", { hasText: "Make it yours" });
+    expect(Math.abs((await leaving.boundingBox())!.x - was)).toBeLessThanOrEqual(1);
+    // and Back again, the copies still there: on to the first step
+    await page.getByTestId("first-run-back").click();
+    await expect(step(page)).toHaveAttribute("data-step", "welcome");
+    await finish(page);
+    expect(errors).toEqual([]);
+
+    // slid to the look here, then moved on to Pro by another window: Pro fades in as before
+    await goTo(page, "look");
+    const other = await page.context().newPage();
+    await other.goto(page.url());
+    await expect(other.getByTestId("first-run")).toHaveAttribute("data-step", "look");
+    await other.getByTestId("first-run-continue").click();
+    await expect(step(page)).toHaveAttribute("data-step", "pro");
+    await expect(step(page).locator("[data-setup-leaves=''] > [data-setup-slide]:not([data-setup-ghost])")).toHaveClass(/animate-in/);
+    await other.close();
   });
 
   test("with motion off, a choice applies at once and nothing moves", async ({ app: page, server }) => {

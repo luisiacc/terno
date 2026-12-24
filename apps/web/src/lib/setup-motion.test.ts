@@ -13,6 +13,7 @@ interface Played {
   id: string;
   cancelled: boolean;
   finish: () => void;
+  frames: unknown;
 }
 let played: Played[];
 
@@ -35,13 +36,13 @@ beforeEach(() => {
   played = [];
   document.documentElement.removeAttribute("data-motion");
   document.documentElement.classList.remove("motion-paused");
-  HTMLElement.prototype.animate = function (this: HTMLElement, _frames: unknown, options: KeyframeAnimationOptions) {
+  HTMLElement.prototype.animate = function (this: HTMLElement, frames: unknown, options: KeyframeAnimationOptions) {
     let done!: () => void;
     let fail!: (e: Error) => void;
     const finished = new Promise<void>((r, j) => ([done, fail] = [r, j]));
-    const one: Played = { el: this, id: options.id!, cancelled: false, finish: done };
+    const one: Played = { el: this, id: options.id!, cancelled: false, finish: done, frames };
     played.push(one);
-    return { id: options.id, finished, cancel: () => ((one.cancelled = true), fail(new Error("cancelled"))) } as unknown as Animation;
+    return { id: options.id, finished, finish: () => one.finish(), cancel: () => ((one.cancelled = true), fail(new Error("cancelled"))) } as unknown as Animation;
   } as typeof HTMLElement.prototype.animate;
 });
 
@@ -106,6 +107,84 @@ test("a second choice meanwhile takes over the picture's own parts; the first's 
   for (const p of second) p.finish();
   await settle();
   expect(ghosts()).toEqual([]);
+});
+
+/** setup's two sides on a step: the column's words and the pane's picture, each sliding within its side (plan 544) */
+function sides() {
+  document.body.innerHTML = `
+    <div id="scope">
+      <div id="column" data-setup-leaves=""><div data-setup-slide="" data-testid="words"><h2 id="title">Make it yours</h2><input name="kept"></div></div>
+      <div id="pane"><div data-setup-slide="">picture</div></div>
+    </div>`;
+  for (const el of document.querySelectorAll<HTMLElement>("[data-setup-slide]")) Object.defineProperty(el, "offsetWidth", { value: 400 });
+  return document.getElementById("scope")!;
+}
+const translates = (p: Played) => (p.frames as Keyframe[]).map((f) => f.translate);
+
+test("next and back: each side's old step is a copy in that side, sliding out one way as the new one slides in from the other; each side clips while they cross; nothing is left (plan 544)", async () => {
+  for (const [kind, way] of [["next", 1], ["back", -1]] as const) {
+    played = [];
+    const scope = sides();
+    const swap = () => {
+      for (const el of scope.querySelectorAll<HTMLElement>("[data-setup-slide]:not([data-setup-ghost])")) {
+        const fresh = el.cloneNode(false) as HTMLElement;
+        Object.defineProperty(fresh, "offsetWidth", { value: 400 });
+        el.replaceWith(fresh);
+      }
+    };
+    const ended = setupMove(scope, kind, swap);
+    const copies = ghosts();
+    expect(copies.map((g) => g.parentElement!.id)).toEqual(["column", "pane"]);
+    for (const g of copies) {
+      expect(g.inert).toBe(true);
+      expect(g.querySelector("[id], [name], [data-testid]")).toBeNull();
+      expect(g.hasAttribute("data-testid")).toBe(false);
+    }
+    expect(new Set(played.map((p) => p.id))).toEqual(new Set([`setup-${kind}`]));
+    const slid = played.filter((p) => translates(p)[0] !== undefined);
+    expect(slid.filter((p) => "setupGhost" in p.el.dataset).map((p) => translates(p)[1])).toEqual([`${-way * 64}px 0`, `${-way * 64}px 0`]);
+    expect(slid.filter((p) => !("setupGhost" in p.el.dataset)).map((p) => translates(p)[0])).toEqual([`${way * 64}px 0`, `${way * 64}px 0`]);
+    expect(played.filter((p) => (p.frames as Keyframe[])[0]!.clipPath).map((p) => p.el.id).sort()).toEqual(["column", "pane"]);
+    for (const p of played) p.finish();
+    expect(await ended).toBe(true);
+    await settle();
+    expect(ghosts()).toEqual([]);
+  }
+});
+
+/** each side's step replaced by a new one, as React does */
+const swapSides = (scope: HTMLElement) => () => {
+  for (const el of scope.querySelectorAll<HTMLElement>("[data-setup-slide]:not([data-setup-ghost])")) {
+    const fresh = el.cloneNode(true) as HTMLElement;
+    Object.defineProperty(fresh, "offsetWidth", { value: 400 });
+    el.replaceWith(fresh);
+  }
+};
+
+test("pressed again while a slide plays, Back to the first step too: an older copy in a side is never counted or copied, and a resize ends every copy (Codex, plan 544)", async () => {
+  finishable();
+  const scope = sides();
+  setupMove(scope, "back", swapSides(scope));
+  setupMove(scope, "next", swapSides(scope));
+  expect(ghosts().some((g) => g.querySelector("[data-setup-ghost]"))).toBe(false);
+  // (to the first step: its travel copies the whole column, the slide's copies in it as well)
+  expect(() => setupMove(scope, "step", swapSides(scope))).not.toThrow();
+  expect(ghosts().some((g) => g.querySelector("[data-setup-ghost]"))).toBe(false);
+  setupMove(scope, "next", swapSides(scope));
+  window.dispatchEvent(new Event("resize"));
+  await settle();
+  expect(ghosts()).toEqual([]);
+});
+
+test("what else plays in a side (the first step's travel, the gather) is at its end before it's copied; a slide caught halfway goes on (Codex, plan 544)", async () => {
+  const scope = sides();
+  const words = scope.querySelector<HTMLElement>("[data-setup-slide]")!;
+  const others = ["setup-gather", "setup-step", "setup-next", "setup-back", "other"].map((id) => ({ id, finish: vi.fn() }));
+  words.getAnimations = () => others as unknown as Animation[];
+  setupMove(scope, "next", swapSides(scope));
+  expect(others.filter((a) => a.finish.mock.calls.length).map((a) => a.id)).toEqual(["setup-gather", "setup-step"]);
+  for (const p of played) p.finish();
+  await settle();
 });
 
 test("new lines leave a layout's move under way to finish", () => {

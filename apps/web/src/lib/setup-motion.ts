@@ -17,8 +17,10 @@ import { boxIn, ghostOf, opacityOf, parts, px, scaleOf, type Kind } from "~/lib/
  * - `step` (plan 541): from one step to the next, what both have goes from its place on one to its place on the other (the
  *   mark, Continue, the app's picture), while the old words fade as a copy. The first step's parts cross the window: 400 ms.
  * - `gather` (plan 543): the Inbox's three emails that need an answer lift out of it and become "What matters"'s lines.
+ * - `next`, `back` (plan 544): between two steps with the same column, each side's step slides out within its side as the
+ *   new one slides in from the other (Continue: from the right; Back: from the left). What both steps have stays put.
  */
-export type SetupMove = "lines" | "layout" | "pro" | "step" | "gather";
+export type SetupMove = "lines" | "layout" | "pro" | "step" | "gather" | "next" | "back";
 
 /** as --motion-setup (globals.css), which Pro's tab slides on */
 const MS = 240;
@@ -157,17 +159,29 @@ const inPlace = ({ transformOrigin }: { transformOrigin: string }) => ({ transfo
 const arriving = (side: HTMLElement): HTMLElement[] =>
   ([...side.children] as HTMLElement[]).flatMap((el) => (el.matches("[data-setup-glide]") ? [] : el.querySelector("[data-setup-glide]") ? arriving(el) : [el]));
 
+/**
+ * A copy of a part of setup, controls and all, laid where it is in `into` (less `shift`, a slide it's caught in): nothing may
+ * take it for them; scrolled as it was once it's in. `originals` are its parts in step with `copies` (an older copy inside
+ * it isn't copied, so it isn't counted either: Codex, plan 544).
+ */
+function stillCopy(el: HTMLElement, into: HTMLElement, scope: HTMLElement, shift = 0) {
+  const box = boxIn(into, el, scaleOf(scope));
+  const ghost = ghostOf(el, { ...box, left: box.left - shift });
+  const copies = ghost.querySelectorAll<HTMLElement>("*");
+  const originals = parts(el, "*");
+  const scrolled = originals.flatMap((x, i) => (x.scrollTop ? [[copies[i]!, x.scrollTop] as const] : []));
+  for (const x of [ghost, ...copies]) x.removeAttribute("data-testid");
+  return { ghost, copies, originals, settle: () => scrolled.forEach(([x, top]) => (x.scrollTop = top)) };
+}
+
 const step: Kind = (scope) => {
   const before = gliders(scope);
-  /** a copy of a whole side of setup, controls and all: nothing may take it for them; as far come in as it was, and scrolled so once it's in */
+  /** a copy of a whole side of setup: as far come in as it was */
   const copy = (el: HTMLElement) => {
-    const ghost = ghostOf(el, boxIn(scope, el, scaleOf(scope)));
-    const copies = ghost.querySelectorAll<HTMLElement>("*");
-    const scrolled = [...el.querySelectorAll<HTMLElement>("*")].flatMap((x, i) => (x.scrollTop ? [[copies[i]!, x.scrollTop] as const] : []));
+    const { ghost, copies, originals, settle } = stillCopy(el, scope, scope);
     const coming = new Set(arriving(el));
-    [...el.querySelectorAll<HTMLElement>("*")].forEach((x, i) => coming.has(x) && (copies[i]!.style.opacity = String(opacityOf(x))));
-    for (const x of [ghost, ...copies]) x.removeAttribute("data-testid");
-    return { ghost, settle: () => scrolled.forEach(([x, top]) => (x.scrollTop = top)) };
+    originals.forEach((x, i) => coming.has(x) && (copies[i]!.style.opacity = String(opacityOf(x))));
+    return { ghost, settle };
   };
   const olds = parts(scope, "[data-setup-leaves]").map((el) => {
     const { ghost, settle } = copy(el);
@@ -202,7 +216,49 @@ const step: Kind = (scope) => {
   };
 };
 
-const KINDS: Record<SetupMove, Kind> = { lines, layout, pro, step, gather };
+/** how far a step slides, in and out (the column's words and the pane's picture alike, so they go as one; faded through, as
+ * two steps' words over each other read as neither) */
+const SLIDE = 64;
+
+/** `way` 1: Continue, the new step from the right; -1: Back, from the left. Each slides within its own side (its parent). */
+const slide =
+  (way: 1 | -1): Kind =>
+  (scope) => {
+    const olds = parts(scope, "[data-setup-slide]")
+      .filter((el) => el.offsetWidth > 0 && el.parentElement)
+      .map((el) => {
+        const side = el.parentElement!;
+        // whatever else plays in it (the first step's travel, "What matters"'s gather) is at its end: a copy can't carry it on
+        // (Codex, plan 544)
+        for (const a of el.getAnimations?.({ subtree: true }) ?? []) if (a.id.startsWith("setup-") && a.id !== "setup-next" && a.id !== "setup-back") a.finish();
+        // caught mid-slide (pressed twice), it goes on from where it is: laid where it was before the slide, and moved from there
+        const { translate } = getComputedStyle(el);
+        const shift = translate && translate !== "none" ? parseFloat(translate) || 0 : 0;
+        return { side, seen: opacityOf(el), at: `${shift}px 0`, ...stillCopy(el, side, scope, shift) };
+      });
+    return (play, add) => {
+      const sides = new Set<HTMLElement>();
+      for (const { side, seen, at, ghost, settle } of olds) {
+        if (!side.isConnected) continue;
+        sides.add(side);
+        add(ghost, side);
+        ghost.style.pointerEvents = "none";
+        settle();
+        play(ghost, [{ translate: at }, { translate: `${-way * SLIDE}px 0` }]);
+        play(ghost, [{ opacity: seen }, { opacity: 0 }], OUT);
+      }
+      for (const el of parts(scope, "[data-setup-slide]")) {
+        if (!el.offsetWidth || !el.parentElement) continue;
+        sides.add(el.parentElement);
+        play(el, [{ translate: `${way * SLIDE}px 0` }, { translate: "0 0" }]);
+        play(el, [{ opacity: 0 }, { opacity: 1 }], IN);
+      }
+      // each side shows only its own while they cross (the mark and Continue, which stay, are inside it)
+      for (const side of sides) play(side, [{ clipPath: "inset(0)" }, { clipPath: "inset(0)" }]);
+    };
+  };
+
+const KINDS: Record<SetupMove, Kind> = { lines, layout, pro, step, gather, next: slide(1), back: slide(-1) };
 
 /**
  * Runs `update` (a choice, applied synchronously: the appearance's optimistic commit, or local state) as a move of
@@ -226,7 +282,10 @@ export function setupMove(scope: HTMLElement | null, kind: SetupMove, update: ()
     if (kind === "step") for (const ghost of m.ghosts) ghost.remove();
   }
   flushSync(update);
-  const move = { kind, animations: [] as Animation[], ghosts: [] as HTMLElement[], all: [] as Animation[] };
+  // the copies of a move taken over fade on to their end, still this scope's: motion off or a resize ends them too (Codex, plan 544)
+  const takenOver = last.filter((m) => !kept.includes(m));
+  const fading = takenOver.flatMap((m) => m.all.filter((a) => !m.animations.includes(a) && a.playState !== "finished"));
+  const move = { kind, animations: [] as Animation[], ghosts: takenOver.flatMap((m) => m.ghosts.filter((g) => g.isConnected)), all: fading };
   running.set(scope, [...kept, move]);
   const copies = new Map<HTMLElement, Animation[]>();
   play(
