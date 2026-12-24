@@ -142,8 +142,8 @@ test("next and back: each side's old step is a copy in that side, sliding out on
     }
     expect(new Set(played.map((p) => p.id))).toEqual(new Set([`setup-${kind}`]));
     const slid = played.filter((p) => translates(p)[0] !== undefined);
-    expect(slid.filter((p) => "setupGhost" in p.el.dataset).map((p) => translates(p)[1])).toEqual([`${-way * 64}px 0`, `${-way * 64}px 0`]);
-    expect(slid.filter((p) => !("setupGhost" in p.el.dataset)).map((p) => translates(p)[0])).toEqual([`${way * 64}px 0`, `${way * 64}px 0`]);
+    expect(slid.filter((p) => "setupGhost" in p.el.dataset).map((p) => translates(p)[1])).toEqual([`${-way * 112}px 0`, `${-way * 112}px 0`]);
+    expect(slid.filter((p) => !("setupGhost" in p.el.dataset)).map((p) => translates(p)[0])).toEqual([`${way * 112}px 0`, `${way * 112}px 0`]);
     expect(played.filter((p) => (p.frames as Keyframe[])[0]!.clipPath).map((p) => p.el.id).sort()).toEqual(["column", "pane"]);
     for (const p of played) p.finish();
     expect(await ended).toBe(true);

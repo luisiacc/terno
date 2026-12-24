@@ -18,7 +18,7 @@ import { boxIn, ghostOf, opacityOf, parts, px, scaleOf, type Kind } from "~/lib/
  *   mark, Continue, the app's picture), while the old words fade as a copy. The first step's parts cross the window: 400 ms.
  * - `gather` (plan 543): the Inbox's three emails that need an answer lift out of it and become "What matters"'s lines.
  * - `next`, `back` (plan 544): between two steps with the same column, each side's step slides out within its side as the
- *   new one slides in from the other (Continue: from the right; Back: from the left). What both steps have stays put.
+ *   new one slides in from the other (Continue: from the right; Back: from the left). What both steps have stays put: 400 ms.
  */
 export type SetupMove = "lines" | "layout" | "pro" | "step" | "gather" | "next" | "back";
 
@@ -218,7 +218,12 @@ const step: Kind = (scope) => {
 
 /** how far a step slides, in and out (the column's words and the pane's picture alike, so they go as one; faded through, as
  * two steps' words over each other read as neither) */
-const SLIDE = 64;
+const SLIDE = 112;
+/** the owner wanted it slower (2026-12-23): the first step's travel's length, not the 240 ms of a choice */
+const SLIDE_MS = 400;
+const SLIDE_TIME = { duration: SLIDE_MS };
+const SLIDE_OUT = { duration: SLIDE_MS * 0.45, easing: "linear" };
+const SLIDE_IN = { duration: SLIDE_MS * 0.75, delay: SLIDE_MS * 0.25 };
 
 /** `way` 1: Continue, the new step from the right; -1: Back, from the left. Each slides within its own side (its parent). */
 const slide =
@@ -244,17 +249,17 @@ const slide =
         add(ghost, side);
         ghost.style.pointerEvents = "none";
         settle();
-        play(ghost, [{ translate: at }, { translate: `${-way * SLIDE}px 0` }]);
-        play(ghost, [{ opacity: seen }, { opacity: 0 }], OUT);
+        play(ghost, [{ translate: at }, { translate: `${-way * SLIDE}px 0` }], SLIDE_TIME);
+        play(ghost, [{ opacity: seen }, { opacity: 0 }], SLIDE_OUT);
       }
       for (const el of parts(scope, "[data-setup-slide]")) {
         if (!el.offsetWidth || !el.parentElement) continue;
         sides.add(el.parentElement);
-        play(el, [{ translate: `${way * SLIDE}px 0` }, { translate: "0 0" }]);
-        play(el, [{ opacity: 0 }, { opacity: 1 }], IN);
+        play(el, [{ translate: `${way * SLIDE}px 0` }, { translate: "0 0" }], SLIDE_TIME);
+        play(el, [{ opacity: 0 }, { opacity: 1 }], SLIDE_IN);
       }
       // each side shows only its own while they cross (the mark and Continue, which stay, are inside it)
-      for (const side of sides) play(side, [{ clipPath: "inset(0)" }, { clipPath: "inset(0)" }]);
+      for (const side of sides) play(side, [{ clipPath: "inset(0)" }, { clipPath: "inset(0)" }], SLIDE_TIME);
     };
   };
 

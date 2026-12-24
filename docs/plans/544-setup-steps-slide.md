@@ -19,13 +19,14 @@ A new pair of `setupMove` kinds, `next` and `back`, on the whole of setup:
 
 - Each side of setup (the column's words, the pane's picture) is marked `data-setup-slide`; its parent is the side it slides within.
 - The old step on each side becomes a copy laid where it was (inert, unsaid, no ids, names or test ids, scrolled as it was), which slides
-  64 px out: to the left on Continue, to the right on Back. The new step slides in by the same 64 px from the other side. Both sides move
+  112 px out: to the left on Continue, to the right on Back. The new step slides in by the same 112 px from the other side. Both sides move
   together, by the same distance, so the step goes as one.
 - They fade through (the old gone at 45 %, the new from 25 %): two steps' words over each other read as neither.
 - Each side clips while they cross, so nothing slides over the other side or the title bar. The clip is an animation of the side itself and
   is only there during the move, because plan 541's travel crosses those edges.
 - What both steps have stays put: the mark, the hairline and the row of Skip, Back and Continue.
-- Length: setup's 240 ms (the owner's exception to the 100 ms cap, setup only), with the drawer easing. With motion off, reduced or paused,
+- Length: 400 ms, the first step's travel's length (the owner asked for slower and longer than the first 240 ms and 64 px), with the drawer
+  easing. With motion off, reduced or paused,
   the step changes at once.
 - Pressed again halfway: the step that was coming goes on from where it is (its current opacity and translate).
 - The account connecting goes on to the confirmation with the same slide.
@@ -44,7 +45,7 @@ From or to the first step, plan 541's travel still plays: those two steps have d
 
 ## Perf
 
-Two copies and a handful of compositor animations (translate, opacity, clip) for 240 ms, only on a press. Nothing at rest.
+Two copies and a handful of compositor animations (translate, opacity, clip) for 400 ms, only on a press. Nothing at rest.
 
 ## Out of scope
 
