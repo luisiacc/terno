@@ -186,739 +186,57 @@ for (const [display, opacityText, heightText] of [["none","Tail","Tail"],["conte
 }
 
 
-visibleReviewCases.push(
-  {
-    "name": "R3-F1 rp default content remains hidden",
-    "html": "<p>Useful</p><rp>phantomneedle</rp>",
-    "text": "Useful",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F1 rp invalid display does not expose hidden content",
-    "html": "<p>Useful</p><rp style=\"display:bogus\">phantomneedle</rp>",
-    "text": "Useful",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F1 rp authored block exposes useful text",
-    "html": "<rp style=\"display:block\">Useful policy</rp><p>Tail</p>",
-    "text": "Useful policy Tail",
-    "value": "useful policy",
-    "query": "\"useful policy\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 rp authored inline restores word join",
-    "html": "<span>un</span><rp style=\"display:inline\">broken</rp>",
-    "text": "unbroken",
-    "value": "unbroken",
-    "query": "unbroken",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 br default ignores max-height clipping preserves phrase",
-    "html": "<span>Visible</span><br style=\"max-height:0;overflow:hidden\"><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 br default ignores max-height clipping no joined word",
-    "html": "<span>Visible</span><br style=\"max-height:0;overflow:hidden\"><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F1 br default preserves phrase control",
-    "html": "<span>Visible</span><br><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 br display-none preserves join control",
-    "html": "<span>Visible</span><br style=\"display:none\"><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 rp authored reset/priority initial",
-    "html": "<span>un</span><rp style=\"display:initial\">broken</rp>",
-    "text": "unbroken",
-    "value": "unbroken",
-    "query": "unbroken",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 rp authored reset/priority unset",
-    "html": "<span>un</span><rp style=\"display:unset\">broken</rp>",
-    "text": "unbroken",
-    "value": "unbroken",
-    "query": "unbroken",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 rp authored reset/priority none;display:inline!important;display:none",
-    "html": "<span>un</span><rp style=\"display:none;display:inline!important;display:none\">broken</rp>",
-    "text": "unbroken",
-    "value": "unbroken",
-    "query": "unbroken",
-    "matches": true
-  },
-  {
-    "name": "R3-F1 rp authored reset/priority none!important;display:inline",
-    "html": "<span>un</span><rp style=\"display:none!important;display:inline\">broken</rp>",
-    "text": "un",
-    "value": "unbroken",
-    "query": "unbroken",
-    "matches": false
-  },
-  {
-    "name": "R3-F1 ordinary hidden BR stays removed",
-    "html": "<span>Visible</span><br hidden><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  }
-);
-
-visibleReviewCases.push(
-  {
-    "name": "R3-F2 opacity zero block preserves phrase",
-    "html": "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity zero block does not invent joined word",
-    "html": "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 zero height clipped block preserves phrase",
-    "html": "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 zero height clipped block does not invent joined word",
-    "html": "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity zero inline with descendant block preserves phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity zero inline with descendant block does not invent joined word",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 display none remains boundary free",
-    "html": "<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-  "name": "R3-F2 inline opacity remains boundary free [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\">phantomneedle</span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-    "name": "R3-F2 visibility hidden block preserves phrase",
-    "html": "<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity block visible phrase",
-    "html": "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity block visiblephrase",
-    "html": "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity block phantomneedle",
-    "html": "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 clipped block visible phrase",
-    "html": "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 clipped block visiblephrase",
-    "html": "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 clipped block phantomneedle",
-    "html": "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant block visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline descendant block visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant block phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant BR visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\">phantom<br>needle</span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline descendant BR visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\">phantom<br>needle</span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant BR phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\">phantom<br>needle</span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline unwrapped descendant block visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:none\"><div>phantomneedle</div></unknown></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline unwrapped descendant block visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:none\"><div>phantomneedle</div></unknown></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline unwrapped descendant block phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:none\"><div>phantomneedle</div></unknown></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-  "name": "R3-F2 opacity inline unwrapped atomic descendant visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown><span style=\"display:inline-block\"><div>phantomneedle</div></span></unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity inline unwrapped atomic descendant visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown><span style=\"display:inline-block\"><div>phantomneedle</div></span></unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity inline unwrapped atomic descendant phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown><span style=\"display:inline-block\"><div>phantomneedle</div></span></unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline block containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-block\"><div>phantomneedle</div><br></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity atomic inline block containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-block\"><div>phantomneedle</div><br></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline block containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-block\"><div>phantomneedle</div><br></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-  "name": "R3-F2 clipped atomic inline containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"max-height:0;overflow:hidden;display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 clipped atomic inline containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"max-height:0;overflow:hidden;display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 clipped atomic inline containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"max-height:0;overflow:hidden;display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline flex containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-flex\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity atomic inline flex containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-flex\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline flex containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-flex\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline grid containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-grid\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity atomic inline grid containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-grid\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline grid containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-grid\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline table containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-table\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity atomic inline table containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-table\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity atomic inline table containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0;display:inline-table\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-    "name": "R3-F2 opacity inline descendant removed block visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"display:none\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant removed block visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"display:none\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline descendant removed block phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"display:none\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant ordinary hidden block visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div hidden>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline descendant ordinary hidden block visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div hidden>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline descendant ordinary hidden block phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div hidden>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-  "name": "R3-F2 opacity inline discarded wrapper display ignored visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:block\">phantomneedle</unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 opacity inline discarded wrapper display ignored visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:block\">phantomneedle</unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 opacity inline discarded wrapper display ignored phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:block\">phantomneedle</unknown></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-    "name": "R3-F2 opacity inline visible descendant cannot restore text visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"opacity:1;visibility:visible\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline visible descendant cannot restore text visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"opacity:1;visibility:visible\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline visible descendant cannot restore text phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><div style=\"opacity:1;visibility:visible\">phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline contents descendant block visible phrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><span style=\"display:contents\"><div>phantomneedle</div></span></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 opacity inline contents descendant block visiblephrase",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><span style=\"display:contents\"><div>phantomneedle</div></span></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 opacity inline contents descendant block phantomneedle",
-    "html": "<span>Visible</span><span style=\"opacity:0\"><span style=\"display:contents\"><div>phantomneedle</div></span></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 visibility hidden block visible phrase",
-    "html": "<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 visibility hidden block visiblephrase",
-    "html": "<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 visibility hidden block phantomneedle",
-    "html": "<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 display none block visible phrase",
-    "html": "<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 display none block visiblephrase",
-    "html": "<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 display none block phantomneedle",
-    "html": "<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 ordinary hidden block visible phrase",
-    "html": "<span>Visible</span><div hidden>phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 ordinary hidden block visiblephrase",
-    "html": "<span>Visible</span><div hidden>phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 ordinary hidden block phantomneedle",
-    "html": "<span>Visible</span><div hidden>phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 until found block visible phrase",
-    "html": "<span>Visible</span><div hidden=\" Until-Found \" style=\"display:block\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 until found block visiblephrase",
-    "html": "<span>Visible</span><div hidden=\" Until-Found \" style=\"display:block\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 until found block phantomneedle",
-    "html": "<span>Visible</span><div hidden=\" Until-Found \" style=\"display:block\">phantomneedle</div><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 until found inline descendant block visible phrase",
-    "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 until found inline descendant block visiblephrase",
-    "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 until found inline descendant block phantomneedle",
-    "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline\"><div>phantomneedle</div></span><span>phrase</span>",
-    "text": "Visible phrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  },
-  {
-  "name": "R3-F2 until found atomic containment visible phrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visible phrase",
-  "query": "\"visible phrase\"",
-  "matches": true
-},
-  {
-  "name": "R3-F2 until found atomic containment visiblephrase [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "visiblephrase",
-  "query": "visiblephrase",
-  "matches": false
-},
-  {
-  "name": "R3-F2 until found atomic containment phantomneedle [R4-F2 occupied correction]",
-  "html": "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>",
-  "text": "Visible phrase",
-  "value": "phantomneedle",
-  "query": "phantomneedle",
-  "matches": false
-},
-  {
-    "name": "R3-F2 until found display none removed visible phrase",
-    "html": "<span>Visible</span><div hidden=\"until-found\" style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visible phrase",
-    "query": "\"visible phrase\"",
-    "matches": false
-  },
-  {
-    "name": "R3-F2 until found display none removed visiblephrase",
-    "html": "<span>Visible</span><div hidden=\"until-found\" style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "visiblephrase",
-    "query": "visiblephrase",
-    "matches": true
-  },
-  {
-    "name": "R3-F2 until found display none removed phantomneedle",
-    "html": "<span>Visible</span><div hidden=\"until-found\" style=\"display:none\">phantomneedle</div><span>phrase</span>",
-    "text": "Visiblephrase",
-    "value": "phantomneedle",
-    "query": "phantomneedle",
-    "matches": false
-  }
-);
+type Probe = [name: string, value: string, query: string, matches: boolean];
+const pushProbes = (html: string, text: string, probes: readonly Probe[]) => {
+  for (const [name, value, query, matches] of probes) visibleReviewCases.push({ name, html, text, value, query, matches });
+};
+const vpProbes = (prefix: string, html: string, text: string, phrase: boolean, joined: boolean, phantom?: boolean, extra?: Probe) => {
+  const list: Probe[] = [[`${prefix} visible phrase`, "visible phrase", "\"visible phrase\"", phrase], [`${prefix} visiblephrase`, "visiblephrase", "visiblephrase", joined]];
+  if (phantom !== undefined) list.push([`${prefix} phantomneedle`, "phantomneedle", "phantomneedle", phantom]);
+  if (extra) list.push(extra);
+  pushProbes(html, text, list);
+};
+visibleReviewCases.push({"name":"R3-F1 rp default content remains hidden","html":"<p>Useful</p><rp>phantomneedle</rp>","text":"Useful","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R3-F1 rp invalid display does not expose hidden content","html":"<p>Useful</p><rp style=\"display:bogus\">phantomneedle</rp>","text":"Useful","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R3-F1 rp authored block exposes useful text","html":"<rp style=\"display:block\">Useful policy</rp><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R3-F1 rp authored inline restores word join","html":"<span>un</span><rp style=\"display:inline\">broken</rp>","text":"unbroken","value":"unbroken","query":"unbroken","matches":true});
+pushProbes("<span>Visible</span><br style=\"max-height:0;overflow:hidden\"><span>phrase</span>", "Visible phrase", [["R3-F1 br default ignores max-height clipping preserves phrase","visible phrase","\"visible phrase\"",true],["R3-F1 br default ignores max-height clipping no joined word","visiblephrase","visiblephrase",false]]);
+visibleReviewCases.push({"name":"R3-F1 br default preserves phrase control","html":"<span>Visible</span><br><span>phrase</span>","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R3-F1 br display-none preserves join control","html":"<span>Visible</span><br style=\"display:none\"><span>phrase</span>","text":"Visiblephrase","value":"visiblephrase","query":"visiblephrase","matches":true});
+visibleReviewCases.push({"name":"R3-F1 rp authored reset/priority initial","html":"<span>un</span><rp style=\"display:initial\">broken</rp>","text":"unbroken","value":"unbroken","query":"unbroken","matches":true});
+visibleReviewCases.push({"name":"R3-F1 rp authored reset/priority unset","html":"<span>un</span><rp style=\"display:unset\">broken</rp>","text":"unbroken","value":"unbroken","query":"unbroken","matches":true});
+visibleReviewCases.push({"name":"R3-F1 rp authored reset/priority none;display:inline!important;display:none","html":"<span>un</span><rp style=\"display:none;display:inline!important;display:none\">broken</rp>","text":"unbroken","value":"unbroken","query":"unbroken","matches":true});
+visibleReviewCases.push({"name":"R3-F1 rp authored reset/priority none!important;display:inline","html":"<span>un</span><rp style=\"display:none!important;display:inline\">broken</rp>","text":"un","value":"unbroken","query":"unbroken","matches":false});
+visibleReviewCases.push({"name":"R3-F1 ordinary hidden BR stays removed","html":"<span>Visible</span><br hidden><span>phrase</span>","text":"Visiblephrase","value":"visiblephrase","query":"visiblephrase","matches":true});
+pushProbes("<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>", "Visible phrase", [["R3-F2 opacity zero block preserves phrase","visible phrase","\"visible phrase\"",true],["R3-F2 opacity zero block does not invent joined word","visiblephrase","visiblephrase",false]]);
+pushProbes("<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>", "Visible phrase", [["R3-F2 zero height clipped block preserves phrase","visible phrase","\"visible phrase\"",true],["R3-F2 zero height clipped block does not invent joined word","visiblephrase","visiblephrase",false]]);
+pushProbes("<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity zero inline with descendant block preserves phrase","visible phrase","\"visible phrase\"",true],["R3-F2 opacity zero inline with descendant block does not invent joined word","visiblephrase","visiblephrase",false]]);
+visibleReviewCases.push({"name":"R3-F2 display none remains boundary free","html":"<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>","text":"Visiblephrase","value":"visiblephrase","query":"visiblephrase","matches":true});
+visibleReviewCases.push({"name":"R3-F2 inline opacity remains boundary free [R4-F2 occupied correction]","html":"<span>Visible</span><span style=\"opacity:0\">phantomneedle</span><span>phrase</span>","text":"Visible phrase","value":"visiblephrase","query":"visiblephrase","matches":false});
+visibleReviewCases.push({"name":"R3-F2 visibility hidden block preserves phrase","html":"<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+vpProbes("R3-F2 opacity block", "<span>Visible</span><div style=\"opacity:0\">phantomneedle</div><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 clipped block", "<span>Visible</span><div style=\"max-height:0;overflow:hidden\">phantomneedle</div><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 opacity inline descendant block", "<span>Visible</span><span style=\"opacity:0\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 opacity inline descendant BR", "<span>Visible</span><span style=\"opacity:0\">phantom<br>needle</span><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 opacity inline unwrapped descendant block", "<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:none\"><div>phantomneedle</div></unknown></span><span>phrase</span>", "Visible phrase", true, false, false);
+pushProbes("<span>Visible</span><span style=\"opacity:0\"><unknown><span style=\"display:inline-block\"><div>phantomneedle</div></span></unknown></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity inline unwrapped atomic descendant visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity inline unwrapped atomic descendant visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity inline unwrapped atomic descendant phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+pushProbes("<span>Visible</span><span style=\"opacity:0;display:inline-block\"><div>phantomneedle</div><br></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity atomic inline block containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity atomic inline block containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity atomic inline block containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+pushProbes("<span>Visible</span><span style=\"max-height:0;overflow:hidden;display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 clipped atomic inline containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 clipped atomic inline containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 clipped atomic inline containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+pushProbes("<span>Visible</span><span style=\"opacity:0;display:inline-flex\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity atomic inline flex containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity atomic inline flex containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity atomic inline flex containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+pushProbes("<span>Visible</span><span style=\"opacity:0;display:inline-grid\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity atomic inline grid containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity atomic inline grid containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity atomic inline grid containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+pushProbes("<span>Visible</span><span style=\"opacity:0;display:inline-table\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity atomic inline table containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity atomic inline table containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity atomic inline table containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+vpProbes("R3-F2 opacity inline descendant removed block", "<span>Visible</span><span style=\"opacity:0\"><div style=\"display:none\">phantomneedle</div></span><span>phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R3-F2 opacity inline descendant ordinary hidden block", "<span>Visible</span><span style=\"opacity:0\"><div hidden>phantomneedle</div></span><span>phrase</span>", "Visiblephrase", false, true, false);
+pushProbes("<span>Visible</span><span style=\"opacity:0\"><unknown style=\"display:block\">phantomneedle</unknown></span><span>phrase</span>", "Visible phrase", [["R3-F2 opacity inline discarded wrapper display ignored visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 opacity inline discarded wrapper display ignored visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 opacity inline discarded wrapper display ignored phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+vpProbes("R3-F2 opacity inline visible descendant cannot restore text", "<span>Visible</span><span style=\"opacity:0\"><div style=\"opacity:1;visibility:visible\">phantomneedle</div></span><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 opacity inline contents descendant block", "<span>Visible</span><span style=\"opacity:0\"><span style=\"display:contents\"><div>phantomneedle</div></span></span><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 visibility hidden block", "<span>Visible</span><div style=\"visibility:hidden\">phantomneedle</div><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 display none block", "<span>Visible</span><div style=\"display:none\">phantomneedle</div><span>phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R3-F2 ordinary hidden block", "<span>Visible</span><div hidden>phantomneedle</div><span>phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R3-F2 until found block", "<span>Visible</span><div hidden=\" Until-Found \" style=\"display:block\">phantomneedle</div><span>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R3-F2 until found inline descendant block", "<span>Visible</span><span hidden=\"until-found\" style=\"display:inline\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", true, false, false);
+pushProbes("<span>Visible</span><span hidden=\"until-found\" style=\"display:inline-block\"><div>phantomneedle</div></span><span>phrase</span>", "Visible phrase", [["R3-F2 until found atomic containment visible phrase [R4-F2 occupied correction]","visible phrase","\"visible phrase\"",true],["R3-F2 until found atomic containment visiblephrase [R4-F2 occupied correction]","visiblephrase","visiblephrase",false],["R3-F2 until found atomic containment phantomneedle [R4-F2 occupied correction]","phantomneedle","phantomneedle",false]]);
+vpProbes("R3-F2 until found display none removed", "<span>Visible</span><div hidden=\"until-found\" style=\"display:none\">phantomneedle</div><span>phrase</span>", "Visiblephrase", false, true, false);
 
 visibleReviewCases.push(
 {"name": "R4-F1 style XML-unsafe removal preserves ordinary hidden", "html": "<div hidden style=\"display:block;/*-->*/\">phantomneedle</div><p>Useful</p>", "text": "Useful", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
@@ -971,96 +289,36 @@ for (let c = 0; c < 32; c++) {
   visiblePolicyCases.push({ name: `R4-F1 public hidden embedded control${c}`, html: `<div hidden="java${String.fromCharCode(c)}script:x">Useful policy</div><p>Tail</p>`, text: c === 0 ? "Tail" : "Useful policy Tail" });
 }
 
-visibleReviewCases.push(
-{"name": "R4-F2 inline text visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 inline text visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 inline text phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 inline empty visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 inline empty visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 inline empty phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 inline whitespace visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 inline whitespace visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 inline whitespace phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 inline NBSP visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 inline NBSP visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 inline NBSP phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 inline child block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 inline child block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 inline child block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic text visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic text visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic text phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic empty visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic empty visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic empty phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic whitespace visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic whitespace visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic whitespace phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic NBSP visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic NBSP visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic NBSP phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic child block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic child block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic child block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 contents text visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephantomneedlephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 contents text visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephantomneedlephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 contents text phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephantomneedlephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 removed visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:none;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 removed visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:none;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 removed phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:none;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 ordinary inline width zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 ordinary inline width zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 ordinary inline width zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic width zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic width zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic width zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic clipped width zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic clipped width zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic clipped width zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic width zero padded visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:8px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic width zero padded visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:8px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic width zero padded phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:8px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic empty positive width visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:20px\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic empty positive width visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:20px\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic empty positive width phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:20px\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic clipped height visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;max-height:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic clipped height visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;max-height:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic clipped height phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;max-height:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 visibility hidden inline visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 visibility hidden inline visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 visibility hidden inline phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 visibility visible child visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span><span id=\"after\">phrase</span>", "text": "VisibleShownphrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 visibility visible child visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span><span id=\"after\">phrase</span>", "text": "VisibleShownphrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 visibility visible child phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span><span id=\"after\">phrase</span>", "text": "VisibleShownphrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 opacity visible child suppressed visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 opacity visible child suppressed visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 opacity visible child suppressed phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 only removed child visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"display:none\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 only removed child visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"display:none\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 only removed child phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"display:none\">phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 only hidden child visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b hidden>phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 only hidden child visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b hidden>phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 only hidden child phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b hidden>phantomneedle</b></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic only BR visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><br></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic only BR visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><br></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic only BR phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><br></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic empty child block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><div></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic empty child block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><div></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic empty child block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><div></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic width zero padding zero conservative visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic width zero padding zero conservative visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic width zero padding zero conservative phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic width reset initial visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:initial\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 atomic width reset initial visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:initial\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 atomic width reset initial phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:initial\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 atomic width important protects zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 atomic width important protects zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 atomic width important protects zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 nested empty positive atomic child visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><span style=\"display:inline-block;width:20px\"></span></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 nested empty positive atomic child visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><span style=\"display:inline-block;width:20px\"></span></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 nested empty positive atomic child phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><span style=\"display:inline-block;width:20px\"></span></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 genuine visible inline join positive control", "html": "<span>un</span><b>broken</b>", "text": "unbroken", "value": "unbroken", "query": "unbroken", "matches": true}
-);
+vpProbes("R4-F2 inline text", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 inline empty", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 inline whitespace", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 inline NBSP", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 inline child block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic text", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic empty", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic whitespace", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"> &#9; </span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic NBSP", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\">&nbsp;</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic child block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;opacity:0\"><div>phantomneedle</div></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 contents text", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephantomneedlephrase", false, false, false);
+vpProbes("R4-F2 removed", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:none;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 ordinary inline width zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic width zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic clipped width zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic width zero padded", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:8px\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic empty positive width", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:20px\"></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic clipped height", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;max-height:0;overflow:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 visibility hidden inline", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 visibility visible child", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span><span id=\"after\">phrase</span>", "VisibleShownphrase", false, false, false);
+vpProbes("R4-F2 opacity visible child suppressed", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 only removed child", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b style=\"display:none\">phantomneedle</b></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 only hidden child", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0\"><b hidden>phantomneedle</b></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic only BR", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><br></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic empty child block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><div></div></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 atomic width zero padding zero conservative", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;padding:0\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic width reset initial", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:initial\">phantomneedle</span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 atomic width important protects zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 nested empty positive atomic child", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><span style=\"display:inline-block;width:20px\"></span></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+visibleReviewCases.push({"name":"R4-F2 genuine visible inline join positive control","html":"<span>un</span><b>broken</b>","text":"unbroken","value":"unbroken","query":"unbroken","matches":true});
 
 visiblePolicyCases.push(
 {"name": "R4-F2 occupancy inline text", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visible phrase"},
@@ -1130,250 +388,115 @@ visiblePolicyCases.push(
 {"name": "R4-F2 occupancy nested empty positive atomic child", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block\"><span style=\"display:inline-block;width:20px\"></span></span><span id=\"after\">phrase</span>", "text": "Visible phrase"}
 );
 
-visibleReviewCases.push(
-{"name": "R4-F2 followup visible zero atomic suppressed block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;width:0\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 followup visible zero atomic suppressed block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;width:0\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 followup visible zero atomic suppressed block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;width:0\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup visible natural atomic suppressed empty block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\"></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 followup visible natural atomic suppressed empty block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\"></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 followup visible natural atomic suppressed empty block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\"></div></span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup visible natural atomic suppressed text block visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 followup visible natural atomic suppressed text block visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 followup visible natural atomic suppressed text block phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup atomic width function invalidates zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:calc(20px)\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 followup atomic width function invalidates zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:calc(20px)\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 followup atomic width function invalidates zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:calc(20px)\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup atomic important zero protects from function visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:calc(20px)\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 followup atomic important zero protects from function visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:calc(20px)\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 followup atomic important zero protects from function phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:calc(20px)\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup atomic equal important reset positive visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px!important\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R4-F2 followup atomic equal important reset positive visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px!important\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R4-F2 followup atomic equal important reset positive phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px!important\"></span><span id=\"after\">phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup atomic escaped width zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;w\\69 dth:0p\\78\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 followup atomic escaped width zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;w\\69 dth:0p\\78\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 followup atomic escaped width zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;w\\69 dth:0p\\78\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 followup atomic negative width invalid retains zero visible phrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:-1px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R4-F2 followup atomic negative width invalid retains zero visiblephrase", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:-1px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R4-F2 followup atomic negative width invalid retains zero phantomneedle", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:-1px\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R4-F2 contents visible whole token positive", "html": "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>", "text": "Visiblephantomneedlephrase", "value": "visiblephantomneedlephrase", "query": "visiblephantomneedlephrase", "matches": true}
-);
-
-visibleReviewCases.push(
-{"name": "R5-F1 atomic visible atomic opacity BR visible phrase", "html": "<span style=\"display:inline-block\">Visible<br style=\"opacity:0\">phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic opacity BR visiblephrase", "html": "<span style=\"display:inline-block\">Visible<br style=\"opacity:0\">phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic empty opacity block visible phrase", "html": "<span style=\"display:inline-block\">Visible<div style=\"opacity:0\"></div>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic empty opacity block visiblephrase", "html": "<span style=\"display:inline-block\">Visible<div style=\"opacity:0\"></div>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic empty clipped block visible phrase", "html": "<span style=\"display:inline-block\">Visible<div style=\"max-height:0;overflow:hidden\"></div>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic empty clipped block visiblephrase", "html": "<span style=\"display:inline-block\">Visible<div style=\"max-height:0;overflow:hidden\"></div>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic ordinary opacity whitespace visible phrase", "html": "<span style=\"display:inline-block\">Visible<span style=\"opacity:0\"> </span>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic ordinary opacity whitespace visiblephrase", "html": "<span style=\"display:inline-block\">Visible<span style=\"opacity:0\"> </span>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic ordinary visibility whitespace visible phrase", "html": "<span style=\"display:inline-block\">Visible<span style=\"visibility:hidden\"> </span>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic ordinary visibility whitespace visiblephrase", "html": "<span style=\"display:inline-block\">Visible<span style=\"visibility:hidden\"> </span>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic ordinary BR control visible phrase", "html": "<span style=\"display:inline-block\">Visible<br>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic ordinary BR control visiblephrase", "html": "<span style=\"display:inline-block\">Visible<br>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic empty block control visible phrase", "html": "<span style=\"display:inline-block\">Visible<div></div>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic visible atomic empty block control visiblephrase", "html": "<span style=\"display:inline-block\">Visible<div></div>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 atomic visible atomic removed BR control visible phrase", "html": "<span style=\"display:inline-block\">Visible<br style=\"display:none;opacity:0\">phrase</span>", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 atomic visible atomic removed BR control visiblephrase", "html": "<span style=\"display:inline-block\">Visible<br style=\"display:none;opacity:0\">phrase</span>", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 atomic suppressed whole atomic BR exterior control visible phrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><br></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 atomic suppressed whole atomic BR exterior control visiblephrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><br></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 atomic suppressed whole atomic empty block exterior control visible phrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><div></div></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 atomic suppressed whole atomic empty block exterior control visiblephrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><div></div></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 atomic suppressed whole atomic whitespace exterior control visible phrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"> </span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 atomic suppressed whole atomic whitespace exterior control visiblephrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"> </span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 atomic ordinary inline suppressed whitespace control visible phrase", "html": "Visible<span style=\"opacity:0\"> </span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 atomic ordinary inline suppressed whitespace control visiblephrase", "html": "Visible<span style=\"opacity:0\"> </span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 visibility zero atomic hidden child block visible phrase", "html": "Visible<span style=\"display:inline-block;width:0\"><div style=\"visibility:hidden\">phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility zero atomic hidden child block visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0\"><div style=\"visibility:hidden\">phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 visibility zero atomic hidden child block phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0\"><div style=\"visibility:hidden\">phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic empty block visible phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><div></div></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic empty block visiblephrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><div></div></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 visibility natural hidden atomic empty block phantomneedle", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><div></div></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic BR only visible phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><br></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic BR only visiblephrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><br></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 visibility natural hidden atomic BR only phantomneedle", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><br></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility zero hidden atomic block visible phrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><div>phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility zero hidden atomic block visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><div>phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 visibility zero hidden atomic block phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><div>phantomneedle</div></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic text occupies control visible phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">phantomneedle</span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 visibility natural hidden atomic text occupies control visiblephrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">phantomneedle</span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic text occupies control phantomneedle", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">phantomneedle</span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic visible child control visible phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic visible child control visiblephrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic visible child control phantomneedle", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility natural hidden atomic visible child control visibleshownphrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visibleshownphrase", "query": "visibleshownphrase", "matches": true},
-{"name": "R5-F1 visibility zero hidden atomic visible child control visible phrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 visibility zero hidden atomic visible child control visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 visibility zero hidden atomic visible child control phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 visibility zero hidden atomic visible child control visibleshownphrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "text": "VisibleShownphrase", "value": "visibleshownphrase", "query": "visibleshownphrase", "matches": true}
-);
-
-visibleReviewCases.push(
-{"name": "R5-F1 oracle nested zero visibility override and hidden sibling visible phrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><span><b style=\"visibility:visible\">Shown</b><i>phantomneedle</i></span></span>phrase", "text": "VisibleShownphrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle nested zero visibility override and hidden sibling visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><span><b style=\"visibility:visible\">Shown</b><i>phantomneedle</i></span></span>phrase", "text": "VisibleShownphrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle nested zero visibility override and hidden sibling phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><span><b style=\"visibility:visible\">Shown</b><i>phantomneedle</i></span></span>phrase", "text": "VisibleShownphrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle nested zero visibility override and hidden sibling visibleshownphrase", "html": "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><span><b style=\"visibility:visible\">Shown</b><i>phantomneedle</i></span></span>phrase", "text": "VisibleShownphrase", "value": "visibleshownphrase", "query": "visibleshownphrase", "matches": true},
-{"name": "R5-F1 oracle zero opacity cannot restore child visible phrase", "html": "Visible<span style=\"display:inline-block;width:0;opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle zero opacity cannot restore child visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0;opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 oracle zero opacity cannot restore child phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0;opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle zero clipped cannot restore child visible phrase", "html": "Visible<span style=\"display:inline-block;width:0;max-height:0;overflow:hidden\"><b style=\"visibility:visible\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle zero clipped cannot restore child visiblephrase", "html": "Visible<span style=\"display:inline-block;width:0;max-height:0;overflow:hidden\"><b style=\"visibility:visible\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F1 oracle zero clipped cannot restore child phantomneedle", "html": "Visible<span style=\"display:inline-block;width:0;max-height:0;overflow:hidden\"><b style=\"visibility:visible\">phantomneedle</b></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle hidden NBSP around visible override visible phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">&nbsp;<b style=\"visibility:visible\">Shown</b>&nbsp;</span>phrase", "text": "Visible Shown phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle hidden NBSP around visible override visiblephrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">&nbsp;<b style=\"visibility:visible\">Shown</b>&nbsp;</span>phrase", "text": "Visible Shown phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle hidden NBSP around visible override phantomneedle", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">&nbsp;<b style=\"visibility:visible\">Shown</b>&nbsp;</span>phrase", "text": "Visible Shown phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle hidden NBSP around visible override visible shown phrase", "html": "Visible<span style=\"display:inline-block;visibility:hidden\">&nbsp;<b style=\"visibility:visible\">Shown</b>&nbsp;</span>phrase", "text": "Visible Shown phrase", "value": "visible shown phrase", "query": "\"visible shown phrase\"", "matches": true},
-{"name": "R5-F1 oracle nested suppressed NBSP occupies visible phrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><span>&nbsp;</span></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 oracle nested suppressed NBSP occupies visiblephrase", "html": "Visible<span style=\"display:inline-block;opacity:0\"><span>&nbsp;</span></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle nested suppressed NBSP occupies phantomneedle", "html": "Visible<span style=\"display:inline-block;opacity:0\"><span>&nbsp;</span></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle unwrapped BR within visible atomic visible phrase", "html": "<span style=\"display:inline-block\">Visible<foo><br style=\"opacity:0\"></foo>phrase</span>", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F1 oracle unwrapped BR within visible atomic visiblephrase", "html": "<span style=\"display:inline-block\">Visible<foo><br style=\"opacity:0\"></foo>phrase</span>", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle unwrapped BR within visible atomic phantomneedle", "html": "<span style=\"display:inline-block\">Visible<foo><br style=\"opacity:0\"></foo>phrase</span>", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge ASCII whitespace collapses visible phrase", "html": "<span>un</span><span style=\"display:inline-block\"> broken </span>", "text": "unbroken", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge ASCII whitespace collapses visiblephrase", "html": "<span>un</span><span style=\"display:inline-block\"> broken </span>", "text": "unbroken", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge ASCII whitespace collapses phantomneedle", "html": "<span>un</span><span style=\"display:inline-block\"> broken </span>", "text": "unbroken", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge ASCII whitespace collapses unbroken", "html": "<span>un</span><span style=\"display:inline-block\"> broken </span>", "text": "unbroken", "value": "unbroken", "query": "unbroken", "matches": true},
-{"name": "R5-F1 oracle visible atomic edge NBSP remains visible phrase", "html": "<span>un</span><span style=\"display:inline-block\">&nbsp;broken&nbsp;</span><span>tail</span>", "text": "un broken tail", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge NBSP remains visiblephrase", "html": "<span>un</span><span style=\"display:inline-block\">&nbsp;broken&nbsp;</span><span>tail</span>", "text": "un broken tail", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge NBSP remains phantomneedle", "html": "<span>un</span><span style=\"display:inline-block\">&nbsp;broken&nbsp;</span><span>tail</span>", "text": "un broken tail", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F1 oracle visible atomic edge NBSP remains un broken tail", "html": "<span>un</span><span style=\"display:inline-block\">&nbsp;broken&nbsp;</span><span>tail</span>", "text": "un broken tail", "value": "un broken tail", "query": "\"un broken tail\"", "matches": true}
-);
-
-visibleReviewCases.push(
-{"name": "R5-F2 dvw valid override zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 dvw valid override zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 dvw valid override zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 svw valid override zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20svw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 svw valid override zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20svw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 svw valid override zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20svw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 lvw valid override zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20lvw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 lvw valid override zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20lvw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 lvw valid override zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20lvw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 cqw valid override zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20cqw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 cqw valid override zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20cqw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 cqw valid override zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20cqw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 vi valid override zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20vi\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 vi valid override zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20vi\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 vi valid override zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20vi\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 important zero protects dvw control visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 important zero protects dvw control visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 important zero protects dvw control phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 important dvw overrides zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw!important\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 important dvw overrides zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw!important\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 important dvw overrides zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw!important\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 later zero resets dvw control visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:0\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 later zero resets dvw control visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:0\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 later zero resets dvw control phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:0\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 invalid dimension retains zero control visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 invalid dimension retains zero control visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 invalid dimension retains zero control phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 negative dvw invalid retains zero control visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20dvw\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 negative dvw invalid retains zero control visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20dvw\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 negative dvw invalid retains zero control phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20dvw\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 positive px ordinary control visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 positive px ordinary control visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 positive px ordinary control phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 escaped dimension visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0; width:20\\64 vw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 escaped dimension visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0; width:20\\64 vw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 escaped dimension phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0; width:20\\64 vw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 uppercase dimension visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20DVW\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 uppercase dimension visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20DVW\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 uppercase dimension phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20DVW\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 exponent dimension visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:2e1dvw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 exponent dimension visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:2e1dvw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 exponent dimension phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:2e1dvw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 trailing tokens invalid visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw junk\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 trailing tokens invalid visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw junk\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 trailing tokens invalid phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw junk\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 escaped negative invalid visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20\\64 vw\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 escaped negative invalid visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20\\64 vw\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 escaped negative invalid phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20\\64 vw\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 equal important escaped override visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 equal important escaped override visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 equal important escaped override phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 equal important later zero visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:20\\64 vw!important;width:0!important\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 equal important later zero visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:20\\64 vw!important;width:0!important\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 equal important later zero phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:20\\64 vw!important;width:0!important\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 unknown then auto visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:auto\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 unknown then auto visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:auto\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 unknown then auto phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:auto\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 unknown then initial visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:initial\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 unknown then initial visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:initial\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 unknown then initial phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:initial\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 unknown then unset visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:unset\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 unknown then unset visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:unset\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 unknown then unset phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:unset\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 important invalid unit visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus!important\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 important invalid unit visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus!important\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 important invalid unit phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus!important\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 invalid priority visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw!bogus\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R5-F2 invalid priority visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw!bogus\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R5-F2 invalid priority phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw!bogus\"></span>phrase", "text": "Visiblephrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 commented dimension visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw/**/\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 commented dimension visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw/**/\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 commented dimension phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw/**/\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 valid unmodeled zero stays conservative visible phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:0dvw\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R5-F2 valid unmodeled zero stays conservative visiblephrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:0dvw\"></span>phrase", "text": "Visible phrase", "value": "visiblephrase", "query": "visiblephrase", "matches": false},
-{"name": "R5-F2 valid unmodeled zero stays conservative phantomneedle", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:0dvw\"></span>phrase", "text": "Visible phrase", "value": "phantomneedle", "query": "phantomneedle", "matches": false}
-);
-
-visibleReviewCases.push(
-{"name": "R5-F2 valid positive height overrides zero", "html": "<div style=\"max-height:0;max-height:20dvw;overflow:hidden\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R5-F2 valid zero height overrides positive", "html": "<div style=\"max-height:20px;max-height:0dvw;overflow:hidden\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 important zero height protected", "html": "<div style=\"max-height:0!important;max-height:20dvw;overflow:hidden\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R5-F2 invalid height unit retains positive", "html": "<div style=\"max-height:20px;max-height:0bogus;overflow:hidden\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true}
-);
-
-visibleReviewCases.push(
-{"name": "R6 invalid escaped-space zero height cannot hide useful policy", "html": "<div style=\"max-height:20px;max-height:0px\\ ;overflow:hidden\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R6 invalid escaped-space positive height cannot expose marker", "html": "<div style=\"max-height:0;max-height:20px\\ ;overflow:hidden\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 invalid escaped-space width cannot create phrase", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\ ;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 invalid escaped-space width preserves joined word", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\ ;\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true},
-{"name": "R6 valid escaped dvw positive height control", "html": "<div style=\"max-height:0;max-height:20\\64 vw;overflow:hidden\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R6 ordinary invalid dimension retains zero control", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus;\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true}
-);
-
-visibleReviewCases.push(
-{"name": "R6 hex space invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\20;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 hex space invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\20;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 six digit space invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\000020;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 six digit space invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\000020;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped tab invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\9;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped tab invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\9;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped newline invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\a;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped newline invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\a;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped comment invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\/\\*x\\*\\/;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped comment invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\/\\*x\\*\\/;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 exponent prefix invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\65 1px;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 exponent prefix invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20\\65 1px;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 signed exponent prefix invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\65-1px;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 signed exponent prefix invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20\\65-1px;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 leading digit unit invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\31 px;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 leading digit unit invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20\\31 px;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped semicolon invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\;;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped semicolon invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\;;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped colon invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\:;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped colon invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\:;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 escaped parenthesis invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\);\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 escaped parenthesis invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\);\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 dangling escape invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 dangling escape invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20px\\\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 dangling after valid escape invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20p\\78\\\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 dangling after valid escape invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20p\\78\\\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 split comment invalid width keeps zero", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20/**/px;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 split comment invalid height keeps marker hidden", "html": "<div style=\"max-height:0;overflow:hidden;max-height:20/**/px;\">phantomneedle</div><p>Useful policy</p>", "text": "Useful policy", "value": "phantomneedle", "query": "phantomneedle", "matches": false},
-{"name": "R6 hex zero space invalid zero cannot hide useful text", "html": "<div style=\"max-height:20px;overflow:hidden;max-height:0px\\20;\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R6 zero exponent prefix invalid zero cannot hide useful text", "html": "<div style=\"max-height:20px;overflow:hidden;max-height:0\\65 1px;\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R6 zero digit prefix invalid zero cannot hide useful text", "html": "<div style=\"max-height:20px;overflow:hidden;max-height:0\\31 px;\">Useful policy</div><p>Tail</p>", "text": "Useful policy Tail", "value": "useful policy", "query": "\"useful policy\"", "matches": true},
-{"name": "R6 invalid higher priority", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\ !important;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 invalid equal priority", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20px\\ !important;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 protected important zero valid escaped", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 valid escaped important override", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important;\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R6 later zero after invalid", "html": "Visible<span style=\"opacity:0;display:inline-block;width:20px\\ ;width:0;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 later reset after invalid", "html": "Visible<span style=\"opacity:0;display:inline-block;width:20px\\ ;width:initial;\"></span>phrase", "text": "Visiblephrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": false},
-{"name": "R6 valid outside comment", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw/**/;\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R6 valid leading comment", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw;\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R6 valid escaped unit", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20d\\76w;\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R6 valid uppercase exponent", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:2E1DVW;\"></span>phrase", "text": "Visible phrase", "value": "visible phrase", "query": "\"visible phrase\"", "matches": true},
-{"name": "R6 entity encoded unit space remains invalid", "html": "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px&#92;&#32;;\"></span>phrase", "text": "Visiblephrase", "value": "visiblephrase", "query": "visiblephrase", "matches": true}
-);
+vpProbes("R4-F2 followup visible zero atomic suppressed block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block;width:0\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 followup visible natural atomic suppressed empty block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\"></div></span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 followup visible natural atomic suppressed text block", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:inline-block\"><div style=\"opacity:0\">phantomneedle</div></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 followup atomic width function invalidates zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:calc(20px)\"></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 followup atomic important zero protects from function", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:calc(20px)\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 followup atomic equal important reset positive", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0!important;width:20px!important\"></span><span id=\"after\">phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R4-F2 followup atomic escaped width zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;w\\69 dth:0p\\78\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+vpProbes("R4-F2 followup atomic negative width invalid retains zero", "<span id=\"before\">Visible</span><span id=\"middle\" style=\"opacity:0;display:inline-block;width:0;width:-1px\">phantomneedle</span><span id=\"after\">phrase</span>", "Visiblephrase", false, true, false);
+visibleReviewCases.push({"name":"R4-F2 contents visible whole token positive","html":"<span id=\"before\">Visible</span><span id=\"middle\" style=\"display:contents;opacity:0\">phantomneedle</span><span id=\"after\">phrase</span>","text":"Visiblephantomneedlephrase","value":"visiblephantomneedlephrase","query":"visiblephantomneedlephrase","matches":true});
+vpProbes("R5-F1 atomic visible atomic opacity BR", "<span style=\"display:inline-block\">Visible<br style=\"opacity:0\">phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic empty opacity block", "<span style=\"display:inline-block\">Visible<div style=\"opacity:0\"></div>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic empty clipped block", "<span style=\"display:inline-block\">Visible<div style=\"max-height:0;overflow:hidden\"></div>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic ordinary opacity whitespace", "<span style=\"display:inline-block\">Visible<span style=\"opacity:0\"> </span>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic ordinary visibility whitespace", "<span style=\"display:inline-block\">Visible<span style=\"visibility:hidden\"> </span>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic ordinary BR control", "<span style=\"display:inline-block\">Visible<br>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic empty block control", "<span style=\"display:inline-block\">Visible<div></div>phrase</span>", "Visible phrase", true, false);
+vpProbes("R5-F1 atomic visible atomic removed BR control", "<span style=\"display:inline-block\">Visible<br style=\"display:none;opacity:0\">phrase</span>", "Visiblephrase", false, true);
+vpProbes("R5-F1 atomic suppressed whole atomic BR exterior control", "Visible<span style=\"display:inline-block;opacity:0\"><br></span>phrase", "Visiblephrase", false, true);
+vpProbes("R5-F1 atomic suppressed whole atomic empty block exterior control", "Visible<span style=\"display:inline-block;opacity:0\"><div></div></span>phrase", "Visiblephrase", false, true);
+vpProbes("R5-F1 atomic suppressed whole atomic whitespace exterior control", "Visible<span style=\"display:inline-block;opacity:0\"> </span>phrase", "Visiblephrase", false, true);
+vpProbes("R5-F1 atomic ordinary inline suppressed whitespace control", "Visible<span style=\"opacity:0\"> </span>phrase", "Visible phrase", true, false);
+vpProbes("R5-F1 visibility zero atomic hidden child block", "Visible<span style=\"display:inline-block;width:0\"><div style=\"visibility:hidden\">phantomneedle</div></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 visibility natural hidden atomic empty block", "Visible<span style=\"display:inline-block;visibility:hidden\"><div></div></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 visibility natural hidden atomic BR only", "Visible<span style=\"display:inline-block;visibility:hidden\"><br></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 visibility zero hidden atomic block", "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><div>phantomneedle</div></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 visibility natural hidden atomic text occupies control", "Visible<span style=\"display:inline-block;visibility:hidden\">phantomneedle</span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F1 visibility natural hidden atomic visible child control", "Visible<span style=\"display:inline-block;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "VisibleShownphrase", false, false, false, ["R5-F1 visibility natural hidden atomic visible child control visibleshownphrase","visibleshownphrase","visibleshownphrase",true]);
+vpProbes("R5-F1 visibility zero hidden atomic visible child control", "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><b style=\"visibility:visible\">Shown</b></span>phrase", "VisibleShownphrase", false, false, false, ["R5-F1 visibility zero hidden atomic visible child control visibleshownphrase","visibleshownphrase","visibleshownphrase",true]);
+vpProbes("R5-F1 oracle nested zero visibility override and hidden sibling", "Visible<span style=\"display:inline-block;width:0;visibility:hidden\"><span><b style=\"visibility:visible\">Shown</b><i>phantomneedle</i></span></span>phrase", "VisibleShownphrase", false, false, false, ["R5-F1 oracle nested zero visibility override and hidden sibling visibleshownphrase","visibleshownphrase","visibleshownphrase",true]);
+vpProbes("R5-F1 oracle zero opacity cannot restore child", "Visible<span style=\"display:inline-block;width:0;opacity:0\"><b style=\"visibility:visible;opacity:1\">phantomneedle</b></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 oracle zero clipped cannot restore child", "Visible<span style=\"display:inline-block;width:0;max-height:0;overflow:hidden\"><b style=\"visibility:visible\">phantomneedle</b></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F1 oracle hidden NBSP around visible override", "Visible<span style=\"display:inline-block;visibility:hidden\">&nbsp;<b style=\"visibility:visible\">Shown</b>&nbsp;</span>phrase", "Visible Shown phrase", false, false, false, ["R5-F1 oracle hidden NBSP around visible override visible shown phrase","visible shown phrase","\"visible shown phrase\"",true]);
+vpProbes("R5-F1 oracle nested suppressed NBSP occupies", "Visible<span style=\"display:inline-block;opacity:0\"><span>&nbsp;</span></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F1 oracle unwrapped BR within visible atomic", "<span style=\"display:inline-block\">Visible<foo><br style=\"opacity:0\"></foo>phrase</span>", "Visible phrase", true, false, false);
+vpProbes("R5-F1 oracle visible atomic edge ASCII whitespace collapses", "<span>un</span><span style=\"display:inline-block\"> broken </span>", "unbroken", false, false, false, ["R5-F1 oracle visible atomic edge ASCII whitespace collapses unbroken","unbroken","unbroken",true]);
+vpProbes("R5-F1 oracle visible atomic edge NBSP remains", "<span>un</span><span style=\"display:inline-block\">&nbsp;broken&nbsp;</span><span>tail</span>", "un broken tail", false, false, false, ["R5-F1 oracle visible atomic edge NBSP remains un broken tail","un broken tail","\"un broken tail\"",true]);
+vpProbes("R5-F2 dvw valid override zero", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 svw valid override zero", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20svw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 lvw valid override zero", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20lvw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 cqw valid override zero", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20cqw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 vi valid override zero", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20vi\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 important zero protects dvw control", "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 important dvw overrides zero", "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20dvw!important\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 later zero resets dvw control", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:0\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 invalid dimension retains zero control", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 negative dvw invalid retains zero control", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20dvw\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 positive px ordinary control", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 escaped dimension", "Visible<span style=\"opacity:0;display:inline-block;width:0; width:20\\64 vw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 uppercase dimension", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20DVW\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 exponent dimension", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:2e1dvw\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 trailing tokens invalid", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw junk\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 escaped negative invalid", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:-20\\64 vw\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 equal important escaped override", "Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 equal important later zero", "Visible<span style=\"opacity:0;display:inline-block;width:20\\64 vw!important;width:0!important\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 unknown then auto", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:auto\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 unknown then initial", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:initial\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 unknown then unset", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw;width:unset\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 important invalid unit", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus!important\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 invalid priority", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw!bogus\"></span>phrase", "Visiblephrase", false, true, false);
+vpProbes("R5-F2 commented dimension", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw/**/\"></span>phrase", "Visible phrase", true, false, false);
+vpProbes("R5-F2 valid unmodeled zero stays conservative", "Visible<span style=\"opacity:0;display:inline-block;width:0;width:0dvw\"></span>phrase", "Visible phrase", true, false, false);
+visibleReviewCases.push({"name":"R5-F2 valid positive height overrides zero","html":"<div style=\"max-height:0;max-height:20dvw;overflow:hidden\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R5-F2 valid zero height overrides positive","html":"<div style=\"max-height:20px;max-height:0dvw;overflow:hidden\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R5-F2 important zero height protected","html":"<div style=\"max-height:0!important;max-height:20dvw;overflow:hidden\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R5-F2 invalid height unit retains positive","html":"<div style=\"max-height:20px;max-height:0bogus;overflow:hidden\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 invalid escaped-space zero height cannot hide useful policy","html":"<div style=\"max-height:20px;max-height:0px\\ ;overflow:hidden\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 invalid escaped-space positive height cannot expose marker","html":"<div style=\"max-height:0;max-height:20px\\ ;overflow:hidden\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+pushProbes("Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\ ;\"></span>phrase", "Visiblephrase", [["R6 invalid escaped-space width cannot create phrase","visible phrase","\"visible phrase\"",false],["R6 invalid escaped-space width preserves joined word","visiblephrase","visiblephrase",true]]);
+visibleReviewCases.push({"name":"R6 valid escaped dvw positive height control","html":"<div style=\"max-height:0;max-height:20\\64 vw;overflow:hidden\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 ordinary invalid dimension retains zero control","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20bogus;\"></span>phrase","text":"Visiblephrase","value":"visiblephrase","query":"visiblephrase","matches":true});
+visibleReviewCases.push({"name":"R6 hex space invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\20;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 hex space invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\20;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 six digit space invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\000020;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 six digit space invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\000020;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped tab invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\9;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped tab invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\9;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped newline invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\a;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped newline invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\a;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped comment invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\/\\*x\\*\\/;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped comment invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\/\\*x\\*\\/;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 exponent prefix invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\65 1px;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 exponent prefix invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20\\65 1px;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 signed exponent prefix invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\65-1px;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 signed exponent prefix invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20\\65-1px;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 leading digit unit invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20\\31 px;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 leading digit unit invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20\\31 px;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped semicolon invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\;;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped semicolon invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\;;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped colon invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\:;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped colon invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\:;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 escaped parenthesis invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\);\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 escaped parenthesis invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\);\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 dangling escape invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 dangling escape invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20px\\\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 dangling after valid escape invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20p\\78\\\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 dangling after valid escape invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20p\\78\\\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 split comment invalid width keeps zero","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20/**/px;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 split comment invalid height keeps marker hidden","html":"<div style=\"max-height:0;overflow:hidden;max-height:20/**/px;\">phantomneedle</div><p>Useful policy</p>","text":"Useful policy","value":"phantomneedle","query":"phantomneedle","matches":false});
+visibleReviewCases.push({"name":"R6 hex zero space invalid zero cannot hide useful text","html":"<div style=\"max-height:20px;overflow:hidden;max-height:0px\\20;\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 zero exponent prefix invalid zero cannot hide useful text","html":"<div style=\"max-height:20px;overflow:hidden;max-height:0\\65 1px;\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 zero digit prefix invalid zero cannot hide useful text","html":"<div style=\"max-height:20px;overflow:hidden;max-height:0\\31 px;\">Useful policy</div><p>Tail</p>","text":"Useful policy Tail","value":"useful policy","query":"\"useful policy\"","matches":true});
+visibleReviewCases.push({"name":"R6 invalid higher priority","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px\\ !important;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 invalid equal priority","html":"Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20px\\ !important;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 protected important zero valid escaped","html":"Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 valid escaped important override","html":"Visible<span style=\"opacity:0;display:inline-block;width:0!important;width:20\\64 vw!important;\"></span>phrase","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R6 later zero after invalid","html":"Visible<span style=\"opacity:0;display:inline-block;width:20px\\ ;width:0;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 later reset after invalid","html":"Visible<span style=\"opacity:0;display:inline-block;width:20px\\ ;width:initial;\"></span>phrase","text":"Visiblephrase","value":"visible phrase","query":"\"visible phrase\"","matches":false});
+visibleReviewCases.push({"name":"R6 valid outside comment","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20dvw/**/;\"></span>phrase","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R6 valid leading comment","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:/**/20dvw;\"></span>phrase","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R6 valid escaped unit","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20d\\76w;\"></span>phrase","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R6 valid uppercase exponent","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:2E1DVW;\"></span>phrase","text":"Visible phrase","value":"visible phrase","query":"\"visible phrase\"","matches":true});
+visibleReviewCases.push({"name":"R6 entity encoded unit space remains invalid","html":"Visible<span style=\"opacity:0;display:inline-block;width:0;width:20px&#92;&#32;;\"></span>phrase","text":"Visiblephrase","value":"visiblephrase","query":"visiblephrase","matches":true});
