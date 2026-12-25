@@ -462,6 +462,12 @@ export interface PersonRuleChange {
 /** Plan 278: a rule set (`set` null: the sender had that rule already), the one it replaced (`prior`), or the cap reached. */
 export type PersonRuleSet = (PersonRuleChange & { set: PersonRule | null; prior: PersonRule | null }) | "full";
 
+/** Store thread detail before the backend strips internal fields for the RPC `ThreadDetail` wire shape. */
+export type StoredThreadDetail = ThreadDetail & {
+  /** plan 561: `threads.newsletter_from` when `threads.newsletter = 1`, else null */
+  newsletterFrom: string | null;
+};
+
 export interface MailStore {
   /** Ordinary commands wait until exclusive durable upgrades have retired. */
   readonly ready?: Promise<void>;
@@ -492,7 +498,7 @@ export interface MailStore {
     scopeCount(p: ScopeParams & { limit: number }): Promise<number>;
     /** plan 96: the message Unsubscribe acts on (none of yours), its List-Unsubscribe, else its body; null: nothing to act on */
     unsubscribeSource(id: number): Promise<import("@terno/core").UnsubscribeSource | null>;
-    get(id: number, options?: { bodyFormat?: "parts" }): Promise<(ThreadDetail & { categorization: { auto: { categoryId: number; reasons: Reason[] }[]; suggestions: PendingSuggestion[] } }) | null>;
+    get(id: number, options?: { bodyFormat?: "parts" }): Promise<(StoredThreadDetail & { categorization: { auto: { categoryId: number; reasons: Reason[] }[]; suggestions: PendingSuggestion[] } }) | null>;
     bodyPart(input: { accountId: number; messageId: number; version: string; field: "text" | "html"; ordinal: number }): Promise<string>;
     /** `now`: the clock the waiting count reads its window from (plan 17) */
     /** `accounts` (plan 326): a space's counts (see the engines' getCounts) */
