@@ -1,3 +1,4 @@
+import { batchChanges } from "@terno/client/batch-changes";
 import { isRpcMessage, RpcClient, type RpcMessage, type Transport } from "@terno/core/rpc";
 import { translate } from "@terno/i18n";
 import { observeRpc } from "~/lib/diag";
@@ -69,13 +70,15 @@ export async function connectBackend(): Promise<void> {
     return connectWorker(client);
   }
   if (window.ternoDesktop) {
-    client.attach(portTransport(await nextDesktopPort()));
+    // a download's changes reach the window gathered (plan 547): a list reload per window, not per body
+    const attach = (port: MessagePort) => client.attach(batchChanges(portTransport(port)));
+    attach(await nextDesktopPort());
     // main re-sends a fresh port if the backend restarts; reattach transparently
-    client.onClose(() => void nextDesktopPort().then((p) => client.attach(portTransport(p))));
+    client.onClose(() => void nextDesktopPort().then(attach));
     return;
   }
   const params = new URLSearchParams(location.search);
   const url = params.get("backend") ?? import.meta.env.VITE_BACKEND_URL ?? "ws://127.0.0.1:5174";
   const token = params.get("token") ?? import.meta.env.VITE_BACKEND_TOKEN ?? "dev";
-  client.attach(await wsTransport(`${url}?token=${encodeURIComponent(token)}`));
+  client.attach(batchChanges(await wsTransport(`${url}?token=${encodeURIComponent(token)}`)));
 }

@@ -3881,6 +3881,8 @@ export class BackendCore {
       // plan 41: live mail this pass inserts is news once the account synced in this life (no first sync, no catch-up
       // at launch); it's looked at when the pass is over (its flags, filters and bodies settled)
       const arrivals = this.beginArrivals(accountId);
+      // plan 547: the live messages this pass inserts: their bodies aren't background
+      const liveHere = new Set<number>();
       // plan 191: what it inserts as live mail, for agents waiting on the account once the pass is over; only while one
       // listens, and bounded per slice (a catch-up inserts thousands)
       let agentArrivals: number[] = [];
@@ -3941,7 +3943,7 @@ export class BackendCore {
             newMail = true;
             await this.forwardHomes.beforeIngest(accountId);
           }
-          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); this.wakeReading?.add(ids); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
+          const { inserted } = await this.ingestSliced(messages, true, life, o?.live ? (ids) => { arrivals.add(ids); collectAgentArrivals(ids); this.wakeReading?.add(ids); for (const id of ids) liveHere.add(id); } : undefined, provider.flagSnapshotSource === "locations" ? undefined : observation ?? undefined, checkCurrent, { accountId, pass }, o?.live === true);
           if (o?.live && inserted.length && this.mailGrant) this.mailGrant.inserted = true;
           if (interested && !assisted && before && o?.live && inserted.length && this.current(life) && this.devices.records() === assist.engine) {
             assisted = await assistedArrival(assist, this.store, before, inserted, this.abort.signal, this.now()).catch(() => false);
@@ -4001,7 +4003,9 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           // plan 419 (Astra's code review 1): a body that moved its conversation between the Inbox's parts changes lists that lack it
-          this.notifyChanged(r.touched, r.newsletterChanged === true);
+          // plan 547: a downloaded body is background, unless its message came live in this pass (its preview comes at
+          // once) or a person asked for this one again (Codex code review 2)
+          this.notifyChanged(r.touched, r.newsletterChanged === true, [], !captureRetry && !liveHere.has(messageId));
           this.bodyArrived(messageId, accountId);
         },
         removeMessages: async (ids) => {
@@ -4380,7 +4384,8 @@ export class BackendCore {
           this.opsQueued(r.opIds);
           this.reconcileFlags(r.flagReconcileAccounts);
           // plan 419 (Astra's code review 1): a body that moved its conversation between the Inbox's parts changes lists that lack it
-          this.notifyChanged(r.touched, r.newsletterChanged === true);
+          // plan 547: background, as its message was
+          this.notifyChanged(r.touched, r.newsletterChanged === true, [], true);
           this.bodyArrived(messageId, accountId);
         },
         updateFlags: async (updates, o) => {

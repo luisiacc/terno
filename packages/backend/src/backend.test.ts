@@ -214,6 +214,34 @@ describe("local-first actions", () => {
     expect(shared[0]!.background).toBeUndefined();
   });
 
+  it("plan 547: a download's bodies say `background` (a pass's, and older mail's a person asked for); one of live mail in its pass, one retried, or one opened, doesn't", async () => {
+    const { backend, client, providers, events, accountId } = await setup();
+    const bare = (id: string) => incoming(accountId, { providerMsgId: id, rfcMessageId: `<${id}@x>`, bodyText: null, bodyState: "none", listId: null });
+    await backend.ingestSliced(["pass", "hit", "retried", "opened"].map(bare));
+    await backend.syncAccount(accountId);
+    const provider = providers.get(accountId)!;
+    const sink = provider.sink!;
+    await sink.ingest([bare("live")], { live: true });
+    const message = (id: string) => sqlDb(backend.store).get<{ id: number; thread_id: number }>("SELECT id, thread_id FROM messages WHERE provider_msg_id = ?", id)!;
+    const heard = async (write: () => Promise<unknown>) => {
+      await tick();
+      events.length = 0;
+      await write();
+      await tick();
+      return events.filter((e) => e.name === "changed").map((e) => e.payload as Events["changed"]);
+    };
+    expect(await heard(() => sink.setBody(message("pass").id, "Hello", null))).toEqual([{ threadIds: [message("pass").thread_id], views: false, background: true }]);
+    expect(await heard(() => sink.setBody(message("live").id, "Hello", null))).toEqual([{ threadIds: [message("live").thread_id], views: false }]);
+    provider.fetchHits = async (_hits, hitSink) => hitSink.setBody(message("hit").id, "Hello", null);
+    expect(await heard(() => backend.fetchHitsForAccount(accountId, [], new AbortController().signal, () => {}))).toEqual([{ threadIds: [message("hit").thread_id], views: false, background: true }]);
+    // asked for again from its repair: that pass is the person's (Codex code review 2)
+    await backend.syncAccount(accountId, { locator: { kind: "imap", messageId: message("retried").id, mailbox: "INBOX", uid: 1, uidvalidity: 1 }, revision: 0, check() {} });
+    expect(await heard(() => provider.sink!.setBody(message("retried").id, "Hello", null))).toEqual([{ threadIds: [message("retried").thread_id], views: false }]);
+    const opened = message("opened");
+    provider.readBody = async () => ({ parsed: { text: "Hello", html: null, attachments: [] } as never, release() {} });
+    expect(await heard(() => client.call("reader.hydrate", { threadId: opened.thread_id, messageId: opened.id }))).toEqual([{ threadIds: [opened.thread_id], views: false }]);
+  });
+
   it("plan 238: taking an account out of the all-accounts Inbox tells the lists and counts, and the total leaves it out", async () => {
     const { backend, client, accountId, events } = await setup();
     const other = createAccount(sqlDb(backend.store), { kind: "imap", email: "work@example.com", displayName: "Work", color: "teal", providerConfig: {} }).id;

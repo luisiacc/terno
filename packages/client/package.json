@@ -19,6 +19,7 @@
     "./attachment-stage": "./src/attachment-stage.ts",
     "./autosaved-list": "./src/autosaved-list.ts",
     "./alike": "./src/alike.ts",
+    "./batch-changes": "./src/batch-changes.ts",
     "./boot": "./src/boot.ts",
     "./categories": "./src/categories.ts",
     "./cid": "./src/cid.ts",

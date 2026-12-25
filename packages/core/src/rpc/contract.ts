@@ -2368,7 +2368,7 @@ export type ResultOf<M extends MethodName> = Contract[M]["__result"];
 export interface Events {
   /** Data changed. threadIds empty + views true => refetch everything visible. */
   /** plan 195: `arrived`, the threads live mail just came to (never a first sync, a backfill or an undo: those only change) */
-  /** plan 425: `background`, only a first download's or a backfill's slices changed (nothing the user did, no live mail) */
+  /** plan 425: `background`, only a download's slices or its bodies (plan 547) changed: nothing the user did or opened, no live mail; the screens hear those gathered (`@terno/client/batch-changes`) */
   changed: { threadIds: number[]; views: boolean; arrived?: number[]; background?: true };
   counts: Counts;
   accounts: Account[];

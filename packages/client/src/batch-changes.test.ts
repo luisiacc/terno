@@ -24,7 +24,7 @@ function setup() {
 }
 const payloads = (heard: RpcMessage[]) => heard.filter((m) => m.t === "evt" && m.e === "changed").map((m) => (m as { p: unknown }).p);
 
-describe("a download's changes, gathered for the phone's screens (plan 425)", () => {
+describe("a download's changes, gathered for the screens (plan 425; the desktop's too, plan 547)", () => {
   it("a download's: the first at once, the rest of the window as one: the union of their conversations, views if any", async () => {
     const s = setup();
     s.changed({ threadIds: [1], views: false, background: true });
@@ -86,11 +86,24 @@ describe("a download's changes, gathered for the phone's screens (plan 425)", ()
       s.changed({ threadIds: order[1], views: false, background: true });
       await s.tick();
       s.fire();
-      const last = payloads(s.heard).at(-1) as { threadIds: number[] };
-      expect(last.threadIds).toEqual([]);
+      const gathered = payloads(s.heard).slice(1) as { threadIds: number[] }[];
+      // beside the one named, which the desktop's cache of conversations drops by its id (plan 547)
+      expect(gathered.map((p) => p.threadIds)).toEqual([[5], []]);
       // a reader of conversation 9 hears it
-      expect(threadsChanged([9]).when(last as never)).toBe(true);
+      const reader = threadsChanged([9]) as { when(p: unknown): boolean };
+      expect(gathered.some((p) => reader.when(p))).toBe(true);
     }
+  });
+
+  it("an act that names no conversation keeps the ones gathered beside it (plan 547)", async () => {
+    const s = setup();
+    s.changed({ threadIds: [1], views: false, background: true });
+    s.advance(5);
+    s.changed({ threadIds: [2], views: false, background: true });
+    s.changed({ threadIds: [], views: true });
+    await s.tick();
+    expect(payloads(s.heard).slice(1)).toEqual([{ threadIds: [2], views: false }, { threadIds: [], views: true }]);
+    expect(s.timers.size).toBe(0);
   });
 
   it("answers and other events pass at once and in order", async () => {
