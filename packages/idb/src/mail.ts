@@ -2187,8 +2187,9 @@ export function releaseOp(c: Ctx, id: string, now: number): void {
 export function resumeAuthOps(c: Ctx, accountId: number, now: number): string[] {
   const ops = T(c, "ops");
   const out: string[] = [];
-  for (const o of ops.by("fk_account_id", accountId)) {
-    if (o.state !== "queued" || o.next_attempt_at !== AWAITING_AUTH) continue;
+  // the queued ops only: an account's ops include its whole history (every success), and this runs on every sync
+  for (const o of ops.by("state", "queued")) {
+    if (o.next_attempt_at !== AWAITING_AUTH || o.account_id !== accountId) continue;
     ops.update(o, { next_attempt_at: 0, updated_at: now });
     out.push(o.id);
   }
@@ -2240,9 +2241,8 @@ export function recoverOps(c: Ctx, now: number): { requeued: number; unknown: nu
   return c.db.tx(() => {
     let unknown = 0;
     const running: string[] = [];
-    // updates keep their keys: iterating the live map is safe
-    for (const o of ops.all()) {
-      if (o.state !== "running") continue;
+    // only running ops (by() returns a snapshot array, safe to mutate during iteration)
+    for (const o of ops.by("state", "running")) {
       if (o.kind === "send") {
         ops.update(o, { state: "unknown", last_error: "Interrupted while sending", updated_at: now });
         unknown++;

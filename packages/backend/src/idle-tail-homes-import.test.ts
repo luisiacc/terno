@@ -267,7 +267,8 @@ describe("plan 566: idle sync tail forwardHomes.passDone and import:pending", ()
       expect(passDoneSyncStateReads, `syncAccount passDone sync_state reads (${accountCount} acct × 10 passes)`).toBe(0);
       expect(fullCounts.accountsGet, `full syncAccount accounts.get (${accountCount} acct × 10 passes)`).toBe(30 * accountCount);
       expect(fullCounts.pendingSettingsGet, `full syncAccount (${accountCount} acct × 10 passes)`).toBe(0);
-      expect(fullCounts.sqlCount, `full syncAccount db.get/all/run (${accountCount} acct × 10 passes)`).toBe(144 * accountCount);
+      // plan 570: skipping empty resumeAuth/resumeNetwork write txns drops 4 commit-hook statements/pass (144 → 104)
+      expect(fullCounts.sqlCount, `full syncAccount db.get/all/run (${accountCount} acct × 10 passes)`).toBe(104 * accountCount);
     }
   });
 

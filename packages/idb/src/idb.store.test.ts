@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { CategorizerModel } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
-import { FOLLOWUPS_ACTIVE_MAX, type Platform } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, FOLLOWUPS_ACTIVE_MAX, type Platform } from "@terno/store";
 import { ingest, msg, threadOf, withAccounts } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemDb, databaseName, IDB_VERSION, openIdb } from "./schema";
@@ -551,5 +551,90 @@ describe("plan 568: followups unknown-kind cap and idle makeDue", () => {
     });
     expect(await store.followups.makeDue(NOW)).toEqual([]);
     expect(rwTxs).toBe(0);
+  });
+});
+
+describe("plan 570: IDB ops resumeAuth and recover use state index", () => {
+  it("resumeAuth uses ops.by('state', 'queued') and recover uses ops.by('state', 'running'), visiting 0 of 500 succeeded ops when idle", async () => {
+    const store = await open();
+    const [a, b] = await withAccounts(store, 2);
+    const memDb = (store as unknown as { c: { db: ReturnType<typeof createMemDb> } }).c.db;
+    const opsTable = memDb.table("ops");
+
+    memDb.tx(() => {
+      for (let i = 1; i <= 500; i++) {
+        opsTable.insert({
+          id: `done-${i}`,
+          seq: i,
+          account_id: a!,
+          kind: "markRead",
+          target_json: "{}",
+          payload_json: "null",
+          state: "succeeded",
+          attempts: 1,
+          next_attempt_at: 0,
+          last_error: null,
+          created_at: i,
+          updated_at: i,
+        });
+      }
+    });
+
+    const bySpy = vi.spyOn(opsTable, "by");
+    const allSpy = vi.spyOn(opsTable, "all");
+
+    const rowsVisited = () => bySpy.mock.results.reduce((n, r) => n + ((r.value as unknown[] | undefined)?.length ?? 0), 0);
+
+    // Idle resumeAuth: must query state='queued', never fk_account_id or all(), visiting 0 rows
+    expect(await store.ops.resumeAuth(a!, NOW)).toEqual([]);
+    expect(bySpy).toHaveBeenCalledWith("state", "queued");
+    expect(bySpy).not.toHaveBeenCalledWith("fk_account_id", expect.anything());
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect(rowsVisited()).toBe(0);
+
+    bySpy.mockClear();
+    allSpy.mockClear();
+
+    // Idle recover: must query state='running', never all(), visiting 0 rows
+    expect(await store.ops.recover(NOW)).toEqual({ requeued: 0, unknown: 0 });
+    expect(bySpy).toHaveBeenCalledWith("state", "running");
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect(rowsVisited()).toBe(0);
+
+    // Active correctness: parked auth/home/network ops, due queued op, and running send + non-send ops
+    memDb.tx(() => {
+      opsTable.insert({ id: "auth-a", seq: 501, account_id: a!, kind: "markRead", target_json: "{}", payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_AUTH, last_error: "401", created_at: 501, updated_at: 501 });
+      opsTable.insert({ id: "auth-b", seq: 502, account_id: b!, kind: "markRead", target_json: "{}", payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_AUTH, last_error: "401", created_at: 502, updated_at: 502 });
+      opsTable.insert({ id: "home-a", seq: 503, account_id: a!, kind: "send", target_json: "{}", payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_HOME, last_error: "home", created_at: 503, updated_at: 503 });
+      opsTable.insert({ id: "net-a", seq: 504, account_id: a!, kind: "markStarred", target_json: "{}", payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_NETWORK, last_error: "offline", created_at: 504, updated_at: 504 });
+      opsTable.insert({ id: "run-send", seq: 505, account_id: a!, kind: "send", target_json: "{}", payload_json: "null", state: "running", attempts: 1, next_attempt_at: 0, last_error: null, created_at: 505, updated_at: 505 });
+      opsTable.insert({ id: "run-read", seq: 506, account_id: a!, kind: "markUnread", target_json: "{}", payload_json: "null", state: "running", attempts: 1, next_attempt_at: 0, last_error: null, created_at: 506, updated_at: 506 });
+    });
+
+    bySpy.mockClear();
+    allSpy.mockClear();
+    expect(await store.ops.resumeAuth(a!, NOW + 1)).toEqual(["auth-a"]);
+    expect(bySpy).toHaveBeenCalledWith("state", "queued");
+    expect(bySpy).not.toHaveBeenCalledWith("fk_account_id", expect.anything());
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect((await store.ops.get("auth-a"))?.next_attempt_at).toBe(0);
+    expect((await store.ops.get("auth-b"))?.next_attempt_at).toBe(AWAITING_AUTH);
+
+    expect(await store.ops.resumeHome(a!, NOW + 2)).toEqual(["home-a"]);
+    expect((await store.ops.get("home-a"))?.next_attempt_at).toBe(0);
+    expect((await store.ops.get("home-a"))?.last_error).toBeNull();
+    expect(await store.ops.resumeNetwork(a!, NOW + 3)).toEqual(["net-a"]);
+    expect((await store.ops.get("net-a"))?.next_attempt_at).toBe(0);
+
+    bySpy.mockClear();
+    allSpy.mockClear();
+    expect(await store.ops.recover(NOW + 4)).toEqual({ requeued: 1, unknown: 1 });
+    expect(bySpy).toHaveBeenCalledWith("state", "running");
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect((await store.ops.get("run-send"))?.state).toBe("unknown");
+    expect((await store.ops.get("run-send"))?.last_error).toBe("Interrupted while sending");
+    expect((await store.ops.get("run-read"))?.state).toBe("queued");
+
+    expect((await store.ops.claimReady(NOW + 5, 20)).map((o) => o.id)).toEqual(["auth-a", "home-a", "net-a", "run-read"]);
   });
 });

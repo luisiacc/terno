@@ -1177,10 +1177,10 @@ export class SqlMailStore implements MailStore {
     })),
     awaitAuth: async (id, error, now) => awaitAuthOp(this.db, id, error, now),
     release: async (id, now) => releaseOp(this.db, id, now),
-    resumeAuth: async (accountId, now) => this.db.tx(() => resumeAuthOps(this.db, accountId, now)),
-    resumeNetwork: async (accountId, now) => this.db.tx(() => resumeNetworkOps(this.db, accountId, now)),
+    resumeAuth: async (accountId, now) => resumeAuthOps(this.db, accountId, now),
+    resumeNetwork: async (accountId, now) => resumeNetworkOps(this.db, accountId, now),
     awaitHome: async (id, error, now) => awaitHomeOp(this.db, id, error, now),
-    resumeHome: async (accountId, now) => this.db.tx(() => resumeHomeOps(this.db, accountId, now)),
+    resumeHome: async (accountId, now) => resumeHomeOps(this.db, accountId, now),
     cancelForwardOp: async (id, reason, now) => this.db.tx(() => {
       const op = getOp(this.db, id);
       const forward = op?.kind === "send" && op.state === "queued" ? forwardOfTarget(op.target_json) : null;

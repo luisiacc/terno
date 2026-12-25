@@ -40,6 +40,8 @@ Measured on synthetic local SQLite fixtures (`packages/backend/src/idle-tail-hom
 | Full `syncAccount`, 1 acct × 10 passes | 40 → 30 | 10 → 0 | 164 → 144 |
 | Full `syncAccount`, 4 accts × 10 passes | 160 → 120 | 40 → 0 | 656 → 576 |
 
+*Note (plan 570):* skipping empty `resumeAuth`/`resumeNetwork` write transactions and their commit hooks subsequently reduced full `syncAccount` SQL statements by 4 per idle pass (from `144 * N` to `104 * N` over 10 passes).
+
 Reproduce (the test asserts all after counts directly) with:
 
 ```bash
