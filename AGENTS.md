@@ -48,7 +48,7 @@ A behaviour is tested once, at the lowest level that can catch its failure: unit
 - the unit test files for the modules you changed, named directly (`pnpm exec vitest run --project unit <files>`). Avoid `vitest related` on shared modules: from `packages/core` it reaches all 700 files.
 - the e2e specs for the flows you changed (`pnpm --filter @terno/web exec playwright test <spec>`), in the designs that can change their result
 - the perf gate covering a hot path you touched, with the machine to itself
-- `pnpm test:smoke` after `pnpm dist:mac` for a desktop-only path
+- `pnpm test:smoke` after `TERNO_MAC_ARCH=arm64 TERNO_PACKAGE_DMG=0 pnpm dist:mac` for a desktop-only path (the one app smoke opens; without them it packages the Intel app and both DMGs too)
 
 **`pnpm test:all`** (every gate, about 12 minutes, plan 139) is for changes that reach the whole database: a migration or schema change, the store contract and its conformance suite (`packages/store`), or shared query and storage code in `packages/db` or `packages/idb`. The shared checkout is busy, so before believing a failure there, check `git log` and the machine's load. What failed only on the crowded first pass is named as flaky: look at it.
 
