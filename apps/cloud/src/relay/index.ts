@@ -131,11 +131,12 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
       slot = await reserveIn(pro);
     } catch (error) {
       // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
-      // on: a renewal not heard of yet. Creem is asked (bounded), and the request tries once more in the new period.
+      // on (a renewal not heard of yet, or a paid tier upgrade raising the guard: plan 550, Codex's review). Creem is asked
+      // (bounded), and the request tries once more when the period rolled over or the effective guard increased.
       const ended = budgetOf(pro, c.now).end <= c.now;
       if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
       const renewed = await proFor(c, accountId);
-      if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
+      if (!renewed || (budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period && guardOf(renewed) <= guardOf(pro))) throw error;
       slot = await reserveIn(renewed);
       held = renewed;
     }
@@ -158,7 +159,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
   // plan 303: a failure here is still left for the next request, and reported as ours
   c.exec.waitUntil(sweep(db, accountId, Date.now()).catch((error: unknown) => reportError(c, error, "sweep", answer.status)));
-  if (now.resync) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch((error: unknown) => reportError(c, error, "resync", answer.status)));
+  if (now.resync && held === pro) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch((error: unknown) => reportError(c, error, "resync", answer.status)));
   return answer;
 }
 

@@ -283,4 +283,59 @@ describe("plan 308: moving a subscriber up", () => {
     await done({ action: "product_retire", product: PLUS_YEAR });
     expect((await change(yearly, "pro_plus", (await catalog()).revision)).status).toBe(503);
   });
+
+  it("plan 550 (Codex review): a stale Pro row upgraded to Pro+ in Creem (same period) retries at Pro+'s limit instead of pausing AI", async () => {
+    const pro = await proAccount(h, "creem-upgraded@example.com");
+    answer();
+    expect((await ask(pro)).status).toBe(200);
+    // spend has reached Pro's $50 limit; Creem upgraded the subscription to Pro+ with unchanged period dates, while our row is stale
+    await spendAt(pro, AI_GUARD_MICROS);
+    const before = h.creem.subscriptions.get(pro.subscriptionId)!;
+    const periodStart = before.current_period_start_date;
+    const periodEnd = before.current_period_end_date;
+    h.creem.update(pro.subscriptionId, { product: { id: PLUS_MONTH } });
+    expect([before.current_period_start_date, before.current_period_end_date]).toEqual([periodStart, periodEnd]);
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(pro.subscriptionId).run();
+
+    // issuing a credential doesn't wait on Creem for a Pro row; the relay refreshes after the guard refusal and retries once at Pro+'s $120 limit
+    const cred = await h.post("/v1/ai/credential", {}, `Session ${pro.session}`);
+    expect(cred.status).toBe(200);
+    const { token } = (await cred.json()) as { token: string };
+    const creemBefore = h.creem.calls.length;
+    const upgraded = await h.post("/v1/ai/anthropic/v1/messages", { model: "claude-haiku-5-5", max_tokens: 50, messages: [{ role: "user", content: "hi" }] }, undefined, { "x-api-key": token, "anthropic-version": "2023-06-01" });
+    await upgraded.text();
+    expect(upgraded.status).toBe(200);
+    expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(pro.subscriptionId).first("tier")).toBe("pro_plus");
+    expect(h.creem.calls.length - creemBefore).toBe(1);
+
+    // a stale row whose guard didn't increase is not retried
+    const unchanged = await proAccount(h, "creem-unchanged@example.com");
+    expect((await ask(unchanged)).status).toBe(200);
+    await spendAt(unchanged, AI_GUARD_MICROS);
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(unchanged.subscriptionId).run();
+    const upstreamBefore = h.upstreamCalls.length;
+    const stillCapped = await ask(unchanged);
+    expect([stillCapped.status, ((await stillCapped.json()) as { error: string }).error]).toEqual([429, "ai_guard"]);
+    expect(h.upstreamCalls.length).toBe(upstreamBefore);
+
+    // upgraded in Creem, but spending already reached Pro+'s $120 limit too: single retry only, still refused
+    const overPlus = await proAccount(h, "creem-over-plus@example.com");
+    expect((await ask(overPlus)).status).toBe(200);
+    await spendAt(overPlus, 120_000_000);
+    h.creem.update(overPlus.subscriptionId, { product: { id: PLUS_MONTH } });
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(overPlus.subscriptionId).run();
+    const overCreem = h.creem.calls.length;
+    const overRes = await ask(overPlus);
+    expect([overRes.status, ((await overRes.json()) as { error: string }).error]).toEqual([429, "ai_guard"]);
+    expect(h.creem.calls.length - overCreem).toBe(1);
+
+    // canceled in Creem while stale: not retried
+    const canceled = await proAccount(h, "creem-canceled@example.com");
+    expect((await ask(canceled)).status).toBe(200);
+    await spendAt(canceled, AI_GUARD_MICROS);
+    h.creem.update(canceled.subscriptionId, { status: "canceled" });
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(canceled.subscriptionId).run();
+    const canceledRes = await ask(canceled);
+    expect([canceledRes.status, ((await canceledRes.json()) as { error: string }).error]).toEqual([429, "ai_guard"]);
+  });
 });

@@ -61,7 +61,11 @@ Reproduce: `cd apps/cloud && pnpm exec vitest run --config vitest.config.ts test
 
 It found no account, session or install that gets AI access beyond the argument above. Fixed: the sign-out race test in `sign-in.test.ts` (it failed: see Tests), the renewal test also checks the token and the new period (it could have passed on a cached date), `relay.test.ts` checks the refusal's status, and two claims in this plan (how a renewal is counted, which tests fail on the old code).
 
+Follow-up Codex review fixes:
+
+- **Paid tier upgrade on a stale row at the old limit (`apps/cloud/src/relay/index.ts`, `apps/cloud/test/catalog.test.ts`):** When a stale Pro row hits `ai_guard` and `proFor` discovers a Creem upgrade in the same billing period with a strictly higher effective guard (`guardOf(renewed) > guardOf(pro)`), the relay now allows its existing one-time reservation retry instead of refusing and pausing AI until the period ends (and skips the redundant post-response `resyncStale` when `proFor` already ran).
+- **Direct expired/revoked session coverage (`apps/cloud/test/ai-credential.test.ts`):** Added direct `/v1/ai/credential` tests for already-expired and already-revoked sessions verifying `401 unauthorized` and unchanged credential counts.
+
 Left, as rare:
 
-- A tier upgrade only Creem knows of (Terno's own upgrade writes the row itself) is heard of from the entitlement or the relay, no longer from the credential. At the old tier's limit the relay's first request is then still refused, as it was with a credential issued earlier in the hour.
 - A refund stored while the credential request's own body is being read (it is `{}`) is missed by the rows read before it: a credential is issued that the relay refuses. The same was possible between the old read and the insert.

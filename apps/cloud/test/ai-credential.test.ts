@@ -102,6 +102,20 @@ describe("plan 550: who gets a credential", () => {
     expect(await h.db.prepare("SELECT period_end FROM subscriptions WHERE id = ?").bind(pro.subscriptionId).first("period_end")).toBe(next);
   });
 
+  it("an already-expired or already-revoked session is refused with 401 and leaves credential counts unchanged", async () => {
+    const expired = await proAccount(h, "expired-session-550@example.com");
+    const expiredHad = await kept(expired);
+    await h.db.prepare("UPDATE sessions SET expires_at = ? WHERE account_id = ?").bind(Date.now() - 1, expired.accountId).run();
+    expect(await refusal(await issue(expired))).toEqual([401, { error: "unauthorized" }]);
+    expect(await kept(expired)).toBe(expiredHad);
+
+    const revoked = await proAccount(h, "revoked-session-550@example.com");
+    const revokedHad = await kept(revoked);
+    await h.db.prepare("UPDATE sessions SET revoked_at = ? WHERE account_id = ?").bind(Date.now() - 1, revoked.accountId).run();
+    expect(await refusal(await issue(revoked))).toEqual([401, { error: "unauthorized" }]);
+    expect(await kept(revoked)).toBe(revokedHad);
+  });
+
   it("a session ended in between gets none (after Creem's word too: sign-in.test.ts)", async () => {
     const pro = await proAccount(h, "ended-550@example.com");
     const had = await kept(pro);
