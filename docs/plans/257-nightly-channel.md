@@ -60,7 +60,7 @@ The critique raised 12 points (`/tmp/terno-scratch/p257/critique.out`). Changes 
 9. **Publishing is read back:** if `gh release edit` fails, the release is read back; still a draft → deleted (`deleteFailedDraft`) and the run fails; published → success.
 10. **Only the CI draft job publishes a nightly**, after both builds passed. `pnpm release --local` with a nightly version still makes a draft (macOS only, maybe not notarized).
 11. **Pruning reads every release** (`gh api --paginate`), and deletes by tag only releases that are published prereleases with a nightly tag. A tag left behind by a failed cleanup is harmless (no release, so no copy ever sees it) and is only warned about.
-12. **The cron runs at minute 17** (`17 8 * * *`), off the top of the hour GitHub delays first. RELEASING.md says schedules are best effort and how to start one by hand.
+12. **The cron runs at minute 17** (`17 8 * * *`), off the top of the hour GitHub delays first. RELEASING.md says schedules are best effort and how to start one by hand. (Plan 553 added a retry cron at `17 12 * * *` and a 12-hour skip for scheduled runs.)
 
 ## What the Codex code review changed
 
