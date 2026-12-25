@@ -47,6 +47,19 @@ function applyDelta(m: CategorizerModel, d: ModelDelta): void {
   }
 }
 
+/** Whether applying this delta moves what a save writes. Training always does: the examples it is saved with moved, even if the model skips it. */
+function changes(m: CategorizerModel, d: ModelDelta): boolean {
+  switch (d.op) {
+    case "train":
+    case "untrain":
+      return true;
+    case "unbackground":
+      return m.hasBackground(d.threadId);
+    case "background":
+      return !m.hasBackground(d.threadId);
+  }
+}
+
 /**
  * Owns the in-memory model. The database is the source of truth: every
  * change is written by a store command first, and its ModelDeltas are
@@ -61,6 +74,8 @@ export class Categorizer {
   /** last example key the running rebuild has read */
   private readTo: ExampleKey | "all" | null = null;
   private dirty = false;
+  /** deltas came that changed nothing here: persist only asks whether the saved model is still the one to adopt (plan 546) */
+  private savedInDoubt = false;
   private examples = 0;
   /** old mail that arrived since the last build (its background counts are missing) */
   private backfilled = 0;
@@ -112,8 +127,11 @@ export class Categorizer {
     if (this.pending) for (const delta of deltas) this.pending.push({ delta, readTo: this.readTo });
     const m = this.current;
     if (!m) return;
-    for (const d of deltas) applyDelta(m, d);
-    this.dirty = true;
+    for (const d of deltas) {
+      if (changes(m, d)) this.dirty = true;
+      else this.savedInDoubt = true;
+      applyDelta(m, d);
+    }
     // plan 325: "not this category" (a rejection, a removal, a move): that sender's other suggestions there at once (a
     // veto may now hold), the category's other rows when idle (the model moved a little for all of them)
     const told = new Map<number, number[]>();
@@ -344,7 +362,18 @@ export class Categorizer {
     });
   }
 
+  /** The next start would adopt the saved model. Examples deleted with their mail, and a dropped snapshot, send no delta. */
+  private async savedHolds(): Promise<boolean> {
+    const { snapshot, fingerprint } = await this.host.store.categorize.loadSnapshot();
+    return snapshot?.fingerprint === fingerprint;
+  }
+
   async persist(): Promise<void> {
+    if (this.savedInDoubt) {
+      this.savedInDoubt = false;
+      // a read that fails is a no: saved again, which is tried until it works
+      if (!this.dirty && !(await this.savedHolds().catch(() => false))) this.dirty = true;
+    }
     const m = this.current;
     // a re-check still to come (feedback just given, a rebuild's pass): no snapshot yet, so a quit before it ends finds
     // the training set ahead of the saved model on the next start, rebuilds, and checks everything again
