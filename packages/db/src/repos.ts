@@ -495,7 +495,19 @@ function admissionParams(admission?: OpAdmission): Param[] {
 }
 
 export function claimReadyOps(db: Db, now = Date.now(), limit = 20, accountId?: number, admission?: OpAdmission): OpRow[] {
+  if (!(limit > 0)) return [];
+  // plan 570: read through ops_ready before opening a write tx (state IN matches the partial index)
+  if (
+    !db.get(
+      `SELECT 1 FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at <= ?${accountId ? " AND account_id = ?" : ""} LIMIT 1`,
+      now,
+      ...(accountId ? [accountId] : []),
+    )
+  ) {
+    return [];
+  }
   return db.tx(() => {
+    // keep the active claim on ops_seq / ops_account so ORDER BY seq LIMIT ? stops at `limit` without sorting a backlog
     const rows = db.all<OpRow>(
       `SELECT * FROM ops WHERE state = 'queued' AND next_attempt_at <= ?${accountId ? " AND account_id = ?" : ""}
          AND ${NOT_BLOCKED}${admission ? ` AND ${ADMITTED}` : ""}
@@ -633,9 +645,20 @@ export function releaseOp(db: Db, id: string, now: number): void {
 }
 
 export function resumeAuthOps(db: Db, accountId: number, now: number): string[] {
-  return db
-    .all<{ id: string }>("UPDATE ops SET next_attempt_at = 0, updated_at = ? WHERE account_id = ? AND state = 'queued' AND next_attempt_at = ? RETURNING id", now, accountId, AWAITING_AUTH)
-    .map((r) => r.id);
+  // plan 570: read through ops_ready before opening a write tx (state IN matches the partial index)
+  if (!db.get("SELECT 1 FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ? AND account_id = ? LIMIT 1", AWAITING_AUTH, accountId)) {
+    return [];
+  }
+  return db.tx(() =>
+    db
+      .all<{ id: string }>(
+        "UPDATE ops INDEXED BY ops_ready SET next_attempt_at = 0, updated_at = ? WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ? AND account_id = ? RETURNING id",
+        now,
+        AWAITING_AUTH,
+        accountId,
+      )
+      .map((r) => r.id),
+  );
 }
 
 /** Plan 321 §5: a forward's send this device may not make now waits for the home to confirm: the attempt given back. */
@@ -645,26 +668,40 @@ export function awaitHomeOp(db: Db, id: string, error: string, now: number): voi
 
 /** …the home confirmed (one account's, or all with null): its parked forward sends are ready now. */
 export function resumeHomeOps(db: Db, accountId: number | null, now: number): string[] {
-  return db
-    .all<{ id: string }>(
-      `UPDATE ops SET next_attempt_at = 0, last_error = NULL, updated_at = ? WHERE state = 'queued' AND next_attempt_at = ?${accountId === null ? "" : " AND account_id = ?"} RETURNING id`,
-      now,
-      AWAITING_HOME,
-      ...(accountId === null ? [] : [accountId]),
-    )
-    .map((r) => r.id);
+  const accountClause = accountId === null ? "" : " AND account_id = ?";
+  const accountArgs = accountId === null ? [] : [accountId];
+  if (!db.get(`SELECT 1 FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ?${accountClause} LIMIT 1`, AWAITING_HOME, ...accountArgs)) {
+    return [];
+  }
+  return db.tx(() =>
+    db
+      .all<{ id: string }>(
+        `UPDATE ops INDEXED BY ops_ready SET next_attempt_at = 0, last_error = NULL, updated_at = ? WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ?${accountClause} RETURNING id`,
+        now,
+        AWAITING_HOME,
+        ...accountArgs,
+      )
+      .map((r) => r.id),
+  );
 }
 
 /** The network is back (one account's, or all with null): parked ops are ready now. */
 export function resumeNetworkOps(db: Db, accountId: number | null, now: number): string[] {
-  return db
-    .all<{ id: string }>(
-      `UPDATE ops SET next_attempt_at = 0, updated_at = ? WHERE state = 'queued' AND next_attempt_at = ?${accountId === null ? "" : " AND account_id = ?"} RETURNING id`,
-      now,
-      AWAITING_NETWORK,
-      ...(accountId === null ? [] : [accountId]),
-    )
-    .map((r) => r.id);
+  const accountClause = accountId === null ? "" : " AND account_id = ?";
+  const accountArgs = accountId === null ? [] : [accountId];
+  if (!db.get(`SELECT 1 FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ?${accountClause} LIMIT 1`, AWAITING_NETWORK, ...accountArgs)) {
+    return [];
+  }
+  return db.tx(() =>
+    db
+      .all<{ id: string }>(
+        `UPDATE ops INDEXED BY ops_ready SET next_attempt_at = 0, updated_at = ? WHERE state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ?${accountClause} RETURNING id`,
+        now,
+        AWAITING_NETWORK,
+        ...accountArgs,
+      )
+      .map((r) => r.id),
+  );
 }
 
 /** Ambiguous outcome (e.g. connection lost after SMTP DATA). Never retried automatically. */
@@ -680,13 +717,17 @@ export function markOpUnknown(db: Db, id: string, error: string, now = Date.now(
  * operations and are safely re-queued.
  */
 export function recoverOps(db: Db, now = Date.now()): { requeued: number; unknown: number } {
+  // plan 570: read through ops_ready before opening a write tx (state IN matches the partial index)
+  if (!db.get("SELECT 1 FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'running' LIMIT 1")) {
+    return { requeued: 0, unknown: 0 };
+  }
   return db.tx(() => {
     const unknown = db.run(
-      "UPDATE ops SET state = 'unknown', last_error = 'Interrupted while sending', updated_at = ? WHERE state = 'running' AND kind = 'send'",
+      "UPDATE ops INDEXED BY ops_ready SET state = 'unknown', last_error = 'Interrupted while sending', updated_at = ? WHERE state IN ('queued', 'running') AND state = 'running' AND kind = 'send'",
       now,
     ).changes;
-    const running = db.all<{ id: string }>("SELECT id FROM ops WHERE state = 'running'");
-    const requeued = db.run("UPDATE ops SET state = 'queued', updated_at = ? WHERE state = 'running'", now).changes;
+    const running = db.all<{ id: string }>("SELECT id FROM ops INDEXED BY ops_ready WHERE state IN ('queued', 'running') AND state = 'running'");
+    const requeued = db.run("UPDATE ops INDEXED BY ops_ready SET state = 'queued', updated_at = ? WHERE state IN ('queued', 'running') AND state = 'running'", now).changes;
     for (const r of running) yieldToNewerOps(db, r.id);
     return { requeued, unknown };
   });

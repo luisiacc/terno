@@ -1,7 +1,8 @@
-import { describe, expect, it } from "vitest";
-import { sqliteDriver } from "./index";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK } from "@terno/store";
+import { describe, expect, it, vi } from "vitest";
+import { openDatabase, sqliteDriver, SqlMailStore } from "./index";
 import { ingestMessages } from "./ingest";
-import { enqueueOp } from "./repos";
+import { awaitAuthOp, awaitHomeOp, claimReadyOps, enqueueOp, failOp, getOp, recoverOps, resumeAuthOps, resumeHomeOps, resumeNetworkOps } from "./repos";
 import { msg, testDb, withAccounts } from "./test/helpers";
 
 describe("ops state machine", () => {
@@ -272,6 +273,356 @@ describe("plan 562: listDraftsForThread query plan", () => {
     for (const q of draftQueries) {
       const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...(q.params as []));
       expect(plan.map((r) => r.detail)).toContain("SEARCH d USING INDEX drafts_thread (thread_id=?)");
+    }
+  });
+});
+
+describe("plan 570: idle ops pre-checks and ops_ready partial index", () => {
+  function seedSucceededOps(db: ReturnType<typeof openDatabase>, accountId: number, count: number): void {
+    db.tx(() => {
+      for (let i = 1; i <= count; i++) {
+        db.run(
+          "INSERT INTO ops (id, seq, account_id, kind, target_json, payload_json, state, attempts, next_attempt_at, created_at, updated_at) VALUES (?, ?, ?, 'markRead', '{}', 'null', 'succeeded', 1, 0, ?, ?)",
+          `done-${accountId}-${i}`,
+          i,
+          accountId,
+          i,
+          i,
+        );
+      }
+    });
+    db.exec("ANALYZE");
+  }
+
+  it("opens 0 BEGIN IMMEDIATE write transactions and 0 InstantSearch.notify() wakeups when idle across 500 succeeded ops", async () => {
+    const db = openDatabase(":memory:");
+    const store = new SqlMailStore(db, { instantSearch: true });
+    try {
+      const [a, b] = withAccounts(db, 2);
+      seedSucceededOps(db, a!, 500);
+
+      let beginImmediate = 0;
+      let searchDirtyChecks = 0;
+      let bodyCaptureChecks = 0;
+      let instantNotifies = 0;
+
+      const conn = (db as unknown as { conn: { exec(sql: string): void } }).conn;
+      const origExec = conn.exec.bind(conn);
+      conn.exec = (sql: string) => {
+        if (sql === "BEGIN IMMEDIATE") beginImmediate++;
+        return origExec(sql);
+      };
+      const origGet = db.get.bind(db);
+      db.get = ((sql: string, ...params: unknown[]) => {
+        if (sql.includes("search_dirty")) searchDirtyChecks++;
+        if (sql.includes("body_captures")) bodyCaptureChecks++;
+        return origGet(sql, ...(params as []));
+      }) as typeof db.get;
+      const notifySpy = vi.spyOn(store.instant!, "notify").mockImplementation(() => {
+        instantNotifies++;
+      });
+
+      const reset = () => {
+        beginImmediate = 0;
+        searchDirtyChecks = 0;
+        bodyCaptureChecks = 0;
+        instantNotifies = 0;
+      };
+      const counts = () => ({ beginImmediate, searchDirtyChecks, bodyCaptureChecks, instantNotifies });
+      const zero = { beginImmediate: 0, searchDirtyChecks: 0, bodyCaptureChecks: 0, instantNotifies: 0 };
+
+      // Idle sync tail: resumeAuth + resumeNetwork
+      reset();
+      expect(await store.ops.resumeAuth(a!, 2000)).toEqual([]);
+      expect(await store.ops.resumeNetwork(a!, 2000)).toEqual([]);
+      expect(counts()).toEqual(zero);
+
+      // Worker tail: claimReady
+      reset();
+      expect(await store.ops.claimReady(2000, 25)).toEqual([]);
+      expect(counts()).toEqual(zero);
+
+      // Boot sequence: recover + resumeNetwork(null) + claimReady
+      reset();
+      expect(await store.ops.recover(2000)).toEqual({ requeued: 0, unknown: 0 });
+      expect(await store.ops.resumeNetwork(null, 2000)).toEqual([]);
+      expect(await store.ops.claimReady(2000, 25)).toEqual([]);
+      expect(counts()).toEqual(zero);
+
+      // All 5 idle ops calls together (including resumeHome)
+      reset();
+      expect(await store.ops.resumeAuth(a!, 2000)).toEqual([]);
+      expect(await store.ops.resumeNetwork(a!, 2000)).toEqual([]);
+      expect(await store.ops.resumeHome(a!, 2000)).toEqual([]);
+      expect(await store.ops.claimReady(2000, 25)).toEqual([]);
+      expect(await store.ops.recover(2000)).toEqual({ requeued: 0, unknown: 0 });
+      expect(counts()).toEqual(zero);
+
+      // Non-matching active ops (future backoff + parked on another account) still open 0 write txns
+      const futureId = enqueueOp(db, { accountId: a!, kind: "markRead", target: { messageIds: [1] } }, 1000)!;
+      db.run("UPDATE ops SET next_attempt_at = ? WHERE id = ?", 99_999, futureId);
+      const otherAuthId = enqueueOp(db, { accountId: b!, kind: "markRead", target: { messageIds: [2] } }, 1001)!;
+      db.run("UPDATE ops SET next_attempt_at = ? WHERE id = ?", AWAITING_AUTH, otherAuthId);
+
+      reset();
+      expect(await store.ops.resumeAuth(a!, 2000)).toEqual([]);
+      expect(await store.ops.resumeNetwork(a!, 2000)).toEqual([]);
+      expect(await store.ops.resumeHome(a!, 2000)).toEqual([]);
+      expect(await store.ops.claimReady(2000, 25)).toEqual([]);
+      expect(await store.ops.recover(2000)).toEqual({ requeued: 0, unknown: 0 });
+      expect(counts()).toEqual(zero);
+
+      // limit <= 0 returns [] immediately without opening a write tx even when a due op exists
+      enqueueOp(db, { accountId: a!, kind: "markRead", target: { messageIds: [3] } }, 1002);
+      reset();
+      expect(await store.ops.claimReady(2000, 0)).toEqual([]);
+      expect(claimReadyOps(db, 2000, -1)).toEqual([]);
+      expect(counts()).toEqual(zero);
+
+      notifySpy.mockRestore();
+      conn.exec = origExec;
+      db.get = origGet;
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("uses ops_ready partial index (never SCAN ops or ops_account) for all 5 pre-checks and tx queries after 1,000 succeeded ops + ANALYZE", () => {
+    const db = openDatabase(":memory:");
+    try {
+      const [a] = withAccounts(db, 1);
+      seedSucceededOps(db, a!, 1000);
+
+      let recording = true;
+      const captured: { sql: string; params: unknown[] }[] = [];
+      const activeClaimQueries: { sql: string; params: unknown[] }[] = [];
+      const origGet = db.get.bind(db);
+      const origAll = db.all.bind(db);
+      const origRun = db.run.bind(db);
+      const record = (sql: string, params: unknown[]) => {
+        // Ignore helper seeding, single-row PK lookups/updates (WHERE id = ?), and non-ops queries
+        if (!recording || !/\b(?:FROM|UPDATE)\s+ops\b/.test(sql) || /\bWHERE\s+id\s*=\s*\?/.test(sql)) return;
+        if (sql.includes("ORDER BY seq LIMIT ?")) activeClaimQueries.push({ sql, params });
+        else captured.push({ sql, params });
+      };
+      db.get = ((sql: string, ...params: unknown[]) => { record(sql, params); return origGet(sql, ...(params as [])); }) as typeof db.get;
+      db.all = ((sql: string, ...params: unknown[]) => { record(sql, params); return origAll(sql, ...(params as [])); }) as typeof db.all;
+      db.run = ((sql: string, ...params: unknown[]) => { record(sql, params); return origRun(sql, ...(params as [])); }) as typeof db.run;
+
+      // Idle pass: captures all 5 pre-check queries (both scoped and unscoped variants)
+      resumeAuthOps(db, a!, 2000);
+      resumeHomeOps(db, a!, 2000);
+      resumeHomeOps(db, null, 2000);
+      resumeNetworkOps(db, a!, 2000);
+      resumeNetworkOps(db, null, 2000);
+      claimReadyOps(db, 2000, 25);
+      claimReadyOps(db, 2000, 25, a!);
+      recoverOps(db, 2000);
+
+      // Active pass: captures the UPDATE/SELECT statements inside db.tx as well
+      const park = (nextAt: number, state: "queued" | "running" = "queued", kind = "markRead") => {
+        recording = false;
+        try {
+          const id = enqueueOp(db, { accountId: a!, kind, target: { messageIds: [] } }, 2000)!;
+          origRun("UPDATE ops SET state = ?, next_attempt_at = ? WHERE id = ?", state, nextAt, id);
+          return id;
+        } finally {
+          recording = true;
+        }
+      };
+      park(AWAITING_AUTH);
+      resumeAuthOps(db, a!, 2001);
+      park(AWAITING_HOME);
+      resumeHomeOps(db, a!, 2002);
+      park(AWAITING_HOME);
+      resumeHomeOps(db, null, 2003);
+      park(AWAITING_NETWORK);
+      resumeNetworkOps(db, a!, 2004);
+      park(AWAITING_NETWORK);
+      resumeNetworkOps(db, null, 2005);
+      claimReadyOps(db, 2006, 25, undefined, { blockedAccountIds: [], verifiedAccountIds: [], kinds: {} });
+      park(0);
+      claimReadyOps(db, 2007, 25, a!);
+      park(0, "running", "send");
+      park(0, "running", "markRead");
+      recoverOps(db, 2008);
+
+      db.get = origGet;
+      db.all = origAll;
+      db.run = origRun;
+
+      expect(captured.length).toBeGreaterThanOrEqual(22);
+      for (const { sql, params } of captured) {
+        const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...(params as [])).map((r) => r.detail).join(" | ");
+        expect(plan, `Query plan for: ${sql}`).toMatch(/SEARCH ops USING (?:COVERING )?INDEX ops_ready\b/);
+        expect(plan, `Query plan for: ${sql}`).not.toContain("SCAN ops");
+        expect(plan, `Query plan for: ${sql}`).not.toContain("ops_account");
+      }
+      // Codex review #1: active claimReadyOps keeps a sequence-ordered plan (no TEMP B-TREE sort)
+      expect(activeClaimQueries).toHaveLength(2);
+      for (const { sql, params } of activeClaimQueries) {
+        const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...(params as [])).map((r) => r.detail).join(" | ");
+        expect(plan, `Active claim plan for: ${sql}`).not.toContain("TEMP B-TREE");
+      }
+    } finally {
+      db.close();
+    }
+  });
+
+  it("preserves sequence-ordered active claiming without a temp B-tree on a dense 5,000-op backlog (Codex review #1)", () => {
+    const db = openDatabase(":memory:");
+    try {
+      const [a] = withAccounts(db, 1);
+      db.tx(() => {
+        for (let i = 1; i <= 5000; i++) {
+          db.run(
+            "INSERT INTO ops (id, seq, account_id, kind, target_json, payload_json, state, attempts, next_attempt_at, created_at, updated_at) VALUES (?, ?, ?, 'archive', '{}', 'null', 'queued', 0, 0, ?, ?)",
+            `due-${i}`,
+            i,
+            a!,
+            i,
+            i,
+          );
+        }
+      });
+      db.exec("ANALYZE");
+
+      const activeSqls: { sql: string; params: unknown[] }[] = [];
+      const origAll = db.all.bind(db);
+      db.all = ((sql: string, ...params: unknown[]) => {
+        if (sql.includes("ORDER BY seq LIMIT ?")) activeSqls.push({ sql, params });
+        return origAll(sql, ...(params as []));
+      }) as typeof db.all;
+
+      const batch1 = claimReadyOps(db, 2000, 25);
+      const batch2 = claimReadyOps(db, 2000, 25, a!);
+      db.all = origAll;
+
+      expect(batch1.map((o) => o.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 1));
+      expect(batch2.map((o) => o.seq)).toEqual(Array.from({ length: 25 }, (_, i) => i + 26));
+      expect(activeSqls).toHaveLength(2);
+      const [unscoped, scoped] = activeSqls;
+      const unscopedPlan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${unscoped!.sql}`, ...(unscoped!.params as [])).map((r) => r.detail).join(" | ");
+      const scopedPlan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${scoped!.sql}`, ...(scoped!.params as [])).map((r) => r.detail).join(" | ");
+      expect(unscopedPlan).toContain("USING INDEX ops_seq");
+      expect(unscopedPlan).not.toContain("TEMP B-TREE");
+      expect(scopedPlan).toContain("USING INDEX ops_account");
+      expect(scopedPlan).not.toContain("TEMP B-TREE");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("re-evaluates under the write lock when a matching op changes between pre-check and db.tx (Codex review #3)", () => {
+    const db = openDatabase(":memory:");
+    try {
+      const [a] = withAccounts(db, 1);
+      const seed = (nextAt: number, state: "queued" | "running" = "queued") => {
+        const id = enqueueOp(db, { accountId: a!, kind: "markRead", target: { messageIds: [] } }, 100)!;
+        db.run("UPDATE ops SET state = ?, next_attempt_at = ? WHERE id = ?", state, nextAt, id);
+        return id;
+      };
+
+      const mutateBeforeTx = <T>(id: string, nextState: "succeeded" | "queued", nextAt: number, run: () => T): T => {
+        const origTx = db.tx.bind(db);
+        let injected = false;
+        db.tx = (<R>(fn: () => R): R => {
+          if (!injected) {
+            injected = true;
+            db.run("UPDATE ops SET state = ?, next_attempt_at = ? WHERE id = ?", nextState, nextAt, id);
+          }
+          return origTx(fn);
+        }) as typeof db.tx;
+        try {
+          return run();
+        } finally {
+          db.tx = origTx;
+        }
+      };
+
+      const authId = seed(AWAITING_AUTH);
+      expect(mutateBeforeTx(authId, "succeeded", 0, () => resumeAuthOps(db, a!, 500))).toEqual([]);
+      expect(getOp(db, authId)?.state).toBe("succeeded");
+
+      const homeId = seed(AWAITING_HOME);
+      expect(mutateBeforeTx(homeId, "succeeded", 0, () => resumeHomeOps(db, a!, 501))).toEqual([]);
+      expect(getOp(db, homeId)?.state).toBe("succeeded");
+
+      const netId = seed(AWAITING_NETWORK);
+      expect(mutateBeforeTx(netId, "succeeded", 0, () => resumeNetworkOps(db, a!, 502))).toEqual([]);
+      expect(getOp(db, netId)?.state).toBe("succeeded");
+
+      const dueId = seed(0);
+      expect(mutateBeforeTx(dueId, "succeeded", 0, () => claimReadyOps(db, 503, 25))).toEqual([]);
+      expect(getOp(db, dueId)?.state).toBe("succeeded");
+
+      const runId = seed(0, "running");
+      expect(mutateBeforeTx(runId, "succeeded", 0, () => recoverOps(db, 504))).toEqual({ requeued: 0, unknown: 0 });
+      expect(getOp(db, runId)?.state).toBe("succeeded");
+    } finally {
+      db.close();
+    }
+  });
+
+  it("resumes parked auth/home/network ops, claims due ops, and recovers running ops accurately", async () => {
+    const db = openDatabase(":memory:");
+    const store = new SqlMailStore(db);
+    try {
+      const [a, b] = withAccounts(db, 2);
+      seedSucceededOps(db, a!, 50);
+
+      const idAuthA = enqueueOp(db, { accountId: a!, kind: "markRead", target: { messageIds: [1] } }, 100)!;
+      const idAuthB = enqueueOp(db, { accountId: b!, kind: "markRead", target: { messageIds: [2] } }, 101)!;
+      const idHomeA = enqueueOp(db, { accountId: a!, kind: "send", target: { messageIds: [3] } }, 102)!;
+      const idHomeB = enqueueOp(db, { accountId: b!, kind: "send", target: { messageIds: [4] } }, 103)!;
+      const idNetA = enqueueOp(db, { accountId: a!, kind: "markStarred", target: { messageIds: [5] } }, 104)!;
+      const idNetB = enqueueOp(db, { accountId: b!, kind: "markStarred", target: { messageIds: [6] } }, 105)!;
+      const idRunSend = enqueueOp(db, { accountId: a!, kind: "send", target: { messageIds: [7] } }, 106)!;
+      const idRunRead = enqueueOp(db, { accountId: a!, kind: "markUnread", target: { messageIds: [8] } }, 107)!;
+
+      // Claim all 8 so we can park 6 via the real state transitions and leave 2 running
+      expect(await store.ops.claimReady(200, 20)).toHaveLength(8);
+      awaitAuthOp(db, idAuthA, "401", 201);
+      awaitAuthOp(db, idAuthB, "401", 201);
+      awaitHomeOp(db, idHomeA, "wait home", 201);
+      awaitHomeOp(db, idHomeB, "wait home", 201);
+      failOp(db, idNetA, "offline", true, 201, { network: true, keepAttempt: true });
+      failOp(db, idNetB, "offline", true, 201, { network: true, keepAttempt: true });
+
+      // Recover crashed running ops: send -> unknown, markUnread -> queued
+      expect(await store.ops.recover(300)).toEqual({ requeued: 1, unknown: 1 });
+      expect(getOp(db, idRunSend)?.state).toBe("unknown");
+      expect(getOp(db, idRunSend)?.last_error).toBe("Interrupted while sending");
+      expect(getOp(db, idRunRead)?.state).toBe("queued");
+
+      // Only the recovered running op is claimable now
+      expect((await store.ops.claimReady(301, 20)).map((o) => o.id)).toEqual([idRunRead]);
+
+      // Resume auth for account a only
+      expect(await store.ops.resumeAuth(a!, 400)).toEqual([idAuthA]);
+      expect(getOp(db, idAuthA)?.next_attempt_at).toBe(0);
+      expect(getOp(db, idAuthB)?.next_attempt_at).toBe(AWAITING_AUTH);
+
+      // Resume home for account a only (clears last_error), then for all (resumes b)
+      expect(await store.ops.resumeHome(a!, 401)).toEqual([idHomeA]);
+      expect(getOp(db, idHomeA)?.next_attempt_at).toBe(0);
+      expect(getOp(db, idHomeA)?.last_error).toBeNull();
+      expect(getOp(db, idHomeB)?.next_attempt_at).toBe(AWAITING_HOME);
+      expect(await store.ops.resumeHome(null, 402)).toEqual([idHomeB]);
+      expect(getOp(db, idHomeB)?.next_attempt_at).toBe(0);
+      expect(getOp(db, idHomeB)?.last_error).toBeNull();
+
+      // Resume network for account a, then null (resumes b)
+      expect(await store.ops.resumeNetwork(a!, 403)).toEqual([idNetA]);
+      expect(getOp(db, idNetA)?.next_attempt_at).toBe(0);
+      expect(getOp(db, idNetB)?.next_attempt_at).toBe(AWAITING_NETWORK);
+      expect(await store.ops.resumeNetwork(null, 404)).toEqual([idNetB]);
+      expect(getOp(db, idNetB)?.next_attempt_at).toBe(0);
+
+      // All 5 resumed ops are now claimed in seq order (idAuthB stays parked)
+      expect((await store.ops.claimReady(500, 20)).map((o) => o.id)).toEqual([idAuthA, idHomeA, idHomeB, idNetA, idNetB]);
+    } finally {
+      await store.close();
     }
   });
 });
