@@ -1,3 +1,4 @@
+import type { D1Database } from "@cloudflare/workers-types";
 import { RELAY_DEADLINE_MS } from "@terno/cloud-protocol";
 import { SANDBOX_GUARD_MICROS } from "../apple/state";
 import { Refusal } from "../http";
@@ -207,8 +208,13 @@ export async function sweep(db: D1Database, accountId: string, now: number): Pro
       .prepare("UPDATE ai_ledger SET reserved_micros = 0, state = CASE WHEN settled_micros > 0 THEN 'settled' ELSE 'released' END, settled_at = ?3 WHERE account_id = ?1 AND state = 'reserved' AND created_at < ?2 RETURNING 1")
       .bind(accountId, cut, now),
     // plan 305: finished rows go a day after they finished (Codex review #3: not after they began, or a lost attempt
-    // settled just above would go at once and its retry be sent again); their cost stays in ai_spend and the totals
-    db.prepare("DELETE FROM ai_ledger WHERE account_id = ?1 AND state IN ('settled', 'released') AND COALESCE(settled_at, created_at) < ?2").bind(accountId, now - LEDGER_KEEP_MS),
+    // settled just above would go at once and its retry be sent again); their cost stays in ai_spend and the totals.
+    // plan 554: bound `created_at < ?2` so SQLite seeks `ai_ledger_open(account_id, state, created_at)` instead of
+    // scanning the last day's finished rows (rows normally settle at or after `created_at`; under backward clock skew
+    // deletion eligibility shifts by the skew to `created_at + LEDGER_KEEP_MS`, never deleting early)
+    db
+      .prepare("DELETE FROM ai_ledger WHERE account_id = ?1 AND state IN ('settled', 'released') AND created_at < ?2 AND COALESCE(settled_at, created_at) < ?2")
+      .bind(accountId, now - LEDGER_KEEP_MS),
   ]);
   // the ledger's own rows (D1's change count would include the spend counter's, written by triggers)
   return results.reduce((n, r) => n + r.results.length, 0);
