@@ -63,7 +63,7 @@ Every step removes work; nothing is added to a hot path. The engine's own budget
 ## Out of scope
 
 - Moving the engine to its own runtime.
-- The desktop (the engine change applies there too, harmlessly: the desktop's renderer already batches).
+- The desktop (the engine change applies there too, harmlessly: the desktop's renderer already batches, but only within a frame; plan 547 gathers there too).
 
 ## Revisions after the Codex review
 
@@ -88,7 +88,7 @@ Codex read the plan against the code (12 points); what each changed:
 - **Phone hooks:** `useShown` (moved to `lib/`) is the one rule for "this screen is in front and the app active", and works outside a screen. `useRpc` pauses its watch while not shown, or while `active` is false, without an extra render at mount. `usePaged` takes `active`.
 - **The Inbox:** `ThreadList` holds `usePaged` and wraps only its FlashList in `Freeze`, so a pill not chosen is paused and frozen (Codex's point 3). `PillList`, `TitleOf` and `HeaderActions` are memoized, the bar's `compose` and `lead` memoized, and `barTitled` caches its options by color and title. The Mailboxes menu's reads (`counts.get`, `followups.list`, `followups.threads`, the counts) live in `InboxMenu`, asked once at mount and re-asked only while it's open.
 - **Counts apart:** `useBoot()` is the boot without its counts (`Boot`), `useCounts()` the counts, from the same reconciled snapshot. `steady()` keeps each half's object when a publish says the same.
-- **Download changes gathered:** the engine marks a first download's or a backfill's `changed` as `background` (a flush that also holds anything else isn't). `host/batch-changes.ts` wraps the screens' end of the phone's transport: the first background `changed` comes at once, the ones within 250 ms after it come as one (the union of conversations, none named meaning every one, `views` if any), and any other change (an act, live mail, a sync from elsewhere) at once with what was gathered. Everything else passes untouched and in order. The desktop ignores the flag.
+- **Download changes gathered:** the engine marks a first download's or a backfill's `changed` as `background` (a flush that also holds anything else isn't). `host/batch-changes.ts` wraps the screens' end of the phone's transport: the first background `changed` comes at once, the ones within 250 ms after it come as one (the union of conversations, none named meaning every one, `views` if any), and any other change (an act, live mail, a sync from elsewhere) at once with what was gathered. Everything else passes untouched and in order. The desktop ignored the flag until plan 547, which marks a download's bodies too and gathers for the desktop as well (`@terno/client/batch-changes`).
 - **Smaller:** Search asks once the words hold still for 150 ms (`useSettled`, empty at once). The reader's drafts follow `drafts` and its own conversation's changes, not every change. Inline pictures yield with the phone's task queue (`nextTask`). Row menus share the categories sorted once per catalog. The RPC client keeps bodies it has read by capture and field for the connection (2M characters, newest last), so reading a conversation again fetches only new bodies, on the desktop too.
 - `counts` still comes from the engine when nothing changed. Its consumers don't re-render for it (`steady`, the watch's skip), so it wasn't worth an engine change.
 
