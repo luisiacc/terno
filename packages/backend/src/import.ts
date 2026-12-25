@@ -294,8 +294,33 @@ interface Pending {
 }
 const PENDING = "import:pending";
 const emptyPending: Pending = { drafts: [], filters: [] };
+const isPendingEmpty = (p: Pending): boolean =>
+  Boolean(
+    p &&
+    Array.isArray(p.drafts) &&
+    Array.isArray(p.filters) &&
+    (p.signatureDefaults === undefined || Array.isArray(p.signatureDefaults)) &&
+    !p.drafts.length &&
+    !p.filters.length &&
+    !p.signatureDefaults?.length,
+  );
+// plan 566: once a store is known to have no pending import items, routine sync passes skip reading import:pending
+// until savePending writes again; direct restorePending callers still read fresh. Pending read/restore/save sequences
+// serialize per store so concurrent imports and sync restores cannot drop items or cache a stale empty read.
+const pendingEmpty = new WeakSet<Backend["store"]>();
+const pendingChains = new WeakMap<Backend["store"], Promise<unknown>>();
+function serialPending<T>(store: Backend["store"], work: () => Promise<T>): Promise<T> {
+  const prev = pendingChains.get(store) ?? Promise.resolve();
+  const run = prev.then(work, work);
+  pendingChains.set(store, run.then(() => undefined, () => undefined));
+  return run;
+}
 const pendingOf = (store: Backend["store"]) => store.settings.get<Pending>(PENDING, emptyPending);
-const savePending = (store: Backend["store"], p: Pending) => store.settings.set(PENDING, p);
+async function savePending(store: Backend["store"], p: Pending): Promise<void> {
+  pendingEmpty.delete(store);
+  await store.settings.set(PENDING, p);
+  if (isPendingEmpty(p)) pendingEmpty.add(store);
+}
 /** Both lists, each item once. */
 function mergePending(a: Pending, b: Pending): Pending {
   const uniq = <T,>(xs: T[]) => [...new Map(xs.map((x) => [JSON.stringify(x), x])).values()];
@@ -394,13 +419,21 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
  * A mailbox was connected (or finished its first sync, `final`): what an
  * import kept for it goes in now. Cheap when nothing waits.
  */
-export async function restorePending(b: Backend, final: number | false = false): Promise<void> {
-  const pending = await pendingOf(b.store);
-  if (!pending.drafts.length && !pending.filters.length && !pending.signatureDefaults?.length) return;
-  const r = await restoreInto(b, pending, { final });
-  if (pending.signatureDefaults?.length) r.left.signatureDefaults = await restoreDefaults(b, pending.signatureDefaults);
-  await savePending(b.store, r.left);
-  if (r.drafts) b.server.emit("drafts", { reason: "import" });
+export async function restorePending(b: Backend, final: number | false = false, options?: { fromSync?: boolean }): Promise<void> {
+  if (options?.fromSync && pendingEmpty.has(b.store)) return;
+  await serialPending(b.store, async () => {
+    if (options?.fromSync && pendingEmpty.has(b.store)) return;
+    const pending = await pendingOf(b.store);
+    if (isPendingEmpty(pending)) {
+      pendingEmpty.add(b.store);
+      return;
+    }
+    pendingEmpty.delete(b.store);
+    const r = await restoreInto(b, pending, { final });
+    if (pending.signatureDefaults?.length) r.left.signatureDefaults = await restoreDefaults(b, pending.signatureDefaults);
+    await savePending(b.store, r.left);
+    if (r.drafts) b.server.emit("drafts", { reason: "import" });
+  });
 }
 
 /** What makes two drafts the same draft: where it goes, from where, and everything written in it. */
@@ -553,14 +586,16 @@ export async function importMailbox(b: Backend, file: ExportFile): Promise<Impor
   }
 
   // drafts and filters that need a mailbox go in now if it is here, else when it is connected
-  const waiting = await pendingOf(store);
-  // mailboxes here have synced what they have: a draft whose original isn't among it comes in as a new message
-  const restored = await restoreInto(b, { filters: waitingFilters, drafts: data.drafts }, { final: true });
-  const { added: signatures, defaults } = await importSignatures(b, file, data.signatures);
-  const pending = mergePending(waiting, restored.left);
-  pending.signatureDefaults = await restoreDefaults(b, mergeDefaults(waiting.signatureDefaults, defaults));
-  await savePending(store, pending);
-  const left = mergePending(emptyPending, restored.left);
+  const { restored, signatures, left } = await serialPending(store, async () => {
+    const waiting = await pendingOf(store);
+    // mailboxes here have synced what they have: a draft whose original isn't among it comes in as a new message
+    const restored = await restoreInto(b, { filters: waitingFilters, drafts: data.drafts }, { final: true });
+    const { added: signatures, defaults } = await importSignatures(b, file, data.signatures);
+    const pending = mergePending(waiting, restored.left);
+    pending.signatureDefaults = await restoreDefaults(b, mergeDefaults(waiting.signatureDefaults, defaults));
+    await savePending(store, pending);
+    return { restored, signatures, left: mergePending(emptyPending, restored.left) };
+  });
   if (restored.drafts) b.server.emit("drafts", { reason: "import" });
 
   // plan 93: snippets whose id and name aren't here (yours win), within the budget

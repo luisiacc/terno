@@ -443,10 +443,14 @@ export class ForwardHomes {
    * its forwards have settled the sent-through time may reach it; with new mail, the home confirms that a little later.
    */
   async passDone(accountId: number, startedAt: number, newMail: boolean): Promise<void> {
+    if (this.stopped) return;
+    // plan 566: load once (cached) before short-circuiting so a lapsed-Pro restart still sees a persisted home
+    await this.load();
+    if (this.stopped || !this.hasHome()) return;
     const address = await this.addressOf(accountId);
     if (this.stopped || address === null || !(await this.isManaged(accountId, address)) || !isHome(this.known.get(address))) return;
     const link = await this.link();
-    if (!link) return;
+    if (!link || this.stopped || !isHome(this.known.get(address))) return;
     const start = startedAt + (link.serverNow() - this.host.now()) - RECEIVE_SLACK_MS;
     this.pending.set(address, Math.max(this.pending.get(address) ?? 0, start));
     void this.save();
@@ -625,6 +629,11 @@ export class ForwardHomes {
     const run = this.chain.then(work, work);
     this.chain = run.catch(() => {});
     return run;
+  }
+
+  private hasHome(): boolean {
+    for (const k of this.known.values()) if (isHome(k)) return true;
+    return false;
   }
 
   private async addressOf(accountId: number): Promise<string | null> {
