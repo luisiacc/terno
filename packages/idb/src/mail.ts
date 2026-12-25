@@ -14,6 +14,7 @@ import { idbAssets, replaceAttachments } from "./attachments";
 import {
   LIST_FILTERS,
   addressKey,
+  canonicalEmail,
   canonicalMessageId,
   threadFacts,
   waitingCutoff,
@@ -840,7 +841,9 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
       const rfcId = normalizeMessageId(msg.rfcMessageId);
       const refs = [...new Set([msg.inReplyTo, ...msg.references].map(normalizeMessageId).filter((r): r is string => !!r && r !== rfcId))];
       const threadId = resolveThread(c, msg, rfcId, refs, result);
-      const fromEmail = normalizeText(msg.from.email.trim());
+      const fromEmail = canonicalEmail(msg.from.email);
+      const fromEmailFolded = normalizeText(fromEmail);
+      const fromEmailNorm = fromEmailFolded !== fromEmail ? fromEmailFolded : null;
       const recipients = preparedRecipients?.text ?? recipientsText(msg.to, msg.cc, msg.bcc);
       const id = ids.next();
       messages.insert({
@@ -855,7 +858,8 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
         references_json: JSON.stringify(refs),
         from_name: msg.from.name,
         from_email: fromEmail,
-        from_domain: normalizeText(emailDomain(fromEmail)),
+        from_email_norm: fromEmailNorm,
+        from_domain: emailDomain(fromEmail),
         from_name_norm: normalizeText(msg.from.name),
         to_json: preparedRecipients?.toJson ?? JSON.stringify(msg.to),
         cc_json: preparedRecipients?.ccJson ?? JSON.stringify(msg.cc),
@@ -923,21 +927,28 @@ export function ingestMessages(c: Ctx, batch: readonly IncomingMessage[], now: n
 function updateExisting(c: Ctx, row: R, msg: IncomingMessage, observation?: FlagObservation): void {
   const pending = pendingFlagFields(c, msg.accountId, row.id);
   const protectedField = (field: LocalFlagField) => pending.has(field) || !acceptFlagObservation(idbFlags(c), row.id, field, observation);
-  if (!observation || flagObservationValid(idbFlags(c), msg.accountId, observation)) T(c, "messages").update(row, {
-    is_read: protectedField("isRead") ? row.is_read : b(msg.isRead),
-    is_starred: protectedField("isStarred") ? row.is_starred : b(msg.isStarred),
-    in_inbox: protectedField("inInbox") ? row.in_inbox : b(msg.inInbox),
-    is_sent: b(msg.isSent),
-    is_draft: b(msg.isDraft),
-    is_trash: protectedField("isTrash") ? row.is_trash : b(msg.isTrash),
-    is_spam: protectedField("isSpam") ? row.is_spam : b(msg.isSpam),
-    gmail_labels: msg.gmailLabels ? JSON.stringify(msg.gmailLabels) : row.gmail_labels,
-    // plan 86: a category the user just set is theirs until Gmail confirms it
-    category: (!msg.gmailLabels && msg.category === undefined) || protectedField("category") ? (row.category ?? null) : (msg.category ?? categoryOf(msg.gmailLabels)),
-    ...(msg.replyTo === undefined ? {} : { reply_to_json: JSON.stringify(msg.replyTo) }),
-    // plan 96: a copy without the header (an older parse, a header-only fetch) keeps what was read
-    ...(unsubscribeJson(msg.unsubscribe) === null ? {} : { unsubscribe: unsubscribeJson(msg.unsubscribe) }),
-  });
+  if (!observation || flagObservationValid(idbFlags(c), msg.accountId, observation)) {
+    // plan 546: authoritative re-sync repairs a previously accent-stripped from_email without touching unrelated rows
+    const nextFrom = canonicalEmail(msg.from.email);
+    const nextFolded = normalizeText(nextFrom);
+    const repairFrom = !!nextFrom && nextFolded !== nextFrom && row.from_email !== nextFrom && row.from_email === nextFolded;
+    T(c, "messages").update(row, {
+      is_read: protectedField("isRead") ? row.is_read : b(msg.isRead),
+      is_starred: protectedField("isStarred") ? row.is_starred : b(msg.isStarred),
+      in_inbox: protectedField("inInbox") ? row.in_inbox : b(msg.inInbox),
+      is_sent: b(msg.isSent),
+      is_draft: b(msg.isDraft),
+      is_trash: protectedField("isTrash") ? row.is_trash : b(msg.isTrash),
+      is_spam: protectedField("isSpam") ? row.is_spam : b(msg.isSpam),
+      gmail_labels: msg.gmailLabels ? JSON.stringify(msg.gmailLabels) : row.gmail_labels,
+      // plan 86: a category the user just set is theirs until Gmail confirms it
+      category: (!msg.gmailLabels && msg.category === undefined) || protectedField("category") ? (row.category ?? null) : (msg.category ?? categoryOf(msg.gmailLabels)),
+      ...(msg.replyTo === undefined ? {} : { reply_to_json: JSON.stringify(msg.replyTo) }),
+      // plan 96: a copy without the header (an older parse, a header-only fetch) keeps what was read
+      ...(unsubscribeJson(msg.unsubscribe) === null ? {} : { unsubscribe: unsubscribeJson(msg.unsubscribe) }),
+      ...(repairFrom ? { from_email: nextFrom, from_email_norm: nextFolded, from_domain: emailDomain(nextFrom) } : {}),
+    });
+  }
   if (msg.bodyState === "full") setMessageBody(c, row.id, msg.bodyText, msg.bodyHtml, "full", msg.bodyCapture);
   if (msg.attachments !== undefined && !msg.captureUnavailable) replaceAttachments(c.db, row.id, msg.attachments);
   if (msg.captureUnavailable) T(c, "messages").update(T(c, "messages").get(row.id)!, { attachments_captured: 2, attachment_pending: 0 });
@@ -2540,14 +2551,16 @@ export function changeOwner(c: Ctx, claim: OwnerClaim, reason: string, now: numb
 // ───────────────────────────── search projections ─────────────────────────────
 
 export function messageDoc(m: R, bodyText: string | null, bodyTokenParts?: () => AsyncIterable<string>): SearchMessageDoc {
+  // plan 546: project the folded sender into instant search (absent/null reuses already-folded from_email)
+  const fromEmail = (m.from_email_norm ?? m.from_email) as string;
   return {
     messageId: m.id,
     threadId: m.thread_id,
     accountId: m.account_id,
     date: m.date,
     subject: m.subject,
-    fromText: `${m.from_name} ${m.from_email}`,
-    fromEmail: m.from_email,
+    fromText: `${m.from_name} ${fromEmail}`,
+    fromEmail,
     recipients: m.recipients_text,
     body: bodyTokenParts ? null : bodyText ?? "",
     ...(bodyTokenParts ? { bodyTokenParts } : {}),

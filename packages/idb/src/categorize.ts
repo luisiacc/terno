@@ -3,6 +3,7 @@ import { RpcError } from "@terno/core/rpc";
 import { accountScope, inAccountScope } from "@terno/core";
 import { L } from "@terno/i18n";
 import {
+  canonicalEmail,
   platformSender,
   BULK_CONTENT_CAP,
   candidateCategories,
@@ -62,7 +63,7 @@ export interface OwnAddresses {
 }
 
 export function ownAddresses(c: Ctx): OwnAddresses {
-  const emails = new Set([...T(c, "accounts").all()].map((r) => String(r.email).toLowerCase()));
+  const emails = new Set([...T(c, "accounts").all()].map((r) => canonicalEmail(String(r.email))));
   return { emails, domains: new Set([...emails].map((e) => e.slice(e.lastIndexOf("@") + 1))) };
 }
 
@@ -1049,16 +1050,16 @@ export function scopeThreads(c: Ctx, categoryId: number, scope: CategorizeScope,
   let rows: R[];
   switch (scope.kind) {
     case "sender":
-      rows = messages.by("from", normalizeText(scope.email.trim()));
+      rows = messages.by("from", canonicalEmail(scope.email));
       break;
     case "subject": {
       // what the filter's rule compares: the normalized subject, or its key with numbers (plan 89; plan 63's similar scope does the same)
       const same = subjectMatcher(scope.subject);
-      rows = messages.by("from", normalizeText(scope.email.trim())).filter((m) => same(m.subject_norm));
+      rows = messages.by("from", canonicalEmail(scope.email)).filter((m) => same(m.subject_norm));
       break;
     }
     case "domain":
-      rows = messages.by("domain", normalizeText(scope.domain.trim().replace(/^@/, "")));
+      rows = messages.by("domain", canonicalEmail(scope.domain.trim().replace(/^@/, "")));
       break;
     case "list":
       rows = messages.by("list", normalizeText(scope.listId.trim()));

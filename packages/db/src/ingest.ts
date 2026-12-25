@@ -1,7 +1,7 @@
 import { userLabels, writeFolders, type FoldedThread } from "./folders";
 import { oneFolderAccounts, placeMessage } from "./message-folders";
 import { insertAttachments, replaceAttachments } from "./attachments";
-import { addressKey, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
+import { addressKey, canonicalEmail, canonicalMessageId, BODY_TAIL_TOKENS, baseSubject, categoryOf, threadTabState, emailDomain, unsubscribeJson, featuresFromBlob, normalizeText, threadFacts, trailingTokens, type Address, type FactContext, type FactRow } from "@terno/core";
 import { bodyCode, codeSubject, incomingCode, makeSnippet, REF_PROBE_ROWS, referenceProbe, sharesReferences, storedReply, requireGmailRefresh, acceptFlagObservation, ThreadMerges, flagObservationValid, type LocalFlagField, type FlagObservation, type IncomingMessage, type ModelDelta } from "@terno/store";
 import { bindSqlPromotedFlags, sqlFlags } from "./flag-intents";
 
@@ -195,11 +195,11 @@ export function mergeThreads(db: Db, into: number, from: number, result: IngestR
 const INSERT_MESSAGE = `
 INSERT INTO messages (
   id, account_id, thread_id, provider_msg_id, rfc_message_id, in_reply_to, references_json,
-  from_name, from_email, from_domain, from_name_norm, to_json, cc_json, bcc_json,
+  from_name, from_email, from_email_norm, from_domain, from_name_norm, to_json, cc_json, bcc_json,
   recipients_text, recipients_norm, subject, subject_norm, date, snippet,
   body_tail_norm, body_state, list_id, is_read, is_starred, in_inbox, is_sent,
   is_draft, is_trash, is_spam, has_attachments, gmail_labels, size, created_at, is_bulk, reply_to_json, attachments_captured, category, unsubscribe, code
-) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
+) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`;
 
 /**
  * Message ids are never reused (SQLite would reuse the max rowid after a
@@ -312,7 +312,9 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
       const shared = byReferences.has(msg.accountId);
       if (!msg.providerThreadId && pendingKeys.size && [...(rfcId ? [rfcId] : []), ...(shared ? referenceProbe(refs) : [])].some((ref) => pendingKeys.has(`${msg.accountId}\u0000${ref}`))) flushRefs();
       const threadId = resolveThread(db, msg, rfcId, refs, shared, result);
-      const fromEmail = normalizeText(msg.from.email.trim());
+      const fromEmail = canonicalEmail(msg.from.email);
+      const fromEmailFolded = normalizeText(fromEmail);
+      const fromEmailNorm = fromEmailFolded !== fromEmail ? fromEmailFolded : null;
       const recipients = preparedRecipients?.text ?? recipientsText(msg.to, msg.cc, msg.bcc);
       const allocated = freshIds?.[index] ?? ids.next();
       // A new row has no attachment metadata or pins to replace.
@@ -333,7 +335,8 @@ export function ingestMessages(db: Db, messages: readonly IncomingMessage[], now
         JSON.stringify(refs),
         msg.from.name,
         fromEmail,
-        normalizeText(emailDomain(fromEmail)),
+        fromEmailNorm,
+        emailDomain(fromEmail),
         normalizeText(msg.from.name),
         preparedRecipients?.toJson ?? JSON.stringify(msg.to),
         preparedRecipients?.ccJson ?? JSON.stringify(msg.cc),
@@ -417,34 +420,42 @@ function b(v: boolean): number {
 function updateExisting(db: Db, id: number, msg: IncomingMessage, observation?: FlagObservation): void {
   const pending = pendingFlagFields(db, msg.accountId, [id]).get(id);
   const protectedField = (field: LocalFlagField) => pending?.has(field) || !acceptFlagObservation(sqlFlags(db), id, field, observation);
-  if (!observation || flagObservationValid(sqlFlags(db), msg.accountId, observation)) db.run(
-    `UPDATE messages SET is_read = CASE WHEN ? THEN is_read ELSE ? END,
-       is_starred = CASE WHEN ? THEN is_starred ELSE ? END, in_inbox = CASE WHEN ? THEN in_inbox ELSE ? END,
-       is_sent = ?, is_draft = ?, is_trash = CASE WHEN ? THEN is_trash ELSE ? END,
-       is_spam = CASE WHEN ? THEN is_spam ELSE ? END,
-       gmail_labels = coalesce(?, gmail_labels), reply_to_json = coalesce(?, reply_to_json),
-       category = CASE WHEN ? THEN category ELSE coalesce(?, category) END, unsubscribe = coalesce(?, unsubscribe) WHERE id = ?`,
-    b(!!protectedField("isRead")),
-    b(msg.isRead),
-    b(!!protectedField("isStarred")),
-    b(msg.isStarred),
-    b(!!protectedField("inInbox")),
-    b(msg.inInbox),
-    b(msg.isSent),
-    b(msg.isDraft),
-    b(!!protectedField("isTrash")),
-    b(msg.isTrash),
-    b(!!protectedField("isSpam")),
-    b(msg.isSpam),
-    msg.gmailLabels ? JSON.stringify(msg.gmailLabels) : null,
-    msg.replyTo === undefined ? null : JSON.stringify(msg.replyTo),
-    // plan 86: a category the user just set is theirs until Gmail confirms it
-    b((!msg.gmailLabels && msg.category === undefined) || !!protectedField("category")),
-    msg.category ?? categoryOf(msg.gmailLabels),
-    // plan 96: a copy without the header (an older parse, a header-only fetch) keeps what was read
-    unsubscribeJson(msg.unsubscribe),
-    id,
-  );
+  if (!observation || flagObservationValid(sqlFlags(db), msg.accountId, observation)) {
+    // plan 546: authoritative re-sync repairs a previously accent-stripped from_email without touching unrelated rows
+    const nextFrom = canonicalEmail(msg.from.email);
+    const nextFolded = normalizeText(nextFrom);
+    const stored = nextFrom && nextFolded !== nextFrom ? db.get<{ from_email: string }>("SELECT from_email FROM messages WHERE id = ?", id) : undefined;
+    const repairFrom = stored !== undefined && stored.from_email !== nextFrom && stored.from_email === nextFolded;
+    db.run(
+      `UPDATE messages SET is_read = CASE WHEN ? THEN is_read ELSE ? END,
+         is_starred = CASE WHEN ? THEN is_starred ELSE ? END, in_inbox = CASE WHEN ? THEN in_inbox ELSE ? END,
+         is_sent = ?, is_draft = ?, is_trash = CASE WHEN ? THEN is_trash ELSE ? END,
+         is_spam = CASE WHEN ? THEN is_spam ELSE ? END,
+         gmail_labels = coalesce(?, gmail_labels), reply_to_json = coalesce(?, reply_to_json),
+         category = CASE WHEN ? THEN category ELSE coalesce(?, category) END, unsubscribe = coalesce(?, unsubscribe)${repairFrom ? ", from_email = ?, from_email_norm = ?, from_domain = ?" : ""} WHERE id = ?`,
+      b(!!protectedField("isRead")),
+      b(msg.isRead),
+      b(!!protectedField("isStarred")),
+      b(msg.isStarred),
+      b(!!protectedField("inInbox")),
+      b(msg.inInbox),
+      b(msg.isSent),
+      b(msg.isDraft),
+      b(!!protectedField("isTrash")),
+      b(msg.isTrash),
+      b(!!protectedField("isSpam")),
+      b(msg.isSpam),
+      msg.gmailLabels ? JSON.stringify(msg.gmailLabels) : null,
+      msg.replyTo === undefined ? null : JSON.stringify(msg.replyTo),
+      // plan 86: a category the user just set is theirs until Gmail confirms it
+      b((!msg.gmailLabels && msg.category === undefined) || !!protectedField("category")),
+      msg.category ?? categoryOf(msg.gmailLabels),
+      // plan 96: a copy without the header (an older parse, a header-only fetch) keeps what was read
+      unsubscribeJson(msg.unsubscribe),
+      ...(repairFrom ? [nextFrom, nextFolded, emailDomain(nextFrom)] : []),
+      id,
+    );
+  }
   if (msg.bodyState === "full") {
     setMessageBody(db, id, msg.bodyText, msg.bodyHtml, "full", msg.bodyCapture);
   }

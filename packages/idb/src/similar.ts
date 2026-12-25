@@ -1,4 +1,4 @@
-import { COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectMatcher, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
+import { canonicalEmail, COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectMatcher, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
 import { ownAddresses, rootRefs, type OwnAddresses } from "./categorize";
 import { T, type Ctx, type R } from "./mail";
 
@@ -34,9 +34,9 @@ function walkOf(c: Ctx, scope: SimilarScope, cursor: number | null): Iterator<un
     return going;
   }
   const [index, value] =
-    scope.kind === "domain" ? ["domain", normalizeText(scope.domain.trim().replace(/^@/, ""))]
+    scope.kind === "domain" ? ["domain", canonicalEmail(scope.domain.trim().replace(/^@/, ""))]
     : scope.kind === "list" ? ["list", normalizeText(scope.listId.trim())]
-    : ["from", normalizeText(scope.email.trim())];
+    : ["from", canonicalEmail(scope.email)];
   return messages.keysBy(index, value);
 }
 
@@ -101,7 +101,7 @@ function sharedScopes(c: Ctx, targets: readonly number[], own: ReturnType<typeof
   const roots = refs.map((r) => messages.get(r.messageId)!);
   const scopes = similarScopes(
     roots.map((m) => ({
-      sender: normalizeText(String(m.from_email).trim()),
+      sender: canonicalEmail(String(m.from_email)),
       subject: m.subject,
       // plan 393: its rule would take your own subdomain too
       domain: m.from_domain && !domainReaches(m.from_domain, own.domains) ? m.from_domain : null,

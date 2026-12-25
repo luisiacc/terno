@@ -1,4 +1,4 @@
-import { addressKey, addressOnly, automatedLevel, FACTS_WINDOW, PEOPLE_RULES_BASE, PEOPLE_RULES_V, newestMessages, threadFacts, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
+import { addressKey, addressOnly, automatedLevel, canonicalEmail, FACTS_WINDOW, PEOPLE_RULES_BASE, PEOPLE_RULES_V, newestMessages, threadFacts, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
 import type { MemDb, Row, Table } from "./mem";
 import { hiddenCategories, hiddenFromInbox, tabHiddenTest } from "./inbox-hidden";
 import { requestTabRefresh } from "./tabs";
@@ -625,7 +625,7 @@ export function resetFacts(db: MemDb): void {
 export function latestCode(db: MemDb, p: { accountId: number; fromEmail: string; since: number; includeTrash?: boolean }): { messageId: number; code: string; date: number } | null {
   const messages = t(db, "messages");
   let best: { messageId: number; code: string; date: number } | null = null;
-  for (const sender of new Set([p.fromEmail.toLowerCase(), p.fromEmail])) {
+  for (const sender of new Set([canonicalEmail(p.fromEmail), p.fromEmail])) {
     for (const id of messages.bucket("from", sender) ?? []) {
       const m = messages.get(id as number);
       if (!m || m.account_id !== p.accountId || m.date < p.since || m.code == null || (m.is_trash === 1 && !p.includeTrash) || m.is_sent === 1 || m.is_draft === 1) continue;

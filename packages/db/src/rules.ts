@@ -1,4 +1,4 @@
-import { addressKey, BODY_TAIL_TOKENS, bodyMatches, fromIsAddress, openingText, patternMatches, recipientsMatch, ruleDomain, ruleValue, subjectKey, tokenize, type Condition, type FilterRule, type TextOp } from "@terno/core";
+import { addressKey, BODY_TAIL_TOKENS, bodyMatches, canonicalEmail, fromIsAddress, normalizeText, openingText, patternMatches, recipientsMatch, ruleDomain, ruleValue, subjectKey, tokenize, type Condition, type FilterRule, type TextOp } from "@terno/core";
 import type { Db, Param } from "./sqlite";
 
 const DAY_MS = 86_400_000;
@@ -77,16 +77,17 @@ function conditionOrdinarySql(c: Condition, now: number, params: Param[], range?
       params.push(now - c.value * DAY_MS);
       return c.op === "gt" ? "m.date < ?" : "m.date > ?";
     case "from": {
-      const v = ruleValue(c.op, c.value);
-      if (fromIsAddress(c.op, v)) return textSql(c.op, "m.from_email", v, params);
-      const domain = ruleDomain("from", c.op, v);
+      const canon = c.op === "matches" ? c.value : canonicalEmail(c.value);
+      if (fromIsAddress(c.op, canon)) return textSql(c.op, "m.from_email", canon, params);
+      const domain = ruleDomain("from", c.op, canon);
       if (domain !== null) return inDomainSql(domain, params, indexed);
-      return `(${textSql(c.op, "m.from_name_norm", v, params)} OR ${textSql(c.op, "m.from_email", v, params)})`;
+      const v = ruleValue(c.op, c.value);
+      return `(${textSql(c.op, "m.from_name_norm", v, params)} OR ${textSql(c.op, "coalesce(m.from_email_norm, m.from_email)", v, params)})`;
     }
     case "fromDomain": {
-      const v = ruleValue(c.op, c.value);
-      const domain = ruleDomain("fromDomain", c.op, v);
-      return domain !== null ? inDomainSql(domain, params, indexed) : textSql(c.op, "m.from_domain", v, params);
+      const canon = c.op === "matches" ? c.value : canonicalEmail(c.value);
+      const domain = ruleDomain("fromDomain", c.op, canon);
+      return domain !== null ? inDomainSql(domain, params, indexed) : textSql(c.op, "m.from_domain", canon, params);
     }
     case "recipients": {
       const v = ruleValue(c.op, c.value);
@@ -168,7 +169,7 @@ export function registerFunctions(db: Db): void {
   db.function("terno_body_match", { deterministic: true }, (op, body, value) =>
     bodyMatches(op as TextOp, (body as string | null) ?? null, String(value)) ? 1 : 0,
   );
-  db.function("terno_matches", { deterministic: true }, (pattern, text) => (patternMatches(String(pattern), String(text ?? "")) ? 1 : 0));
+  db.function("terno_matches", { deterministic: true }, (pattern, text) => (patternMatches(String(pattern), normalizeText(String(text ?? ""))) ? 1 : 0));
   db.function("terno_recipients_match", { deterministic: true }, (op, text, value) => (recipientsMatch(op as "equals" | "startsWith" | "endsWith", String(text ?? ""), String(value)) ? 1 : 0));
   db.function("terno_opening", { deterministic: true }, (pattern, subject, snippet) => (patternMatches(String(pattern), openingText(String(subject ?? ""), String(snippet ?? ""))) ? 1 : 0));
   db.function("terno_subject_key", { deterministic: true }, (subject) => subjectKey(String(subject ?? "")));

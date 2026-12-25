@@ -2468,6 +2468,84 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect(reply.forward_excluded_json ?? null).toBeNull();
       });
 
+      it("plan 546: dual-mailbox collision fixtures keep canonical Rules, Bulk categorization, Similar, re-sync repair, and IMAP twins accurate across SQLite and IDB", async () => {
+        const { addressKey } = await import("@terno/core");
+        const { normalizeEmail: autocompleteNormalize } = await import("../autocomplete/contacts");
+        // Correspondent identity strips +tags in NFC; autocomplete preserves +tags in NFC
+        expect(addressKey("Jos\u0065\u0301+Sales@Bu\u0308cher.de")).toBe("josé@bücher.de");
+        expect(autocompleteNormalize("Jos\u0065\u0301+Sales@Bu\u0308cher.de")).toBe("josé+sales@bücher.de");
+
+        const store = await fresh();
+        const [a] = await withAccounts(store, 1);
+        const cat = (await store.categories.create("Bücher", "cyan")).id;
+        await ingest(
+          store,
+          [
+            msg({ accountId: a!, providerMsgId: "p-acc", rfcMessageId: "acc@test", from: { name: "José", email: "josé@bücher.de" }, subject: "Factura 10" }),
+            msg({ accountId: a!, providerMsgId: "p-sub", rfcMessageId: "sub@test", from: { name: "José Mail", email: "news@mail.bücher.de" }, subject: "Boletín" }),
+            msg({ accountId: a!, providerMsgId: "p-asc", rfcMessageId: "asc@test", from: { name: "Jose", email: "jose@bucher.de" }, subject: "Factura 10" }),
+            msg({ accountId: a!, providerMsgId: "p-asub", rfcMessageId: "asub@test", from: { name: "Jose Mail", email: "news@mail.bucher.de" }, subject: "Boletín" }),
+            msg({ accountId: a!, providerMsgId: "p-repair", rfcMessageId: "repair@test", from: { name: "José", email: "jose@bucher.de" }, subject: "Old stripped" }),
+          ],
+          NOW,
+        );
+        const tAcc = await threadOf(store, "p-acc");
+        const tSub = await threadOf(store, "p-sub");
+        const tAsc = await threadOf(store, "p-asc");
+        const tAsub = await threadOf(store, "p-asub");
+        const tRepair = await threadOf(store, "p-repair");
+
+        // Thread summary preserves canonical accented last_from_email
+        const accDetail = (await store.threads.get(tAcc))!;
+        expect(accDetail.messages[0]!.from.email).toBe("josé@bücher.de");
+        expect((await store.threads.list({ view: "inbox", limit: 20, now: NOW })).items.find((t) => t.id === tAcc)?.fromEmail).toBe("josé@bücher.de");
+
+        // Rules: exact canonical sender + domain + subdomain never collide josé@bücher.de with jose@bucher.de
+        const preview = async (rule: FilterRule) => (await store.filters.preview(rule, NOW, 50)).sample.map((t) => t.id).sort((x, y) => x - y);
+        expect(await preview({ match: "all", conditions: [{ field: "from", op: "equals", value: "josé@bücher.de" }], actions: [{ type: "archive" }] })).toEqual([tAcc]);
+        expect(await preview({ match: "all", conditions: [{ field: "fromDomain", op: "equals", value: "bücher.de" }], actions: [{ type: "archive" }] })).toEqual([tAcc, tSub].sort((x, y) => x - y));
+        expect(await preview({ match: "all", conditions: [{ field: "from", op: "endsWith", value: "@bücher.de" }], actions: [{ type: "archive" }] })).toEqual([tAcc, tSub].sort((x, y) => x - y));
+        // Free-text `from contains` stays accent-insensitive across both engines
+        expect(await preview({ match: "all", conditions: [{ field: "from", op: "contains", value: "jose" }], actions: [{ type: "archive" }] })).toEqual([tAcc, tSub, tAsc, tAsub, tRepair].sort((x, y) => x - y));
+
+        // Bulk categorization scopes stay canonical
+        expect(await store.categorize.resolveScope(cat, { kind: "sender", email: "josé@bücher.de" }, NOW)).toEqual([tAcc]);
+        expect(await store.categorize.resolveScope(cat, { kind: "domain", domain: "bücher.de" }, NOW)).toEqual([tAcc]);
+        expect(await store.categorize.resolveScope(cat, { kind: "subject", email: "josé@bücher.de", subject: "Factura 10" }, NOW)).toEqual([tAcc]);
+
+        // Similar offers and sweep stay canonical
+        const offers = await store.similar.offers([tAcc], "archive");
+        expect(offers.offers.find((o) => o.scope.kind === "sender")).toMatchObject({ scope: { kind: "sender", email: "josé@bücher.de" }, count: 1 });
+        expect(offers.offers.find((o) => o.scope.kind === "domain")).toMatchObject({ scope: { kind: "domain", domain: "bücher.de" }, count: 1 });
+        const swept = await store.similar.resolvePage({ kind: "sender", email: "josé@bücher.de" }, "archive", [tAcc], null, 20);
+        expect(swept.ids).toEqual([tAcc]);
+
+        // Authoritative re-sync repairs a previously accent-stripped row without overwriting unrelated rows
+        await ingest(
+          store,
+          [
+            msg({ accountId: a!, providerMsgId: "p-repair", rfcMessageId: "repair@test", from: { name: "José", email: "josé@bücher.de" }, subject: "Old stripped" }),
+            msg({ accountId: a!, providerMsgId: "p-asc", rfcMessageId: "asc@test", from: { name: "Spoof", email: "other@example.test" }, subject: "Factura 10" }),
+          ],
+          NOW + 1000,
+        );
+        expect((await store.threads.get(tRepair))!.messages[0]!.from.email).toBe("josé@bücher.de");
+        expect((await store.threads.list({ view: "inbox", limit: 20, now: NOW })).items.find((t) => t.id === tRepair)?.fromEmail).toBe("josé@bücher.de");
+        // Unrelated sender update was NOT overwritten
+        expect((await store.threads.get(tAsc))!.messages[0]!.from.email).toBe("jose@bucher.de");
+
+        // IMAP twins: matches both canonical accented twins and pre-fix stripped twins (with & without Message-ID)
+        const ps = store.providerStore(a!);
+        const snap = await store.debug.snapshot();
+        const mAcc = snap.messages.find((m) => m.providerMsgId === "p-acc")!;
+        const mAsc = snap.messages.find((m) => m.providerMsgId === "p-asc")!;
+        expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "josé@bücher.de", date: mAcc.date, size: 100, rfcMessageId: "acc@test" }, 0, 10)).toEqual([mAcc.id]);
+        // Legacy stripped row (from_email='jose@bucher.de', from_email_norm=null) is found when envelope has accented 'josé@bücher.de'
+        expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "josé@bücher.de", date: mAsc.date, size: 100, rfcMessageId: "asc@test" }, 0, 10)).toEqual([mAsc.id]);
+        // Post-fix accented row (from_email='josé@bücher.de') is NOT returned when envelope has plain 'jose@bucher.de'
+        expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "jose@bucher.de", date: mAcc.date, size: 100, rfcMessageId: "acc@test" }, 0, 10)).toEqual([]);
+      });
+
       it("plan 16: a rich body is kept beside its text; a save without one (an agent's, plain) leaves no stale HTML behind", async () => {
         const store = await fresh();
         const [a] = await withAccounts(store);

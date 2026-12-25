@@ -2,6 +2,7 @@ import { isKeptSender, keptSenderKeys } from "./put-away";
 import { RpcError } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
 import {
+  canonicalEmail,
   platformSender,
   BULK_CONTENT_CAP,
   candidateCategories,
@@ -50,7 +51,7 @@ export interface OwnAddresses {
 }
 
 export function ownAddresses(db: Db): OwnAddresses {
-  const emails = new Set(db.all<{ email: string }>("SELECT email FROM accounts").map((r) => r.email.toLowerCase()));
+  const emails = new Set(db.all<{ email: string }>("SELECT email FROM accounts").map((r) => canonicalEmail(r.email)));
   return { emails, domains: new Set([...emails].map((e) => e.slice(e.lastIndexOf("@") + 1))) };
 }
 

@@ -2348,6 +2348,74 @@ CREATE INDEX cal_instances_short ON cal_instances(start_ms, end_ms) WHERE long =
 CREATE INDEX cal_instances_long ON cal_instances(end_ms, start_ms) WHERE long = 1;
 ` },
   { version: 108, name: "Removed forward attachments on drafts (plan 545)", sql: "ALTER TABLE drafts ADD COLUMN forward_excluded_json TEXT;" },
+  {
+    version: 109,
+    name: "Preserve accented sender addresses with folded search index (plan 546)",
+    sql: /* sql */ `
+ALTER TABLE messages ADD COLUMN from_email_norm TEXT;
+CREATE INDEX messages_from_norm ON messages(coalesce(from_email_norm, from_email));
+DROP VIEW messages_fts_src;
+CREATE VIEW messages_fts_src AS
+  SELECT m.id,
+         m.subject,
+         m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email) AS from_text,
+         m.recipients_text AS recipients,
+         coalesce(b.body_text, '') AS body
+  FROM messages m LEFT JOIN message_bodies b ON b.message_id = m.id;
+DROP TRIGGER messages_fts_ai;
+DROP TRIGGER messages_fts_ad;
+DROP TRIGGER messages_fts_au;
+DROP TRIGGER message_bodies_fts_ai;
+DROP TRIGGER message_bodies_fts_au;
+DROP TRIGGER message_bodies_fts_ad;
+CREATE TRIGGER messages_fts_ai AFTER INSERT ON messages BEGIN
+  INSERT INTO messages_fts(rowid, subject, from_text, recipients, body)
+  VALUES (new.id, new.subject, new.from_name || ' ' || coalesce(new.from_email_norm, new.from_email),
+          coalesce((SELECT tokens FROM recipient_fts_stage WHERE message_id = new.id), new.recipients_text),
+          coalesce((SELECT body_text FROM message_bodies WHERE message_id = new.id), ''));
+END;
+CREATE TRIGGER messages_fts_ad AFTER DELETE ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, from_text, recipients, body)
+  VALUES ('delete', old.id, old.subject, old.from_name || ' ' || coalesce(old.from_email_norm, old.from_email), old.recipients_text,
+          coalesce((SELECT body_text FROM message_bodies WHERE message_id = old.id), ''));
+  DELETE FROM message_bodies WHERE message_id = old.id;
+  INSERT OR IGNORE INTO search_dirty (kind, id) VALUES (0, old.id);
+END;
+CREATE TRIGGER messages_fts_au AFTER UPDATE OF subject, from_name, from_email, from_email_norm, recipients_text ON messages BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, from_text, recipients, body)
+  VALUES ('delete', old.id, old.subject, old.from_name || ' ' || coalesce(old.from_email_norm, old.from_email), old.recipients_text,
+          coalesce((SELECT body_text FROM message_bodies WHERE message_id = old.id), ''));
+  INSERT INTO messages_fts(rowid, subject, from_text, recipients, body)
+  VALUES (new.id, new.subject, new.from_name || ' ' || coalesce(new.from_email_norm, new.from_email), new.recipients_text,
+          coalesce((SELECT body_text FROM message_bodies WHERE message_id = new.id), ''));
+  INSERT OR IGNORE INTO search_dirty (kind, id) VALUES (0, new.id);
+END;
+CREATE TRIGGER message_bodies_fts_ai AFTER INSERT ON message_bodies
+WHEN coalesce(new.body_text, '') != '' AND EXISTS (SELECT 1 FROM messages WHERE id = new.message_id) BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, from_text, recipients, body)
+  SELECT 'delete', m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, '' FROM messages m WHERE m.id = new.message_id;
+  INSERT INTO messages_fts(rowid, subject, from_text, recipients, body)
+  SELECT m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, new.body_text FROM messages m WHERE m.id = new.message_id;
+  INSERT INTO search_dirty (kind, id) SELECT 0, new.message_id WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 0 AND id = new.message_id);
+END;
+CREATE TRIGGER message_bodies_fts_au AFTER UPDATE OF body_text ON message_bodies
+WHEN coalesce(old.body_text, '') != coalesce(new.body_text, '') AND EXISTS (SELECT 1 FROM messages WHERE id = new.message_id) BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, from_text, recipients, body)
+  SELECT 'delete', m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, coalesce(old.body_text, '') FROM messages m WHERE m.id = new.message_id;
+  INSERT INTO messages_fts(rowid, subject, from_text, recipients, body)
+  SELECT m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, coalesce(new.body_text, '') FROM messages m WHERE m.id = new.message_id;
+  INSERT INTO search_dirty (kind, id) SELECT 0, new.message_id WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 0 AND id = new.message_id);
+END;
+CREATE TRIGGER message_bodies_fts_ad AFTER DELETE ON message_bodies
+WHEN coalesce(old.body_text, '') != '' AND EXISTS (SELECT 1 FROM messages WHERE id = old.message_id) BEGIN
+  INSERT INTO messages_fts(messages_fts, rowid, subject, from_text, recipients, body)
+  SELECT 'delete', m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, old.body_text FROM messages m WHERE m.id = old.message_id;
+  INSERT INTO messages_fts(rowid, subject, from_text, recipients, body)
+  SELECT m.id, m.subject, m.from_name || ' ' || coalesce(m.from_email_norm, m.from_email), m.recipients_text, '' FROM messages m WHERE m.id = old.message_id;
+  INSERT INTO search_dirty (kind, id) SELECT 0, old.message_id WHERE NOT EXISTS (SELECT 1 FROM search_dirty WHERE kind = 0 AND id = old.message_id);
+END;
+`,
+  },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

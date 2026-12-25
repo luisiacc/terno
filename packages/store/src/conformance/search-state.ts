@@ -244,7 +244,6 @@ export function defineSearchStateConformance(name: string, fresh: () => Promise<
       await answers("reopened");
       await store.debug.verify();
     }, 60_000);
-
     it("plan 565: lastDatesByEmail matches searchText(place: all, limit: 1) across edge cases, spam/trash, and accountIds", async () => {
       const store = await fresh();
       const [a, b] = await withAccounts(store, 2);
@@ -320,6 +319,72 @@ export function defineSearchStateConformance(name: string, fresh: () => Promise<
       const mixed = ["ana@acme.test", "is:bulk", "news@acme.test is:bulk", "missing is:bulk"];
       expect(await store.threads.lastDatesByEmail(mixed, { now: NOW })).toEqual(await expected(mixed));
       expect(await store.threads.lastDatesByEmail(mixed, { accountIds: [b!], now: NOW })).toEqual(await expected(mixed, [b!]));
+    });
+
+    it("plan 546: preserves accented/IDN/+tag sender addresses while keeping exact, negated, bare-address, prefix, anyOf, and warm instant search accent-insensitive across Latin, Greek, Cyrillic, and NFKD", async () => {
+      const { InstantSearchEngine } = await import("../instant/engine");
+      const { parseSearch, resolveSearch } = await import("@terno/core");
+      const store = await fresh();
+      const [acct] = await withAccounts(store, 1);
+      const add = async (providerMsgId: string, email: string, name: string) => {
+        const m = msg({ accountId: acct!, providerMsgId, from: { name, email }, subject: `Subj ${providerMsgId}` });
+        await ingest(store, [m], NOW);
+        return threadOf(store, providerMsgId);
+      };
+      const tLatin = await add("p-latin", "Jos\u0065\u0301+Sales@Bu\u0308cher.de", "José");
+      const tPlain = await add("p-plain", "jose@bucher.de", "Jose");
+      const tAccent = await add("p-accent", "josé@bücher.de", "José Plain");
+      const tGreek = await add("p-greek", "δοκιμή@ελλάδα.gr", "Δοκιμή");
+      const tCyr = await add("p-cyr", "й@домен.рф", "Иван");
+      const tNfkd = await add("p-nfkd", "ﬁle@example.test", "Ligature");
+
+      // Stored canonical addresses preserve accents, NFC, and +tags
+      const snap = await store.debug.snapshot();
+      const byPid = new Map(snap.messages.map((m) => [m.providerMsgId, m.fromEmail]));
+      expect(byPid.get("p-latin")).toBe("josé+sales@bücher.de");
+      expect(byPid.get("p-accent")).toBe("josé@bücher.de");
+      expect(byPid.get("p-greek")).toBe("δοκιμή@ελλάδα.gr");
+      expect(byPid.get("p-cyr")).toBe("й@домен.рф");
+      expect(byPid.get("p-nfkd")).toBe("ﬁle@example.test");
+
+      // Warm instant engine built from store's exact search projection
+      const rev = { epoch: "e1", seq: 1 };
+      const instant = new InstantSearchEngine();
+      instant.beginBuild(rev);
+      await instant.loadMessages(snap.search.messages);
+      instant.loadThreads(snap.search.threads);
+      await instant.finishBuild();
+      const scope = { accounts: snap.accounts, categories: [] };
+
+      const check = async (query: string, expected: number[]) => {
+        const want = sorted(expected);
+        const storeIds = sorted((await store.threads.searchText({ query, limit: 50, now: NOW })).items.map((t) => t.id));
+        const resolved = resolveSearch(parseSearch(query, NOW), query, { now: NOW }, scope);
+        const instantIds = sorted(instant.search({ search: resolved, limit: 50 }, rev).threadIds);
+        expect(storeIds, `store: ${query}`).toEqual(want);
+        expect(instantIds, `instant: ${query}`).toEqual(want);
+      };
+
+      // Exact from: (folded and accented both match both josé@bücher.de and jose@bucher.de)
+      await check("from:jose@bucher.de", [tPlain, tAccent]);
+      await check("from:josé@bücher.de", [tPlain, tAccent]);
+      await check("from:jose+sales@bucher.de", [tLatin]);
+      // Negated -from: MUST exclude the matching accented + plain messages
+      await check("-from:jose@bucher.de", [tLatin, tGreek, tCyr, tNfkd]);
+      // Greek, Cyrillic, and NFKD ligature sender search
+      await check("from:δοκιμη@ελλαδα.gr", [tGreek]);
+      await check("from:и@домен.рф", [tCyr]);
+      await check("from:file@example.test", [tNfkd]);
+      // Bare address exact (trailing space) and prefix (no trailing space)
+      await check("jose@bucher.de ", [tPlain, tAccent]);
+      await check("jose@bucher", [tPlain, tAccent]);
+      await check("file@example.test ", [tNfkd]);
+      await check("file@exampl", [tNfkd]);
+      await check("δοκιμη@ελλαδα.gr ", [tGreek]);
+      await check("и@домен.рф ", [tCyr]);
+      // anyOf group mixing folded and accented addresses
+      await check("from:jose+sales@bucher.de,file@example.test", [tLatin, tNfkd]);
+      await check("from:josé@bücher.de,и@домен.рф", [tPlain, tAccent, tCyr]);
     });
   });
 }

@@ -119,8 +119,11 @@ export interface Columns {
   body: string[];
 }
 
+/** Plan 546: folded sender address (absent/null on pre-fix and plain-ASCII rows reuses from_email). */
+const foldedFrom = (m: R): string => (m.from_email_norm ?? m.from_email) as string;
+
 export function columnsOf(m: R, body: string | null): Columns {
-  return { subject: tokenize(m.subject), from: tokenize(`${m.from_name} ${m.from_email}`), to: tokenize(m.recipients_text), body: tokenize(body ?? "") };
+  return { subject: tokenize(m.subject), from: tokenize(`${m.from_name} ${foldedFrom(m)}`), to: tokenize(m.recipients_text), body: tokenize(body ?? "") };
 }
 
 function phraseAt(tokens: readonly string[], needle: readonly string[], prefix: boolean): boolean {
@@ -142,7 +145,7 @@ function termIn(cols: Columns, term: MessageTerm, needle: readonly string[]): bo
 }
 
 /** Plan 140: a whole space-bounded word of the sender and the recipients, from the row alone (no tokens, no body). */
-const addressOn = (m: R, term: MessageTerm) => ` ${m.from_email} ${m.recipients_norm} `.includes(` ${term.value}${term.prefix ? "" : " "}`);
+const addressOn = (m: R, term: MessageTerm) => ` ${foldedFrom(m)} ${m.recipients_norm} `.includes(` ${term.value}${term.prefix ? "" : " "}`);
 const isSenderEmail = (t: MessageTerm) => t.field === "from" && isFullEmail(t.value);
 
 export function planScan(c: Ctx, r: ResolvedSearch): ScanPlan {
@@ -168,10 +171,10 @@ export function planScan(c: Ctx, r: ResolvedSearch): ScanPlan {
       if (q.bulk !== undefined && (m.list_id != null || m.is_bulk === 1) !== q.bulk) return false;
       if (q.before !== undefined && !(m.date < q.before)) return false;
       if (q.after !== undefined && !(m.date >= q.after)) return false;
-      for (const e of emails) if ((m.from_email === e.email) === e.negate) return false;
+      for (const e of emails) if ((foldedFrom(m) === e.email) === e.negate) return false;
       for (const t of addresses) if (!addressOn(m, t)) return false;
       for (const group of anyOf) {
-        const holds = group.some((t) => (t.term.field === "address" ? addressOn(m, t.term) : t.sender !== null ? m.from_email === t.sender : termIn(columns(), t.term, t.needle)));
+        const holds = group.some((t) => (t.term.field === "address" ? addressOn(m, t.term) : t.sender !== null ? foldedFrom(m) === t.sender : termIn(columns(), t.term, t.needle)));
         if (!holds) return false;
       }
       if (positive.length === 0 && negative.length === 0) return true;

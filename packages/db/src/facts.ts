@@ -1,4 +1,4 @@
-import { addressKey, addressOnly, automatedLevel, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactDetails, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
+import { addressKey, addressOnly, automatedLevel, canonicalEmail, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactDetails, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
 import type { Db } from "./sqlite";
 import { hidingSql, inboxHiding } from "./inbox-hiding";
 import { requestTabRefresh } from "./tabs";
@@ -516,7 +516,7 @@ export function latestCode(db: Db, p: { accountId: number; fromEmail: string; si
      WHERE from_email IN (?2, ?3) AND account_id = ?1 AND date >= ?4 AND code IS NOT NULL AND (?5 OR is_trash = 0) AND is_sent = 0 AND is_draft = 0
      ORDER BY date DESC, id DESC LIMIT 1`,
     p.accountId,
-    p.fromEmail.toLowerCase(),
+    canonicalEmail(p.fromEmail),
     p.fromEmail,
     p.since,
     p.includeTrash ? 1 : 0,

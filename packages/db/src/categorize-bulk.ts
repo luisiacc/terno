@@ -1,5 +1,6 @@
 import { subjectSql } from "./similar";
 import {
+  canonicalEmail,
   platformSender,
   CONSUMER_DOMAINS,
   domainReaches,
@@ -52,14 +53,14 @@ function scopeSql(db: Db, categoryId: number, scope: CategorizeScope): { sql: st
   });
   switch (scope.kind) {
     case "sender":
-      return by("messages_from", "m.from_email = ?", [normalizeText(scope.email.trim())]);
+      return by("messages_from", "m.from_email = ?", [canonicalEmail(scope.email)]);
     case "subject": {
       // what the filter's rule compares: the normalized subject, or its key with numbers (plan 63's similar scope does the same)
       const subject = subjectSql(scope.subject);
-      return by("messages_from", `m.from_email = ? AND ${subject.sql}`, [normalizeText(scope.email.trim()), ...subject.params]);
+      return by("messages_from", `m.from_email = ? AND ${subject.sql}`, [canonicalEmail(scope.email), ...subject.params]);
     }
     case "domain":
-      return by("messages_domain", "m.from_domain = ?", [normalizeText(scope.domain.trim().replace(/^@/, ""))]);
+      return by("messages_domain", "m.from_domain = ?", [canonicalEmail(scope.domain.trim().replace(/^@/, ""))]);
     case "list":
       return by("messages_list", "m.list_id = ?", [normalizeText(scope.listId.trim())]);
     case "words":

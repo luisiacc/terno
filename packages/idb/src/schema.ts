@@ -118,6 +118,7 @@ export const TABLES: readonly (TableSpec & { memoryOnly?: boolean; early?: boole
   {
     name: "messages",
     key: ["id"],
+    // plan 546 (SQL v109): messages may carry optional `from_email_norm` when folded sender differs from canonical `from_email` (absent/null reuses `from_email`)
     indexes: { ...fk("thread_id"), ...fk("account_id"), sent: { columns: ["account_id"], where: (r) => r.is_sent === 1 && r.is_draft !== 1 }, provider: ["account_id", "provider_msg_id"], rfc: ["account_id", "rfc_message_id"], from: ["from_email"], domain: ["from_domain"], list: ["list_id"], body_state: ["body_state"], attachment_pending: ["account_id", "attachment_pending"], twins: { columns: ["account_id", "from_email", "date", "size", "subject"], where: (r) => !r.rfc_message_id }, pending_bodies: { columns: ["account_id"], where: (r) => r.attachment_pending === 1 || (r.body_state !== "full" && r.attachments_captured !== 2) } },
   },
   { name: "message_bodies", key: ["message_id"], lazy: true },

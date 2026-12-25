@@ -1,3 +1,4 @@
+import { canonicalEmail, normalizeText } from "@terno/core";
 import { idbCaptureRepairs, retireLocationCapture } from "./capture-repair";
 import { captureKey } from "@terno/store";
 import { ImapIdentityError, AWAITING_IDENTITY, sameImapLocations } from "@terno/store";
@@ -551,62 +552,64 @@ class IdbImapLocations implements ImapLocationStore {
     // page a seek (Codex R21)
     return this.read(() => {
       const messages = T(this.c, "messages");
-      const envelope = `${e.fromEmail}\u0000${e.date}\u0000${e.size}\u0000${e.subject}`;
       const rfc = e.rfcMessageId ?? null;
-      const bucket = rfc ? messages.bucket("rfc", this.accountId, rfc) : messages.bucket("twins", this.accountId, e.fromEmail, e.date, e.size, e.subject);
-      if (!bucket) return [];
-      const revision = twinRevision(this.c.db, twinBucketKey(this.accountId, rfc, envelope));
-      // the first few envelopes asked for in a revision found by comparing fields along the bucket (one lookup stays a
-      // single cheap walk: Codex R49); past them the bucket is split once by subject, then a subject's ids by the rest
-      // of the envelope the first time it's asked for (never a walk per envelope: Codex R50)
-      let split = twinOrders.get(bucket);
-      if (!split || split.revision !== revision) twinOrders.set(bucket, (split = { revision, asked: new Map(), bySubject: null, byRest: new Map() }));
-      const known = split.asked.get(envelope);
-      if (known) return known.slice(seek(known, afterId), seek(known, afterId) + limit);
-      if (!split.bySubject && split.asked.size < 3) {
-        const found: number[] = [];
-        for (const k of bucket) {
-          const m = messages.rows.get(k)!;
-          if (m.date === e.date && m.size === e.size && m.from_email === e.fromEmail && m.subject === e.subject) found.push(m.id as number);
+      const lookup = (fromEmail: string, legacyOnly: boolean): number[] => {
+        const envelope = `${fromEmail}\u0000${e.date}\u0000${e.size}\u0000${e.subject}`;
+        const bucket = rfc ? messages.bucket("rfc", this.accountId, rfc) : messages.bucket("twins", this.accountId, fromEmail, e.date, e.size, e.subject);
+        if (!bucket) return [];
+        const revision = twinRevision(this.c.db, twinBucketKey(this.accountId, rfc, envelope));
+        // the first few envelopes asked for in a revision found by comparing fields along the bucket (one lookup stays a
+        // single cheap walk: Codex R49); past them the bucket is split once by subject, then a subject's ids by the rest
+        // of the envelope the first time it's asked for (never a walk per envelope: Codex R50)
+        let split = twinOrders.get(bucket);
+        if (!split || split.revision !== revision) twinOrders.set(bucket, (split = { revision, asked: new Map(), bySubject: null, byRest: new Map() }));
+        const key = legacyOnly ? `${envelope}\u0000legacy` : envelope;
+        const known = split.asked.get(key);
+        if (known) return known.slice(seek(known, afterId), seek(known, afterId) + limit);
+        if (!split.bySubject && split.asked.size < 3) {
+          const found: number[] = [];
+          for (const k of bucket) {
+            const m = messages.rows.get(k)!;
+            if (m.date === e.date && m.size === e.size && m.from_email === fromEmail && m.subject === e.subject && (!legacyOnly || m.from_email_norm == null)) found.push(m.id as number);
+          }
+          found.sort((x, y) => x - y);
+          split.asked.set(key, found);
+          return found.slice(seek(found, afterId), seek(found, afterId) + limit);
         }
-        found.sort((x, y) => x - y);
-        split.asked.set(envelope, found);
-        return found.slice(seek(found, afterId), seek(found, afterId) + limit);
-      }
-      if (!split.bySubject) {
-        const bySubject = new Map<string, number[]>();
-        for (const k of bucket) {
-          const m = messages.rows.get(k)!;
-          const ids = bySubject.get(m.subject as string);
-          if (ids) ids.push(m.id as number);
-          else bySubject.set(m.subject as string, [m.id as number]);
+        if (!split.bySubject) {
+          const bySubject = new Map<string, number[]>();
+          for (const k of bucket) {
+            const m = messages.rows.get(k)!;
+            const ids = bySubject.get(m.subject as string);
+            if (ids) ids.push(m.id as number);
+            else bySubject.set(m.subject as string, [m.id as number]);
+          }
+          split.bySubject = bySubject;
         }
-        split.bySubject = bySubject;
-      }
-      let rest = split.byRest.get(e.subject);
-      if (!rest) {
-        rest = new Map();
-        for (const id of split.bySubject!.get(e.subject) ?? []) {
-          const m = messages.get(id)!;
-          const at = `${m.date}\u0000${m.size}\u0000${m.from_email}`;
-          const ids = rest.get(at);
-          if (ids) ids.push(id);
-          else rest.set(at, [id]);
+        let rest = split.byRest.get(e.subject);
+        if (!rest) {
+          rest = new Map();
+          for (const id of split.bySubject!.get(e.subject) ?? []) {
+            const m = messages.get(id)!;
+            const at = `${m.date}\u0000${m.size}\u0000${m.from_email}`;
+            const ids = rest.get(at);
+            if (ids) ids.push(id);
+            else rest.set(at, [id]);
+          }
+          for (const ids of rest.values()) ids.sort((x, y) => x - y);
+          split.byRest.set(e.subject, rest);
         }
-        for (const ids of rest.values()) ids.sort((x, y) => x - y);
-        split.byRest.set(e.subject, rest);
-      }
-      const found = rest.get(`${e.date}\u0000${e.size}\u0000${e.fromEmail}`) ?? [];
-      const cached = { byEnvelope: new Map([[envelope, found]]) };
-      const ids = cached.byEnvelope.get(envelope) ?? [];
-      let lo = 0;
-      let hi = ids.length;
-      while (lo < hi) {
-        const mid = (lo + hi) >> 1;
-        if (ids[mid]! <= afterId) lo = mid + 1;
-        else hi = mid;
-      }
-      return ids.slice(lo, lo + limit);
+        const raw = rest.get(`${e.date}\u0000${e.size}\u0000${fromEmail}`) ?? [];
+        const ids = legacyOnly ? raw.filter((id) => messages.get(id)?.from_email_norm == null) : raw;
+        return ids.slice(seek(ids, afterId), seek(ids, afterId) + limit);
+      };
+      const canon = canonicalEmail(e.fromEmail);
+      const folded = normalizeText(canon);
+      const primary = lookup(canon, false);
+      if (folded === canon) return primary;
+      const old = lookup(folded, true);
+      if (!old.length) return primary;
+      return [...new Set([...primary, ...old])].sort((a, b) => a - b).slice(0, limit);
     });
   }
 

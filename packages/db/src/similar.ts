@@ -1,4 +1,4 @@
-import { COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectTest, type SimilarAction, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
+import { canonicalEmail, COUNT_CAP, domainReaches, normalizeText, similarScopes, subjectTest, type SimilarAction, type SimilarOffers, type SimilarPage, type SimilarScope, type SimilarTarget } from "@terno/core";
 import { ownAddresses, rootRefs, type OwnAddresses } from "./categorize";
 import type { Db, Param } from "./sqlite";
 
@@ -28,9 +28,9 @@ export const OFFER_SCAN = 2000;
  */
 export function pageSql(scope: SimilarScope, action: SimilarTarget, own: OwnAddresses, cursor: number | null, limit: number): { sql: string; params: Param[] } {
   const [index, column, value] =
-    scope.kind === "domain" ? ["messages_domain", "m.from_domain", normalizeText(scope.domain.trim().replace(/^@/, ""))]
+    scope.kind === "domain" ? ["messages_domain", "m.from_domain", canonicalEmail(scope.domain.trim().replace(/^@/, ""))]
     : scope.kind === "list" ? ["messages_list", "m.list_id", normalizeText(scope.listId.trim())]
-    : ["messages_from", "m.from_email", normalizeText(scope.email.trim())];
+    : ["messages_from", "m.from_email", canonicalEmail(scope.email)];
   // what the rule's evaluators compare: the normalized subject, untrimmed (an offer never has padding); with numbers, its key (plan 89)
   const subject = scope.kind === "subject" ? subjectSql(scope.subject) : null;
   const place = placeOf(action);
@@ -101,7 +101,7 @@ function sharedScopes(db: Db, targets: readonly number[], own: OwnAddresses) {
   if (!roots) return null;
   const scopes = similarScopes(
     roots.map((r) => ({
-      sender: normalizeText(r.from_email.trim()),
+      sender: canonicalEmail(r.from_email),
       subject: r.subject,
       // plan 393: its rule would take your own subdomain too
       domain: r.from_domain && !domainReaches(r.from_domain, own.domains) ? r.from_domain : null,

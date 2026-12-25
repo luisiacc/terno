@@ -1,3 +1,4 @@
+import { canonicalEmail, normalizeText } from "@terno/core";
 import { sqlCaptureRepairs } from "./capture-repair";
 import { folderExcept } from "./folders";
 import type { ImapLocation, ImapLocationStore, MessagePlacement, ProviderStore } from "@terno/store";
@@ -562,13 +563,19 @@ class SqlImapLocations implements ImapLocationStore {
   }
 
   async twins(e: { subject: string; fromEmail: string; date: number; size: number; rfcMessageId?: string | null }, afterId: number, limit: number) {
-    if (e.rfcMessageId)
+    const canon = canonicalEmail(e.fromEmail);
+    const folded = normalizeText(canon);
+    const legacy = folded !== canon;
+    if (e.rfcMessageId) {
       return this.db
         .all<{ id: number }>(
-          "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?",
+          legacy
+            ? "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND (from_email = ? OR (from_email = ? AND from_email_norm IS NULL)) AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?"
+            : "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?",
           this.accountId,
           e.rfcMessageId,
-          e.fromEmail,
+          canon,
+          ...(legacy ? [folded] : []),
           e.date,
           e.size,
           e.subject,
@@ -576,11 +583,12 @@ class SqlImapLocations implements ImapLocationStore {
           limit,
         )
         .map((r) => r.id);
-    return this.db
+    }
+    const primary = this.db
       .all<{ id: number }>(
         "SELECT id FROM messages INDEXED BY messages_twins WHERE account_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND rfc_message_id IS NULL AND id > ? ORDER BY id LIMIT ?",
         this.accountId,
-        e.fromEmail,
+        canon,
         e.date,
         e.size,
         e.subject,
@@ -588,6 +596,21 @@ class SqlImapLocations implements ImapLocationStore {
         limit,
       )
       .map((r) => r.id);
+    if (!legacy) return primary;
+    const old = this.db
+      .all<{ id: number }>(
+        "SELECT id FROM messages INDEXED BY messages_twins WHERE account_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND rfc_message_id IS NULL AND from_email_norm IS NULL AND id > ? ORDER BY id LIMIT ?",
+        this.accountId,
+        folded,
+        e.date,
+        e.size,
+        e.subject,
+        afterId,
+        limit,
+      )
+      .map((r) => r.id);
+    if (!old.length) return primary;
+    return [...new Set([...primary, ...old])].sort((a, b) => a - b).slice(0, limit);
   }
 
   async unlocated(afterId: number, span: number) {

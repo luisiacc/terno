@@ -33,8 +33,10 @@ const FTS_COLUMN: Record<MessageTerm["field"], string | null> = {
   address: "{from_text recipients}",
 };
 
+/** Plan 546: folded sender expression backed by `messages_from_norm` (NULL reuses already-folded pre-migration from_email). */
+const FOLDED_FROM = "coalesce(m.from_email_norm, m.from_email)";
 /** Plan 140: the address is a whole space-bounded word of the sender and the recipients (recipients_text joins them with plain spaces). */
-const ADDRESS_SQL = "instr(' ' || m.from_email || ' ' || m.recipients_norm || ' ', ?) > 0";
+const ADDRESS_SQL = `instr(' ' || ${FOLDED_FROM} || ' ' || m.recipients_norm || ' ', ?) > 0`;
 const addressNeedle = (term: MessageTerm) => ` ${term.value}${term.prefix ? "" : " "}`;
 const isSenderEmail = (term: MessageTerm) => term.field === "from" && isFullEmail(term.value);
 
@@ -103,7 +105,7 @@ export function compileSearch(r: ResolvedSearch): Compiled {
     if (term.field === "from" && isFullEmail(term.value)) {
       const email = normalizeText(term.value);
       if (term.negate) {
-        c.messageWhere.push("m.from_email != ?");
+        c.messageWhere.push(`${FOLDED_FROM} != ?`);
         c.messageParams.push(email);
       } else if (c.senderEquals === null) {
         c.senderEquals = email;
@@ -134,7 +136,7 @@ export function compileSearch(r: ResolvedSearch): Compiled {
     c.excludeMatch = negative.join(" OR ");
   }
   if (c.senderEquals !== null) {
-    c.messageWhere.push("m.from_email = ?");
+    c.messageWhere.push(`${FOLDED_FROM} = ?`);
     c.messageParams.push(c.senderEquals);
   }
   if (q.hasAttachment !== undefined) c.messageWhere.push(`m.has_attachments = ${q.hasAttachment ? 1 : 0}`);
@@ -278,7 +280,7 @@ export function runSearch<R>(
     strategy = "sender-index";
     rows = db.all<R>(
       `WITH hits AS MATERIALIZED (
-         SELECT DISTINCT m.thread_id AS tid FROM messages m INDEXED BY messages_from WHERE 1${mWhere}
+         SELECT DISTINCT m.thread_id AS tid FROM messages m INDEXED BY messages_from_norm WHERE 1${mWhere}
        )
        SELECT ${SUMMARY_COLUMNS} FROM hits JOIN threads t ON t.id = hits.tid
        WHERE ${where}${c.excludeMatch ? " AND " + excludeClause() : ""}
@@ -401,7 +403,7 @@ export function searchIsComplete(db: Db): boolean {
 
 /** One term as a predicate on alias m; `segmented`: a body may also be in captured parts. */
 function exactPredicate(term: MessageTerm, segmented: boolean): { sql: string; params: Param[] } {
-  if (isSenderEmail(term)) return { sql: "m.from_email = ?", params: [normalizeText(term.value)] };
+  if (isSenderEmail(term)) return { sql: `${FOLDED_FROM} = ?`, params: [normalizeText(term.value)] };
   const sql = "m.id IN (SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?)";
   // the MATCH that narrows it is the statement's own unless this is the segmented form, which has none. CASE, because
   // SQLite evaluates the side without a subquery first: an AND would build the words of every message a walk checks
