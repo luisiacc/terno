@@ -1,6 +1,8 @@
 import { parseHlc, toBase64Url } from "@terno/cloud-protocol";
+import { sqlDb } from "@terno/db";
 import { holdsToken } from "@terno/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { CLOCK_KEY, readClock } from "./clock";
 import { accountKey, InvalidRecord, SEED_KIND, type LocalValue } from "./kinds";
 import { FakeShare } from "./testing/fake-share";
 import { ACCOUNT, cleanup, engineOn, memoryKind, shareKeys } from "./testing/fixtures";
@@ -885,5 +887,428 @@ describe("plan 348's code review: the records engine", () => {
     await B.engine.push();
     await A.engine.pull();
     expect(Object.fromEntries(a.table)).toEqual({ theme: { name: "light" } });
+  });
+});
+
+describe("plan 571: skip idle pull writes and duplicate heldAccounts read", () => {
+  const HELD_THREE = [
+    { kind: "gmail", email: "ana@example.com" },
+    { kind: "gmail", email: "work@example.com" },
+    { kind: "imap", email: "ops@example.com" },
+  ];
+
+  it("steady-state idle pulls with 3 held accounts (and after a local edit) perform 0 applyPage calls, 0 SQLite write transactions, 0 sync_state writes, and 1 heldAccounts read per pull", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const heldAccounts = vi.fn(async () => HELD_THREE);
+    const kind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [kind.adapter], heldAccounts });
+
+    // Initial pull writes initial cursors and kinds; push a local edit and catch up, then queue a local edit
+    // after catch-up so engine's in-memory `this.state.get("clock")` is stale relative to `this.clock.last` (Trap #1).
+    expect(await A.engine.pull()).toBe(true);
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+    expect(await A.engine.pull()).toBe(true);
+    await A.engine.queueLocal("set", "theme", { value: "light" });
+
+    const db = sqlDb(A.store);
+    const applyPageSpy = vi.spyOn(A.store.syncRecords, "applyPage");
+    let txCount = 0;
+    const origTx = db.tx.bind(db);
+    vi.spyOn(db, "tx").mockImplementation((fn) => {
+      if (!db.inTransaction) txCount++;
+      return origTx(fn);
+    });
+    let syncStateWrites = 0;
+    const origRun = db.run.bind(db);
+    vi.spyOn(db, "run").mockImplementation((sql, ...params) => {
+      if (/\bsync_state\b/i.test(sql)) syncStateWrites++;
+      return origRun(sql, ...params);
+    });
+
+    heldAccounts.mockClear();
+    applyPageSpy.mockClear();
+
+    for (let i = 0; i < 10; i++) expect(await A.engine.pull()).toBe(true);
+
+    expect({
+      applyPage: applyPageSpy.mock.calls.length,
+      heldAccounts: heldAccounts.mock.calls.length,
+      beginImmediate: txCount,
+      syncStateWrites,
+    }).toEqual({
+      applyPage: 0,
+      heldAccounts: 10,
+      beginImmediate: 0,
+      syncStateWrites: 0,
+    });
+  });
+
+  it("failed pull after clock.observe keeps clockDirty so the next idle pull persists the observed clock, then returns to 0 writes", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const baseNow = Date.now();
+    const futureNow = baseNow + 60_000;
+    const aKind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => futureNow });
+    const bKind = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => baseNow });
+
+    // Initial empty pull on B settles initial cursor "cursor:" = "0".
+    expect(await B.engine.pull()).toBe(true);
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe("0");
+
+    // A pushes a record at futureNow (> B's local clock).
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+    const remoteHlc = share.ofKind("set")[0]!.hlc;
+    const remoteWall = parseHlc(remoteHlc)!.wall;
+
+    // Make B's applyRemote fail with a transient storage error AFTER applyPulled observes remoteHlc.
+    const origApply = bKind.adapter.applyRemote;
+    bKind.adapter.applyRemote = async () => {
+      throw new Error("transient storage failure");
+    };
+    expect(await B.engine.pull()).toBe(false);
+    // Clock was NOT persisted yet because the pull aborted before writePage/tail.
+    const persistedBefore = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+    expect(persistedBefore ? parseHlc(persistedBefore)!.wall : 0).toBeLessThan(remoteWall);
+
+    // Next pull returns an completely empty page with unchanged cursor (0):
+    // clockDirty must still force persisting CLOCK_KEY to disk.
+    bKind.adapter.applyRemote = origApply;
+    share.before = async (route) => {
+      if (route !== "records/pull") return;
+      return Response.json({ time: baseNow, gen: 0, seq: share.seq, epoch: share.epoch, records: [], cursors: [{ holds: "", after: 0 }], homes: [], more: false });
+    };
+    const applyPageSpy = vi.spyOn(B.store.syncRecords, "applyPage");
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).toHaveBeenCalledTimes(1);
+    const persistedAfter = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+    expect(persistedAfter).not.toBeNull();
+    expect(parseHlc(persistedAfter!)!.wall).toBe(remoteWall);
+
+    // A restarted engine loading from the same store stays past remoteHlc.
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter], store: B.store, now: () => baseNow });
+    const nextChange = await B2.engine.change("set", "other", { value: 1 });
+    expect(nextChange!.mirror![0]!.hlc > remoteHlc).toBe(true);
+
+    // The pull after persisting the dirty clock is idle and performs 0 applyPage calls.
+    applyPageSpy.mockClear();
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).not.toHaveBeenCalled();
+  });
+
+  it("first pull on a fresh engine writes initial cursor; new records, seed marks, and advanced cursors still persist via applyPage", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const aKind = memoryKind("set", "settings");
+    aKind.table.set("theme", "dark");
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter] });
+    const bKind = memoryKind("set", "settings");
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter] });
+
+    // 1. Fresh engine writes initial "cursor:" = "0" once, then skips idle pulls.
+    const applyPageSpy = vi.spyOn(B.store.syncRecords, "applyPage");
+    const cKind = memoryKind("set", null);
+    const C = await engineOn(share, { install: "inst_cccccccc", keys, kinds: [cKind.adapter] });
+    const cApplySpy = vi.spyOn(C.store.syncRecords, "applyPage");
+    expect(await C.engine.pull()).toBe(true);
+    expect(await C.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe("0");
+    expect(cApplySpy).toHaveBeenCalledTimes(1);
+    cApplySpy.mockClear();
+    expect(await C.engine.pull()).toBe(true);
+    expect(cApplySpy).not.toHaveBeenCalled();
+
+    // 2. New record + advanced cursor still persist via applyPage, then idle skips.
+    await A.engine.load();
+    expect(await A.engine.seed("settings", "local")).toBe("seeded");
+    expect(await B.engine.pull()).toBe(true);
+    expect(B.engine.joined("settings")).toBe(true);
+    expect(bKind.table.get("theme")).toBe("dark");
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "seedmark:settings")).not.toBeNull();
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe(String(share.seq));
+    expect(applyPageSpy.mock.calls.length).toBeGreaterThanOrEqual(1);
+
+    applyPageSpy.mockClear();
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).not.toHaveBeenCalled();
+
+    // 3. Cursor advancing without records (e.g. server advances cursor past filtered records) still persists.
+    const nextSeq = share.seq + 5;
+    share.before = async (route) => {
+      if (route !== "records/pull") return;
+      return Response.json({ time: share.now(), gen: 0, seq: nextSeq, epoch: share.epoch, records: [], cursors: [{ holds: "", after: nextSeq }], homes: [], more: false });
+    };
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).toHaveBeenCalledTimes(1);
+    expect(await B.store.syncRecords.state.get(ACCOUNT, "cursor:")).toBe(String(nextSeq));
+
+    applyPageSpy.mockClear();
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).not.toHaveBeenCalled();
+  });
+
+  it("concurrent local edit advancing the clock while a slice applyPage is in flight never regresses the durable clock, even if interrupted before the tail", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    let now = Date.now();
+    const aKind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => now + 10_000 });
+    const bKind = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => now });
+
+    expect(await B.engine.pull()).toBe(true);
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+
+    const origApplyPage = B.store.syncRecords.applyPage.bind(B.store.syncRecords);
+    let raced = false;
+    let localHlc = "";
+    let afterSlice: string | null = null;
+    const applyPageSpy = vi.spyOn(B.store.syncRecords, "applyPage").mockImplementation(async (acct, page, at) => {
+      if (!raced && page.mirror.length > 0) {
+        raced = true;
+        // Advance B's local clock further and commit a local edit before this slice's older clock writes.
+        now += 30_000;
+        await B.engine.writeLocal("set", "local", { value: "mine" });
+        localHlc = (await B.store.syncRecords.get(ACCOUNT, "set", "local"))!.hlc;
+      }
+      return origApplyPage(acct, page, at);
+    });
+    bKind.adapter.settle = async () => {
+      // Immediately after the slice commit (before the tail), durable clock must already be localHlc (never regressed).
+      afterSlice = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+      // Interrupt before the tail runs.
+      B.engine.stop();
+    };
+
+    expect(await B.engine.pull()).toBe(false);
+    expect(raced).toBe(true);
+    expect(afterSlice).toBe(localHlc);
+    expect(readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))).toBe(localHlc);
+    applyPageSpy.mockRestore();
+
+    // Restarting from the same store keeps localHlc and settles to 0 idle writes.
+    const b2Kind = memoryKind("set", null);
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [b2Kind.adapter], store: B.store, now: () => now - 30_000 });
+    const nextChange = await B2.engine.change("set", "after", { value: 1 });
+    expect(nextChange!.mirror![0]!.hlc > localHlc).toBe(true);
+    expect(await B2.engine.pull()).toBe(true);
+    const b2ApplySpy = vi.spyOn(B2.store.syncRecords, "applyPage");
+    expect(await B2.engine.pull()).toBe(true);
+    expect(b2ApplySpy).not.toHaveBeenCalled();
+  });
+
+  it("uncommitted local change ahead of a remote record never hides persisting the clock on pull and survives restart", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const baseNow = Date.now();
+    share.now = () => baseNow;
+    let bNow = baseNow;
+    const aKind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => baseNow + 30_000 });
+    const bKind = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => bNow });
+
+    expect(await B.engine.pull()).toBe(true);
+    // B prepares a local change at T+60s that advances the in-memory clock, then discards it without committing.
+    bNow = baseNow + 60_000;
+    const discarded = await B.engine.change("set", "discarded", { value: 1 });
+    expect(discarded).not.toBeNull();
+    bNow = baseNow;
+
+    // A pushes a remote record at T+30s; B pulls and applies it.
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+    const remoteHlc = share.ofKind("set")[0]!.hlc;
+    expect(await B.engine.pull()).toBe(true);
+    const persisted = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+    expect(persisted).not.toBeNull();
+    expect(persisted! >= remoteHlc).toBe(true);
+
+    // Restart B at T; a recordMaker write against the pulled key must outrank remoteHlc and enqueue.
+    B.engine.stop();
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter], store: B.store, now: () => baseNow });
+    const make = (await B2.engine.recordMaker("set"))!;
+    const write = make([{ key: "theme", value: "light", holds: "" }])!;
+    expect(write.mirror![0]!.hlc > remoteHlc).toBe(true);
+    const res = await B2.store.syncRecords.writeLocal(write);
+    expect(res.applied).toEqual([true]);
+    expect(res.queued).toHaveLength(1);
+  });
+
+  it("delayed local commit prepared before a remote pull never regresses the durable clock during settle or after the pull", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const baseNow = Date.now();
+    share.now = () => baseNow;
+    const aKind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => baseNow + 30_000 });
+    const bKind = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => baseNow });
+
+    expect(await B.engine.pull()).toBe(true);
+    // Prepare two delayed local changes at T before the remote pull arrives.
+    const delayedDuringSettle = (await B.engine.change("set", "k1", { value: 1 }))!;
+    const delayedAfterPull = (await B.engine.change("set", "k2", { value: 2 }))!;
+
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+    const remoteWall = parseHlc(share.ofKind("set")[0]!.hlc)!.wall;
+
+    // Commit the first delayed change during settle(), between slice commit and pull tail.
+    let committedInSettle = false;
+    bKind.adapter.settle = async () => {
+      if (!committedInSettle) {
+        committedInSettle = true;
+        await B.store.syncRecords.writeLocal(delayedDuringSettle);
+      }
+    };
+    expect(await B.engine.pull()).toBe(true);
+    expect(committedInSettle).toBe(true);
+    expect(parseHlc(readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(remoteWall);
+
+    // Commit the second delayed change after the pull, followed by an idle pull.
+    await B.store.syncRecords.writeLocal(delayedAfterPull);
+    const applyPageSpy = vi.spyOn(B.store.syncRecords, "applyPage");
+    expect(await B.engine.pull()).toBe(true);
+    expect(applyPageSpy).not.toHaveBeenCalled();
+    expect(parseHlc(readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(remoteWall);
+  });
+
+  it("remote-only pull persists the observed clock in the slice (durable even if interrupted before the tail) and skips subsequent idle pulls", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const baseNow = Date.now();
+    share.now = () => baseNow;
+    const aKind = memoryKind("set", null);
+    const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => baseNow + 45_000 });
+    const bKind = memoryKind("set", null);
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => baseNow });
+
+    expect(await B.engine.pull()).toBe(true);
+    await A.engine.writeLocal("set", "theme", { value: "dark" });
+    await A.engine.push();
+    const remoteWall = parseHlc(share.ofKind("set")[0]!.hlc)!.wall;
+
+    // Interrupt before the tail runs: the slice write must have already persisted CLOCK_KEY.
+    let sliceClock: string | null = null;
+    bKind.adapter.settle = async () => {
+      sliceClock = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+      B.engine.stop();
+    };
+    expect(await B.engine.pull()).toBe(false);
+    expect(sliceClock).not.toBeNull();
+    expect(parseHlc(sliceClock!)!.wall).toBe(remoteWall);
+
+    // Restart, finish the pull, and verify subsequent idle pulls perform 0 applyPage calls.
+    const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter], store: B.store, now: () => baseNow });
+    expect(await B2.engine.pull()).toBe(true);
+    const applyPageSpy = vi.spyOn(B2.store.syncRecords, "applyPage");
+    expect(await B2.engine.pull()).toBe(true);
+    expect(applyPageSpy).not.toHaveBeenCalled();
+  });
+
+  it("409 clock restamps in drain, sendOnly, and seedFamily (local, mirror, alreadySeeded, transient failure) persist the stepped-back clock across restart", async () => {
+    const serverNow = Date.now();
+    const keys = await shareKeys();
+
+    // 1. drain() outbox restamp persists serverNow across restart even when an ahead clock was already on disk.
+    {
+      const share = new FakeShare();
+      share.now = () => serverNow;
+      const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], now: () => serverNow + DAY });
+      await A.engine.load();
+      await A.engine.writeLocal("set", "ahead", { value: 1 });
+      expect(parseHlc(readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(serverNow + DAY);
+      await A.engine.push();
+      expect(parseHlc(readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(serverNow);
+      A.engine.stop();
+      const A2 = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], store: A.store, now: () => serverNow });
+      const next = await A2.engine.change("set", "after", { value: 2 });
+      expect(parseHlc(next!.mirror![0]!.hlc)!.wall).toBe(serverNow);
+    }
+
+    // 2. sendOnly() 409 clock restamp persists serverNow across restart.
+    {
+      const share = new FakeShare();
+      share.now = () => serverNow;
+      const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], now: () => serverNow + DAY });
+      await A.engine.load();
+      await A.engine.queueLocal("set", "pre", { value: 0 });
+      expect(parseHlc(readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(serverNow + DAY);
+      expect(await A.engine.sendOnly("set", "solo", { value: 1 })).toBe(true);
+      expect(parseHlc(readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(serverNow);
+      A.engine.stop();
+      const A2 = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", null).adapter], store: A.store, now: () => serverNow });
+      const next = await A2.engine.change("set", "after", { value: 2 });
+      expect(parseHlc(next!.mirror![0]!.hlc)!.wall).toBe(serverNow);
+    }
+
+    // 3. seedFamily() 409 clock restamp persists serverNow for local seed, mirror seed, alreadySeeded retry, and transient retry failure.
+    for (const outcome of ["local", "mirror", "taken", "failed"] as const) {
+      const share = new FakeShare();
+      share.now = () => serverNow;
+      const aKind = memoryKind("set", "settings");
+      aKind.table.set("theme", "dark");
+      const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => serverNow + DAY });
+      await A.engine.load();
+      // Persist an ahead clock on disk first (as a prior local edit or remote pull after an uncommitted edit would).
+      await A.store.syncRecords.state.set(ACCOUNT, [{ k: CLOCK_KEY, v: JSON.stringify(hlcAt(serverNow + DAY, "inst_aaaaaaaa")) }]);
+      A.engine.stop();
+
+      const a2Kind = memoryKind("set", "settings");
+      a2Kind.table.set("theme", "dark");
+      const A2 = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [a2Kind.adapter], store: A.store, now: () => serverNow + DAY });
+      await A2.engine.load();
+      let seedCalls = 0;
+      share.before = async (route) => {
+        if (route !== "records/push") return;
+        seedCalls++;
+        if (seedCalls === 2 && outcome === "taken") return Response.json({ error: "already_seeded" }, { status: 409 });
+        if (seedCalls === 2 && outcome === "failed") throw new TypeError("offline");
+      };
+      const result = await A2.engine.seed("settings", outcome === "mirror" ? "mirror" : "local");
+      expect(result).toBe(outcome === "taken" ? "taken" : outcome === "failed" ? "failed" : "seeded");
+      expect(parseHlc(readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY))!)!.wall).toBe(serverNow);
+      A2.engine.stop();
+
+      const A3 = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [memoryKind("set", "settings").adapter], store: A.store, now: () => serverNow });
+      await A3.engine.load();
+      const restartedClock = readClock(await A.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+      expect(parseHlc(restartedClock!)!.wall).toBe(serverNow);
+    }
+  });
+
+  it("corrupted persisted clock value (null or non-HLC string) is cleared on load and repaired without locking out future clocks", async () => {
+    for (const bad of ["null", '"not-an-hlc"']) {
+      const share = new FakeShare();
+      const keys = await shareKeys();
+      const baseNow = Date.now();
+      share.now = () => baseNow;
+      const aKind = memoryKind("set", null);
+      const A = await engineOn(share, { install: "inst_aaaaaaaa", keys, kinds: [aKind.adapter], now: () => baseNow + 20_000 });
+      const bKind = memoryKind("set", null);
+      const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [bKind.adapter], now: () => baseNow });
+
+      await B.store.syncRecords.state.set(ACCOUNT, [{ k: CLOCK_KEY, v: bad }]);
+      await A.engine.writeLocal("set", "theme", { value: "dark" });
+      await A.engine.push();
+      const remoteHlc = share.ofKind("set")[0]!.hlc;
+
+      expect(await B.engine.pull()).toBe(true);
+      const persisted = readClock(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY));
+      expect(persisted).not.toBeNull();
+      expect(parseHlc(persisted!)!.wall).toBe(parseHlc(remoteHlc)!.wall);
+      B.engine.stop();
+
+      const B2 = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter], store: B.store, now: () => baseNow });
+      const make = (await B2.engine.recordMaker("set"))!;
+      const write = make([{ key: "theme", value: "light", holds: "" }])!;
+      expect(write.mirror![0]!.hlc > remoteHlc).toBe(true);
+      expect((await B2.store.syncRecords.writeLocal(write)).applied).toEqual([true]);
+    }
   });
 });
