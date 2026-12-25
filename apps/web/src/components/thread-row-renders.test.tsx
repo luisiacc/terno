@@ -48,3 +48,21 @@ it("a follow-up's day and a preview's reason render the leaf that shows them, ne
   act(() => root.unmount());
   host.remove();
 });
+
+it("plan 549: desktop ThreadRow does not re-render when accounts syncState changes (it never relied on accounts events for dates)", async () => {
+  const baseAccount = { id: 1, kind: "imap" as const, email: "me@example.test", displayName: "Me", color: "brown" as const, senderName: "Me", signatureNew: null, signatureReply: null, syncWindowDays: null, syncState: { status: "idle" as const, syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: 1000 } };
+  useApp.setState({ accounts: [baseAccount], followups: false, actionPreview: null });
+  const host = document.createElement("div");
+  document.body.append(host);
+  const root = createRoot(host);
+  await act(async () => root.render(<ThreadRow thread={thread} top={0} height={72} compact={false} showAccount icons={false} layout="avatar" />));
+  const before = renders.ThreadRow ?? 0;
+  expect(before).toBeGreaterThan(0);
+
+  // Sync-state updates (status -> syncing -> idle with new lastSyncAt) must not re-render ThreadRow
+  await act(async () => useApp.setState({ accounts: [{ ...baseAccount, syncState: { ...baseAccount.syncState, status: "syncing" } }] }));
+  await act(async () => useApp.setState({ accounts: [{ ...baseAccount, syncState: { ...baseAccount.syncState, status: "idle", lastSyncAt: 41_000 } }] }));
+  expect(renders.ThreadRow).toBe(before);
+  act(() => root.unmount());
+  host.remove();
+});

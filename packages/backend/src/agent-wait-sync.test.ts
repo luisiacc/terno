@@ -152,8 +152,10 @@ describe("plan 191: an agent waits for new mail on one account", () => {
     const p = t.providers.get(a)!;
     let open!: () => void;
     p.gate = new Promise<void>((resolve) => (open = resolve));
+    const before = p.passes.length;
     const pass = t.backend.syncAccount(a);
-    await expect.poll(() => t.state(a).status).toBe("syncing");
+    // plan 549: a routine pass on a healthy account doesn't publish "syncing"; wait until the provider pass is actually in flight
+    await expect.poll(() => p.passes.length).toBe(before + 1);
     const wait = t.agent.client.call("sync.agentWait", { accountId: a, waitSeconds: 30 });
     await expect.poll(() => t.backend.agentWaits.size).toBe(1);
     await tick(3 * EVERY);

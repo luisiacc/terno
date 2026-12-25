@@ -24,6 +24,14 @@ function upgradedSecretFailure(state: AccountSyncState): AccountSyncState {
   return { ...state, lastError: L("errors.secret.unavailable").message, lastErrorI18n: { key: "errors.secret.unavailable" }, lastErrorSecret: old[1] as "keychain" | "legacy" };
 }
 
+/** Plan 549: how often a routine lastSyncAt advance is written to storage while running (stop and away flush at once). */
+export const LAST_SYNC_PERSIST_MS = 5 * 60_000;
+
+/** What clients observe in real time: everything except non-null `lastSyncAt` advancing (null ↔ number still publishes). */
+function visibleKey(state: AccountSyncState): string {
+  return JSON.stringify(state.lastSyncAt === null ? state : { ...state, lastSyncAt: 0 });
+}
+
 /** One account-stamp authority survives provider replacement and orders every status write. */
 export class AccountStatus {
   private state: AccountSyncState;
@@ -35,12 +43,16 @@ export class AccountStatus {
   private constraint: { failure: StatusFailure; active(): boolean } | undefined;
   private revision = 0;
   private persisted: string;
+  private persistedVisible: string;
   private visible: string;
   private writing: Promise<void> | undefined;
   private recovery = 0;
   private refusal = 0;
   /** plan 293: a secret failure's flag was stored: clearing it must be written (the store merges a patch) */
   private secretStored: boolean;
+  private readonly now: () => number;
+  private readonly persistLastSyncMs: number;
+  private lastSyncSavedAt: number;
 
   constructor(private readonly options: {
     initial: AccountSyncState;
@@ -49,7 +61,11 @@ export class AccountStatus {
     changed(): void;
     admissionChanged?(): void;
     failed?(): void;
+    now?(): number;
+    persistLastSyncMs?: number;
   }) {
+    this.now = options.now ?? Date.now;
+    this.persistLastSyncMs = options.persistLastSyncMs ?? LAST_SYNC_PERSIST_MS;
     this.state = upgradedSecretFailure({ ...options.initial });
     this.secretStored = !!this.state.lastErrorSecret;
     if (this.state.status === "syncing") this.state = { ...this.state, status: this.state.lastError ? "error" : "idle", progress: null };
@@ -61,8 +77,11 @@ export class AccountStatus {
       if (this.state.authScope === "send") this.send = { scope: "send", failure };
       else this.whole = { scope: null, source: "account", failure };
     }
-    this.persisted = JSON.stringify(this.project());
-    this.visible = this.persisted;
+    const projected = this.project();
+    this.persisted = JSON.stringify(projected);
+    this.persistedVisible = visibleKey(projected);
+    this.visible = this.persistedVisible;
+    this.lastSyncSavedAt = projected.lastSyncAt !== null ? this.now() : Number.NEGATIVE_INFINITY;
   }
 
   private current(authority: StatusAuthority): boolean {
@@ -84,6 +103,8 @@ export class AccountStatus {
   held(): Pick<AccountSyncState, "status" | "connection"> {
     return { status: this.state.status, connection: this.state.connection ?? null };
   }
+  /** plan 549 (Codex review #3): what clients last saw differs from `project()` (e.g. after `recoverPolicy()` or an expired constraint) */
+  get visibleStale(): boolean { return visibleKey(this.project()) !== this.visible; }
 
   project(): AccountSyncState {
     const { lastErrorSecret: _secret, ...rest } = this.state;
@@ -111,12 +132,13 @@ export class AccountStatus {
     const { authRequired: _required, authScope: _scope, ...outcome } = patch;
     if ((this.signInRequired || this.policyPaused || this.constraint?.active()) && outcome.lastSyncAt !== undefined) outcome.lastSyncAt = this.state.lastSyncAt;
     if (outcome.progress === null && this.state.progress === undefined) delete outcome.progress;
+    const prevLastSyncAt = this.state.lastSyncAt;
     this.state = { ...this.state, ...outcome };
     if (end) {
       this.run = undefined;
       if (!this.auth && !this.policyPaused && !this.constraint?.active() && outcome.status === "idle") { this.state.authRequired = false; this.state.authScope = null; }
     }
-    return this.publish();
+    return this.publish(false, false, outcome.lastSyncAt !== undefined && outcome.lastSyncAt !== prevLastSyncAt);
   }
 
   refuse(authority: StatusAuthority, failure: StatusFailure, scope: "send" | null = null, source: "account" | "incoming" = "account"): Promise<void> {
@@ -193,12 +215,27 @@ export class AccountStatus {
     return this.publish();
   }
 
-  private publish(admission = false): Promise<void> {
+  private publish(admission = false, forceWrite = false, periodic = false): Promise<void> {
     if (admission) this.options.admissionChanged?.();
-    const encoded = JSON.stringify(this.project());
+    const projected = this.project();
+    const encoded = JSON.stringify(projected);
+    const vKey = visibleKey(projected);
+    if (vKey !== this.visible) {
+      this.visible = vKey;
+      this.options.changed();
+    }
     if (!this.writing && encoded === this.persisted) return Promise.resolve();
+    // plan 549 (Codex review #1, #8): defer only when what's on disk already matches every visible field;
+    // a failed visible write retries at once, and a non-timestamp update (e.g. unchanged bodiesPending) never consumes the window
+    const visibleUnpersisted = vKey !== this.persistedVisible;
+    if (!visibleUnpersisted && !forceWrite) {
+      if (!periodic) return this.writing ?? Promise.resolve();
+      const now = this.now();
+      if (now >= this.lastSyncSavedAt && now - this.lastSyncSavedAt < this.persistLastSyncMs) {
+        return this.writing ?? Promise.resolve();
+      }
+    }
     this.revision++;
-    if (encoded !== this.visible) { this.visible = encoded; this.options.changed(); }
     if (!this.writing) {
       let resolve!: () => void, reject!: (error: unknown) => void;
       const writing = new Promise<void>((done, fail) => { resolve = done; reject = fail; });
@@ -209,7 +246,12 @@ export class AccountStatus {
         try {
           for (;;) {
             const revision = this.revision, state = this.project(), encoded = JSON.stringify(state);
-            if (encoded !== this.persisted) { await this.options.write(state); this.persisted = encoded; }
+            if (encoded !== this.persisted) {
+              await this.options.write(state);
+              this.persisted = encoded;
+              this.persistedVisible = visibleKey(state);
+              if (state.lastSyncAt !== null) this.lastSyncSavedAt = this.now();
+            }
             if (revision === this.revision) break;
           }
           this.writing = undefined;
@@ -224,5 +266,5 @@ export class AccountStatus {
     return this.writing;
   }
 
-  flush(): Promise<void> { return this.writing ?? this.publish(); }
+  flush(): Promise<void> { return this.publish(false, true); }
 }

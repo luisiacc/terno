@@ -10,6 +10,7 @@ import { memo } from "react";
 import { Platform, StyleSheet, Text, useWindowDimensions, View, type AccessibilityActionEvent } from "react-native";
 import { useClient } from "../client-context";
 import { useBoot } from "../lib/boot";
+import { useDay } from "../lib/use-day";
 import { newCategoryHref, readerHref, type ListTab } from "../routes";
 import { metrics, usePalette, type Palette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
@@ -89,9 +90,11 @@ export const ThreadRow = memo(function ThreadRow({ thread, tab, first, acts, ine
   const more = menu ? () => openMenu(menu) : null;
   const preview = boot?.settings.phonePreviewLines ?? 2;
   const sender = boot?.settings.phoneSenderLine ?? "above";
+  // plan 549: re-render rows once across midnight or on returning to the front on a new day
+  const day = useDay();
   // once a render: the name and the look are the same words (Astra's plan 386 code review, 5)
   const search: RowSearch | null = match ? { match, excerpt } : null;
-  const text = threadRowText(thread, preview, search);
+  const text = threadRowText(thread, preview, search, day);
   const row = (
     // a change of the ways' settings is a new swipe: a row left open never keeps a side that's gone (Codex's critique, 3)
     <SwipeRow id={`${thread.id}:${ways.right}:${ways.left}`} leading={leading} trailing={trailing} more={more} inset={card ? metrics.gutter : 0}>

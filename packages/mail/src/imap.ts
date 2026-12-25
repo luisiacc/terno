@@ -2454,7 +2454,6 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         delete cursor.unlocated;
         cursor.roles = { ...r };
         await ctx.saveCursor(cursor);
-        await sink.setSyncState({ syncedSince: sink.windowStart });
         await syncBodies(c, sink, announced);
         // plan 101: older mail, after everything new and its bodies
         await backfillMailboxes(c, cursor, sink, check);

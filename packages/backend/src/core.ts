@@ -1703,7 +1703,11 @@ export class BackendCore {
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
     this.devices.updateListener();
-    if (away && !this.stopped) return void this.suspendBehind();
+    if (away && !this.stopped) {
+      // plan 549: flush deferred lastSyncAt before the OS suspends or kills the app so background checks don't starve accounts
+      for (const status of this.statuses.values()) void status.flush().catch(() => {});
+      return void this.suspendBehind();
+    }
     if (this.stopped) return;
     // a background check left the ops quiet as it ended: in front they run
     this.resumeBehind();
@@ -2934,6 +2938,7 @@ export class BackendCore {
         const status = new AccountStatus({
           initial: account.syncState,
           generation: () => this.credentialsOf(accountId),
+          now: () => this.now(),
           write: (state) => {
             const owner = this.lifetimes.get(accountId) ?? life;
             const pending = this.store.accounts.setSyncState(accountId, state);
@@ -4061,7 +4066,8 @@ export class BackendCore {
           checkCurrent();
           // plan 176: the last moment to drop a quick pass whose focus or network went while it set up (nothing written)
           if (o.quick && !this.quickAdmitted(accountId)) return void (await statusRun.end({}));
-          if (!o.quick) await setState({ status: "syncing", ...(wasDown && { connection: { state: "reconnecting", retryAt: null } }) });
+          // plan 549: a routine pass on an already-healthy account skips "syncing" as quick checks do (first syncs, retries, offline, errors, policy/constraint recovery and backfill still publish it)
+          if (!o.quick && (backfill || status.visibleStale || !quickHealthy(status.project()))) await setState({ status: "syncing", ...(wasDown && { connection: { state: "reconnecting", retryAt: null } }) });
           checkCurrent();
           traced.step("observation");
           observation = await this.accountWrite(life, () => this.store.sync.beginObservation(accountId, { authoritativeFlags: provider.flagSnapshots === true, signal: life.abort.signal }));
@@ -4090,6 +4096,11 @@ export class BackendCore {
           if (this.current(life)) void this.hiddenJoinKnock(accountId).catch(() => {});
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
+        // plan 549 (Codex review #4): a provider returning normally after abort is cancelled, not a completed pass
+        if (o.signal?.aborted) {
+          traced.say("background");
+          return void (await statusRun.end(held));
+        }
         traced.step("finishing");
         const durationMs = performance.now() - started;
         // plan 548: only a pass that says something (the first, one after a pass that wasn't ok or offline, new mail, one as
@@ -4107,6 +4118,8 @@ export class BackendCore {
           // and it keeps its probe (succeeded() just cleared it; nothing else would try it again)
           // plan 102 (Codex review): a first sync paused between chunks stays one here too (no "synced at" yet)
           await setState({ status: "offline", ...(!(more && before?.syncState.lastSyncAt === null) && { lastSyncAt: this.now() }), connection: { state: "offline", retryAt: this.connectivity.probeLater(accountId) } });
+          // plan 549 (Codex review #7): if wentOffline already published the same offline state, still persist lastSyncAt while away
+          if (this.front.away) await status.flush();
           traced.say("ok");
           // plan 211 (revision 9): a first sync that ended offline is synced too
           this.mailHere(accountId);
@@ -4121,7 +4134,11 @@ export class BackendCore {
         const kept = more || (backfill && !backfillFinished) ? (progress ?? before?.syncState.progress ?? null) : null;
         // plan 176: a quick check only ever runs on a synced, healthy account, which it leaves as it found it
         if (o.quick) await statusRun.end({ status: "idle", lastError: null, lastErrorI18n: null, connection: null });
-        else await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
+        else {
+          await statusRun.end({ ...(firstChunk ? { status: "syncing" as const } : { status: "idle" as const, lastSyncAt: this.now() }), lastError: null, lastErrorI18n: null, connection: null, progress: kept });
+          // plan 549: persist lastSyncAt at once while away so a background kill never starves the least recently checked account
+          if (!firstChunk && this.front.away) await status.flush();
+        }
         traced.say("ok");
         if (!firstChunk) this.mailHere(accountId);
         if (!o.quick && caughtUp && !o.signal?.aborted) this.mailGrant?.checked.set(accountId, began);

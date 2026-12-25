@@ -9,6 +9,7 @@ vi.mock("expo-router", () => ({ useRouter: () => ({ push() {} }) }));
 vi.mock("../client-context", () => ({ useClient: () => ({}) }));
 let boot: { settings: { phonePreviewLines: 0 | 1 | 2; phoneSenderLine?: "above" | "below"; phoneSwipeRight?: string; phoneSwipeLeft?: string } } | null = null;
 vi.mock("../lib/boot", () => ({ useBoot: () => boot }));
+vi.mock("../lib/use-day", () => ({ useDay: () => undefined }));
 vi.mock("../theme", () => ({ usePalette: () => ({ swipe: { read: "fill:read", archive: "fill:archive", trash: "fill:trash", back: "fill:back", star: "fill:star", more: "fill:more" }, ink: "ink", inkRead: "inkRead", byline: "byline", snippet: "snippet", unread: "unread", mark: "mark" }), markOf: () => "", metrics: { gutter: 20, cardInset: 16, face: 40 } }));
 vi.mock("./avatar", () => ({ Avatar: "Avatar", colorOf: () => 1 }));
 vi.mock("./icon", () => ({ Icon: "Icon" }));

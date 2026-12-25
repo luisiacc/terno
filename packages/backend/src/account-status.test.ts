@@ -1,5 +1,5 @@
 import { expect, it } from "vitest";
-import { AccountStatus } from "./account-status";
+import { AccountStatus, LAST_SYNC_PERSIST_MS } from "./account-status";
 
 const initial = { status: "idle" as const, syncedSince: null, bodiesPending: 0, lastError: null, lastSyncAt: null };
 it("only verified current recovery clears sign-in; run completion and masked policy Retry cannot", async () => {
@@ -170,4 +170,112 @@ it("plan 451: a start reads what the last run stored of the connection as offlin
   // a retry that was running (a spinner with nothing behind it) and a retry time no timer in this run owns ("Reconnecting…" once past)
   expect(at({ state: "reconnecting", retryAt: null })).toMatchObject({ status: "idle", connection: { state: "offline", retryAt: null } });
   expect(at({ state: "offline", retryAt: Date.now() - 86_400_000 })).toMatchObject({ connection: { state: "offline", retryAt: null } });
+});
+
+it("plan 549: routine lastSyncAt advances stay in memory without publishing, write at most every persist window, and flush on demand", async () => {
+  let now = 1_000_000;
+  let changes = 0;
+  const writes: (number | null)[] = [];
+  const authority = { generation: 1, live: () => true };
+  const status = new AccountStatus({
+    initial,
+    generation: () => 1,
+    now: () => now,
+    write: async (state) => { writes.push(state.lastSyncAt); },
+    changed: () => { changes++; },
+  });
+
+  // first sync (null -> timestamp): writes and publishes immediately
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(writes).toEqual([1_000_000]);
+  expect(changes).toBe(1);
+  expect(status.project().lastSyncAt).toBe(1_000_000);
+
+  // routine idle pass 40 s later: updates in memory, 0 writes, 0 publishes
+  now += 40_000;
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(status.project().lastSyncAt).toBe(1_040_000);
+  expect(writes).toEqual([1_000_000]);
+  expect(changes).toBe(1);
+
+  // flush writes the deferred lastSyncAt without publishing
+  await status.flush();
+  expect(writes).toEqual([1_000_000, 1_040_000]);
+  expect(changes).toBe(1);
+
+  // another idle pass within the persist window: deferred again
+  now += 40_000;
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(status.project().lastSyncAt).toBe(1_080_000);
+  expect(writes).toEqual([1_000_000, 1_040_000]);
+  expect(changes).toBe(1);
+
+  // once the persist window elapses, the next advance writes without publishing
+  now = 1_040_000 + LAST_SYNC_PERSIST_MS;
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(writes).toEqual([1_000_000, 1_040_000, 1_040_000 + LAST_SYNC_PERSIST_MS]);
+  expect(changes).toBe(1);
+
+  // an error and its recovery both write and publish immediately
+  now += 40_000;
+  await status.begin(authority).end({ status: "error", lastError: "Temporary error", lastErrorI18n: null, connection: null });
+  expect(changes).toBe(2);
+  expect(writes).toHaveLength(4);
+  now += 40_000;
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(changes).toBe(3);
+  expect(writes.at(-1)).toBe(now);
+});
+
+it("plan 549 (Codex review #1, #3, #8): failed visible writes retry immediately, recoverPolicy marks visibleStale, and unchanged bodiesPending never consumes the persist window", async () => {
+  let now = 1_000_000;
+  let failWrite = false;
+  const writes: import("@terno/core").AccountSyncState[] = [];
+  const authority = { generation: 1, live: () => true };
+  const status = new AccountStatus({
+    initial: { ...initial, lastSyncAt: now },
+    generation: () => 1,
+    now: () => now,
+    write: async (state) => {
+      if (failWrite) throw new Error("disk full");
+      writes.push({ ...state });
+    },
+    changed() {},
+  });
+
+  // #1: first refuse fails to persist; an identical refuse within 5 min must retry persistence
+  failWrite = true;
+  await expect(status.refuse(authority, { message: "Sign in" })).rejects.toThrow("disk full");
+  expect(writes).toHaveLength(0);
+  failWrite = false;
+  now += 10_000;
+  await status.refuse(authority, { message: "Sign in" });
+  expect(writes).toHaveLength(1);
+  expect(writes[0]).toMatchObject({ status: "error", authRequired: true, lastError: "Sign in" });
+  await status.verified(authority);
+
+  // #3: forbid overlays an idle account; recoverPolicy clears the overlay without publishing -> visibleStale is true
+  await status.forbid(authority, status.policyRevision, { message: "Enable Gmail" });
+  expect(status.visibleStale).toBe(false);
+  expect(status.recoverPolicy()).toBe(true);
+  expect(status.project().status).toBe("idle");
+  expect(status.visibleStale).toBe(true);
+  await status.begin(authority).end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(status.visibleStale).toBe(false);
+
+  // #8: deferred lastSyncAt at +40 s; at +5 min an unchanged bodiesPending:0 update must NOT write the stale +40 s timestamp
+  writes.length = 0;
+  const baselineSaved = now;
+  now += 40_000;
+  const staleTs = now;
+  await status.begin(authority).end({ status: "idle", lastSyncAt: staleTs, lastError: null, lastErrorI18n: null, connection: null });
+  expect(writes).toHaveLength(0);
+
+  now = baselineSaved + LAST_SYNC_PERSIST_MS + 1000;
+  const run = status.begin(authority);
+  await run.update({ bodiesPending: 0 });
+  expect(writes).toHaveLength(0);
+  await run.end({ status: "idle", lastSyncAt: now, lastError: null, lastErrorI18n: null, connection: null });
+  expect(writes).toHaveLength(1);
+  expect(writes[0]!.lastSyncAt).toBe(now);
 });
