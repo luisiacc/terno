@@ -1012,4 +1012,55 @@ describe("plan 568: followups.look() trims idle scans and write transactions", (
     expect(notices).toEqual([]);
     expect((await backend.store.followups.get(dueRow!.id))!.notifiedAt).toBeNull();
   });
+
+  it("Codex round 2 #1: a thread merge while active() resolves does not claim without delivering; the next look notifies on the merged thread", async () => {
+    const { backend, account, clock, notices } = await setup();
+    await backend.followups.start();
+    // Seed threadA first (lower id, survives merge) and threadB second (higher id, deleted when merged into threadA)
+    const threadA = await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now + 5 * DAY }, clock.now);
+    const threadB = await seedFollowup(backend, account.id, 1, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    await backend.store.followups.makeDue(clock.now);
+    const [dueRow] = await backend.store.followups.ofThread(threadB);
+    expect(threadB).toBeGreaterThan(threadA);
+
+    // While active() resolves, ingest a bridge message that merges threadB into threadA so threadB is deleted
+    const origActive = backend.store.followups.active.bind(backend.store.followups);
+    const activeSpy = vi.spyOn(backend.store.followups, "active").mockImplementationOnce(async () => {
+      const rows = await origActive();
+      await backend.store.sync.ingest([msg({ accountId: account.id, from: me, to: [tom], isSent: true, inInbox: false, subject: "Re", providerMsgId: "p568-bridge", rfcMessageId: "p568-bridge@test", references: ["p568-0@test", "p568-1@test"], inReplyTo: "p568-0@test", date: clock.now - 10_000 })], { applyFilters: false, now: clock.now, classifier: null });
+      return rows;
+    });
+
+    await backend.followups.look();
+    activeSpy.mockRestore();
+    // Stale threadB was deleted on merge (no summary), so it must NOT have been claimed or lost
+    expect((await backend.store.threads.summaries([threadB]))).toEqual([]);
+    expect(notices).toEqual([]);
+    expect((await backend.store.followups.get(dueRow!.id))!.notifiedAt).toBeNull();
+
+    // Next look sees the surviving row on the merged threadA and delivers the notification
+    await backend.followups.look();
+    expect(notices).toHaveLength(1);
+    expect((await backend.store.followups.get(dueRow!.id))!.notifiedAt).not.toBeNull();
+  });
+
+  it("Codex round 2 #3: stopping while announce() awaits accounts.list() neither notifies nor claims notifiedAt", async () => {
+    const { backend, account, clock, notices } = await setup();
+    await backend.followups.start();
+    const threadId = await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    await backend.store.followups.makeDue(clock.now);
+    const [dueRow] = await backend.store.followups.ofThread(threadId);
+
+    const origAccounts = backend.store.accounts.list.bind(backend.store.accounts);
+    const acctSpy = vi.spyOn(backend.store.accounts, "list").mockImplementationOnce(async () => {
+      const res = await origAccounts();
+      backend.followups.stop();
+      return res;
+    });
+
+    await backend.followups.look();
+    acctSpy.mockRestore();
+    expect(notices).toEqual([]);
+    expect((await backend.store.followups.get(dueRow!.id))!.notifiedAt).toBeNull();
+  });
 });

@@ -3,7 +3,7 @@ import { isNativeRef } from "@terno/core";
 import { NativeSenders, SenderPaused } from "./native-senders";
 import { AccountStatus, type StatusAuthority } from "./account-status";
 import { observeRefusals } from "./refusals";
-import { captureLocator, forwardOfTarget } from "@terno/store";
+import { captureLocator, forwardOfTarget, handoffOfTarget } from "@terno/store";
 import { ProviderCooldown } from "./provider-cooldown";
 import { savedAccountRequests, type SavedAccountRequests } from "./account-requests";
 import { CLASSIFY_SENDER, UNCLASSIFY_SENDER, copyOpAdmission, OAUTH_SERVICES, rejectedRecipients, type CooldownStamp, type KindAdmission, type OAuthServices, type OpAdmission, type OpPark } from "@terno/store";
@@ -4870,6 +4870,9 @@ export class BackendCore {
         this.today.handed();
         // its records went in that commit: pushed shortly
         if (handed) this.devices.records()?.changed();
+      } else if (sending && handoffOfTarget(op.target_json)) {
+        // plan 568 (Codex round 2): even when the original item changed so nothing closed, confirmation still creates a handoff wait
+        void this.followups.look().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
       }
       if (sending && receipt) {
         try {

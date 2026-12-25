@@ -1294,26 +1294,25 @@ export class FollowupWorker {
     const away = await this.readAway(promised.map((r) => r.threadId));
     const fresh = promised.filter((r) => {
       const t = threads.get(r.threadId);
-      return !away.has(r.threadId) && (!t || this.host.inFeed(t.accountId));
+      // plan 568 (Codex round 2): require a live non-trash/non-spam summary before claiming so a concurrent thread merge cannot claim without delivering
+      return !!t && !t.inTrash && !t.inSpam && !away.has(r.threadId) && this.host.inFeed(t.accountId);
     });
-    // plan 505 (Codex's code review, 6), plan 568 (Codex review): turned off, hidden or stopped since this look began, nothing is said, nor claimed
     if (!fresh.length || !this.isActive) return;
-    const claimed = new Set(await this.host.store.followups.claimNotice(fresh.map((r) => r.id), now));
-    const rows = fresh.filter((r) => claimed.has(r.id));
-    if (!rows.length) return;
-    const shown = rows.filter((r) => {
-      const t = threads.get(r.threadId);
-      return t && !t.inTrash && !t.inSpam;
-    });
     // plan 356: one notice for several conversations opens Follow-ups of every account, which leaves out an account out of the
     // all-accounts Inbox: its conversations are said one notice each, each opening its conversation
+    // plan 568 (Codex round 2): read accounts before claiming so shutdown during this await cannot claim without delivering
     const out = new Set(outOfAllInbox(await this.host.store.accounts.list()));
+    // plan 505 (Codex's code review, 6), plan 568 (Codex review): turned off, hidden or stopped since this look began, nothing is said, nor claimed
+    if (!this.isActive) return;
+    const claimed = new Set(await this.host.store.followups.claimNotice(fresh.map((r) => r.id), now));
+    const shown = fresh.filter((r) => claimed.has(r.id));
+    if (!shown.length) return;
     const apart = (r: FollowupRow) => out.has(threads.get(r.threadId)!.accountId);
     const said = (group: readonly FollowupRow[], id: string) => followupNotice(group.map((r) => ({ threadId: r.threadId, text: r.text, personName: r.personName, subject: threads.get(r.threadId)!.subject })), id);
     const id = `followup-${now.toString(36)}`;
     const together = said(shown.filter((r) => !apart(r)), id);
     const alone = [...new Set(shown.filter(apart).map((r) => r.threadId))].map((threadId) => said(shown.filter((r) => r.threadId === threadId), `${id}-${threadId}`));
-    for (const notice of [together, ...alone]) if (notice && !this.stopped && this.active) this.host.notify(notice);
+    for (const notice of [together, ...alone]) if (notice && this.isActive) this.host.notify(notice);
   }
 
   /**
