@@ -327,7 +327,7 @@ html[data-design="midnight"] .site-shot-modes button:not([aria-pressed="true"]):
 }
 .site-lightbox .site-lightbox-close:hover { background: rgb(255 255 255 / 0.24); }
 /* thumbnails: the same tools tucked into the corner (still 24 px targets, WCAG 2.2) */
-.lumen-thumb .site-shot-tools, .mn-thumb .site-shot-tools, .letter-window-small .site-shot-tools { --tools-bottom: 6px; --tools-right: 6px; }
+.lumen-thumb .site-shot-tools, .mn-thumb .site-shot-tools { --tools-bottom: 6px; --tools-right: 6px; }
 
 /* Terno Pro (parts/pro.tsx, plan 97): the drafted reply and People's wide picture (1280×800, plan 288), whole */
 .site-pro-reply img { display: block; width: 100%; height: auto; }

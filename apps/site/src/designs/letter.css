@@ -31,23 +31,6 @@ html[data-design="letter"][data-scheme="light"] { color-scheme: only light; }
 }
 html[data-design="letter"] ::selection { background: rgb(47 91 255 / 0.18); }
 
-/* the column and the wider measure figures break out to: 40rem of text inside ~68rem */
-html[data-design="letter"] .letter-flow {
-  display: grid;
-  grid-template-columns:
-    [full-start] minmax(1.25rem, 1fr)
-    [wide-start] minmax(0, 14rem)
-    [col-start] min(40rem, calc(100% - 2.5rem))
-    [col-end] minmax(0, 14rem)
-    [wide-end] minmax(1.25rem, 1fr)
-    [full-end];
-}
-html[data-design="letter"] .letter-flow > *,
-html[data-design="letter"] .letter-sub > * { grid-column: col; min-width: 0; }
-html[data-design="letter"] .letter-sub { grid-column: full; display: grid; grid-template-columns: subgrid; }
-html[data-design="letter"] .letter-flow > .letter-wide,
-html[data-design="letter"] .letter-sub > .letter-wide { grid-column: wide; }
-
 html[data-design="letter"] .letter-bar {
   /* near-opaque: the Download link keeps AA over a blue button scrolling under it */
   background: color-mix(in srgb, var(--l-bg) 94%, transparent);
@@ -66,22 +49,6 @@ html[data-design="letter"] .letter-prose {
 }
 @media (min-width: 640px) {
   html[data-design="letter"] .letter-prose { font-size: 1.3125rem; }
-}
-html[data-design="letter"] .letter-lead { color: var(--l-ink); }
-@media (min-width: 640px) {
-  html[data-design="letter"] .letter-lead { font-size: 1.4375rem; line-height: 1.55; }
-}
-
-html[data-design="letter"] .letter-points {
-  display: grid;
-  gap: 0.45rem;
-  font-size: 1rem;
-  color: var(--l-muted);
-}
-html[data-design="letter"] .letter-points li { position: relative; padding-left: 1.4rem; }
-html[data-design="letter"] .letter-points li::before { content: "—"; position: absolute; left: 0; color: var(--l-line); }
-@media (prefers-color-scheme: dark) {
-  html[data-design="letter"]:not([data-scheme="light"]) .letter-points li::before { color: #3a3c42; }
 }
 
 /* a key where the text mentions it */
@@ -105,17 +72,6 @@ html[data-design="letter"] .letter-kbd {
 
 /* figures */
 html[data-design="letter"] .letter-window { border-radius: 12px; box-shadow: var(--l-shadow); }
-html[data-design="letter"] .letter-window-small { border-radius: 8px; }
-html[data-design="letter"] .letter-caption {
-  margin-top: 1rem;
-  max-width: 40rem;
-  font-size: 13.5px;
-  line-height: 1.5;
-  color: var(--l-muted);
-  text-wrap: pretty;
-}
-html[data-design="letter"] .letter-wide > .letter-caption { margin-inline: auto; text-align: center; }
-html[data-design="letter"] li > figure > .letter-caption { text-align: left; }
 
 /* a section picture of the app, in the column: whole, rounded, lifted */
 html[data-design="letter"] .letter-detail {

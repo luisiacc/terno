@@ -62,13 +62,15 @@ async function call<T>(config: ProviderConfig, path: string, signal: AbortSignal
   }
 }
 
+const refuseText = (): never => {
+  // i18n-ignore: a caller's bug: JEV only picks among choices and writes no text
+  throw new AiError("JEV writes no text", "unsupported");
+};
+
 /** Discovery and the connection test: free, and proves the key. */
 export function jevModels(config: ProviderConfig): ModelTransport {
   return {
-    complete: () => {
-      // i18n-ignore: a caller's bug: JEV writes no text
-      throw new AiError("JEV writes no text", "unsupported");
-    },
+    complete: refuseText,
     async listModels(signal) {
       const { models } = await call<{ models: { name: string; description?: string }[] }>(config, "/v1/models", signal);
       return models.map((m): ModelInfo => ({ id: m.name, label: m.name }));
@@ -104,90 +106,27 @@ export function jevTasks(config: ProviderConfig, options: AiOptions = {}): AiTas
       // i18n-ignore: a caller's bug: forTask never offers JEV for filters
       throw new AiError("JEV can't write filters", "unsupported");
     },
-    summarize() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for summaries
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    compose() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    judgeVoice() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    digestNewsletters() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    needsReply() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    planAction() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    checkCandidates() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readSentMail() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readTheirMail() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readDates() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    compilePreferences() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    matchPreferences() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readWanted() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    planAsk() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    planTask() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    taskTurn() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    answerFromMail() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    parseIntent() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readDraft() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    fill() {
-      // i18n-ignore: a caller's bug: the settings row never offers JEV for drafting
-      throw new AiError("JEV writes no text", "unsupported");
-    },
-    readScheduling() {
-      // i18n-ignore: a caller's bug: JEV only picks among choices
-      throw new AiError("JEV writes no text", "unsupported");
-    },
+    summarize: refuseText,
+    compose: refuseText,
+    judgeVoice: refuseText,
+    digestNewsletters: refuseText,
+    needsReply: refuseText,
+    planAction: refuseText,
+    checkCandidates: refuseText,
+    readSentMail: refuseText,
+    readTheirMail: refuseText,
+    readDates: refuseText,
+    compilePreferences: refuseText,
+    matchPreferences: refuseText,
+    readWanted: refuseText,
+    planAsk: refuseText,
+    planTask: refuseText,
+    taskTurn: refuseText,
+    answerFromMail: refuseText,
+    parseIntent: refuseText,
+    readDraft: refuseText,
+    fill: refuseText,
+    readScheduling: refuseText,
     async pickAskedFile(input, signal) {
       const request = jevFileAskRequest(config.model, input);
       const n = Object.keys(request.questions.file.criteria).length - 1;
