@@ -517,6 +517,11 @@ export interface MailStore {
     /** `place` (plan 185): where a query that names none looks (an agent's: `all`, Spam and Trash only when named) */
     /** `accountIds` (plan 287): in any of these accounts (`accountId`, when given, wins) */
     searchText(p: { query: string; accountId?: number; accountIds?: readonly number[]; categoryId?: number; place?: import("@terno/core").SearchView; threadAttachments?: boolean; threadFilter?: ThreadFilter; cursor?: Cursor & Partial<Pick<SearchCursor, "revision" | "queryKey">>; limit: number; now: number; signal?: { readonly aborted: boolean } }): Promise<StoreSearchPage>;
+    /**
+     * Plan 565: newest matching thread's `lastDate` per email (`place: "all"` — Spam and Trash excluded unless named
+     * in the query), omitting unmatched emails. Exact parity with `searchText({ query: email, place: "all", limit: 1, accountIds, now })`.
+     */
+    lastDatesByEmail(emails: readonly string[], o: { accountIds?: readonly number[]; now: number }): Promise<Record<string, number>>;
     /** local optimistic change + learning signal + provider ops, atomically; `before`: each changed message as it was */
     act(c: { threadIds: readonly number[]; action: ThreadAction; signal: UserActionKind | null; now: number }): Promise<{ threadIds: number[]; opIds: string[]; before: MessageState[] } & FlagReconciliation>;
     /**

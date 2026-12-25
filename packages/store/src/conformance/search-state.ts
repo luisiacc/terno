@@ -244,5 +244,82 @@ export function defineSearchStateConformance(name: string, fresh: () => Promise<
       await answers("reopened");
       await store.debug.verify();
     }, 60_000);
+
+    it("plan 565: lastDatesByEmail matches searchText(place: all, limit: 1) across edge cases, spam/trash, and accountIds", async () => {
+      const store = await fresh();
+      const [a, b] = await withAccounts(store, 2);
+      const addr = (email: string) => ({ name: email, email });
+      await ingest(store, [
+        msg({ accountId: a!, providerMsgId: "e-ana-old", subject: "Hello old", from: addr("ana@acme.test"), to: [addr("me0@example.com")], date: NOW - 10 * DAY }),
+        msg({ accountId: a!, providerMsgId: "e-ana-arch", subject: "Hello archived", from: addr("ana@acme.test"), to: [addr("me0@example.com")], inInbox: false, date: NOW - 5 * DAY }),
+        msg({ accountId: a!, providerMsgId: "e-ana-trash", subject: "Hello trashed", from: addr("ana@acme.test"), to: [addr("me0@example.com")], isTrash: true, inInbox: false, date: NOW - DAY }),
+        msg({ accountId: a!, providerMsgId: "e-spam-only", subject: "Offer", from: addr("spammer@acme.test"), to: [addr("me0@example.com")], isSpam: true, inInbox: false, date: NOW - DAY }),
+        msg({ accountId: a!, providerMsgId: "e-trash-only", subject: "Old bin", from: addr("binned@acme.test"), to: [addr("me0@example.com")], isTrash: true, inInbox: false, date: NOW - DAY }),
+        msg({ accountId: a!, providerMsgId: "e-quote", subject: "Quarterly foo bar plan", bodyText: "exact foo bar note", from: addr("sam@acme.test"), to: [addr("me0@example.com")], date: NOW - 3 * DAY }),
+        msg({ accountId: a!, providerMsgId: "e-proto", subject: "constructor and __proto__ guide", from: addr("dev@acme.test"), to: [addr("me0@example.com")], date: NOW - 6 * DAY }),
+        msg({ accountId: a!, providerMsgId: "e-bulk", subject: "Weekly digest", from: addr("news@acme.test"), to: [addr("me0@example.com")], bulk: true, date: NOW - 2 * DAY }),
+        msg({ accountId: b!, providerMsgId: "e-bob-b", subject: "Work ping", from: addr("bob@acme.test"), to: [addr("me1@example.com")], date: NOW - 4 * DAY }),
+        msg({ accountId: b!, providerMsgId: "e-ana-b", subject: "Ana on work", from: addr("ana@acme.test"), to: [addr("me1@example.com")], date: NOW - 2 * DAY }),
+      ]);
+
+      const expected = async (queries: readonly string[], accountIds?: readonly number[]) => {
+        const out: Record<string, number> = {};
+        for (const q of new Set(queries)) {
+          const page = await store.threads.searchText({ query: q, place: "all", limit: 1, now: NOW, ...(accountIds ? { accountIds } : {}) });
+          if (page.items.length > 0) {
+            Object.defineProperty(out, q, { value: page.items[0]!.lastDate, enumerable: true, writable: true, configurable: true });
+          }
+        }
+        return out;
+      };
+
+      expect(await store.threads.lastDatesByEmail([], { now: NOW })).toEqual({});
+
+      const standard = [
+        "ana@acme.test",
+        "ana@acme.test", // duplicate
+        "bob@acme.test",
+        "nobody@acme.test",
+        "spammer@acme.test",
+        "binned@acme.test",
+        "in:spam spammer@acme.test",
+        "in:trash binned@acme.test",
+        "foo bar",
+        '"foo bar"',
+        "-foo",
+        "from:sam@acme.test",
+        "account:nonexistent",
+        "constructor",
+        "__proto__",
+        "toString",
+      ];
+      const gotAll = await store.threads.lastDatesByEmail(standard, { now: NOW });
+      expect(gotAll).toEqual(await expected(standard));
+      expect(gotAll["ana@acme.test"]).toBe(NOW - 2 * DAY);
+      expect(gotAll["constructor"]).toBe(NOW - 6 * DAY);
+      expect(Object.getOwnPropertyDescriptor(gotAll, "__proto__")?.value).toBe(NOW - 6 * DAY);
+      expect(Object.hasOwn(gotAll, "toString")).toBe(false);
+      expect(Object.hasOwn(gotAll, "nobody@acme.test")).toBe(false);
+      expect(Object.hasOwn(gotAll, "spammer@acme.test")).toBe(false);
+      expect(Object.hasOwn(gotAll, "binned@acme.test")).toBe(false);
+      expect(gotAll["in:spam spammer@acme.test"]).toBe(NOW - DAY);
+      expect(gotAll["in:trash binned@acme.test"]).toBe(NOW - DAY);
+
+      // Account-scoped filtering: ana's newest in account A is the archived one (not the newer Trash one nor account B's)
+      const gotA = await store.threads.lastDatesByEmail(standard, { accountIds: [a!], now: NOW });
+      expect(gotA).toEqual(await expected(standard, [a!]));
+      expect(gotA["ana@acme.test"]).toBe(NOW - 5 * DAY);
+      expect(Object.hasOwn(gotA, "bob@acme.test")).toBe(false);
+
+      const gotB = await store.threads.lastDatesByEmail(standard, { accountIds: [b!], now: NOW });
+      expect(gotB).toEqual(await expected(standard, [b!]));
+      expect(gotB["ana@acme.test"]).toBe(NOW - 2 * DAY);
+      expect(gotB["bob@acme.test"]).toBe(NOW - 4 * DAY);
+
+      // Mixed batch with is:bulk (InstantSearch-uncovered) alongside normal emails
+      const mixed = ["ana@acme.test", "is:bulk", "news@acme.test is:bulk", "missing is:bulk"];
+      expect(await store.threads.lastDatesByEmail(mixed, { now: NOW })).toEqual(await expected(mixed));
+      expect(await store.threads.lastDatesByEmail(mixed, { accountIds: [b!], now: NOW })).toEqual(await expected(mixed, [b!]));
+    });
   });
 }

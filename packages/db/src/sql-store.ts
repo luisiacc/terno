@@ -7,7 +7,7 @@ import { calendarStore } from "@terno/store";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
 import { invitationRecords, sqlInvitationRows } from "./invitations";
 import { sqlCalendarRows } from "./calendar";
-import { sameSender, resolvable, parseSearch, searchTerms, isOAuthKind } from "@terno/core";
+import { sameSender, resolvable, parseSearch, resolveSearch, searchTerms, isOAuthKind, type ResolvedSearch } from "@terno/core";
 import { oauthAdmits, oauthAdmittedConfig } from "@terno/store";
 import { bodyUpgradePending, BodyUpgradeRequired, BODY_UPGRADE_APPLICATION_ID, BODY_READY_APPLICATION_ID } from "./body-upgrade";
 import { unsubscribeBodyParts, decodeBodyPart } from "@terno/store";
@@ -201,7 +201,7 @@ import {
 import { beginSearchBuild, materializeChanges, searchChangeIds, searchHead } from "./outbox";
 import { SEARCH_SCHEMA_VERSION } from "./migrations";
 import { findRuleMatches, withoutCorrespondents } from "./rules";
-import { ftsIndexedTermMessages, ftsTermMessages, resolveQuery } from "./search";
+import { ftsIndexedTermMessages, ftsTermMessages, loadScope, resolveQuery, runSearch } from "./search";
 import { Fts5SearchEngine } from "./search-engine";
 import { messageDocs, threadDocs } from "./search-docs";
 import { seedDataset } from "./seed";
@@ -409,6 +409,22 @@ export class SqlMailStore implements MailStore {
    * exactly at that revision; FTS5 answers otherwise (building, catching up,
    * disabled), with the same results.
    */
+  private async prepareReadyPhrase(error: ReadyPhraseRequired, phrases: Map<string, number[]>, check: () => void): Promise<void> {
+    const ids = this.db.tx(() => { check(); return ftsIndexedTermMessages(this.db, error.term); });
+    const test = { op: "contains" as const, value: error.term.value, prefix: error.term.prefix };
+    for (let at = 0; at < error.candidates.length; at += 500) {
+      const captures = this.db.tx(() => {
+        check();
+        return this.db.all<{ capture_id: string }>("SELECT capture_id FROM body_heads WHERE message_id IN (SELECT value FROM json_each(?))", JSON.stringify(error.candidates.slice(at, at + 500))).map((row) => row.capture_id);
+      });
+      const matches = await prepareBodyMatches(this.db, [test], this.yieldTo, captures, "selected", new Map(), check);
+      const found = withBodyMatches(this.db, matches, () => this.db.all<{ id: number }>("SELECT message_id AS id FROM body_heads WHERE capture_id IN (SELECT value FROM json_each(?)) AND terno_part_match(capture_id,'contains',?,?)", JSON.stringify(captures), test.value, test.prefix ? 1 : 0));
+      for (const row of found) ids.push(row.id);
+      await this.yieldTo(); check();
+    }
+    phrases.set(bodyTestKey("contains", error.term.value, error.term.prefix), [...new Set(ids)]);
+  }
+
   private async searchPage(req: SearchRequest): Promise<StoreSearchPage> {
     const phrases = new Map<string, number[]>(), revision = this.revision();
     const check = () => {
@@ -427,24 +443,170 @@ export class SqlMailStore implements MailStore {
         break;
       } catch (error) {
         if (!(error instanceof ReadyPhraseRequired)) throw error;
-        const ids = this.db.tx(() => { check(); return ftsIndexedTermMessages(this.db, error.term); });
-        const test = { op: "contains" as const, value: error.term.value, prefix: error.term.prefix };
-        for (let at = 0; at < error.candidates.length; at += 500) {
-          const captures = this.db.tx(() => {
-            check();
-            return this.db.all<{ capture_id: string }>("SELECT capture_id FROM body_heads WHERE message_id IN (SELECT value FROM json_each(?))", JSON.stringify(error.candidates.slice(at, at + 500))).map((row) => row.capture_id);
-          });
-          const matches = await prepareBodyMatches(this.db, [test], this.yieldTo, captures, "selected", new Map(), check);
-          const found = withBodyMatches(this.db, matches, () => this.db.all<{ id: number }>("SELECT message_id AS id FROM body_heads WHERE capture_id IN (SELECT value FROM json_each(?)) AND terno_part_match(capture_id,'contains',?,?)", JSON.stringify(captures), test.value, test.prefix ? 1 : 0));
-          for (const row of found) ids.push(row.id);
-          await this.yieldTo(); check();
-        }
-        phrases.set(bodyTestKey("contains", error.term.value, error.term.prefix), [...new Set(ids)]);
+        await this.prepareReadyPhrase(error, phrases, check);
       }
     }
     const bodyTests = searchTerms(req.search.query).filter((t) => t.field === "text").map((t) => ({ op: "contains" as const, value: t.value, prefix: t.prefix }));
     const matches = await prepareBodyMatches(this.db, bodyTests, this.yieldTo);
     return withBodyMatches(this.db, matches, () => this.searchPreparedPage(req));
+  }
+
+  /**
+   * Plan 565: batched newest-thread `lastDate` per email (`place: "all"`), loading scope once
+   * with no `SUMMARY_COLUMNS` and no `pendingBodies`. Uses InstantSearch when current at the
+   * snapshot revision, falling back to FTS5 `t.last_date` (`LIMIT 1`) in bounded slices otherwise.
+   */
+  private async lastDatesByEmail(emails: readonly string[], o: { accountIds?: readonly number[]; now: number }): Promise<Record<string, number>> {
+    const unique = [...new Set(emails)];
+    if (!unique.length) return {};
+    const FALLBACK_SLICE = 10;
+    const MAX_RESTARTS = 2;
+
+    let out: Record<string, number> = {};
+    const setDate = (email: string, date: number) => {
+      Object.defineProperty(out, email, { value: date, enumerable: true, writable: true, configurable: true });
+    };
+    const sameRev = (a: Revision, b: Revision) => a.epoch === b.epoch && a.seq === b.seq;
+
+    let restarts = 0;
+    let revision: Revision | null = null;
+    let entries: { email: string; search: ResolvedSearch }[] | null = null;
+    const done = new Set<string>();
+    // Per-query phrase cache: ReadyPhraseRequired candidates depend on the whole query, so IDs never bleed across queries.
+    let activeEmail: string | null = null;
+    let entryPhrases = new Map<string, number[]>();
+
+    const reset = () => {
+      out = {};
+      done.clear();
+      entries = null;
+      revision = null;
+      activeEmail = null;
+      entryPhrases = new Map();
+    };
+    const check = () => {
+      const current = this.revision();
+      if (revision && !sameRev(current, revision)) {
+        throw new RpcError("STALE", L("errors.mail.processingBusy"), { reason: "revision" });
+      }
+      revision = current;
+    };
+
+    for (;;) {
+      let step: { needBody: { email: string; search: ResolvedSearch }[]; more: boolean; restart: boolean };
+      try {
+        step = this.db.tx(() => {
+          const current = this.revision();
+          if (revision && !sameRev(current, revision)) {
+            if (activeEmail !== null) throw new RpcError("STALE", L("errors.mail.processingBusy"), { reason: "revision" });
+            if (done.size > 0 && restarts < MAX_RESTARTS) return { needBody: [], more: true, restart: true };
+            entries = null;
+          }
+          revision = current;
+          if (!entries) {
+            const scope = loadScope(this.db);
+            entries = [];
+            for (const email of unique) {
+              const search = resolveSearch(parseSearch(email, o.now), email, { place: "all", accountIds: o.accountIds }, scope);
+              // Discard impossible queries up front so they never trigger FTS5 or segmented-body preparation.
+              if (search.impossible) done.add(email);
+              else entries.push({ email, search });
+            }
+          }
+          const ram = this.instant?.at(revision) ?? null;
+          const fallback: { email: string; search: ResolvedSearch }[] = [];
+          if (ram) {
+            const prior = this.readyPhrases;
+            try {
+              for (const entry of entries) {
+                if (done.has(entry.email)) continue;
+                if (!instantCovers(entry.search)) {
+                  fallback.push(entry);
+                  continue;
+                }
+                if (activeEmail !== entry.email) {
+                  activeEmail = entry.email;
+                  entryPhrases = new Map();
+                }
+                this.readyPhrases = entryPhrases;
+                const ids = ram.search({ search: entry.search, limit: 1 }, revision);
+                if (ids.threadIds.length > 0) {
+                  const date = ram.lastDate(ids.threadIds[0]!);
+                  if (date !== undefined) setDate(entry.email, date);
+                }
+                done.add(entry.email);
+                activeEmail = null;
+                entryPhrases = new Map();
+              }
+            } finally {
+              this.readyPhrases = prior;
+            }
+          } else {
+            activeEmail = null;
+            entryPhrases = new Map();
+            for (const entry of entries) {
+              if (!done.has(entry.email)) fallback.push(entry);
+            }
+          }
+
+          if (!fallback.length) return { needBody: [], more: false, restart: false };
+          const slice = fallback.slice(0, FALLBACK_SLICE);
+          const hasMore = fallback.length > slice.length;
+          // Headers/addresses never touch segmented bodies: answer this slice in the same transaction.
+          if (!slice.some((e) => searchTerms(e.search.query).some((t) => t.field === "text"))) {
+            for (const entry of slice) {
+              const { rows } = runSearch<{ last_date: number }>(this.db, entry.search, undefined, "t.last_date", 1);
+              if (rows.length > 0) setDate(entry.email, rows[0]!.last_date);
+              done.add(entry.email);
+            }
+            return { needBody: [], more: hasMore, restart: false };
+          }
+          return { needBody: slice, more: hasMore, restart: false };
+        });
+      } catch (error) {
+        if (!(error instanceof ReadyPhraseRequired)) throw error;
+        await this.prepareReadyPhrase(error, entryPhrases, check);
+        continue;
+      }
+
+      if (step.restart) {
+        restarts++;
+        reset();
+        continue;
+      }
+
+      if (step.needBody.length > 0) {
+        const testMap = new Map<string, { op: "contains"; value: string; prefix: boolean }>();
+        for (const entry of step.needBody) {
+          for (const t of searchTerms(entry.search.query)) {
+            if (t.field === "text") {
+              const key = bodyTestKey("contains", t.value, t.prefix);
+              if (!testMap.has(key)) testMap.set(key, { op: "contains", value: t.value, prefix: t.prefix });
+            }
+          }
+        }
+        const matches = await prepareBodyMatches(this.db, [...testMap.values()], this.yieldTo);
+        const bodyRestart = withBodyMatches(this.db, matches, () => {
+          const current = this.revision();
+          if (revision && !sameRev(current, revision) && done.size > 0 && restarts < MAX_RESTARTS) return true;
+          revision = current;
+          for (const entry of step.needBody) {
+            const { rows } = runSearch<{ last_date: number }>(this.db, entry.search, undefined, "t.last_date", 1);
+            if (rows.length > 0) setDate(entry.email, rows[0]!.last_date);
+            done.add(entry.email);
+          }
+          return false;
+        });
+        if (bodyRestart) {
+          restarts++;
+          reset();
+          continue;
+        }
+      }
+
+      if (!step.more) return out;
+      await this.yieldTo();
+    }
   }
 
   private searchPreparedPage(req: SearchRequest): StoreSearchPage {
@@ -518,6 +680,7 @@ export class SqlMailStore implements MailStore {
       const search = resolveQuery(this.db, p);
       return this.searchPage({ search, cursor: p.cursor ? withKey(p.cursor, search.key, this.revision()) : undefined, limit: p.limit });
     }),
+    lastDatesByEmail: async (emails, o) => this.bodyCommand(() => this.lastDatesByEmail(emails, o)),
     act: async ({ threadIds, action, signal, now }) =>
       this.db.tx(() => {
         const flagBefore = flagEpochs(sqlFlags(this.db));

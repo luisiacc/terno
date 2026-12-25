@@ -187,16 +187,29 @@ export class PeopleService {
 
   /**
    * Each address's last conversation, by its date (0: none): the page's own read (its newest conversation, never in Spam or
-   * Trash), so a row's "Last email" and the page's are one date. One indexed search each, only the rows drawn.
+   * Trash), so a row's "Last email" and the page's are one date. Batched in one store call for the rows drawn (plan 565).
    */
   async lastEmails(emails: readonly string[], filter?: PeopleFilter): Promise<{ last: Record<string, number> }> {
     if (!(await this.b.today.offered())) return { last: {} };
+    const unique = [...new Set(emails)];
+    if (!unique.length) return { last: {} };
     // plan 287: in the filter's accounts, as the page reads them
     const scope = await this.scope({ accounts: filter?.accounts });
     if (!scope) return { last: {} };
     const { accounts } = scope;
+    const found = await this.b.store.threads.lastDatesByEmail(unique, {
+      now: this.b.now(),
+      ...(accounts ? { accountIds: accounts } : {}),
+    });
     const last: Record<string, number> = {};
-    for (const email of new Set(emails)) last[email] = (await this.conversations(email, 1, accounts)).items[0]?.lastDate ?? 0;
+    for (const email of unique) {
+      Object.defineProperty(last, email, {
+        value: Object.hasOwn(found, email) ? found[email]! : 0,
+        enumerable: true,
+        writable: true,
+        configurable: true,
+      });
+    }
     return { last };
   }
 

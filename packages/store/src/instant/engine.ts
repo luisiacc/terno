@@ -982,6 +982,12 @@ export class InstantSearchEngine implements CachedSearchEngine {
     return this.search(req, at);
   }
 
+  /** The thread's stored lastDate at the engine's current revision, or undefined if absent. */
+  lastDate(threadId: number): number | undefined {
+    const t = this.threadIdx.get(threadId);
+    return t !== undefined && (this.thrFlags[t]! & T_EXISTS) !== 0 ? this.thrDate[t]! : undefined;
+  }
+
   /**
    * Synchronous so the store can capture its revision, query and hydrate
    * without any other task interleaving.

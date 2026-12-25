@@ -327,3 +327,133 @@ it("plan 562: drafts.listForThread uses the fk_thread_id index and never scans d
   expect(bySpy).toHaveBeenCalledWith("fk_thread_id", m1.threadId);
   expect(bySpy).toHaveBeenCalledTimes(2);
 });
+
+describe("plan 565: IdbMailStore.threads.lastDatesByEmail batching", () => {
+  for (const instant of [true, false] as const) {
+    it(`loads scope once with 0 pendingBodies reads and 0 summariesInOrder (instantSearch=${instant})`, async () => {
+      const store = await open(`p565-${instant}-${++n}`, instant);
+      const [a] = await withAccounts(store, 1);
+      await ingest(
+        store,
+        Array.from({ length: 10 }, (_, i) =>
+          msg({
+            accountId: a!,
+            providerMsgId: `idb-p565-${i}`,
+            date: NOW - 100_000 + i * 1000,
+            from: { name: `Sender ${i}`, email: `sender${i}@idb.test` },
+            subject: `Hello ${i}`,
+          }),
+        ),
+        NOW,
+      );
+      if (instant) expect(await store.instant!.settled()).toBe(true);
+
+      const db = (store as unknown as { c: { db: { table(name: string): { all(): IterableIterator<unknown>; by(...args: unknown[]): unknown[]; count(...args: unknown[]): number } } } }).c.db;
+      const accountsAll = vi.spyOn(db.table("accounts"), "all");
+      const categoriesAll = vi.spyOn(db.table("categories"), "all");
+      const messagesCount = vi.spyOn(db.table("messages"), "count");
+      const messagesBy = vi.spyOn(db.table("messages"), "by");
+      const scanSpy = vi.spyOn(store as unknown as { scan: () => Promise<unknown> }, "scan");
+      const readSpy = vi.spyOn(store as unknown as { read: () => Promise<unknown> }, "read");
+
+      expect(await store.threads.lastDatesByEmail([], { now: NOW })).toEqual({});
+      expect(accountsAll).toHaveBeenCalledTimes(0);
+      expect(categoriesAll).toHaveBeenCalledTimes(0);
+
+      const emails = [
+        ...Array.from({ length: 10 }, (_, i) => `sender${i}@idb.test`),
+        ...Array.from({ length: 10 }, (_, i) => `missing${i}@idb.test`),
+      ];
+      const got = await store.threads.lastDatesByEmail(emails, { now: NOW });
+      expect(Object.keys(got)).toHaveLength(10);
+      for (let i = 0; i < 10; i++) {
+        expect(got[`sender${i}@idb.test`]).toBe(NOW - 100_000 + i * 1000);
+        expect(Object.hasOwn(got, `missing${i}@idb.test`)).toBe(false);
+      }
+      expect(accountsAll).toHaveBeenCalledTimes(1);
+      expect(categoriesAll).toHaveBeenCalledTimes(1);
+      expect(messagesCount).toHaveBeenCalledTimes(0);
+      // toSummary/summariesInOrder reads messages.by("fk_thread_id", id); 0 calls proves no summary hydration ran.
+      expect(messagesBy).toHaveBeenCalledTimes(0);
+      if (instant) {
+        expect(scanSpy).toHaveBeenCalledTimes(0);
+        // Exactly one early read (read(fn, true)), zero non-early reads (no pendingBodies)
+        expect(readSpy).toHaveBeenCalledTimes(1);
+        expect(readSpy).toHaveBeenCalledWith(expect.any(Function), true);
+      }
+    });
+  }
+
+  it("switches to RAM mid-batch once InstantSearch catches up instead of scanning all remaining addresses (Codex review #2)", async () => {
+    const store = await open(`p565-catchup-${++n}`, true);
+    const [a] = await withAccounts(store, 1);
+    await ingest(
+      store,
+      Array.from({ length: 30 }, (_, i) =>
+        msg({
+          accountId: a!,
+          providerMsgId: `cu-${i}`,
+          date: NOW - 100_000 + i * 1000,
+          from: { name: `S${i}`, email: `s${i}@catchup.test` },
+          subject: `Hello ${i}`,
+        }),
+      ),
+      NOW,
+    );
+    expect(await store.instant!.settled()).toBe(true);
+
+    // One fresh write makes the index briefly lag behind head so the batch starts scanning.
+    await ingest(store, [msg({ accountId: a!, providerMsgId: "cu-new", date: NOW, from: { name: "New", email: "new@catchup.test" }, subject: "Fresh" })], NOW);
+
+    const origScan = (store as unknown as { scan: (...args: unknown[]) => Promise<unknown> }).scan.bind(store);
+    let scans = 0;
+    vi.spyOn(store as unknown as { scan: (...args: unknown[]) => Promise<unknown> }, "scan").mockImplementation(async (...args: unknown[]) => {
+      scans++;
+      const res = await origScan(...args);
+      // Let InstantSearch finish catching up right after the first scan.
+      if (scans === 1) expect(await store.instant!.settled()).toBe(true);
+      return res;
+    });
+
+    const emails = [
+      "new@catchup.test",
+      ...Array.from({ length: 30 }, (_, i) => `s${i}@catchup.test`),
+      ...Array.from({ length: 29 }, (_, i) => `absent${i}@catchup.test`),
+    ];
+    const got = await store.threads.lastDatesByEmail(emails, { now: NOW });
+    expect(got["new@catchup.test"]).toBe(NOW);
+    expect(Object.keys(got)).toHaveLength(31);
+    expect(scans).toBe(1);
+  });
+
+  it("restarts on concurrent write during scan so mixed batches never combine incompatible revisions (Codex review #3)", async () => {
+    const store = await open(`p565-rev-${++n}`, true);
+    const [a] = await withAccounts(store, 1);
+    await ingest(
+      store,
+      [
+        msg({ accountId: a!, providerMsgId: "rev-1", date: NOW - 5000, from: { name: "User", email: "user@rev.test" }, subject: "Old bulk", bulk: true }),
+      ],
+      NOW,
+    );
+    expect(await store.instant!.settled()).toBe(true);
+
+    const origScan = (store as unknown as { scan: (...args: unknown[]) => Promise<unknown> }).scan.bind(store);
+    let injected = false;
+    vi.spyOn(store as unknown as { scan: (...args: unknown[]) => Promise<unknown> }, "scan").mockImplementation(async (...args: unknown[]) => {
+      if (!injected) {
+        injected = true;
+        // Write a newer bulk message from the same user while the is:bulk scan is starting.
+        await ingest(
+          store,
+          [msg({ accountId: a!, providerMsgId: "rev-2", date: NOW, from: { name: "User", email: "user@rev.test" }, subject: "New bulk", bulk: true })],
+          NOW,
+        );
+      }
+      return origScan(...args);
+    });
+
+    const got = await store.threads.lastDatesByEmail(["is:bulk", "user@rev.test"], { now: NOW });
+    expect(got).toEqual({ "is:bulk": NOW, "user@rev.test": NOW });
+  });
+});
