@@ -1,8 +1,8 @@
-import type { ThreadDetail } from "@terno/core";
+import type { StoredThreadDetail } from "@terno/store";
 import type { Db } from "./sqlite";
 
 export interface Stamp { changes: number; data_version: number; schema_version: number }
-interface CacheEntry { detail: ThreadDetail; bytes: number }
+interface CacheEntry { detail: StoredThreadDetail; bytes: number }
 interface CacheState { stamp: Stamp; entries: Map<number, CacheEntry>; totalBytes: number }
 
 const caches = new WeakMap<Db, CacheState>();
@@ -24,7 +24,7 @@ export function isCurrentStamp(db: Db, expected: Stamp): boolean {
 }
 
 // Conservative admission accounting; stop before allocating a serialized image or private copy.
-function measureBytes(detail: ThreadDetail): number | null {
+function measureBytes(detail: StoredThreadDetail): number | null {
   if (detail.messages.length > MAX_MESSAGES || detail.messages.some((m) => !Array.isArray(m.references) || m.references.some((r) => typeof r !== "string"))) return null;
   let bytes = 0;
   function visit(value: unknown, depth: number): boolean {
@@ -43,7 +43,7 @@ function measureBytes(detail: ThreadDetail): number | null {
   return visit(detail, 0) ? bytes : null;
 }
 
-function copy(detail: ThreadDetail): ThreadDetail {
+function copy(detail: StoredThreadDetail): StoredThreadDetail {
   return {
     thread: { ...detail.thread, categoryIds: [...detail.thread.categoryIds] },
     messages: detail.messages.map((m) => ({
@@ -51,6 +51,7 @@ function copy(detail: ThreadDetail): ThreadDetail {
       to: m.to.map((a) => ({ ...a })), cc: m.cc.map((a) => ({ ...a })),
       references: [...m.references], attachments: m.attachments.map((a) => ({ ...a })),
     })),
+    newsletterFrom: detail.newsletterFrom,
   };
 }
 
@@ -60,7 +61,7 @@ function register(db: Db): void {
   db.onClose(() => caches.delete(db));
 }
 
-function putEntry(db: Db, at: Stamp, id: number, detail: ThreadDetail, bytes: number): void {
+function putEntry(db: Db, at: Stamp, id: number, detail: StoredThreadDetail, bytes: number): void {
   let state = caches.get(db);
   if (!state || !same(state.stamp, at)) {
     state = { stamp: at, entries: new Map(), totalBytes: 0 };
@@ -85,7 +86,7 @@ export interface ThreadSnapshot {
   /** True when `detail` was read cleanly at `stamp` with no concurrent commit between SELECTs. */
   valid: boolean;
   stamp: Stamp | null;
-  detail: ThreadDetail | null;
+  detail: StoredThreadDetail | null;
 }
 
 /**
@@ -93,7 +94,7 @@ export interface ThreadSnapshot {
  * Validates `stamp` before and after `load()` so a snapshot can be reused inside a following
  * `withBodySelection` transaction without a second load or second copy (even when oversized).
  */
-export function readThreadSnapshot(db: Db, id: number, load: () => ThreadDetail | null): ThreadSnapshot {
+export function readThreadSnapshot(db: Db, id: number, load: () => StoredThreadDetail | null): ThreadSnapshot {
   if (!db.autocommit) return { valid: false, stamp: null, detail: null };
   register(db);
   const before = stamp(db);
@@ -119,7 +120,7 @@ export function readThreadSnapshot(db: Db, id: number, load: () => ThreadDetail 
 }
 
 /** Bounded per-connection decoded conversation cache; every caller owns its returned containers. */
-export function readThread(db: Db, id: number, load: () => ThreadDetail | null): ThreadDetail | null {
+export function readThread(db: Db, id: number, load: () => StoredThreadDetail | null): StoredThreadDetail | null {
   if (!db.autocommit) {
     // a committed image nothing has changed since serves a transaction too (its own writes move the stamp);
     // a transaction's image is never kept: it may still roll back
@@ -140,6 +141,6 @@ export function readThread(db: Db, id: number, load: () => ThreadDetail | null):
 }
 
 /** Readers that select inside their own transaction (w11 body selection) keep the committed image ready first. */
-export function warmThread(db: Db, id: number, load: () => ThreadDetail | null): void {
+export function warmThread(db: Db, id: number, load: () => StoredThreadDetail | null): void {
   if (db.autocommit) readThreadSnapshot(db, id, load);
 }

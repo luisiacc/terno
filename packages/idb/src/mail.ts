@@ -52,7 +52,6 @@ import {
   type OpState,
   type RuleMessage,
   type ThreadAction,
-  type ThreadDetail,
   type ThreadSummary,
   type UserActionKind,
   type View,
@@ -86,7 +85,7 @@ import { accountScope, inAccountScope, isAccountKind, type AccountScope, type In
 import type { OwnerIdentity } from "@terno/core/rpc";
 import { acceptFlagObservation, bindFlagTarget, flagObservationValid, localFlagIntent, settleFlagEffects, type FlagObservation } from "@terno/store";
 import { bindIdbPromotedFlags, idbFlags } from "./flag-intents";
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, mergeAccountIds, mergeAccountPages, REF_PROBE_ROWS, referenceProbe, sentOrdered, sharesReferences, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type InboxPartScope, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, AWAITING_IDENTITY, DEFERRED_RETRY_MS, keepInPage, mergeAccountIds, mergeAccountPages, REF_PROBE_ROWS, referenceProbe, sentOrdered, sharesReferences, operationFlagFields, type LocalFlagField, type OpPark, type DraftInput, type DraftRow, type IncomingMessage, type InboxPartScope, type ListParams, type ModelDelta, type OpRow, type OwnerClaim, type MessageState, type Page, type ScopeParams, type SearchMessageDoc, type SearchThreadDoc, type StoredThreadDetail } from "@terno/store";
 import type { MemDb, Row, Table } from "./mem";
 import { accountsOutOfInbox, hiddenCategories, tabHiddenTest } from "./inbox-hidden";
 import { answeredThreads, factsReady, noteSentMail, ownAddresses, ownMailChanged, recomputeContext, referencesOfOwn, type FactsQueue } from "./facts";
@@ -1580,7 +1579,7 @@ export function summariesInOrder(c: Ctx, ids: readonly number[]): ThreadSummary[
     .map((t) => toSummary(c, t));
 }
 
-export function getThread(c: Ctx, threadId: number): ThreadDetail | null {
+export function getThread(c: Ctx, threadId: number): StoredThreadDetail | null {
   const t = T(c, "threads").get(threadId);
   if (!t) return null;
   const messages = T(c, "messages")
@@ -1623,6 +1622,8 @@ export function getThread(c: Ctx, threadId: number): ThreadDetail | null {
           : [],
       };
     }),
+    // plan 561: match newsletterSenders' exact predicate (newsletter = 1 and non-null newsletter_from)
+    newsletterFrom: t.newsletter === 1 && t.newsletter_from != null ? String(t.newsletter_from) : null,
   };
 }
 

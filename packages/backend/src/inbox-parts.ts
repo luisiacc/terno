@@ -35,11 +35,11 @@ async function notNewsletterKeys(b: BackendCore): Promise<string[]> {
  * its sender isn't kept out of Newsletters (Not a newsletter, What matters' shown senders: the person's own say). What it
  * is, not where it is: archived, starred or in Gmail's Social tab, it's the same issue (Codex's critique, 2: a tab
  * changes with an archive). Of several messages it's a conversation, and nothing is read.
+ * Plan 561: takes the thread's stored `newsletterFrom` from `threads.get` instead of re-querying `threads` and `messages`.
  */
-export async function readsAsNewsletter(b: BackendCore, threadId: number, messages: number): Promise<boolean> {
-  if (messages !== 1) return false;
-  const [sender] = await b.store.threads.newsletterSenders([threadId]);
-  return !!sender && !(await notNewsletterKeys(b)).includes(addressKey(sender.email));
+export async function readsAsNewsletter(b: BackendCore, newsletterFrom: string | null, messages: number): Promise<boolean> {
+  if (messages !== 1 || newsletterFrom === null) return false;
+  return !(await notNewsletterKeys(b)).includes(addressKey(newsletterFrom));
 }
 
 /**

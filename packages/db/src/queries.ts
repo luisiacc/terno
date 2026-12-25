@@ -6,12 +6,11 @@ import type {
   Counts,
   ListFilter,
   MessageDetail,
-  ThreadDetail,
   ThreadSummary,
   View,
   SearchView,
 } from "@terno/core";
-import { keepInPage, mergeAccountIds, mergeAccountPages, sentOrdered, type InboxPartScope, type ListParams, type Page, type ScopeParams } from "@terno/store";
+import { keepInPage, mergeAccountIds, mergeAccountPages, sentOrdered, type InboxPartScope, type ListParams, type Page, type ScopeParams, type StoredThreadDetail } from "@terno/store";
 import { placeholders, type Db, type Param } from "./sqlite";
 import { factsReady } from "./facts";
 import { accountsOffSql, hidingSql, inboxHiding, NO_HIDING, type InboxHiding } from "./inbox-hiding";
@@ -442,7 +441,7 @@ interface MessageRow {
   list_id: string | null;
 }
 
-export function getThread(db: Db, threadId: number): ThreadDetail | null {
+export function getThread(db: Db, threadId: number): StoredThreadDetail | null {
   return readThread(db, threadId, () => loadThread(db, threadId));
 }
 
@@ -458,10 +457,10 @@ export function warmThreadRead(db: Db, threadId: number): void {
   warmThread(db, threadId, () => loadThread(db, threadId));
 }
 
-function loadThread(db: Db, threadId: number): ThreadDetail | null {
-  // the summary's columns carry the place (plan 64)
-  const row = db.get<SummaryRow>(
-    `SELECT ${SUMMARY_COLUMNS} FROM threads t WHERE t.id = ?`,
+function loadThread(db: Db, threadId: number): StoredThreadDetail | null {
+  // the summary's columns carry the place (plan 64); newsletter columns ride along so threads.get avoids a second read (plan 561)
+  const row = db.get<SummaryRow & { newsletter: number | null; newsletter_from: string | null }>(
+    `SELECT ${SUMMARY_COLUMNS}, t.newsletter, t.newsletter_from FROM threads t WHERE t.id = ?`,
     threadId,
   );
   if (!row) return null;
@@ -514,6 +513,8 @@ function loadThread(db: Db, threadId: number): ThreadDetail | null {
         attachments: attachments.get(m.id) ?? [],
       }),
     ),
+    // coerce non-null values to string (matches IDB; non-STRICT SQLite TEXT columns can hold blobs/numbers)
+    newsletterFrom: row.newsletter === 1 && row.newsletter_from != null ? String(row.newsletter_from) : null,
   };
 }
 

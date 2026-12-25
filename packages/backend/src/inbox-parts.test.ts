@@ -7,6 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -175,5 +176,122 @@ describe("the Inbox's parts on the backend (plan 419)", () => {
     await client.call("threads.actScope", { scope, action: "archive" });
     expect(ids(await client.call("threads.list", { view: "inbox", part: "newsletters", limit: 10 }))).toEqual([]);
     expect(ids(await client.call("threads.list", { view: "inbox", part: "main", limit: 10 }))).toEqual([t.person, t.other]);
+  });
+
+  it("plan 561: threads.get reads newsletterFrom without calling newsletterSenders, never leaks it on RPC, and preserves edge cases", async () => {
+    const { backend, client, gmail, t } = await setup();
+    // Finish one-time backend startup before counting SQL statements
+    await client.call("threads.list", { view: "inbox", limit: 10 });
+    const db = sqlDb(backend.store);
+    const nsSpy = vi.spyOn(backend.store.threads, "newsletterSenders");
+
+    const countQueries = async <T,>(fn: () => Promise<T>): Promise<{ result: T; sqls: string[] }> => {
+      const sqls: string[] = [];
+      const origGet = db.get.bind(db);
+      const origAll = db.all.bind(db);
+      const origRun = db.run.bind(db);
+      const origExec = db.exec.bind(db);
+      const getSpy = vi.spyOn(db, "get").mockImplementation((sql, ...a) => { sqls.push(sql); return origGet(sql, ...a); });
+      const allSpy = vi.spyOn(db, "all").mockImplementation((sql, ...a) => { sqls.push(sql); return origAll(sql, ...a); });
+      const runSpy = vi.spyOn(db, "run").mockImplementation((sql, ...a) => { sqls.push(sql); return origRun(sql, ...a); });
+      const execSpy = vi.spyOn(db, "exec").mockImplementation((sql) => { sqls.push(sql); return origExec(sql); });
+      try {
+        return { result: await fn(), sqls };
+      } finally {
+        getSpy.mockRestore();
+        allSpy.mockRestore();
+        runSpy.mockRestore();
+        execSpy.mockRestore();
+      }
+    };
+
+    try {
+      // 1-message non-newsletter (uncached & cached): 0 newsletterSenders calls, no extra threads/messages re-query, no leaked newsletterFrom
+      const nonNews = await countQueries(() => client.call("threads.get", { threadId: t.person }));
+      expect(nonNews.result.newsletter).toBe(false);
+      expect("newsletterFrom" in nonNews.result).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(nonNews.sqls.some((s) => s.includes("newsletter_from AS key"))).toBe(false);
+      expect(nonNews.sqls.some((s) => s.includes("FROM shown_senders"))).toBe(false);
+      const nonNewsCached = await countQueries(() => client.call("threads.get", { threadId: t.person }));
+      expect(nonNewsCached.result.newsletter).toBe(false);
+      expect(nonNewsCached.sqls.length).toBeLessThan(nonNews.sqls.length);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+
+      // 1-message newsletter (uncached & cached): 0 newsletterSenders calls, no messages sender re-query, no leaked newsletterFrom
+      const newsUncached = await countQueries(() => client.call("threads.get", { threadId: t.news }));
+      expect(newsUncached.result.newsletter).toBe(true);
+      expect("newsletterFrom" in newsUncached.result).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(newsUncached.sqls.some((s) => s.includes("newsletter_from AS key"))).toBe(false);
+      expect(newsUncached.sqls.some((s) => s.includes("SELECT from_email, from_name FROM messages"))).toBe(false);
+
+      const newsCached = await countQueries(() => client.call("threads.get", { threadId: t.news }));
+      expect(newsCached.result.newsletter).toBe(true);
+      expect("newsletterFrom" in newsCached.result).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(newsCached.sqls.length).toBeLessThan(newsUncached.sqls.length);
+
+      // Suppressed via Not a newsletter and What matters' shown senders: still 0 newsletterSenders calls and no re-queries
+      const notRes = await client.call("today.notNewsletterThreads", { threadIds: [t.news] });
+      nsSpy.mockClear();
+      const suppressedNot = await countQueries(() => client.call("threads.get", { threadId: t.news }));
+      expect(suppressedNot.result.newsletter).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(suppressedNot.sqls.some((s) => s.includes("newsletter_from AS key") || s.includes("SELECT from_email, from_name FROM messages"))).toBe(false);
+      await client.call("today.notNewslettersUndo", { remove: notRes.added.map((e) => ({ email: e.email, id: e.id })), restore: notRes.evicted });
+      await client.call("today.showSender", { email: "News+Weekly@Shop.com", name: "Shop" });
+      const suppressedShown = await countQueries(() => client.call("threads.get", { threadId: t.news }));
+      expect(suppressedShown.result.newsletter).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(suppressedShown.sqls.some((s) => s.includes("newsletter_from AS key") || s.includes("SELECT from_email, from_name FROM messages"))).toBe(false);
+      await client.call("today.stopShowingSender", { email: "News+Weekly@Shop.com" });
+      expect((await client.call("threads.get", { threadId: t.news })).newsletter).toBe(true);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+
+      // Edge cases matching newsletterSenders semantics:
+      // (a) newsletter = 1 with newsletter_from = NULL -> false (and never hits notNewsletterKeys)
+      db.run("UPDATE threads SET newsletter = 1, newsletter_from = NULL WHERE id = ?", t.other);
+      const nullFrom = await countQueries(() => client.call("threads.get", { threadId: t.other }));
+      expect(nullFrom.result.newsletter).toBe(false);
+      expect(nullFrom.sqls.some((s) => s.includes("FROM shown_senders"))).toBe(false);
+
+      // (b) newsletter = 1 with newsletter_from = "" (empty non-null string) -> true unless "" is suppressed
+      db.run("UPDATE threads SET newsletter = 1, newsletter_from = '' WHERE id = ?", t.other);
+      expect((await client.call("threads.get", { threadId: t.other })).newsletter).toBe(true);
+
+      // (c) newsletter = 0 with non-null stale newsletter_from -> false
+      db.run("UPDATE threads SET newsletter = 0, newsletter_from = 'digest@paper.com' WHERE id = ?", t.other);
+      expect((await client.call("threads.get", { threadId: t.other })).newsletter).toBe(false);
+
+      // (d) newsletter = NULL (unbackfilled) -> false
+      db.run("UPDATE threads SET newsletter = NULL, newsletter_from = NULL WHERE id = ?", t.other);
+      expect((await client.call("threads.get", { threadId: t.other })).newsletter).toBe(false);
+
+      // (e) direct DB write with unnormalized newsletter_from still matches normalized shown_senders key (Codex review #2:
+      // showSender first so requeueSender doesn't overwrite our injected unnormalized value)
+      await client.call("today.showSender", { email: "digest@paper.com", name: "Paper" });
+      db.run("UPDATE threads SET newsletter = 1, newsletter_from = 'Digest+Weekly@Paper.COM' WHERE id = ?", t.other);
+      expect(db.get<{ newsletter_from: string }>("SELECT newsletter_from FROM threads WHERE id = ?", t.other)?.newsletter_from).toBe("Digest+Weekly@Paper.COM");
+      expect((await client.call("threads.get", { threadId: t.other })).newsletter).toBe(false);
+      await client.call("today.stopShowingSender", { email: "digest@paper.com" });
+      db.run("UPDATE threads SET newsletter = 1, newsletter_from = 'Digest+Weekly@Paper.COM' WHERE id = ?", t.other);
+      expect((await client.call("threads.get", { threadId: t.other })).newsletter).toBe(true);
+
+      // 2-message newsletter thread: newsletter: false, 0 newsletterSenders calls, no extra newsletter SQL
+      const first = (await backend.store.threads.get(t.news))!.messages[0]!;
+      await backend.store.sync.ingest(
+        [msg({ accountId: gmail, providerMsgId: "news-reply-561", date: NOW, inReplyTo: first.rfcMessageId, references: [first.rfcMessageId!], subject: `Re: ${first.subject}`, from: { name: "A", email: "a@terno.test" }, isSent: true, inInbox: false })],
+        { applyFilters: true, now: NOW, classifier: null },
+      );
+      const twoMsg = await countQueries(() => client.call("threads.get", { threadId: t.news }));
+      expect(twoMsg.result.messages).toHaveLength(2);
+      expect(twoMsg.result.newsletter).toBe(false);
+      expect("newsletterFrom" in twoMsg.result).toBe(false);
+      expect(nsSpy).toHaveBeenCalledTimes(0);
+      expect(twoMsg.sqls.some((s) => s.includes("newsletter_from AS key") || s.includes("SELECT from_email, from_name FROM messages") || s.includes("FROM shown_senders"))).toBe(false);
+    } finally {
+      nsSpy.mockRestore();
+    }
   });
 });

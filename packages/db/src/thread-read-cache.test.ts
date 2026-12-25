@@ -1,13 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
-import { BODY_PART_UNITS } from "@terno/store";
+import { BODY_PART_UNITS, type StoredThreadDetail } from "@terno/store";
 import { ingestMessages } from "./ingest";
 import { SqlMailStore } from "./sql-store";
 import { readThread, readThreadSnapshot, isCurrentStamp } from "./thread-read-cache";
 import { bodyReadReferences, withBodySelection } from "./body-parts";
 import { msg, testDb, withAccounts } from "./test/helpers";
-import type { ThreadDetail } from "@terno/core";
 
-function fakeDetail(id: number, bodySize = 10): ThreadDetail {
+function fakeDetail(id: number, bodySize = 10, newsletterFrom: string | null = null): StoredThreadDetail {
   return {
     thread: {
       id,
@@ -57,6 +56,7 @@ function fakeDetail(id: number, bodySize = 10): ThreadDetail {
         attachments: [],
       },
     ],
+    newsletterFrom,
   };
 }
 
@@ -255,5 +255,51 @@ describe("thread-read-cache & batch body selection (plan 360)", () => {
     } finally {
       matSpy.mockRestore();
     }
+  });
+
+  it("preserves newsletterFrom across cache hits and invalidates when newsletter columns change (plan 561)", async () => {
+    const db = testDb();
+    const store = new SqlMailStore(db);
+    const [accountId] = withAccounts(db, 1);
+
+    // 1) Unit check on thread-read-cache copy() preserving both non-null and null newsletterFrom
+    let loads = 0;
+    const warmNews = readThread(db, 10, () => { loads++; return fakeDetail(10, 10, "digest@paper.com"); })!;
+    const warmPlain = readThread(db, 11, () => { loads++; return fakeDetail(11, 10, null); })!;
+    expect(warmNews.newsletterFrom).toBe("digest@paper.com");
+    expect(warmPlain.newsletterFrom).toBeNull();
+    expect(readThread(db, 10, () => { loads++; return fakeDetail(10, 10, "wrong@x.com"); })!.newsletterFrom).toBe("digest@paper.com");
+    expect(readThread(db, 11, () => { loads++; return fakeDetail(11, 10, "wrong@x.com"); })!.newsletterFrom).toBeNull();
+    expect(loads).toBe(2);
+
+    // 2) Full SqlMailStore.threads.get round-trip: cached hit keeps newsletterFrom, fact update invalidates cache
+    await store.sync.ingest(
+      [msg({ accountId: accountId!, providerMsgId: "n1", from: { name: "Paper", email: "Digest+Week@Paper.com" }, listId: "<paper.com>", date: 1000 })],
+      { applyFilters: false, now: 2000, classifier: null },
+    );
+    const threadId = (await store.threads.list({ view: "all", limit: 10 })).items[0]!.id;
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBe("digest@paper.com");
+    // Second read hits LRU cache and preserves newsletterFrom
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBe("digest@paper.com");
+
+    // Mutating newsletter / newsletter_from bumps SQLite total_changes and invalidates the cache
+    db.run("UPDATE threads SET newsletter = 1, newsletter_from = 'updated@paper.com' WHERE id = ?", threadId);
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBe("updated@paper.com");
+
+    db.run("UPDATE threads SET newsletter = 1, newsletter_from = NULL WHERE id = ?", threadId);
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBeNull();
+
+    db.run("UPDATE threads SET newsletter = 1, newsletter_from = '' WHERE id = ?", threadId);
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBe("");
+
+    db.run("UPDATE threads SET newsletter = 0, newsletter_from = 'stale@paper.com' WHERE id = ?", threadId);
+    expect((await store.threads.get(threadId))!.newsletterFrom).toBeNull();
+
+    // Non-STRICT SQLite BLOB in TEXT column is normalized to an immutable string (Codex review #1)
+    db.run("UPDATE threads SET newsletter = 1, newsletter_from = X'41' WHERE id = ?", threadId);
+    const blobFirst = (await store.threads.get(threadId))!.newsletterFrom;
+    const blobSecond = (await store.threads.get(threadId))!.newsletterFrom;
+    expect(typeof blobFirst).toBe("string");
+    expect(blobSecond).toBe(blobFirst);
   });
 });

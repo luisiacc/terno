@@ -206,6 +206,15 @@ export function defineNewslettersConformance(fresh: () => Promise<MailStore>): v
         { threadId: t.news, email: "news@shop.com", name: "Shop" },
         { threadId: tagged, email: "news+weekly@shop.com", name: "Shop Weekly" },
       ]);
+      // plan 561: threads.get carries the normalized newsletterFrom key directly, matching both engines before and after backfill
+      expect((await store.threads.get(t.news))!.newsletterFrom).toBe("news@shop.com");
+      expect((await store.threads.get(tagged))!.newsletterFrom).toBe("news@shop.com");
+      expect((await store.threads.get(t.person))!.newsletterFrom).toBeNull();
+      await store.debug.resetFacts();
+      expect((await store.threads.get(t.news))!.newsletterFrom).toBeNull();
+      await backfillFacts(store);
+      expect((await store.threads.get(t.news))!.newsletterFrom).toBe("news@shop.com");
+      expect((await store.threads.get(t.person))!.newsletterFrom).toBeNull();
     });
   });
 }

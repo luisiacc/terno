@@ -770,13 +770,13 @@ export function createHandlers(b: Backend): Handlers {
     "threads.get": async ({ threadId, bodyFormat }) => {
       const thread = await store.threads.get(threadId, { bodyFormat });
       if (!thread) throw new RpcError("NOT_FOUND", L("errors.threadGone"));
-      const { categorization, ...detail } = thread;
+      const { categorization, newsletterFrom, ...detail } = thread;
       return {
         ...detail,
         // plan 282: why it's out of the Inbox, while that holds
         putAway: await withHolding(await store.putAway.of(threadId, b.now())),
-        // plan 440: the phone reads a newsletter's one message as an article
-        newsletter: await readsAsNewsletter(b, threadId, detail.messages.length),
+        // plan 440 / 561: the phone reads a newsletter's one message as an article, using the fact already loaded by threads.get
+        newsletter: await readsAsNewsletter(b, newsletterFrom, detail.messages.length),
         categorization: { auto: categorization.auto, suggestions: categorization.suggestions.map((s) => ({ categoryId: s.categoryId, p: s.p, reasons: s.reasons })) },
       };
     },
