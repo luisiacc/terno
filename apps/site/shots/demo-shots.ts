@@ -52,6 +52,7 @@ const port = Number(process.argv.find((a) => a.startsWith("--port="))?.slice(7) 
 // “What matters” and “People” are shots:ai's since plan 341: the showcase mailbox's short lists
 const PICTURES = ["ai-followups"] as const;
 const only = process.argv.find((a) => a.startsWith("--only="))?.slice(7).split(",") ?? ["ai-followups"];
+if (only.includes("ai-people")) throw new Error("ai-people is taken by shots:ai (the showcase mailbox) since plan 341's eleventh round");
 const unknown = only.filter((n) => !(PICTURES as readonly string[]).includes(n));
 if (unknown.length) throw new Error(`no such picture: ${unknown.join(", ")} (these are ${PICTURES.join(", ")})`);
 const wanted = (name: (typeof PICTURES)[number]) => only.includes(name);
@@ -192,6 +193,10 @@ try {
 
   // plan 329: sender icons on, explicitly, so the real brands show their own whatever the copy had
   await appearance({ design: pictureLook("light").design, senderIcons: true, motionMs: 0, previewLines: 0, lightTheme: pictureLook("light").palette, darkTheme: pictureLook("dark").palette });
+  // plan 328: the written demo's faces, through Photos from Contacts. A demo window's only source is the demo's faces
+  // (never the Mac's address book: backend-entry), so enabling asks macOS nothing; the generated mailbox has none
+  const photos = mailbox.name === "the written demo mailbox" && (await contactPhotos(page));
+  if (mailbox.name === "the written demo mailbox" && !photos) throw new Error("the written demo's faces aren't available in this window (Photos from Contacts has no source): nothing taken");
 
   // --- Follow-ups: the first one open, its card under the subject ---
   if (wanted("ai-followups")) {
@@ -264,6 +269,22 @@ async function iconsLoaded(page: Page, box: Box, what: string) {
     if (Date.now() > until) throw new Error(`${what}: after 15 s, ${left.loading} avatar image(s) still loading and ${left.initials} real brand(s) still on initials: nothing taken`);
     await page.waitForTimeout(250);
   }
+}
+
+/**
+ * Plan 328: Photos from Contacts on, when this window has a source (the host's capability); false when it has none.
+ * Refused unless macOS (here, the demo's source) answers that access is granted.
+ */
+async function contactPhotos(page: Page): Promise<boolean> {
+  return page.evaluate(async () => {
+    const [app, rpc] = ["/src/state/app.ts", "/src/rpc/connection.ts"];
+    const { useApp } = (await import(/* @vite-ignore */ app)) as { useApp: { getState: () => { host?: { capabilities: { contactPhotos?: boolean } } } } };
+    if (useApp.getState().host?.capabilities.contactPhotos !== true) return false;
+    const { client } = (await import(/* @vite-ignore */ rpc)) as { client: { call: (method: string, params: unknown) => Promise<{ access: string }> } };
+    const { access } = await client.call("contactPhotos.enable", {});
+    if (access !== "authorized") throw new Error(`Photos from Contacts answered ${access}`);
+    return true;
+  });
 }
 
 /** The mouse to a corner, focus dropped, a moment for anything still settling. */

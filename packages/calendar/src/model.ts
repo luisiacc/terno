@@ -115,4 +115,3 @@ export const LONG_MS = 24 * 3_600_000;
 export function isLong(startMs: number, endMs: number): boolean {
   return endMs - startMs > LONG_MS;
 }
-

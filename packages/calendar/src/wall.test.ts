@@ -20,6 +20,7 @@ describe("wall-clock arithmetic", () => {
     expect(parseLocal("2024-02-29T23:59:59")).toBe(Date.UTC(2024, 1, 29, 23, 59, 59));
     for (const bad of ["2023-02-29T10:00:00", "2024-01-01T24:00:00", "2024-01-01T10:60:00", "2024-01-01T10:00:60", "2024-1-01T10:00:00", "2024-01-01 10:00:00"]) expect(parseLocal(bad), bad).toBeNull();
     expect(parseDate("2024-04-31")).toBeNull();
+    expect(parseDate("2024-13-01")).toBeNull();
     expect(formatLocal(Date.UTC(1997, 8, 2, 9, 5, 7))).toBe("1997-09-02T09:05:07");
     expect(formatDate(parseDate("0099-12-31")!)).toBe("0099-12-31");
   });
