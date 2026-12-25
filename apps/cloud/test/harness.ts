@@ -82,7 +82,88 @@ function networkFor(auth: string | undefined): string {
   return `198.18.${h[0]}.${h[1]}`;
 }
 
-export async function startWorker(o: { pubsub?: (request: Request) => Promise<Response>; vars?: Record<string, string>; base?: string; production?: boolean; email?: string[] } = {}): Promise<Harness> {
+/**
+ * Plan 555: the Worker with its D1 trips, prepared SQL and share-object mail wakes counted. Each response reports
+ * `x-d1-trips` (a standalone statement or a batch is one trip), `x-call-trace` (completion order of DB trips and
+ * `SHARE.mail`) and `x-d1-queries` (executed read SQL and bound params). Sending `x-fail-mail-once: 1` rejects the
+ * first `SHARE.mail` call in that request to test partial-failure recovery.
+ */
+const COUNTED = `
+import worker from "./worker.mjs";
+export * from "./worker.mjs";
+export default {
+  scheduled(event, env, exec) {
+    return worker.scheduled(event, env, exec);
+  },
+  async fetch(req, env, exec) {
+    let trips = 0;
+    const trace = [];
+    const queries = [];
+    let failMail = req.headers.get("x-fail-mail-once") === "1";
+    const trip = async (tag, run) => {
+      trips++;
+      const res = await run();
+      trace.push(tag);
+      return res;
+    };
+    const own = new Map();
+    const counted = (s, sql, params) => {
+      const kind = /^\\s*UPDATE\\b/i.test(sql) ? "update" : "read";
+      const record = () => { if (kind === "read") queries.push({ sql, params }); };
+      const w = {
+        bind: (...v) => counted(s.bind(...v), sql, v),
+        first: (...a) => { record(); return trip("db:" + kind, () => s.first(...a)); },
+        all: () => { record(); return trip("db:" + kind, () => s.all()); },
+        run: () => { record(); return trip("db:" + kind, () => s.run()); },
+      };
+      own.set(w, { stmt: s, kind, sql, params });
+      return w;
+    };
+    const DB = {
+      prepare: (sql) => counted(env.DB.prepare(sql), sql, []),
+      batch: (list) => {
+        for (const w of list) {
+          const info = own.get(w);
+          if (info.kind === "read") queries.push({ sql: info.sql, params: info.params });
+        }
+        return trip(
+          list.some((w) => own.get(w).kind === "update") ? "db:batch:update" : "db:batch:read",
+          () => env.DB.batch(list.map((w) => own.get(w).stmt)),
+        );
+      },
+    };
+    const SHARE = {
+      idFromName: (n) => env.SHARE.idFromName(n),
+      get: (id) => {
+        const stub = env.SHARE.get(id);
+        return new Proxy({}, {
+          get(_t, prop) {
+            if (prop === "mail") {
+              return (...args) => {
+                trace.push("do:mail");
+                if (failMail) {
+                  failMail = false;
+                  return Promise.reject(new Error("simulated DO mail failure"));
+                }
+                return stub.mail(...args);
+              };
+            }
+            return (...args) => stub[prop](...args);
+          },
+        });
+      },
+    };
+    const res = await worker.fetch(req, { ...env, DB, SHARE }, exec);
+    if (res.webSocket) return res;
+    const headers = new Headers(res.headers);
+    headers.set("x-d1-trips", String(trips));
+    headers.set("x-call-trace", trace.join(","));
+    headers.set("x-d1-queries", JSON.stringify(queries));
+    return new Response(res.body, { status: res.status, headers });
+  },
+};`;
+
+export async function startWorker(o: { countTrips?: boolean; pubsub?: (request: Request) => Promise<Response>; vars?: Record<string, string>; base?: string; production?: boolean; email?: string[] } = {}): Promise<Harness> {
   // plan 340: production is Creem's live API, a live key and live ("prod") objects, at production's own address
   const creem = new FakeCreem(o.production ? LIVE_KEY : API_KEY, PRODUCT, PRODUCT_YEARLY, o.production ? "prod" : "test");
   if (o.production) o = { ...o, vars: { ...PRODUCTION_VARS, ...o.vars }, base: o.base ?? PRODUCTION_VARS.PUBLIC_ORIGIN };
@@ -93,11 +174,13 @@ export async function startWorker(o: { pubsub?: (request: Request) => Promise<Re
   let upstream: Upstream = () => Response.json({ error: "no upstream in this test" }, { status: 500 });
   const key = await newSigningKey();
   const keyId = "test-key";
+  // the bundle as source: a path outside the working directory would name its module "../…", which workerd refuses
+  const script = readFileSync(inject("workerBundle"), "utf8");
   const mf = new Miniflare(
     convertV4MiniflareOptions({
-      modules: true,
-      // the bundle as source: a path outside the working directory would name its module "../…", which workerd refuses
-      script: readFileSync(inject("workerBundle"), "utf8"),
+      ...(o.countTrips
+        ? { modules: [{ type: "ESModule" as const, path: "counted.mjs", contents: COUNTED }, { type: "ESModule" as const, path: "worker.mjs", contents: script }] }
+        : { modules: true as const, script }),
       compatibilityDate: "2026-10-01",
       compatibilityFlags: ["enable_request_signal"],
       d1Databases: { DB: "terno-cloud-test" },

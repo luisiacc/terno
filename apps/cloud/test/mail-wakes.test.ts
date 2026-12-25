@@ -13,7 +13,7 @@ const enc = (v: unknown) => Buffer.from(JSON.stringify(v)).toString("base64url")
 beforeAll(async () => {
   keys = await crypto.subtle.generateKey({ name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-256" }, true, ["sign", "verify"]);
   const pub = { ...await crypto.subtle.exportKey("jwk", keys.publicKey), kid: "test", use: "sig" };
-  h = await startWorker({ vars: {
+  h = await startWorker({ countTrips: true, vars: {
     PUBSUB_PROJECT: "terno-test", PUBSUB_IDENTITY: "server@example.com", PUBSUB_PUSH_IDENTITY: email,
     PUBSUB_KEY: Buffer.from(await crypto.subtle.exportKey("pkcs8", keys.privateKey)).toString("base64"),
     PROVIDER_TEST_JWKS: JSON.stringify({ google: { keys: [pub] } }),
@@ -244,4 +244,246 @@ it("releases a claim immediately if the claimant opts out during provisioning wh
     provisioning = undefined;
   }
   expect((await call(O, claim)).lease.claimed).toBe(true);
+});
+
+const tripsOf = (res: Response) => {
+  const raw = res.headers.get("x-d1-trips");
+  expect(raw).not.toBeNull();
+  return Number(raw);
+};
+const traceOf = (res: Response) => {
+  const raw = res.headers.get("x-call-trace");
+  expect(raw).not.toBeNull();
+  return raw!.split(",").filter(Boolean);
+};
+const queriesOf = (res: Response) => {
+  const raw = res.headers.get("x-d1-queries");
+  expect(raw).not.toBeNull();
+  return JSON.parse(raw!) as { sql: string; params: unknown[] }[];
+};
+
+async function signGoogle(subscription: string, messageId: string) {
+  const iat = Math.floor(Date.now() / 1000);
+  const text = enc({ kid: "test", alg: "RS256" }) + "." + enc({
+    iss: "https://accounts.google.com", aud: "http://localhost:8789" + GOOGLE_WAKE_PATH,
+    email, email_verified: true, iat, exp: iat + 3600,
+  });
+  const sig = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", keys.privateKey, new TextEncoder().encode(text));
+  return h.post(GOOGLE_WAKE_PATH, { subscription, message: { messageId } }, "Bearer " + text + "." + toBase64Url(new Uint8Array(sig)));
+}
+
+it("handles Gmail push callbacks in one D1 trip for live, lapsed and unknown leases", async () => {
+  const { N } = await shared(h, "gmail-trips");
+  const holds = rand();
+  await listen(N, [holds]);
+  const { lease } = await call(N, { op: "claim", kind: "gmail", holds });
+  const subscription = lease.topic.replace("/topics/", "/subscriptions/");
+  await call(N, { op: "commit", route: lease.route, subscription: null, expires: Date.now() + 6 * DAY });
+
+  const liveRes = await signGoogle(subscription, "m-live");
+  expect(liveRes.status).toBe(204);
+  expect((await call(N, { op: "hint" })).hints?.[0]?.holds).toBe(holds);
+
+  await h.db.prepare("UPDATE subscriptions SET suspended_at = 1 WHERE account_id=?").bind(N.accountId).run();
+  const lapsedRes = await signGoogle(subscription, "m-lapsed");
+  expect(lapsedRes.status).toBe(204);
+  expect(traceOf(lapsedRes)).not.toContain("do:mail");
+
+  const unknownSub = `projects/terno-test/subscriptions/terno-${"A".repeat(43)}`;
+  const unknownRes = await signGoogle(unknownSub, "m-unknown");
+  expect(unknownRes.status).toBe(204);
+  expect(traceOf(unknownRes)).not.toContain("do:mail");
+
+  expect([tripsOf(liveRes), tripsOf(lapsedRes), tripsOf(unknownRes)]).toEqual([1, 1, 1]);
+});
+
+it("handles Graph push callbacks in one D1 trip when no renewals are needed", async () => {
+  // 3 routes across 2 accounts (2 leases share one account)
+  const a1 = await shared(h, "graph-batch-1");
+  const a2 = await shared(h, "graph-batch-2");
+  const h1a = rand(), h1b = rand(), h2 = rand();
+  await listen(a1.N, [h1a, h1b]);
+  await listen(a2.N, [h2]);
+  const r1a = (await call(a1.N, { op: "claim", kind: "outlook", holds: h1a })).lease.route;
+  const r1b = (await call(a1.N, { op: "claim", kind: "outlook", holds: h1b })).lease.route;
+  const r2 = (await call(a2.N, { op: "claim", kind: "outlook", holds: h2 })).lease.route;
+  const exp = Date.now() + 5 * DAY;
+  await call(a1.N, { op: "commit", route: r1a, subscription: "s1a", expires: exp });
+  await call(a1.N, { op: "commit", route: r1b, subscription: "s1b", expires: exp });
+  await call(a2.N, { op: "commit", route: r2, subscription: "s2", expires: exp });
+
+  // Empty / unparseable batch takes 0 D1 trips
+  const emptyRes = await h.post(GRAPH_WAKE_PATH, { value: [{ bad: true }] });
+  expect(emptyRes.status).toBe(202);
+  expect(tripsOf(emptyRes)).toBe(0);
+
+  // Unknown route takes 1 D1 trip and wakes nothing
+  const missRes = await h.post(GRAPH_WAKE_PATH, { value: [{ clientState: "B".repeat(43), subscriptionId: "s", changeType: "created", resourceData: { id: "x" } }] });
+  expect(missRes.status).toBe(202);
+  expect(tripsOf(missRes)).toBe(1);
+  expect(traceOf(missRes)).not.toContain("do:mail");
+
+  // 3 routes, 0 renewals -> 1 D1 trip
+  const readOnlyRes = await h.post(GRAPH_WAKE_PATH, { value: [
+    { clientState: r1a, subscriptionId: "s1a", changeType: "created", resourceData: { id: "msg-1a" } },
+    { clientState: r1b, subscriptionId: "s1b", changeType: "created", resourceData: { id: "msg-1b" } },
+    { clientState: r2, subscriptionId: "s2", changeType: "created", resourceData: { id: "msg-2" } },
+  ] });
+  expect(readOnlyRes.status).toBe(202);
+  expect(tripsOf(readOnlyRes)).toBe(1);
+  expect((await call(a1.N, { op: "hint" })).hints?.map((x) => x.holds).sort()).toEqual([h1a, h1b].sort());
+  expect((await call(a2.N, { op: "hint" })).hints?.map((x) => x.holds)).toEqual([h2]);
+});
+
+it("batches Graph lifecycle renewals across five routes into two D1 trips", async () => {
+  const a1 = await shared(h, "graph-renew5-1");
+  const a2 = await shared(h, "graph-renew5-2");
+  const h1 = [rand(), rand()], h2 = [rand(), rand(), rand()];
+  await listen(a1.N, h1);
+  await listen(a2.N, h2);
+  const exp = Date.now() + 5 * DAY;
+  const leases = await Promise.all([
+    ...[0, 1].map(async (i) => {
+      const route = (await call(a1.N, { op: "claim", kind: "outlook", holds: h1[i]! })).lease.route;
+      await call(a1.N, { op: "commit", route, subscription: `r1-${i}`, expires: exp });
+      return { route, subscription: `r1-${i}` };
+    }),
+    ...[0, 1, 2].map(async (i) => {
+      const route = (await call(a2.N, { op: "claim", kind: "outlook", holds: h2[i]! })).lease.route;
+      await call(a2.N, { op: "commit", route, subscription: `r2-${i}`, expires: exp });
+      return { route, subscription: `r2-${i}` };
+    }),
+  ]);
+
+  const renew5Res = await h.post(GRAPH_WAKE_PATH, { value: [
+    { clientState: leases[0]!.route, subscriptionId: leases[0]!.subscription, lifecycleEvent: "reauthorizationRequired" },
+    { clientState: leases[1]!.route, subscriptionId: leases[1]!.subscription, lifecycleEvent: "subscriptionRemoved" },
+    { clientState: leases[2]!.route, subscriptionId: leases[2]!.subscription, lifecycleEvent: "reauthorizationRequired" },
+    { clientState: leases[3]!.route, subscriptionId: leases[3]!.subscription, lifecycleEvent: "subscriptionRemoved" },
+    { clientState: leases[4]!.route, subscriptionId: leases[4]!.subscription, lifecycleEvent: "reauthorizationRequired" },
+  ] });
+  expect(renew5Res.status).toBe(202);
+  expect(tripsOf(renew5Res)).toBe(2);
+  const rows = await h.db.prepare("SELECT route, renew, subscription FROM mail_leases WHERE route IN (?,?,?,?,?)")
+    .bind(...leases.map((l) => l.route)).all<{ route: string; renew: number; subscription: string | null }>();
+  const byRoute = new Map(rows.results.map((r) => [r.route, r]));
+  expect(byRoute.get(leases[0]!.route)).toEqual({ route: leases[0]!.route, renew: 1, subscription: leases[0]!.subscription });
+  expect(byRoute.get(leases[1]!.route)).toEqual({ route: leases[1]!.route, renew: 1, subscription: null });
+  expect(byRoute.get(leases[2]!.route)).toEqual({ route: leases[2]!.route, renew: 1, subscription: leases[2]!.subscription });
+  expect(byRoute.get(leases[3]!.route)).toEqual({ route: leases[3]!.route, renew: 1, subscription: null });
+  expect(byRoute.get(leases[4]!.route)).toEqual({ route: leases[4]!.route, renew: 1, subscription: leases[4]!.subscription });
+});
+
+it("commits batched Graph renewals for live and lapsed accounts before waking only the live DO", async () => {
+  const live = await shared(h, "graph-order-live");
+  const lapsed = await shared(h, "graph-order-lapsed");
+  const hLive = rand(), hLapsed = rand();
+  await listen(live.N, [hLive]);
+  await listen(lapsed.N, [hLapsed]);
+  const rLive = (await call(live.N, { op: "claim", kind: "outlook", holds: hLive })).lease.route;
+  const rLapsed = (await call(lapsed.N, { op: "claim", kind: "outlook", holds: hLapsed })).lease.route;
+  const exp = Date.now() + 5 * DAY;
+  await call(live.N, { op: "commit", route: rLive, subscription: "s-live", expires: exp });
+  await call(lapsed.N, { op: "commit", route: rLapsed, subscription: "s-lapsed", expires: exp });
+  await h.db.prepare("UPDATE subscriptions SET suspended_at = 1 WHERE account_id=?").bind(lapsed.N.accountId).run();
+
+  const res = await h.post(GRAPH_WAKE_PATH, { value: [
+    { clientState: rLive, subscriptionId: "s-live", lifecycleEvent: "reauthorizationRequired" },
+    { clientState: rLapsed, subscriptionId: "s-lapsed", lifecycleEvent: "subscriptionRemoved" },
+  ] });
+  expect(res.status).toBe(202);
+  expect(tripsOf(res)).toBe(2);
+  expect(traceOf(res)).toEqual(["db:batch:read", "db:batch:update", "do:mail"]);
+
+  expect(await h.db.prepare("SELECT renew, subscription FROM mail_leases WHERE route=?").bind(rLive).first())
+    .toEqual({ renew: 1, subscription: "s-live" });
+  expect(await h.db.prepare("SELECT renew, subscription FROM mail_leases WHERE route=?").bind(rLapsed).first())
+    .toEqual({ renew: 1, subscription: null });
+  const hint = await call(live.N, { op: "hint" });
+  expect(hint.renew).toBe(true);
+  expect(hint.hints?.map((x) => x.holds)).toEqual([hLive]);
+  expect(await objectSql(h, lapsed.N.accountId, "SELECT id FROM mail_events")).toEqual([]);
+});
+
+it("still wakes later Graph chunks after a first-chunk DO failure when subscriptions were cleared", async () => {
+  const accounts = await Promise.all(Array.from({ length: 7 }, (_, i) => shared(h, `graph-partial-${i}`)));
+  const exp = Date.now() + 5 * DAY;
+  const items = await Promise.all(accounts.map(async ({ N }, i) => {
+    const holds = rand();
+    await listen(N, [holds]);
+    const route = (await call(N, { op: "claim", kind: "outlook", holds })).lease.route;
+    const subscription = `sub-partial-${i}`;
+    await call(N, { op: "commit", route, subscription, expires: exp });
+    return { N, holds, route, subscription };
+  }));
+  // Match SQLite's primary-key route order so items[6] is deterministically in chunk 2.
+  items.sort((a, b) => (a.route < b.route ? -1 : a.route > b.route ? 1 : 0));
+
+  const res = await h.post(
+    GRAPH_WAKE_PATH,
+    { value: items.map((x) => ({ clientState: x.route, subscriptionId: x.subscription, lifecycleEvent: "subscriptionRemoved" })) },
+    undefined,
+    { "x-fail-mail-once": "1" },
+  );
+  expect(res.status).toBe(500);
+  expect(tripsOf(res)).toBe(2);
+
+  // Every route had its renewal recorded, and all 6 non-failing routes (including the 7th in chunk 2) were woken.
+  for (const item of items) {
+    expect(await h.db.prepare("SELECT renew, subscription FROM mail_leases WHERE route=?").bind(item.route).first())
+      .toEqual({ renew: 1, subscription: null });
+  }
+  const delivered = await Promise.all(items.map(async (item) => (await call(item.N, { op: "hint" })).hints?.map((x) => x.holds) ?? []));
+  expect(delivered.filter((holds, i) => holds.includes(items[i]!.holds))).toHaveLength(6);
+  // Specifically verify chunk 2's 7th route received its wake despite chunk 1's failure.
+  expect(delivered[6]).toEqual([items[6]!.holds]);
+});
+
+it("uses indexes on mail_leases and subscriptions for the actual batched webhook SQL on an analyzed database", async () => {
+  // Capture the exact read SQL executed by the real Gmail and Graph handlers.
+  const gmailRes = await signGoogle(`projects/terno-test/subscriptions/terno-${"C".repeat(43)}`, "m-plan");
+  expect(gmailRes.status).toBe(204);
+  const graphRes = await h.post(GRAPH_WAKE_PATH, {
+    value: [
+      { clientState: "D".repeat(43), subscriptionId: "s1", changeType: "created", resourceData: { id: "x1" } },
+      { clientState: "E".repeat(43), subscriptionId: "s2", changeType: "created", resourceData: { id: "x2" } },
+    ],
+  });
+  expect(graphRes.status).toBe(202);
+  const gmailQueries = queriesOf(gmailRes);
+  const graphQueries = queriesOf(graphRes);
+  expect(gmailQueries).toHaveLength(2);
+  expect(graphQueries).toHaveLength(2);
+
+  // Seed 100 live accounts/subscriptions/leases and ANALYZE so SQLite's planner sees realistic cardinality.
+  const now = Date.now();
+  const seed = Array.from({ length: 100 }, (_, i) => {
+    const acc = `plan-acc-${i}`;
+    return [
+      h.db.prepare("INSERT INTO accounts(id,email,created_at) VALUES(?,?,?)").bind(acc, `${acc}@example.com`, now),
+      h.db.prepare("INSERT INTO subscriptions(id,account_id,status,creem_updated_at,eligible_until,synced_at) VALUES(?,?,?,?,?,?)")
+        .bind(`plan-sub-${i}`, acc, "active", now, now + DAY, now),
+      h.db.prepare("INSERT INTO mail_leases(route,account_id,epoch,holds,kind,subscription,expires,busy_until,renew) VALUES(?,?,1,?,?,?,?,0,0)")
+        .bind("P".repeat(40) + String(i).padStart(3, "0"), acc, `plan-h-${i}`, "outlook", `plan-s-${i}`, now + DAY),
+    ];
+  }).flat();
+  await h.db.batch(seed);
+  await h.db.prepare("ANALYZE").run();
+
+  const explain = async (q: { sql: string; params: unknown[] }) =>
+    (await h.db.prepare(`EXPLAIN QUERY PLAN ${q.sql}`).bind(...q.params).all<{ detail: string }>()).results.map((r) => r.detail).join("\n");
+
+  const [gmailLease, gmailSubs] = await Promise.all(gmailQueries.map(explain));
+  const [graphLease, graphSubs] = await Promise.all(graphQueries.map(explain));
+
+  for (const plan of [gmailLease!, gmailSubs!, graphLease!, graphSubs!]) {
+    expect(plan).not.toMatch(/\bSCAN (mail_leases|subscriptions)\b/);
+    expect(plan).not.toContain("mail_leases_expiry");
+  }
+  expect(gmailLease).toContain("SEARCH mail_leases USING INDEX sqlite_autoindex_mail_leases_1");
+  expect(gmailSubs).toContain("SEARCH subscriptions USING INDEX subscriptions_account");
+  expect(gmailSubs).toContain("SEARCH mail_leases USING INDEX sqlite_autoindex_mail_leases_1");
+  expect(graphLease).toContain("SEARCH mail_leases USING INDEX sqlite_autoindex_mail_leases_1");
+  expect(graphSubs).toContain("SEARCH subscriptions USING INDEX subscriptions_account");
+  expect(graphSubs).toContain("SEARCH mail_leases USING INDEX sqlite_autoindex_mail_leases_1");
 });
