@@ -56,11 +56,18 @@ export function resetFetchSockets(): void {
   void old.close().catch(() => {});
 }
 
+/**
+ * Plan 545: a snapshot is the whole index (34 MiB at 51k messages), so Node hosts let an hour of small changes gather,
+ * not 5 minutes: they also write it on quit, and after a crash the next start replays the search log. The phone and the
+ * web can't count on a quit and keep the service's default.
+ */
+const SNAPSHOT_EVERY = { changes: 5000, ms: 60 * 60_000 };
+
 /** The store a Node backend runs on, over a database already open (and migrated): checkpoints on a worker, the instant index. */
 export function nodeStore(db: ConstructorParameters<typeof SqlMailStore>[0], options: Pick<BackendOptions, "platform" | "instantSearch" | "log">): SqlMailStore {
   return new SqlMailStore(db, {
     checkpointWorker: true,
-    instantSearch: options.instantSearch ?? true,
+    instantSearch: (options.instantSearch ?? true) && { snapshotEvery: SNAPSHOT_EVERY },
     platform: options.platform ?? nodePlatform,
     log: (level, message, extra) => options.log?.(level, message, extra),
   });
