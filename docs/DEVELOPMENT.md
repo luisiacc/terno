@@ -42,6 +42,8 @@ pnpm test               # correctness: unit + integration (project unit) and the
                         # includes the i18n guard (no hard-coded UI strings outside the catalog)
 pnpm test:perf          # performance gates alone (project perf, one file at a time): never run them beside other suites
 pnpm test:e2e           # Playwright flows + visual regression (apps/web, against backend-dev)
+                        # the renderer's test build and the seeded mailbox are kept in the temp directory under a hash of their
+                        # sources (apps/web/scripts/e2e-cache.mjs), so a run after a change to a spec alone makes neither again
 pnpm test:ui-perf       # renderer perf in Chromium (j-key, keystroke → results, scroll, theme, drag)
 pnpm test:smoke         # Playwright against the PACKAGED arm64 app (run dist:mac first)
 pnpm --filter @terno/desktop test:smoke:linux   # the INSTALLED Linux package, /opt/Terno/terno (see Linux below)
