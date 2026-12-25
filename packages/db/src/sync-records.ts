@@ -70,6 +70,7 @@ function writeState(db: Db, acct: string, writes: readonly SyncStateWrite[]): vo
   for (const w of writes) {
     if (!w.k) throw new Error("A sync state value needs a key");
     if (w.v === null) db.run("DELETE FROM sync_state WHERE acct = ? AND k = ?", acct, w.k);
+    else if (w.ifNewer) db.run("INSERT INTO sync_state (acct, k, v) VALUES (?, ?, ?) ON CONFLICT (acct, k) DO UPDATE SET v = excluded.v WHERE excluded.v > sync_state.v OR sync_state.v NOT LIKE '\"%\"'", acct, w.k, w.v);
     else db.run("INSERT INTO sync_state (acct, k, v) VALUES (?, ?, ?) ON CONFLICT (acct, k) DO UPDATE SET v = excluded.v", acct, w.k, w.v);
   }
 }

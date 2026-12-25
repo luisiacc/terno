@@ -35,9 +35,9 @@ export class SyncClock {
     return this.hlc.last;
   }
 
-  /** the state write that keeps it */
-  write(): SyncStateWrite {
-    return { k: CLOCK_KEY, v: JSON.stringify(this.hlc.last) };
+  /** the state write that keeps it (monotonic unless an intentional `409 clock` restamp steps back) */
+  write(o: { restamp?: boolean } = {}): SyncStateWrite {
+    return o.restamp ? { k: CLOCK_KEY, v: JSON.stringify(this.hlc.last) } : { k: CLOCK_KEY, v: JSON.stringify(this.hlc.last), ifNewer: true };
   }
 
   /**
@@ -47,7 +47,7 @@ export class SyncClock {
    */
   async restamp(store: SyncRecordsStore, acct: string, refused: readonly SyncOutboxEntry[], serverTime: number): Promise<SyncOutboxEntry[]> {
     const fresh = this.hlc.restampAt(serverTime, refused.map((e) => e.hlc));
-    await store.outbox.restamp(acct, refused.map((e, i) => ({ kind: e.kind, key: e.key, version: e.version, hlc: fresh[i]! })), [this.write()]);
+    await store.outbox.restamp(acct, refused.map((e, i) => ({ kind: e.kind, key: e.key, version: e.version, hlc: fresh[i]! })), [this.write({ restamp: true })]);
     return refused.map((e, i) => ({ ...e, hlc: fresh[i]! }));
   }
 

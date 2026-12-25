@@ -87,10 +87,11 @@ export interface SyncOutboxRef {
   version: number;
 }
 
-/** A state value (JSON) per account; null deletes it. */
+/** A state value (JSON) per account; null deletes it. `ifNewer`: keep the existing value when it sorts newer (monotonic HLC writes). */
 export interface SyncStateWrite {
   k: string;
   v: string | null;
+  ifNewer?: boolean;
 }
 
 /** What a local change writes beside its own rows, in the same transaction. */

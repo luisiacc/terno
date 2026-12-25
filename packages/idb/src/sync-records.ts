@@ -350,7 +350,11 @@ function writeState(c: Ctx, acct: string, writes: readonly SyncStateWrite[]): vo
   for (const w of writes) {
     if (!w.k) throw new Error("A sync state value needs a key");
     if (w.v === null) table.delete(acct, w.k);
-    else table.put({ acct, k: w.k, v: w.v });
+    else if (w.ifNewer) {
+      const current = table.get(acct, w.k)?.v as string | undefined;
+      const quoted = current !== undefined && current.length >= 2 && current.startsWith('"') && current.endsWith('"');
+      if (!quoted || w.v > current) table.put({ acct, k: w.k, v: w.v });
+    } else table.put({ acct, k: w.k, v: w.v });
   }
 }
 

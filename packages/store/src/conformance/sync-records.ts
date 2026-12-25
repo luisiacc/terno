@@ -181,6 +181,27 @@ export function defineSyncRecordsConformance(fresh: () => Promise<MailStore>, re
       expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(7)));
     });
 
+    it("plan 571: state writes with ifNewer never regress a newer stored value across applyPage or writeLocal, while restamps still step back", async () => {
+      const s = await fresh();
+      await s.syncRecords.applyPage(A, { mirror: [], state: [{ k: "clock", v: JSON.stringify(hlc(10)), ifNewer: true }] }, NOW);
+      expect(await s.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(10)));
+      // Older or equal ifNewer writes via applyPage and writeLocal keep hlc(10).
+      await s.syncRecords.applyPage(A, { mirror: [], state: [{ k: "clock", v: JSON.stringify(hlc(5)), ifNewer: true }] }, NOW);
+      await s.syncRecords.writeLocal({ acct: A, state: [{ k: "clock", v: JSON.stringify(hlc(8)), ifNewer: true }], now: NOW });
+      expect(await s.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(10)));
+      // A newer ifNewer write advances it and survives reopen.
+      await s.syncRecords.writeLocal({ acct: A, state: [{ k: "clock", v: JSON.stringify(hlc(20)), ifNewer: true }], now: NOW });
+      const store = await reopen(s);
+      expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(20)));
+      // Unconditional write (used by 409 clock restamp) still steps back.
+      await store.syncRecords.writeLocal({ acct: A, state: [{ k: "clock", v: JSON.stringify(hlc(12)) }], now: NOW });
+      expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(12)));
+      // A malformed non-string value (e.g. "null") is repaired by an ifNewer write rather than locking out future clocks.
+      await store.syncRecords.state.set(A, [{ k: "clock", v: "null" }]);
+      await store.syncRecords.writeLocal({ acct: A, state: [{ k: "clock", v: JSON.stringify(hlc(15)), ifNewer: true }], now: NOW });
+      expect(await store.syncRecords.state.get(A, "clock")).toBe(JSON.stringify(hlc(15)));
+    });
+
     describe("thread records and their mail", () => {
       async function setup() {
         const store = await fresh();

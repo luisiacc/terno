@@ -269,6 +269,8 @@ export type DecisionResult = "updated" | "idle" | "failed";
 
 export class RecordsEngine implements SendsLink {
   private readonly clock: SyncClock;
+  /** plan 571: a pulled record moved `clock` in memory; kept across a failed/aborted pull until persisted */
+  private clockDirty = false;
   private state = new Map<string, string>();
   private loaded = false;
   private halted = false;
@@ -312,7 +314,8 @@ export class RecordsEngine implements SendsLink {
     if (this.loaded) return;
     this.state = await this.host.store.state.all(this.host.acct);
     const last = readClock(this.state.get(CLOCK_KEY));
-    if (last) this.clock.observe(last);
+    if (last && parseHlc(last)) this.clock.observe(last);
+    else if (this.state.has(CLOCK_KEY)) await this.writeState([{ k: CLOCK_KEY, v: null }]);
     this.loaded = true;
   }
 
@@ -600,6 +603,7 @@ export class RecordsEngine implements SendsLink {
         break;
       }
       hlc = this.clock.restampAt(res.failure.time, [hlc])[0]!;
+      await this.writeState([this.clock.write({ restamp: true })]);
     }
     await this.commit({ ...change, mirror: [{ ...mirror, hlc }], outbox: [{ ...entry, hlc }], state: [this.clock.write()] });
     return false;
@@ -872,9 +876,9 @@ export class RecordsEngine implements SendsLink {
   }
 
   /** the tokens this Mac pulls for ("" account-wide first), each to its `accountKey` */
-  private async heldTokens(): Promise<Map<string, string>> {
+  private async heldTokens(accounts?: readonly MailAccountRef[]): Promise<Map<string, string>> {
     const out = new Map<string, string>([["", ""]]);
-    for (const a of await this.host.heldAccounts()) {
+    for (const a of accounts ?? (await this.host.heldAccounts())) {
       const key = accountKey(a);
       out.set(this.token(key)!, key);
     }
@@ -886,7 +890,7 @@ export class RecordsEngine implements SendsLink {
     const t = await this.host.transport();
     if (!t || this.halted) return false;
     const held = await this.host.heldAccounts();
-    const local = await this.heldTokens();
+    const local = await this.heldTokens(held);
     if (local.size > PULL_MAX_HOLDS) this.host.log("warn", "records sync: more mail accounts than a pull names");
     const named = new Map([...local].slice(0, PULL_MAX_HOLDS));
     const addrs = [...new Set(held.map((a) => b64(addressToken(this.host.keys.kIndex, a.email))))].slice(0, PULL_MAX_ADDRS);
@@ -972,6 +976,9 @@ export class RecordsEngine implements SendsLink {
         if (mark) marks.push(mark);
       } else records.push(o);
     }
+    // Plan 571: any page that opened records must persist the clock even if an earlier uncommitted local `change()`
+    // already moved `this.clock` past `o.hlc` in memory (durable storage may still lag behind `o.hlc`).
+    if (byKey.size) this.clockDirty = true;
     const rank = (o: Opened) => {
       const adapter = this.host.registry.get(o.kind);
       const clear = o.deleted || (adapter?.isClear?.(parseJson(o.value)) ?? false);
@@ -1017,7 +1024,7 @@ export class RecordsEngine implements SendsLink {
         await this.flush(touched);
       }
       if (this.halted) throw new Halted();
-      if (writes.length || stashed.length) await this.writePage(writes, [...stashed, this.clock.write()]);
+      if (writes.length || stashed.length) await this.writePageWithClock(writes, stashed);
       // plan 420 (revision 6): what waits now, looked at again (a row written meanwhile missed it)
       for (const [adapter, records] of waited) adapter.waited!(records);
     });
@@ -1025,10 +1032,20 @@ export class RecordsEngine implements SendsLink {
     // the capped collections a page touched keep the same members as every other device (the code review's A5)
     await this.settle(ordered.flatMap((o) => this.host.registry.get(o.kind) ?? []).filter((a) => this.applies(a)), [], signal);
     if (this.halted || signal?.aborted) throw new Halted();
-    await this.host.store.applyPage(this.host.acct, { mirror: [], state: [...marks, ...cursors, this.clock.write()] }, this.host.now());
-    for (const s of [...marks, ...cursors]) this.state.set(s.k, s.v!);
+    // plan 571: skip the write transaction on idle pulls when no mark, cursor or observed clock changed
+    const changed = (w: SyncStateWrite) => (w.v === null ? this.state.has(w.k) : this.state.get(w.k) !== w.v);
+    await this.writePageWithClock([], [...marks.filter(changed), ...cursors.filter(changed)]);
     for (const o of fresh) if (o.kind === DEVICE_KIND && !o.deleted) this.host.deviceSeen?.(o.key, o.value);
     return fresh.length > 0;
+  }
+
+  /** writes mirror rows and state, appending the dirty clock when needed and keeping `clockDirty` if it moved during the await */
+  private async writePageWithClock(mirror: SyncMirrorWrite[], state: SyncStateWrite[]): Promise<void> {
+    const clockAtWrite = this.clockDirty ? this.clock.last : null;
+    const writes = clockAtWrite !== null ? [...state, this.clock.write()] : state;
+    if (!mirror.length && !writes.length) return;
+    await this.writePage(mirror, writes);
+    if (clockAtWrite !== null) this.clockDirty = this.clock.last !== clockAtWrite;
   }
 
   /** a slice's mirror rows and state in one transaction (the state kept here too) */
@@ -1036,7 +1053,7 @@ export class RecordsEngine implements SendsLink {
     await this.host.store.applyPage(this.host.acct, { mirror, state }, this.host.now());
     for (const s of state) {
       if (s.v === null) this.state.delete(s.k);
-      else this.state.set(s.k, s.v);
+      else if (!s.ifNewer || (this.state.get(s.k) ?? "") < s.v) this.state.set(s.k, s.v);
     }
   }
 
@@ -1355,6 +1372,8 @@ export class RecordsEngine implements SendsLink {
           for (let i = records.length - 1; i >= 0; i--) if (hlcTooFar(records[i]!.hlc, f.time)) later.unshift(...records.splice(i, 1));
           markHlc = this.clock.restampAt(f.time, [markHlc])[0]!;
         }
+        // Persist the intentional backward correction immediately so a failed or lost retry never leaves the ahead clock on disk.
+        await this.writeState([this.clock.write({ restamp: true })]);
         continue;
       }
       if (isTerminal(f)) this.halt(f);

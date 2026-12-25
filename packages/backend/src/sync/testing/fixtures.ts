@@ -92,7 +92,7 @@ export function access(share: FakeShare, installId: string, o: { pro?: boolean }
 }
 
 /** A paired engine on its own store: the fake already knows the epoch's key and this install as a member. */
-export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; renewMail?: () => void; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; logs?: unknown[][]; acct?: string; onHeld?: (records: readonly HeldRecord[]) => void }) {
+export async function engineOn(share: FakeShare, o: { install: string; keys: ShareKeys; kinds: KindAdapter[]; renewMail?: () => void; store?: SqlMailStore; now?: () => number; time?: TimeSync; held?: MailAccountRef[]; heldAccounts?: () => Promise<MailAccountRef[]>; logs?: unknown[][]; acct?: string; onHeld?: (records: readonly HeldRecord[]) => void }) {
   if (!share.verifyKey) {
     share.epoch = 1;
     share.verifyKey = o.keys.verifyKey;
@@ -113,7 +113,7 @@ export async function engineOn(share: FakeShare, o: { install: string; keys: Sha
     registry,
     time,
     transport: async () => new ShareTransport(acc, time, () => {}, o.now),
-    heldAccounts: async () => o.held ?? [],
+    heldAccounts: o.heldAccounts ?? (async () => o.held ?? []),
     renewMail: o.renewMail,
     stopped: (f) => void stopped.push(f.kind),
     now: o.now ?? Date.now,
