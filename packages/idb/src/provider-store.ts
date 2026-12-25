@@ -525,10 +525,6 @@ class IdbImapLocations implements ImapLocationStore {
     });
   }
 
-  count(messageId: number) {
-    return this.read(() => this.t.count("fk_message_id", messageId));
-  }
-
   inMailbox(mailbox: string, uidvalidity: number) {
     return this.read(() =>
       this.t
@@ -625,27 +621,6 @@ class IdbImapLocations implements ImapLocationStore {
         if (m && m.account_id === this.accountId && locations.count("fk_message_id", id) === 0) ids.push(id);
       }
       return { ids, more: messages.highestKey() > afterId + span };
-    });
-  }
-
-  envelopes(messageIds: readonly number[]) {
-    return this.read(() => {
-      const messages = T(this.c, "messages");
-      return messageIds.flatMap((id) => {
-        const m = messages.get(id);
-        return m && m.account_id === this.accountId ? [{ id, subject: m.subject as string, fromEmail: m.from_email as string, date: m.date as number, size: m.size as number, rfcMessageId: (m.rfc_message_id as string | null) ?? null }] : [];
-      });
-    });
-  }
-
-  resetCandidate(c: { candidates: readonly number[]; subject: string; fromEmail: string; date: number; size: number; mailbox: string; rfcMessageId?: string | null }) {
-    return this.read(() => {
-      const messages = T(this.c, "messages");
-      const hit = [...c.candidates]
-        .sort((x, y) => x - y)
-        .map((id) => messages.get(id))
-        .find((m) => m && m.account_id === this.accountId && m.rfc_message_id === (c.rfcMessageId ?? null) && m.subject === c.subject && m.from_email === c.fromEmail && m.date === c.date && m.size === c.size && !this.t.has(m.id, c.mailbox));
-      return hit ? { id: hit.id as number } : null;
     });
   }
 }

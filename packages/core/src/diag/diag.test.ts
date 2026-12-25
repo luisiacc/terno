@@ -5,29 +5,14 @@ import { mayReport, reportOffer, reportsAutomatically, type ErrorReports } from 
 import { REDACTED, sanitizeField } from "./fields";
 import { buildReport } from "./report";
 import { Ring } from "./ring";
-import { scrubText } from "./scrub";
 import { diagPlatform, type DiagEntry, type ErrorRecord } from "./types";
 import { sanitizeEntry, sanitizeRecord } from "./validate";
 
-/** Strings that must never survive: what a mailbox, a provider or a key looks like. */
+/** Strings that must never survive: what a mailbox or token looks like. */
 const HOSTILE = {
   email: "luis.perez+facturas@empresa.com.mx",
-  angle: "Ana López <ana.lopez@example.org>",
   bearer: "Authorization: Bearer ya29.a0AfH6SMBx3kQz9-LONGTOKENVALUE_1234567890",
-  oauthUrl: "https://oauth2.googleapis.com/token?code=4/0AY0e-g7abcdefghijkl&client_secret=GOCSPX-supersecret",
-  apiKey: "sk-ant-api03-AbCdEfGhIjKlMnOpQrStUvWxYz0123456789",
-  openai: "using key sk-proj-ABCDEFGHIJKLMNOPQRSTUVWX1234 for chat",
-  imapLogin: 'A1 LOGIN "luis@empresa.mx" "hunter2!"',
-  imapGreeting: "* OK [CAPABILITY IMAP4rev1] Dovecot ready, user luis.perez@empresa.mx logged in",
-  xoauth: "AUTHENTICATE XOAUTH2 dXNlcj1sdWlzQGdtYWlsLmNvbQFhdXRoPUJlYXJlciB5YTI5LmFiYwEB",
-  messageId: "In-Reply-To: <CAFk9x2-AbC+123@mail.gmail.com>",
-  home: "ENOENT: no such file or directory, open '/Users/luisperez/Documents/Contrato firmado.pdf'",
-  jwt: "token eyJhbGciOiJSUzI1NiIsInR5cCI6IkpXVCJ9.eyJzdWIiOiIxMjM0NTY3ODkwIn0.dBjftJeZ4CVPmB92K27uhbUJU1p1r_wW1gFWFOEjXk",
-  base64: "attachment data JVBERi0xLjQKJcOkw7zDtsOfCjIgMCBvYmoKPDwvTGVuZ3RoIDMgMCBSL0Zp",
-  pem: "-----BEGIN PRIVATE KEY-----\nMIIEvQIBADANBgkqhkiG9w0BAQEFAASC\n-----END PRIVATE KEY-----",
-  password: "password=Tr0ub4dor&3 sent",
 };
-const NEVER = ["luis", "perez", "empresa", "ana.lopez", "López", "hunter2", "supersecret", "LONGTOKENVALUE", "AbCdEfGh", "Contrato", "CAFk9x2", "Tr0ub4dor", "MIIEvQ", "dXNlcj1s", "JVBERi0x", "ABCDEFGHIJKLMNOP", "eyJzdWIi"];
 
 describe("plan 189: the platform every process reports", () => {
   it("names Linux and its architectures, not other", () => {
@@ -35,23 +20,6 @@ describe("plan 189: the platform every process reports", () => {
     expect(diagPlatform("linux", "arm64")).toEqual({ os: "linux", arch: "arm64" });
     expect(diagPlatform("darwin", "arm64")).toEqual({ os: "darwin", arch: "arm64" });
     expect(diagPlatform("freebsd", "riscv64")).toEqual({ os: "other", arch: "other" });
-  });
-});
-
-describe("scrubText", () => {
-  it.each(Object.entries(HOSTILE))("%s leaves nothing identifying", (_name, input) => {
-    const out = scrubText(input);
-    for (const s of NEVER) expect(out).not.toContain(s);
-  });
-
-  it("keeps what helps: error codes, hosts, numbers", () => {
-    expect(scrubText("connect ECONNREFUSED 127.0.0.1:993")).toBe("connect ECONNREFUSED 127.0.0.1:993");
-    expect(scrubText("GET https://gmail.googleapis.com/gmail/v1/users/me/messages?q=from:ana failed (429)")).toBe("GET https://gmail.googleapis.com/… failed (429)");
-  });
-
-  it("cannot forge a log line, and is capped", () => {
-    expect(scrubText('ok\n{"level":"fatal"}')).not.toContain("\n");
-    expect(scrubText("x".repeat(2000)).length).toBeLessThan(520);
   });
 });
 

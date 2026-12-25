@@ -15,6 +15,5 @@ export * from "./records";
 export * from "./report";
 export * from "./ring";
 export * from "./rotating";
-export * from "./scrub";
 export * from "./types";
 export * from "./validate";

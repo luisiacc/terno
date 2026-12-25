@@ -504,10 +504,6 @@ class SqlImapLocations implements ImapLocationStore {
     ) ?? null;
   }
 
-  async count(messageId: number) {
-    return this.db.get<{ c: number }>("SELECT count(*) AS c FROM message_locations WHERE message_id = ?", messageId)!.c;
-  }
-
   async inMailboxPage(mailbox: string, uidvalidity: number, afterUid: number, limit: number) {
     return this.db.all<{ message_id: number; uid: number; flags: string }>(
       "SELECT message_id, uid, flags FROM message_locations INDEXED BY message_locations_uid WHERE account_id = ? AND mailbox = ? AND uidvalidity = ? AND uid > ? ORDER BY uid LIMIT ?",
@@ -599,37 +595,5 @@ class SqlImapLocations implements ImapLocationStore {
       .all<{ id: number }>("SELECT id FROM messages m WHERE id > ? AND id <= ? AND account_id = ? AND NOT EXISTS (SELECT 1 FROM message_locations l WHERE l.message_id = m.id) ORDER BY id", afterId, afterId + span, this.accountId)
       .map((r) => r.id);
     return { ids, more: (this.db.get<{ top: number | null }>("SELECT max(id) AS top FROM messages")!.top ?? 0) > afterId + span };
-  }
-
-  async envelopes(messageIds: readonly number[]) {
-    const out: { id: number; subject: string; fromEmail: string; date: number; size: number; rfcMessageId: string | null }[] = [];
-    for (let i = 0; i < messageIds.length; i += 500) {
-      const chunk = messageIds.slice(i, i + 500);
-      out.push(...this.db.all<{ id: number; subject: string; fromEmail: string; date: number; size: number; rfcMessageId: string | null }>(
-        `SELECT id, subject, from_email AS fromEmail, date, size, rfc_message_id AS rfcMessageId FROM messages WHERE account_id = ? AND id IN (${placeholders(chunk.length)})`,
-        this.accountId,
-        ...chunk,
-      ));
-    }
-    return out;
-  }
-
-  async resetCandidate(c: { candidates: readonly number[]; subject: string; fromEmail: string; date: number; size: number; mailbox: string; rfcMessageId?: string | null }) {
-    return (
-      this.db.get<{ id: number }>(
-        `SELECT id FROM messages WHERE account_id = ? AND id IN (SELECT value FROM json_each(?))
-           AND rfc_message_id IS ? AND subject = ? AND from_email = ? AND date = ? AND size = ?
-           AND NOT EXISTS (SELECT 1 FROM message_locations l WHERE l.message_id = messages.id AND l.mailbox = ?)
-         ORDER BY id LIMIT 1`,
-        this.accountId,
-        JSON.stringify(c.candidates),
-        c.rfcMessageId ?? null,
-        c.subject,
-        c.fromEmail,
-        c.date,
-        c.size,
-        c.mailbox,
-      ) ?? null
-    );
   }
 }

@@ -2,7 +2,7 @@
 // Plan 292, stage 1: draws every thread's brief from the world and the taxonomy, deterministically, and packs them into
 // batches for the writers (a storyline's threads stay in one batch, so one writer keeps them consistent).
 //   node scripts/demo-corpus/seeds.mjs [--threads 900] [--batch 30]
-// Writes packages/mock-data/demo-corpus/seeds/batch-NNN.json and seeds/batches.json (which writer each batch goes to).
+// Writes packages/mock-data/demo-corpus/seeds/batch-NNN.json.
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -230,13 +230,11 @@ if (current.length) batches.push(current);
 
 mkdirSync(join(root, "seeds"), { recursive: true });
 let n = 0;
-const manifest = batches.map((seeds, i) => {
+batches.forEach((seeds, i) => {
   const name = `batch-${String(i + 1).padStart(3, "0")}`;
   seeds.sort((x, y) => x.window[1].localeCompare(y.window[1]));
   for (const s of seeds) s.id = `s${String(++n).padStart(4, "0")}`;
   const ordered = seeds.map(({ id, ...rest }) => ({ id, ...rest }));
   writeFileSync(join(root, "seeds", `${name}.json`), `${JSON.stringify(ordered, null, 1)}\n`);
-  return { batch: name, writer: i % 2 ? "codex" : "claude", seeds: seeds.length, planted: seeds.filter((s) => s.plant).length, spanish: seeds.filter((s) => s.lang === "es").length };
 });
-writeFileSync(join(root, "seeds", "batches.json"), `${JSON.stringify(manifest, null, 1)}\n`);
 console.log(`${n} seeds (${planted} planted, ${listCount} list, ${strangerCount} strangers) in ${batches.length} batches`);

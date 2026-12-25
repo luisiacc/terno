@@ -344,7 +344,6 @@ export interface ImapLocationStore {
   of(messageIds: readonly number[]): Promise<ImapLocation[]>;
   at(mailbox: string, uidvalidity: number, uid: number): Promise<number | null>;
   get(messageId: number, mailbox: string): Promise<{ uid: number; uidvalidity: number; flags: string } | null>;
-  count(messageId: number): Promise<number>;
   inMailbox(mailbox: string, uidvalidity: number): Promise<{ message_id: number; uid: number; flags: string }[]>;
   /**
    * plan 68 (Codex R40): the same, UIDs above `afterUid` ascending, at most `limit`: a store whose reads hold the
@@ -363,10 +362,6 @@ export interface ImapLocationStore {
   unlocated(afterId: number, span: number): Promise<{ ids: number[]; more: boolean }>;
   /** plan 68 (Codex R19, R20, R26): the account's ID-less messages (or, with `rfcMessageId`, those with that Message-ID) with this envelope (under any key), ids above `afterId` ascending, at most `limit` (an index of exactly that) */
   twins(e: { subject: string; fromEmail: string; date: number; size: number; rfcMessageId?: string | null }, afterId: number, limit: number): Promise<number[]>;
-  /** plan 68: these messages' envelopes (a renamed folder's copies are recognised by them) */
-  envelopes(messageIds: readonly number[]): Promise<{ id: number; subject: string; fromEmail: string; date: number; size: number; rfcMessageId: string | null }[]>;
-  /** after a reset: an ID-less message among `candidates` with this exact envelope, not yet re-located in `mailbox`; `rfcMessageId`: one with that Message-ID instead (plan 68: a renamed folder's twin) */
-  resetCandidate(c: { candidates: readonly number[]; subject: string; fromEmail: string; date: number; size: number; mailbox: string; rfcMessageId?: string | null }): Promise<{ id: number } | null>;
 }
 
 /** Plan 69: one storage.remove unit's ask. */
