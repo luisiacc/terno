@@ -112,7 +112,7 @@ const NAMED: readonly [RegExp, string][] = [
   [/\b(?:in|en|em|auf|lingua)\s+(?:dutch|holand[eé]s|n[eé]erlandais|niederl[aä]ndisch|olandese|nederlands)\b/iu, "nl"],
 ];
 
-const NEGATION = /(?:^|[\s,;(])(?:not|never|no|nunca|pas|nicht|n[aã]o|non|niet)\s+$/iu;
+const NEGATION = /(?:(?:^|[\s,;(])(?:not|never|nunca|pas|nicht|niet)|(?:^|[,;.(:—–-]|\b(?:pero|but|mas|mais|y|and|et))\s*(?:no|n[aã]o|non))\s+$/iu;
 
 /** The one language the instruction asks for: "in Spanish, not in English" is Spanish. Asking for two decides nothing here. */
 export function namedLanguage(instruction: string): string | null {

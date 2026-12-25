@@ -51,7 +51,8 @@ function numbersIn(text: string): Set<string> {
     out.add(n);
     // "3:30 pm" or "2026.10.20" cover "3" and "30": a time mentioned is a number mentioned
     for (const piece of n.split(/[.:]/)) out.add(String(Number(piece)));
-    out.add(String(Number(n)));
+    const num = Number(n);
+    if (Number.isFinite(num)) out.add(String(num));
   }
   return out;
 }
@@ -138,7 +139,8 @@ export function checkSpecifics(draft: string, sources: SpecificsSources): Specif
   }
   for (const raw of rest.match(NUMBER) ?? []) {
     const n = canonicalNumber(raw);
-    if (!known.numbers.has(n) && !known.numbers.has(String(Number(n)))) flag("number", raw.replace(/[.,:]+$/, ""));
+    const num = Number(n);
+    if (!known.numbers.has(n) && (!Number.isFinite(num) || !known.numbers.has(String(num)))) flag("number", raw.replace(/[.,:]+$/, ""));
   }
   return findings;
 }
