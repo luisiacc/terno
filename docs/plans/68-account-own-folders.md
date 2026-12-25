@@ -56,7 +56,7 @@ interface Folder {
   - Each custom folder is synced with `syncMailbox`, like the role mailboxes, so its messages, locations and expunges are kept the same way. Moves between folders are seen as a location removed in one and added in another.
   - **Low resource:** before syncing a custom folder, `STATUS (UIDNEXT MESSAGES HIGHESTMODSEQ)` is asked. A folder whose three values match the cursor is skipped.
   - Without CONDSTORE (no `HIGHESTMODSEQ`), a folder is fully checked every fourth pass instead, plus on any UIDNEXT or MESSAGES change.
-  - Role mailboxes keep their current behavior.
+  - Role mailboxes keep their current behavior. *(Updated by plan 552: unchanged role mailboxes on CONDSTORE servers also skip sweeps and reads all-or-nothing, with a full pass on launch and every 15 minutes.)*
 - **Gmail:**
   - `GET /labels` runs on a full sync, when a message arrives carrying a user label the store doesn't know, and at most every 15 minutes otherwise (renames, empty new labels). History doesn't report label changes.
   - Message membership is already in `gmail_labels`, so no extra message requests are made.
