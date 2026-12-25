@@ -19,7 +19,7 @@
     "release:nightly": "node apps/desktop/scripts/release-ci.mjs nightly",
     "release:store": "node apps/desktop/scripts/release-ci.mjs store",
     "dist:win:store": "TERNO_RELEASE=1 pnpm build && TERNO_RELEASE=1 pnpm --filter @terno/desktop dist:win:store",
-    "typecheck": "pnpm -r --parallel typecheck",
+    "typecheck": "pnpm -r --no-sort --stream --workspace-concurrency=4 typecheck",
     "lint": "oxlint --deny-warnings apps packages",
     "test": "vitest run --project unit && vitest run --project db-wasm",
     "test:all": "node scripts/test-all.mjs",
