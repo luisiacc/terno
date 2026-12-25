@@ -16,7 +16,7 @@ const SEED = { threads: 3000, accounts: 4 };
 export default async function globalSetup() {
   execFileSync(process.execPath, [fileURLToPath(new URL("../../../packages/backend/scripts/build-incoming-worker.mjs", import.meta.url))]);
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
-  const key = inputsKey(["packages", "patches", "apps/backend-dev", "apps/web/e2e/global-setup.ts", "apps/web/e2e/constants.ts", ":!packages/ui", ":!packages/mock-data/demo-corpus", ":!*.test.ts", ":!*.test.tsx"], { SEED, zone });
+  const key = () => inputsKey(["packages", "patches", "apps/backend-dev", "apps/web/e2e/global-setup.ts", "apps/web/e2e/constants.ts", ":!packages/ui", ":!packages/mock-data/demo-corpus", ":!*.test.ts", ":!*.test.tsx"], { SEED, zone });
   const seeded = await kept("mailbox", key, async (dir) => {
     // loaded only to seed: the whole backend, a second or more
     const { startDevServer } = await import("../../backend-dev/src/server");
