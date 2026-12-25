@@ -167,6 +167,8 @@ const es = {
   "sendLater.scheduledUnlessReply": "Se enviará {when} salvo que respondan",
   "sendLater.undo": "Deshacer la programación",
   "sendLater.undoReschedule": "Deshacer la nueva hora",
+  "sendLater.undoMoved": "Su hora cambió de nuevo desde entonces, así que se queda como está.",
+  "sendLater.undoPast": "La hora anterior ya pasó, así que se queda en la nueva.",
   "sendLater.failed": "No se pudo enviar «{subject}» a la hora programada. Volvió a tus borradores.",
   "sendLater.openDraft": "Abrir borrador",
   "sendLater.editFailed": "No se pudo desprogramar el mensaje",

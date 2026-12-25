@@ -174,6 +174,8 @@ const en = {
   "sendLater.scheduledUnlessReply": "Will send {when} unless they reply",
   "sendLater.undo": "Undo scheduling",
   "sendLater.undoReschedule": "Undo the new time",
+  "sendLater.undoMoved": "Its time changed again since, so it stays as it is.",
+  "sendLater.undoPast": "The earlier time has passed, so it stays at the new one.",
   "sendLater.failed": "Couldn’t send “{subject}” as scheduled. It’s back in your drafts.",
   "sendLater.openDraft": "Open draft",
   "sendLater.editFailed": "Couldn’t unschedule the message",
