@@ -281,6 +281,19 @@ export function defineFollowupsConformance(fresh: () => Promise<MailStore>, reop
         const [late] = await store.followups.makeDue(NOW);
         await store.followups.update(late!.id, late!.revision, { state: "dismissed", inboxState: "none", closedAt: NOW });
         expect(await store.followups.claimNotice([late!.id], NOW)).toEqual([]);
+        // plan 568 (Codex review): never one snoozed back to open or already off the top (`seen`)
+        const c = await sent({ subject: "Snoozed" });
+        await finish(c.id, c.thread, { rows: [promise({ dueAt: NOW - 1 })] });
+        const [snoozed] = await store.followups.makeDue(NOW);
+        await store.followups.update(snoozed!.id, snoozed!.revision, { state: "open", inboxState: "none", deferredUntil: NOW + DAY });
+        expect(await store.followups.claimNotice([snoozed!.id], NOW)).toEqual([]);
+        expect((await store.followups.get(snoozed!.id))!.notifiedAt).toBeNull();
+        const d = await sent({ subject: "Seen" });
+        await finish(d.id, d.thread, { rows: [promise({ dueAt: NOW - 1 })] });
+        const [seen] = await store.followups.makeDue(NOW);
+        await store.followups.endTop([d.thread]);
+        expect(await store.followups.claimNotice([seen!.id], NOW)).toEqual([]);
+        expect((await store.followups.get(seen!.id))!.notifiedAt).toBeNull();
       });
 
       it("a change applies only to the revision seen; Undo restores exactly, unless something changed it since", async () => {

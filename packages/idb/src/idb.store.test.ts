@@ -1,8 +1,8 @@
 import "fake-indexeddb/auto";
 import { CategorizerModel } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
-import type { Platform } from "@terno/store";
-import { ingest, msg, withAccounts } from "@terno/store/conformance";
+import { FOLLOWUPS_ACTIVE_MAX, type Platform } from "@terno/store";
+import { ingest, msg, threadOf, withAccounts } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemDb, databaseName, IDB_VERSION, openIdb } from "./schema";
 import { IdbMailStore } from "./store";
@@ -506,4 +506,50 @@ it("plan 563: aiSummaries.readyBodies uses fk_thread_id index, skips non-ready t
   // Only m1.threadId had a ready summary, so messages.by is called once (never for m2)
   expect(messagesBy).toHaveBeenCalledTimes(1);
   expect(messagesBy).toHaveBeenCalledWith("fk_thread_id", m1.threadId);
+});
+
+describe("plan 568: followups unknown-kind cap and idle makeDue", () => {
+  it("unknown-kind rows do not consume FOLLOWUPS_ACTIVE_MAX slots in activeFollowups, and idle makeDue opens 0 readwrite transactions", async () => {
+    const name = `p568-cap-${++n}`;
+    const seed = await open(name);
+    const [accountId] = await withAccounts(seed, 1);
+    await ingest(seed, [msg({ accountId: accountId!, providerMsgId: "p568-m1", date: NOW - 10_000 })], NOW);
+    const threadId = await threadOf(seed, "p568-m1");
+    await seed.close();
+
+    // Write 5 unknown-kind rows with earliest due_at plus FOLLOWUPS_ACTIVE_MAX known rows directly to IndexedDB
+    const idb = await new Promise<IDBDatabase>((resolve, reject) => {
+      const req = indexedDB.open(databaseName(name), IDB_VERSION);
+      req.onsuccess = () => resolve(req.result);
+      req.onerror = () => reject(req.error);
+    });
+    await new Promise<void>((resolve, reject) => {
+      const tx = idb.transaction("followups", "readwrite");
+      const os = tx.objectStore("followups");
+      for (let i = 0; i < 5; i++) {
+        os.put({ id: i + 1, thread_id: threadId, message_id: i + 1, item: 0, kind: "future_kind", text: "u", quote: null, person_name: null, person_email: null, sent_at: 1, due_at: i + 1, dated: 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: 0, revision: 0, model: null, provider: null, created_at: 1, firm: 1 }, i + 1);
+      }
+      for (let i = 0; i < FOLLOWUPS_ACTIVE_MAX; i++) {
+        os.put({ id: 100 + i, thread_id: threadId, message_id: 100 + i, item: 0, kind: "promise", text: "k", quote: null, person_name: null, person_email: null, sent_at: 1, due_at: NOW + 10_000 + i, dated: 0, deferred_until: null, state: "open", inbox_state: "none", closed_reason: null, closed_at: null, notified_at: null, from_scan: 0, revision: 0, model: null, provider: null, created_at: 1, firm: 1 }, 100 + i);
+      }
+      tx.oncomplete = () => resolve();
+      tx.onerror = () => reject(tx.error);
+    });
+    idb.close();
+
+    const store = await open(name);
+    const active = await store.followups.active();
+    expect(active).toHaveLength(FOLLOWUPS_ACTIVE_MAX);
+    expect(active.every((r) => r.kind === "promise")).toBe(true);
+
+    // Idle makeDue (only unknown-kind rows have due_at <= NOW) must open 0 readwrite IndexedDB transactions
+    const origTx = IDBDatabase.prototype.transaction;
+    let rwTxs = 0;
+    vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, ...args) {
+      if (args[1] === "readwrite") rwTxs++;
+      return origTx.call(this, ...args);
+    });
+    expect(await store.followups.makeDue(NOW)).toEqual([]);
+    expect(rwTxs).toBe(0);
+  });
 });

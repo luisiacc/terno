@@ -340,7 +340,12 @@ export function finishFollowups(db: Db, w: FollowupFinish): FollowupFinishOutcom
   });
 }
 
-export const activeFollowups = (db: Db): FollowupRow[] => known(db.all<Raw>("SELECT * FROM followups INDEXED BY followups_active WHERE state IN ('open','due') ORDER BY due_at, id LIMIT ?", FOLLOWUPS_ACTIVE_MAX)).map(toRow);
+/** `followupWakeAt` in SQL: a promise's Later, if later than its moment. Over the open rows (the active bound, 1,000). */
+const WAKE = "max(due_at, coalesce(deferred_until, due_at))";
+/** Plan 280 (the Astra review): only kinds the app knows: an unknown one, never made due, would wake the timer at once, forever */
+const KNOWN_SQL = `kind IN (${FOLLOWUP_KINDS.map((k) => `'${k}'`).join(", ")})`;
+
+export const activeFollowups = (db: Db): FollowupRow[] => db.all<Raw>(`SELECT * FROM followups INDEXED BY followups_active WHERE state IN ('open','due') AND ${KNOWN_SQL} ORDER BY due_at, id LIMIT ?`, FOLLOWUPS_ACTIVE_MAX).map(toRow);
 export const threadFollowups = (db: Db, threadId: number): FollowupRow[] => known(db.all<Raw>("SELECT * FROM followups WHERE thread_id = ? AND state IN ('open','due') ORDER BY due_at, id", threadId)).map(toRow);
 /** Plan 210: your closed promises by closing time (`followups_closed`), strictly after `after`, newest first. */
 export function closedFollowupPage(db: Db, o: { since: number; after: ClosedAt | null; limit: number }): FollowupRow[] {
@@ -362,15 +367,13 @@ export function getFollowup(db: Db, id: number): FollowupRow | null {
   const r = db.get<Raw>("SELECT * FROM followups WHERE id = ?", id);
   return r && isFollowupKind(r.kind) ? toRow(r) : null;
 }
-/** `followupWakeAt` in SQL: a promise's Later, if later than its moment. Over the open rows (the active bound, 1,000). */
-const WAKE = "max(due_at, coalesce(deferred_until, due_at))";
-/** Plan 280 (the Astra review): only kinds the app knows: an unknown one, never made due, would wake the timer at once, forever */
-const KNOWN_SQL = `kind IN (${FOLLOWUP_KINDS.map((k) => `'${k}'`).join(", ")})`;
-export const nextFollowupDue = (db: Db): number | null => db.get<{ at: number | null }>(`SELECT min(${WAKE}) AS at FROM followups WHERE state = 'open' AND ${KNOWN_SQL} AND ${COMES_DUE_SQL}`)?.at ?? null;
+export const nextFollowupDue = (db: Db): number | null => db.get<{ at: number | null }>(`SELECT min(${WAKE}) AS at FROM followups WHERE state IN ('open','due') AND state = 'open' AND ${KNOWN_SQL} AND ${COMES_DUE_SQL}`)?.at ?? null;
 
 export function makeFollowupsDue(db: Db, now: number): FollowupRow[] {
+  // plan 568: skip opening a write transaction (and commit hooks) when nothing known is due
+  if (!db.get(`SELECT 1 FROM followups WHERE state IN ('open','due') AND state = 'open' AND ${KNOWN_SQL} AND ${COMES_DUE_SQL} AND ${WAKE} <= ? LIMIT 1`, now)) return [];
   return db.tx(() => {
-    const rows = known(db.all<Raw>(`SELECT * FROM followups WHERE state = 'open' AND ${COMES_DUE_SQL} AND ${WAKE} <= ?`, now));
+    const rows = db.all<Raw>(`SELECT * FROM followups WHERE state IN ('open','due') AND state = 'open' AND ${KNOWN_SQL} AND ${COMES_DUE_SQL} AND ${WAKE} <= ?`, now);
     // plan 280 (revision 11): one rule for the top: a tentative promise of theirs, or one from a check, comes due off it
     const top = (r: Raw) => (onTopEligible(toRow(r)) ? ("onTop" as const) : ("none" as const));
     for (const r of rows) db.run("UPDATE followups SET state = 'due', inbox_state = ?, revision = revision + 1 WHERE id = ?", top(r), r.id);
@@ -379,7 +382,8 @@ export function makeFollowupsDue(db: Db, now: number): FollowupRow[] {
 }
 
 export function claimFollowupNotice(db: Db, ids: readonly number[], now: number): number[] {
-  return db.tx(() => ids.filter((id) => db.run("UPDATE followups SET notified_at = ? WHERE id = ? AND notified_at IS NULL AND state IN ('open','due')", now, id).changes > 0));
+  // plan 218, plan 568: only still due and on top (Done, Dismiss, Later or opening the thread may have ended it)
+  return db.tx(() => ids.filter((id) => db.run("UPDATE followups SET notified_at = ? WHERE id = ? AND notified_at IS NULL AND state = 'due' AND inbox_state = 'onTop'", now, id).changes > 0));
 }
 
 export function closeAnsweredFollowups(db: Db, ids: readonly number[], now: number): number[] {
