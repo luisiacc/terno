@@ -222,11 +222,15 @@ export class Db {
     this.conn.exec("BEGIN DEFERRED");
     this.txMode = "read";
     this.txDepth++;
-    let queryOnly = false;
+    let restoreQueryOnly = false;
     let result: T;
     try {
-      this.conn.exec("PRAGMA query_only = ON");
-      queryOnly = true;
+      // Preserve a caller's pre-existing PRAGMA query_only = ON instead of clearing it in finally (plan 572 Codex #1).
+      const wasQueryOnly = Number((this.prepare("PRAGMA query_only").get() as { query_only?: number } | undefined)?.query_only ?? 0) !== 0;
+      if (!wasQueryOnly) {
+        this.conn.exec("PRAGMA query_only = ON");
+        restoreQueryOnly = true;
+      }
       result = fn();
       if (result instanceof Promise) {
         result.catch(() => {});
@@ -243,7 +247,7 @@ export class Db {
       }
       throw error;
     } finally {
-      if (queryOnly && this.conn.isOpen) {
+      if (restoreQueryOnly && this.conn.isOpen) {
         try {
           this.conn.exec("PRAGMA query_only = OFF");
         } catch {

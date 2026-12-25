@@ -1,5 +1,6 @@
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_IDENTITY, AWAITING_NETWORK } from "@terno/store";
 import { describe, expect, it, vi } from "vitest";
+import { listFolders, replaceFolders } from "./folders";
 import { openDatabase, sqliteDriver, SqlMailStore } from "./index";
 import { ingestMessages } from "./ingest";
 import { awaitAuthOp, awaitHomeOp, claimReadyOps, enqueueOp, failOp, getOp, recoverOps, resumeAuthOps, resumeHomeOps, resumeNetworkOps } from "./repos";
@@ -621,6 +622,434 @@ describe("plan 570: idle ops pre-checks and ops_ready partial index", () => {
 
       // All 5 resumed ops are now claimed in seq order (idAuthB stays parked)
       expect((await store.ops.claimReady(500, 20)).map((o) => o.id)).toEqual([idAuthA, idHomeA, idHomeB, idNetA, idNetB]);
+    } finally {
+      await store.close();
+    }
+  });
+});
+
+describe("plan 572: idle replaceFolders and resumeResolved", () => {
+  function seedSucceededOps(db: ReturnType<typeof openDatabase>, accountId: number, count: number): void {
+    db.tx(() => {
+      for (let i = 1; i <= count; i++) {
+        db.run(
+          "INSERT INTO ops (id, seq, account_id, kind, target_json, payload_json, state, attempts, next_attempt_at, created_at, updated_at) VALUES (?, ?, ?, 'markRead', '{}', 'null', 'succeeded', 1, 0, ?, ?)",
+          `p572-done-${accountId}-${i}`,
+          i,
+          accountId,
+          i,
+          i,
+        );
+      }
+    });
+    db.exec("ANALYZE");
+  }
+
+  it("replaceFolders with 50 unchanged folders and empty rebuild executes 0 BEGIN IMMEDIATE, 0 search_dirty, 0 InstantSearch.notify(), 0 onCommitted, and 10 BEGIN DEFERRED across 10 idle passes", async () => {
+    const db = openDatabase(":memory:");
+    const store = new SqlMailStore(db, { instantSearch: true });
+    try {
+      const [, imapId] = withAccounts(db, 2);
+      const folders = Array.from({ length: 50 }, (_, i) => ({
+        key: `Folder${i}`,
+        path: i % 5 === 0 ? ["Parent", `Folder ${i}`] : [`Folder ${i}`],
+        selectable: i % 7 !== 0,
+        ...(i === 1 ? { except: [3, 1] } : {}),
+        ...(i === 2 ? { aliases: [{ mailbox: "OldFolder2", uidvalidity: 9 }] } : {}),
+      }));
+      expect(replaceFolders(db, imapId!, folders)).toEqual({ changed: true, touched: [] });
+
+      let beginImmediate = 0;
+      let beginDeferred = 0;
+      let searchDirtyChecks = 0;
+      let bodyCaptureChecks = 0;
+      let instantNotifies = 0;
+      let committedFires = 0;
+
+      const conn = (db as unknown as { conn: { exec(sql: string): void } }).conn;
+      const origExec = conn.exec.bind(conn);
+      conn.exec = (sql: string) => {
+        if (sql === "BEGIN IMMEDIATE") beginImmediate++;
+        if (sql === "BEGIN DEFERRED") beginDeferred++;
+        return origExec(sql);
+      };
+      const origGet = db.get.bind(db);
+      db.get = ((sql: string, ...params: unknown[]) => {
+        if (sql.includes("search_dirty")) searchDirtyChecks++;
+        if (sql.includes("body_captures")) bodyCaptureChecks++;
+        return origGet(sql, ...(params as []));
+      }) as typeof db.get;
+      const notifySpy = vi.spyOn(store.instant!, "notify").mockImplementation(() => {
+        instantNotifies++;
+      });
+      db.onCommitted(() => {
+        committedFires++;
+      });
+
+      for (let i = 0; i < 10; i++) {
+        expect(replaceFolders(db, imapId!, folders)).toEqual({ changed: false, touched: [] });
+      }
+      expect({ beginImmediate, beginDeferred, searchDirtyChecks, bodyCaptureChecks, instantNotifies, committedFires }).toEqual({
+        beginImmediate: 0,
+        beginDeferred: 10,
+        searchDirtyChecks: 0,
+        bodyCaptureChecks: 0,
+        instantNotifies: 0,
+        committedFires: 0,
+      });
+
+      // Duplicate keys follow first-wins parity: a trailing duplicate with different fields still yields 0 writes
+      beginImmediate = 0;
+      beginDeferred = 0;
+      const withDup = [...folders, { key: "Folder0", path: ["Shadowed"], selectable: false }];
+      expect(replaceFolders(db, imapId!, withDup)).toEqual({ changed: false, touched: [] });
+      expect({ beginImmediate, beginDeferred }).toEqual({ beginImmediate: 0, beginDeferred: 1 });
+
+      notifySpy.mockRestore();
+      conn.exec = origExec;
+      db.get = origGet;
+    } finally {
+      await store.close();
+    }
+  });
+
+  it("replaceFolders on a rename reads folders table once when dataVersion is unchanged, and re-reads cleanly when another WAL connection commits between readTx and tx", () => {
+    const db = testDb();
+    try {
+      const [, imapId] = withAccounts(db, 2);
+      const folders = Array.from({ length: 50 }, (_, i) => ({ key: `F${i}`, path: [`Folder ${i}`], selectable: true }));
+      replaceFolders(db, imapId!, folders);
+
+      let folderSelects = 0;
+      let aliasSelects = 0;
+      let beginDeferred = 0;
+      let beginImmediate = 0;
+      const conn = (db as unknown as { conn: { exec(sql: string): void } }).conn;
+      const origExec = conn.exec.bind(conn);
+      conn.exec = (sql: string) => {
+        if (sql === "BEGIN DEFERRED") beginDeferred++;
+        if (sql === "BEGIN IMMEDIATE") beginImmediate++;
+        return origExec(sql);
+      };
+      const origAll = db.all.bind(db);
+      db.all = ((sql: string, ...params: unknown[]) => {
+        if (sql.includes("FROM folders WHERE account_id")) folderSelects++;
+        if (sql.includes("FROM folder_aliases WHERE account_id")) aliasSelects++;
+        return origAll(sql, ...(params as []));
+      }) as typeof db.all;
+
+      // Rename one folder without external contention: readTx snapshot is reused (1 table read, not 2)
+      const renamed1 = folders.map((f, i) => (i === 0 ? { ...f, path: ["Renamed 0"] } : f));
+      expect(replaceFolders(db, imapId!, renamed1)).toEqual({ changed: true, touched: [] });
+      expect({ folderSelects, aliasSelects, beginDeferred, beginImmediate }).toEqual({
+        folderSelects: 1,
+        aliasSelects: 1,
+        beginDeferred: 1,
+        beginImmediate: 1,
+      });
+      expect(listFolders(db).find((f) => f.key === "F0")?.path).toEqual(["Renamed 0"]);
+
+      // External WAL commit between readTx and db.tx changes dataVersion: must re-read under write lock
+      if (sqliteDriver().id === "node-sqlite") {
+        const other = openDatabase(db.path);
+        try {
+          folderSelects = 0;
+          aliasSelects = 0;
+          const origTx = db.tx.bind(db);
+          let injected = false;
+          db.tx = (<R>(fn: () => R): R => {
+            if (!injected) {
+              injected = true;
+              // External writer adds an extra folder and alters F1 between our readTx and BEGIN IMMEDIATE
+              other.tx(() => {
+                other.run("INSERT INTO folders (account_id, key, path_json, selectable, position) VALUES (?, ?, ?, 1, 999)", imapId!, "External", JSON.stringify(["External"]));
+                other.run("UPDATE folders SET path_json = ? WHERE account_id = ? AND key = ?", JSON.stringify(["External F1"]), imapId!, "F1");
+              });
+            }
+            return origTx(fn);
+          }) as typeof db.tx;
+
+          const renamed2 = renamed1.map((f, i) => (i === 0 ? { ...f, path: ["Renamed 0 v2"] } : f));
+          try {
+            expect(replaceFolders(db, imapId!, renamed2)).toEqual({ changed: true, touched: [] });
+          } finally {
+            db.tx = origTx;
+          }
+          expect(injected).toBe(true);
+          // Re-read under write lock because dataVersion bumped
+          expect({ folderSelects, aliasSelects }).toEqual({ folderSelects: 2, aliasSelects: 2 });
+          const after = listFolders(db);
+          expect(after.find((f) => f.key === "External")).toBeUndefined();
+          expect(after.find((f) => f.key === "F1")?.path).toEqual(["Folder 1"]);
+          expect(after.find((f) => f.key === "F0")?.path).toEqual(["Renamed 0 v2"]);
+
+          // If external writer already applied the exact target list between readTx and db.tx, re-read sees no diff
+          folderSelects = 0;
+          injected = false;
+          const renamed3 = renamed2.map((f, i) => (i === 0 ? { ...f, path: ["Renamed 0 v3"] } : f));
+          db.tx = (<R>(fn: () => R): R => {
+            if (!injected) {
+              injected = true;
+              other.tx(() => {
+                other.run("UPDATE folders SET path_json = ? WHERE account_id = ? AND key = ?", JSON.stringify(["Renamed 0 v3"]), imapId!, "F0");
+              });
+            }
+            return origTx(fn);
+          }) as typeof db.tx;
+          try {
+            expect(replaceFolders(db, imapId!, renamed3)).toEqual({ changed: false, touched: [] });
+          } finally {
+            db.tx = origTx;
+          }
+          expect(folderSelects).toBe(2);
+          expect(listFolders(db).find((f) => f.key === "F0")?.path).toEqual(["Renamed 0 v3"]);
+
+          // External WAL commit *inside* readTx (after SELECT folders, before dataVersion()) pins the pre-commit
+          // snapshot and triggers a locked re-read in db.tx() (Codex review #6).
+          folderSelects = 0;
+          aliasSelects = 0;
+          let injectedMidRead = false;
+          const origDataVersion = db.dataVersion.bind(db);
+          db.dataVersion = () => {
+            if (!injectedMidRead && db.inTransaction) {
+              injectedMidRead = true;
+              other.tx(() => {
+                other.run("INSERT INTO folders (account_id, key, path_json, selectable, position) VALUES (?, ?, ?, 1, 1000)", imapId!, "MidRead", JSON.stringify(["MidRead"]));
+              });
+            }
+            return origDataVersion();
+          };
+          const renamed4 = renamed3.map((f, i) => (i === 0 ? { ...f, path: ["Renamed 0 v4"] } : f));
+          try {
+            expect(replaceFolders(db, imapId!, renamed4)).toEqual({ changed: true, touched: [] });
+          } finally {
+            db.dataVersion = origDataVersion;
+          }
+          expect(injectedMidRead).toBe(true);
+          expect({ folderSelects, aliasSelects }).toEqual({ folderSelects: 2, aliasSelects: 2 });
+          const afterMidRead = listFolders(db);
+          expect(afterMidRead.find((f) => f.key === "MidRead")).toBeUndefined();
+          expect(afterMidRead.find((f) => f.key === "F0")?.path).toEqual(["Renamed 0 v4"]);
+        } finally {
+          other.close();
+        }
+      }
+
+      conn.exec = origExec;
+      db.all = origAll;
+    } finally {
+      // testDb cleans up in afterEach
+    }
+  });
+
+  it("replaceFolders skips readTx when rebuild is non-empty or when nested inside an outer db.tx()", () => {
+    const db = openDatabase(":memory:");
+    try {
+      const [, imapId] = withAccounts(db, 2);
+      const folders = [{ key: "Work", path: ["Work"], selectable: true }];
+      replaceFolders(db, imapId!, folders);
+      const { inserted } = ingestMessages(db, [msg({ accountId: imapId!, locations: [{ mailbox: "Work", uidvalidity: 1, uid: 1, flags: [] }] })]);
+      expect(inserted).toHaveLength(1);
+
+      let beginDeferred = 0;
+      let beginImmediate = 0;
+      const readTxSpy = vi.spyOn(db, "readTx");
+      const conn = (db as unknown as { conn: { exec(sql: string): void } }).conn;
+      const origExec = conn.exec.bind(conn);
+      conn.exec = (sql: string) => {
+        if (sql === "BEGIN DEFERRED") beginDeferred++;
+        if (sql === "BEGIN IMMEDIATE") beginImmediate++;
+        return origExec(sql);
+      };
+
+      // Non-empty rebuild with unchanged folder list: skips readTx and queues folder_rebuilds
+      expect(replaceFolders(db, imapId!, folders, [], ["Work"])).toEqual({ changed: false, touched: [] });
+      expect({ beginDeferred, beginImmediate }).toEqual({ beginDeferred: 0, beginImmediate: 1 });
+      expect(readTxSpy).toHaveBeenCalledTimes(0);
+      expect(db.get("SELECT 1 FROM folder_rebuilds WHERE account_id = ? AND key = 'Work'", imapId!)).toBeTruthy();
+
+      // Nested inside outer db.tx(): skips readTx directly (spy catches inline nested readTx too, Codex review #7)
+      beginDeferred = 0;
+      beginImmediate = 0;
+      readTxSpy.mockClear();
+      const nested = db.tx(() => {
+        const unchanged = replaceFolders(db, imapId!, folders);
+        const updated = replaceFolders(db, imapId!, [{ key: "Work", path: ["Work Renamed"], selectable: true }]);
+        return { unchanged, updated };
+      });
+      expect(nested).toEqual({ unchanged: { changed: false, touched: [] }, updated: { changed: true, touched: [] } });
+      expect({ beginDeferred, beginImmediate }).toEqual({ beginDeferred: 0, beginImmediate: 1 });
+      expect(readTxSpy).toHaveBeenCalledTimes(0);
+      expect(listFolders(db).find((f) => f.key === "Work")?.path).toEqual(["Work Renamed"]);
+
+      // Shadowed duplicate with aliases does not queue a rebuild job that would clear carried rows (Codex review #3)
+      db.run("DELETE FROM folder_rebuilds WHERE account_id = ?", imapId!);
+      expect(
+        replaceFolders(
+          db,
+          imapId!,
+          [
+            { key: "Carried", path: ["Carried"], selectable: true },
+            { key: "Carried", path: ["Carried"], selectable: true, aliases: [{ mailbox: "Old", uidvalidity: 1 }] },
+          ],
+          ["Carried"],
+          ["Carried"],
+        ),
+      ).toEqual({ changed: true, touched: [] });
+      expect(db.get("SELECT 1 FROM folder_rebuilds WHERE account_id = ? AND key = 'Carried'", imapId!)).toBeUndefined();
+
+      readTxSpy.mockRestore();
+      conn.exec = origExec;
+    } finally {
+      db.close();
+    }
+  });
+
+  it("replaceFolders preserves an existing PRAGMA query_only = ON and still refuses writes (Codex review #1)", () => {
+    const db = openDatabase(":memory:");
+    try {
+      const [, imapId] = withAccounts(db, 2);
+      const folders = [{ key: "Work", path: ["Work"], selectable: true }];
+      replaceFolders(db, imapId!, folders);
+
+      db.exec("PRAGMA query_only = ON");
+      // Unchanged list returns cleanly and preserves query_only = ON
+      expect(replaceFolders(db, imapId!, folders)).toEqual({ changed: false, touched: [] });
+      expect(db.get<{ query_only: number }>("PRAGMA query_only")?.query_only).toBe(1);
+
+      // Changed list must still reject the write and keep query_only = ON
+      expect(() => replaceFolders(db, imapId!, [...folders, { key: "Added", path: ["Added"], selectable: true }])).toThrow();
+      expect(db.get<{ query_only: number }>("PRAGMA query_only")?.query_only).toBe(1);
+      expect(listFolders(db).map((f) => f.key)).toEqual(["Work"]);
+    } finally {
+      db.close();
+    }
+  });
+
+  it("SqlImapLocations.resumeResolved opens 0 BEGIN IMMEDIATE when idle or still held, uses ops_ready index, and resumes once resolved", async () => {
+    const db = openDatabase(":memory:");
+    const store = new SqlMailStore(db, { instantSearch: true });
+    try {
+      const [acctA, acctB] = withAccounts(db, 2);
+      seedSucceededOps(db, acctB!, 500);
+      const { inserted: [mHeld, mUnlocated, mOtherAcct] } = ingestMessages(db, [
+        msg({ accountId: acctB!, locations: [{ mailbox: "INBOX", uidvalidity: 1, uid: 10, flags: [] }] }),
+        msg({ accountId: acctB!, locations: [] }),
+        msg({ accountId: acctA!, locations: [{ mailbox: "INBOX", uidvalidity: 1, uid: 20, flags: [] }] }),
+      ]);
+
+      let beginImmediate = 0;
+      let searchDirtyChecks = 0;
+      let bodyCaptureChecks = 0;
+      let instantNotifies = 0;
+      const captured: { sql: string; params: unknown[] }[] = [];
+
+      const conn = (db as unknown as { conn: { exec(sql: string): void } }).conn;
+      const origExec = conn.exec.bind(conn);
+      conn.exec = (sql: string) => {
+        if (sql === "BEGIN IMMEDIATE") beginImmediate++;
+        return origExec(sql);
+      };
+      let recording = false;
+      const origGet = db.get.bind(db);
+      db.get = ((sql: string, ...params: unknown[]) => {
+        if (sql.includes("search_dirty")) searchDirtyChecks++;
+        if (sql.includes("body_captures")) bodyCaptureChecks++;
+        if (recording && sql.includes("FROM ops")) captured.push({ sql, params });
+        return origGet(sql, ...(params as []));
+      }) as typeof db.get;
+      const origRun = db.run.bind(db);
+      db.run = ((sql: string, ...params: unknown[]) => {
+        if (recording && sql.includes("UPDATE ops")) captured.push({ sql, params });
+        return origRun(sql, ...(params as []));
+      }) as typeof db.run;
+      const runResume = async () => {
+        recording = true;
+        try {
+          await locationsB.resumeResolved();
+        } finally {
+          recording = false;
+        }
+      };
+      const notifySpy = vi.spyOn(store.instant!, "notify").mockImplementation(() => {
+        instantNotifies++;
+      });
+
+      const reset = () => {
+        beginImmediate = 0;
+        searchDirtyChecks = 0;
+        bodyCaptureChecks = 0;
+        instantNotifies = 0;
+      };
+      const counts = () => ({ beginImmediate, searchDirtyChecks, bodyCaptureChecks, instantNotifies });
+      const zero = { beginImmediate: 0, searchDirtyChecks: 0, bodyCaptureChecks: 0, instantNotifies: 0 };
+
+      const locationsB = store.providerStore(acctB!).locations;
+
+      // 1. Idle with 500 succeeded ops: 0 write txns, 0 commit hooks, 0 InstantSearch.notify()
+      reset();
+      await runResume();
+      expect(counts()).toEqual(zero);
+
+      // 2. Unresolvable parked ops (held message, unlocated message, targetless op, other-account resolvable op): still 0 write txns
+      const opHeld = enqueueOp(db, { accountId: acctB!, kind: "markRead", target: { messageIds: [mHeld!] } }, 1000)!;
+      const opUnlocated = enqueueOp(db, { accountId: acctB!, kind: "markRead", target: { messageIds: [mUnlocated!] } }, 1001)!;
+      const opEmpty = enqueueOp(db, { accountId: acctB!, kind: "markRead", target: { messageIds: [] } }, 1002)!;
+      const opOtherAcct = enqueueOp(db, { accountId: acctA!, kind: "markRead", target: { messageIds: [mOtherAcct!] } }, 1003)!;
+      origRun("UPDATE ops SET next_attempt_at = ? WHERE id IN (?, ?, ?, ?)", AWAITING_IDENTITY, opHeld, opUnlocated, opEmpty, opOtherAcct);
+      origRun("INSERT INTO imap_identity_holds (message_id, account_id, owner) VALUES (?, ?, NULL)", mHeld!, acctB!);
+
+      reset();
+      await runResume();
+      expect(counts()).toEqual(zero);
+      expect(getOp(db, opHeld)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+      expect(getOp(db, opUnlocated)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+      expect(getOp(db, opEmpty)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+      expect(getOp(db, opOtherAcct)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+
+      // 3. Re-evaluating under the write lock: if a hold is re-inserted between pre-check and db.tx(), do not resume
+      origRun("DELETE FROM imap_identity_holds WHERE message_id = ?", mHeld!);
+      const origTx = db.tx.bind(db);
+      let injectedHold = false;
+      db.tx = (<R>(fn: () => R): R => {
+        if (!injectedHold) {
+          injectedHold = true;
+          origRun("INSERT INTO imap_identity_holds (message_id, account_id, owner) VALUES (?, ?, NULL)", mHeld!, acctB!);
+        }
+        return origTx(fn);
+      }) as typeof db.tx;
+      try {
+        await runResume();
+      } finally {
+        db.tx = origTx;
+      }
+      expect(injectedHold).toBe(true);
+      expect(getOp(db, opHeld)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+
+      // 4. Hold cleared + location exists: resumes opHeld only, leaving opUnlocated, opEmpty, and opOtherAcct parked
+      origRun("DELETE FROM imap_identity_holds WHERE message_id = ?", mHeld!);
+      reset();
+      await runResume();
+      expect(beginImmediate).toBe(1);
+      expect(getOp(db, opHeld)?.next_attempt_at).toBe(0);
+      expect(getOp(db, opUnlocated)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+      expect(getOp(db, opEmpty)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+      expect(getOp(db, opOtherAcct)?.next_attempt_at).toBe(AWAITING_IDENTITY);
+
+      // 5. EXPLAIN QUERY PLAN for both pre-check SELECT and active UPDATE confirms ops_ready (never SCAN ops)
+      db.get = origGet;
+      db.run = origRun;
+      conn.exec = origExec;
+      notifySpy.mockRestore();
+
+      expect(captured.some((q) => q.sql.includes("SELECT 1 FROM ops"))).toBe(true);
+      expect(captured.some((q) => q.sql.includes("UPDATE ops"))).toBe(true);
+      for (const { sql, params } of captured) {
+        const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${sql}`, ...(params as [])).map((r) => r.detail).join(" | ");
+        expect(plan, `Query plan for: ${sql}`).toMatch(/SEARCH ops USING (?:COVERING )?INDEX ops_ready\b/);
+        expect(plan, `Query plan for: ${sql}`).not.toContain("SCAN ops");
+        expect(plan, `Query plan for: ${sql}`).not.toContain("ops_account");
+      }
     } finally {
       await store.close();
     }

@@ -428,6 +428,18 @@ export function listFolders(db: Db): Folder[] {
   return db.all<FolderRow>("SELECT account_id, key, path_json, selectable, except_json FROM folders ORDER BY account_id, position").map((r) => toFolder(r, aliases.get(`${r.account_id}\u0000${r.key}`)));
 }
 
+const readFoldersState = (db: Db, accountId: number) => ({
+  before: new Map(
+    db
+      .all<FolderRow & { position: number }>(
+        "SELECT account_id, key, path_json, selectable, except_json, position FROM folders WHERE account_id = ?",
+        accountId,
+      )
+      .map((r) => [r.key, r]),
+  ),
+  aliasesBefore: aliasesByKey(db, accountId),
+});
+
 /**
  * An account's list now; nothing is written when it's the same. Memberships never wait on the list (Codex R1):
  * Gmail's follow the labels, and a folder no longer listed keeps its rows unseen (every read goes through the
@@ -435,37 +447,69 @@ export function listFolders(db: Db): Folder[] {
  * big folder held the backend): `rebuildFolders` runs it a slice at a time, resumable.
  */
 export function replaceFolders(db: Db, accountId: number, folders: readonly ProviderFolder[], carried: readonly string[] = [], rebuild: readonly string[] = []): { changed: boolean; touched: number[] } {
+  // Plan 572: pre-normalize and deduplicate (first-wins) once in JS so the readTx pre-check and write pass share the
+  // exact same values without repeating JSON.stringify / alias sorting on large catalogs.
+  const normalized: { key: string; path: string; selectable: boolean; except: string | null; aliases: Alias[] }[] = [];
+  const next = new Set<string>();
+  for (const f of folders) {
+    if (next.has(f.key)) continue;
+    next.add(f.key);
+    normalized.push({ key: f.key, path: JSON.stringify(f.path), selectable: f.selectable, except: exceptJson(f.except), aliases: aliasesOf(f.aliases) });
+  }
+
+  // Plan 572: check for diffs inside readTx before opening BEGIN IMMEDIATE (skips write lock, commit hooks, and WAL
+  // checkpoint wakes when unchanged). Skip the pre-check when rebuild is queued or already inside a transaction.
+  let preRead: { before: Map<string, FolderRow & { position: number }>; aliasesBefore: Map<string, Alias[]>; version: number } | null = null;
+  if (!rebuild.length && !db.inTransaction && db.autocommit) {
+    const snap = db.readTx(() => {
+      const state = readFoldersState(db, accountId);
+      // Read dataVersion after the SELECTs so BEGIN DEFERRED has already pinned its snapshot.
+      return { ...state, version: db.dataVersion() };
+    });
+    let differs = normalized.length !== snap.before.size;
+    if (!differs) {
+      for (const f of normalized) {
+        const was = snap.before.get(f.key);
+        if (
+          !was ||
+          was.path_json !== f.path ||
+          (was.selectable === 1) !== f.selectable ||
+          was.except_json !== f.except ||
+          !sameAliases(snap.aliasesBefore.get(`${accountId}\u0000${f.key}`) ?? [], f.aliases)
+        ) {
+          differs = true;
+          break;
+        }
+      }
+    }
+    if (!differs) return { changed: false, touched: [] };
+    preRead = snap;
+  }
+
   return db.tx(() => {
     // by key, the differences only (Codex R14: a rename in 10,000 folders rewrote them all): a new folder goes after
-    // the others (the order is the sidebar's to draw, by path), a renamed one changes in place, a gone one goes
-    const before = new Map(db.all<FolderRow & { position: number }>("SELECT account_id, key, path_json, selectable, except_json, position FROM folders WHERE account_id = ?", accountId).map((r) => [r.key, r]));
+    // the others (the order is the sidebar's to draw, by path), a renamed one changes in place, a gone one goes.
+    // Reuse the readTx snapshot when no external connection committed between readTx and BEGIN IMMEDIATE (plan 572).
+    const { before, aliasesBefore } = preRead && db.dataVersion() === preRead.version ? preRead : readFoldersState(db, accountId);
     const known = new Set(before.keys());
-    const next = new Set<string>();
     // listed before with other generations left out: its memberships are derived again (Codex code review round 8 #1)
     const regenerated = new Set<string>();
-    // a pending rename's aliases, as stored (round 16 #1): written where they differ, never a rebuild (the rename's
-    // carry already wrote the rows they derive)
-    const aliasesBefore = aliasesByKey(db, accountId);
-    let position = Math.max(-1, ...[...before.values()].map((r) => r.position));
+    let position = -1;
+    for (const r of before.values()) if (r.position > position) position = r.position;
     let changed = false;
-    for (const f of folders) {
-      if (next.has(f.key)) continue;
-      next.add(f.key);
-      const path = JSON.stringify(f.path);
-      const except = exceptJson(f.except);
+    for (const f of normalized) {
       const was = before.get(f.key);
       if (!was) {
-        db.run("INSERT INTO folders (account_id, key, path_json, selectable, position, except_json) VALUES (?, ?, ?, ?, ?, ?)", accountId, f.key, path, f.selectable ? 1 : 0, ++position, except);
+        db.run("INSERT INTO folders (account_id, key, path_json, selectable, position, except_json) VALUES (?, ?, ?, ?, ?, ?)", accountId, f.key, f.path, f.selectable ? 1 : 0, ++position, f.except);
         changed = true;
-      } else if (was.path_json !== path || (was.selectable === 1) !== f.selectable || was.except_json !== except) {
-        db.run("UPDATE folders SET path_json = ?, selectable = ?, except_json = ? WHERE account_id = ? AND key = ?", path, f.selectable ? 1 : 0, except, accountId, f.key);
-        if (was.except_json !== except) regenerated.add(f.key);
+      } else if (was.path_json !== f.path || (was.selectable === 1) !== f.selectable || was.except_json !== f.except) {
+        db.run("UPDATE folders SET path_json = ?, selectable = ?, except_json = ? WHERE account_id = ? AND key = ?", f.path, f.selectable ? 1 : 0, f.except, accountId, f.key);
+        if (was.except_json !== f.except) regenerated.add(f.key);
         changed = true;
       }
-      const aliases = aliasesOf(f.aliases);
-      if (!sameAliases(aliasesBefore.get(`${accountId}\u0000${f.key}`) ?? [], aliases)) {
+      if (!sameAliases(aliasesBefore.get(`${accountId}\u0000${f.key}`) ?? [], f.aliases)) {
         db.run("DELETE FROM folder_aliases WHERE account_id = ? AND key = ?", accountId, f.key);
-        for (const a of aliases) db.run("INSERT INTO folder_aliases (account_id, key, mailbox, uidvalidity) VALUES (?, ?, ?, ?)", accountId, f.key, a.mailbox, a.uidvalidity);
+        for (const a of f.aliases) db.run("INSERT INTO folder_aliases (account_id, key, mailbox, uidvalidity) VALUES (?, ?, ?, ?)", accountId, f.key, a.mailbox, a.uidvalidity);
         changed = true;
       }
     }
@@ -478,11 +522,11 @@ export function replaceFolders(db: Db, accountId: number, folders: readonly Prov
     // a job for a folder no longer listed has nothing to do
     db.run("DELETE FROM folder_rebuilds WHERE account_id = ? AND key NOT IN (SELECT key FROM folders WHERE account_id = ?)", accountId, accountId);
     if (db.get<{ kind: string }>("SELECT kind FROM accounts WHERE id = ?", accountId)?.kind === "imap") {
-      for (const f of folders) {
+      for (const f of normalized) {
         // (a rename's new key keeps the rows just carried to it: Codex code review round 8 #1), unless they were
         // carried from a folder still being rebuilt (round 23 #1): then it's derived again from its places and aliases
         if (rebuild.includes(f.key)) {
-          if (f.aliases?.length || db.get("SELECT 1 FROM message_locations INDEXED BY message_locations_uid WHERE account_id = ? AND mailbox = ? LIMIT 1", accountId, f.key)) {
+          if (f.aliases.length || db.get("SELECT 1 FROM message_locations INDEXED BY message_locations_uid WHERE account_id = ? AND mailbox = ? LIMIT 1", accountId, f.key)) {
             db.run("INSERT OR REPLACE INTO folder_rebuilds (account_id, key, phase, after_uidvalidity, after_uid) VALUES (?, ?, 0, 0, 0)", accountId, f.key);
           }
           continue;
@@ -490,7 +534,7 @@ export function replaceFolders(db: Db, accountId: number, folders: readonly Prov
         if ((known.has(f.key) && !regenerated.has(f.key)) || carried.includes(f.key)) continue;
         // only where there's something to rebuild: its mailbox has locations, or rows a past listing left
         const any =
-          f.aliases?.length ||
+          f.aliases.length ||
           db.get("SELECT 1 FROM message_locations INDEXED BY message_locations_uid WHERE account_id = ? AND mailbox = ? LIMIT 1", accountId, f.key) ||
           db.get("SELECT 1 FROM thread_folders INDEXED BY thread_folders_id WHERE account_id = ? AND folder = ? LIMIT 1", accountId, f.key);
         if (any) db.run("INSERT OR REPLACE INTO folder_rebuilds (account_id, key, phase, after_uidvalidity, after_uid) VALUES (?, ?, 0, 0, 0)", accountId, f.key);
