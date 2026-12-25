@@ -4156,7 +4156,7 @@ export class BackendCore {
         if (!status.holds("send")) await this.accountWrite(life, () => this.resumeAuth(accountId));
         if ((await this.accountWrite(life, () => this.store.ops.resumeNetwork(accountId, this.now()))).length) this.kickWorker();
         // its mail is here: drafts an import kept for it (answering messages that just synced) go in
-        await this.accountWrite(life, () => restorePending(this, accountId)).catch((error: unknown) => {
+        await this.accountWrite(life, () => restorePending(this, accountId, { fromSync: true })).catch((error: unknown) => {
           captureError(error, { code: "import.restore_failed" });
           this.log("warn", "restoring imported items failed", error instanceof Error ? error.message : error);
         });
