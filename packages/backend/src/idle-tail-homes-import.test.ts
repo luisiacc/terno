@@ -265,10 +265,11 @@ describe("plan 566: idle sync tail forwardHomes.passDone and import:pending", ()
       });
       expect(passDoneAccountsGet, `syncAccount passDone accounts.get (${accountCount} acct × 10 passes)`).toBe(0);
       expect(passDoneSyncStateReads, `syncAccount passDone sync_state reads (${accountCount} acct × 10 passes)`).toBe(0);
-      expect(fullCounts.accountsGet, `full syncAccount accounts.get (${accountCount} acct × 10 passes)`).toBe(30 * accountCount);
+      // plan 567 removed 1 accounts.get per IMAP pass from hiddenJoinKnock (30 -> 20 accounts.get, -10 SQL/10 passes)
+      expect(fullCounts.accountsGet, `full syncAccount accounts.get (${accountCount} acct × 10 passes)`).toBe(20 * accountCount);
       expect(fullCounts.pendingSettingsGet, `full syncAccount (${accountCount} acct × 10 passes)`).toBe(0);
-      // plan 570: skipping empty resumeAuth/resumeNetwork write txns drops 4 commit-hook statements/pass (144 → 104)
-      expect(fullCounts.sqlCount, `full syncAccount db.get/all/run (${accountCount} acct × 10 passes)`).toBe(104 * accountCount);
+      // plan 570 (-40 SQL/10 passes) + plan 567 (-10 SQL/10 passes): 144 -> 94 SQL per 10 passes
+      expect(fullCounts.sqlCount, `full syncAccount db.get/all/run (${accountCount} acct × 10 passes)`).toBe(94 * accountCount);
     }
   });
 
