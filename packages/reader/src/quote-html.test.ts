@@ -168,4 +168,13 @@ describe("HTML mail's trailing history, the same rule as plain text's", () => {
       expect(main, from).not.toContain("Ti mando");
     }
   });
+
+  it("ignores Outlook markers inside a quoted block so inline replies after them stay intact", () => {
+    const inline = withoutTrailingQuote('<blockquote type="cite"><div>Question</div><div id="divRplyFwdMsg">From: Alice</div></blockquote><div>My answer!</div>');
+    expect(inline).toBeNull();
+    const gmailWrappingOutlook = withoutTrailingQuote('<div>Sounds good.</div><div class="gmail_quote"><div class="gmail_attr">On Mon, Ana wrote:</div><blockquote class="gmail_quote"><div>Earlier</div><div id="appendonsend"></div><div id="divRplyFwdMsg">From: Bob</div></blockquote></div>');
+    expect(gmailWrappingOutlook).toContain("Sounds good.");
+    expect(gmailWrappingOutlook).not.toContain("Earlier");
+    expect(gmailWrappingOutlook).not.toContain("gmail_quote");
+  });
 });

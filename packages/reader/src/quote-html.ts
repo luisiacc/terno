@@ -99,7 +99,11 @@ export function removeFrom(node: Node, root: Node) {
  * The reader folds by it, printing and copying as text leave out by it (plan 318).
  */
 export function stripTrailingQuote(root: Element | DocumentFragment, keep?: (history: readonly string[]) => boolean): boolean {
-  const outlook = root.querySelector("#appendonsend, #divRplyFwdMsg");
+  const insideQuote = (el: Element) => {
+    for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (p.matches(QUOTES)) return true;
+    return false;
+  };
+  const outlook = [...root.querySelectorAll("#appendonsend, #divRplyFwdMsg")].find((el) => !insideQuote(el));
   if (outlook) {
     const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
     let said = false;
