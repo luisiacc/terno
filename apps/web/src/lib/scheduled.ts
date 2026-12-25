@@ -224,16 +224,19 @@ export async function rescheduleScheduled(draftId: number, sendAt: number, now =
     return;
   }
   const undo = before === undefined ? undefined : registerUndo(async () => {
-    const still = (await client.call("scheduled.list", {})).items.find((x) => x.draftId === draftId);
-    if (!still || still.sendAt !== sendAt || still.cancelling) {
-      snack(t("sendLater.undoMoved"));
-      return;
+    try {
+      await client.call("scheduled.reschedule", { draftId, sendAt: before, expectedSendAt: sendAt });
+    } catch (error) {
+      const e = error as { code?: string; details?: { reason?: string } } | null;
+      if (e?.code === "NOT_FOUND") return void snack(t("sendLater.alreadyGone"));
+      if (e?.code === "STALE") {
+        const reason = e.details?.reason;
+        if (reason === "past") return void snack(t("sendLater.undoPast"));
+        if (reason === "moved") return void snack(t("sendLater.undoMoved"));
+        if (reason === "cancelling") return void snack(t("sendLater.cancelling"));
+      }
+      throw error;
     }
-    if (before <= Date.now()) {
-      snack(t("sendLater.undoPast"));
-      return;
-    }
-    await client.call("scheduled.reschedule", { draftId, sendAt: before });
   });
   // its condition stays with it, and says so as when it was first scheduled (Codex's code review)
   snack.success(t(was?.unlessReply ? "sendLater.scheduledUnlessReply" : "sendLater.scheduled", { when: reminderWhen(sendAt) }), undo && { action: { label: t("common.undo"), name: t("sendLater.undoReschedule"), undo } });

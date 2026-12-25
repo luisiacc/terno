@@ -305,19 +305,38 @@ export class ScheduledSends {
 
   async reschedule(draftId: number, sendAt: number, now = false): Promise<boolean> {
     const ok = await this.host.store.scheduled.reschedule(draftId, sendAt);
-    if (ok) {
-      // plan 435 (owner): Send now is the person's own call: it doesn't wait to learn whether they replied
-      if (now) this.sendNow.set(draftId, sendAt);
-      else this.sendNow.delete(draftId);
-      // a shared one's revision rose with its time: the other devices hear it
-      if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
-      this.waits.delete(draftId);
-      this.holds.delete(draftId);
-      // a new time: its check starts again then (an old fallback would wake the timer at once, again and again: Codex code review #6)
-      this.unchecked.delete(draftId);
-      this.poke();
-    }
+    if (ok) await this.afterReschedule(draftId, sendAt, now);
     return ok;
+  }
+
+  /** Atomic reschedule undo: verifies expected time, cancel state, and backend clock (with shared skew) at write time. */
+  async undoReschedule(draftId: number, sendAt: number, expectedSendAt: number): Promise<"ok" | "gone" | "cancelling" | "moved" | "past"> {
+    const row = await this.host.store.scheduled.get(draftId);
+    if (!row) return "gone";
+    if (row.cancelAt !== null) return "cancelling";
+    if (row.sendAt !== expectedSendAt) return "moved";
+    const effective = row.syncId ? sendAt - (this.share?.skew() ?? 0) : sendAt;
+    if (effective <= this.host.now()) return "past";
+    if (!(await this.host.store.scheduled.reschedule(draftId, sendAt, expectedSendAt))) {
+      const after = await this.host.store.scheduled.get(draftId);
+      if (!after) return "gone";
+      return after.cancelAt !== null ? "cancelling" : "moved";
+    }
+    await this.afterReschedule(draftId, sendAt, false);
+    return "ok";
+  }
+
+  private async afterReschedule(draftId: number, sendAt: number, now: boolean): Promise<void> {
+    // plan 435 (owner): Send now is the person's own call: it doesn't wait to learn whether they replied
+    if (now) this.sendNow.set(draftId, sendAt);
+    else this.sendNow.delete(draftId);
+    // a shared one's revision rose with its time: the other devices hear it
+    if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
+    this.waits.delete(draftId);
+    this.holds.delete(draftId);
+    // a new time: its check starts again then (an old fallback would wake the timer at once, again and again: Codex code review #6)
+    this.unchecked.delete(draftId);
+    this.poke();
   }
 
   /**

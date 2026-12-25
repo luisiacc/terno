@@ -59,10 +59,11 @@ export function putScheduled(c: Ctx, row: ScheduledPut, cap: { count: number; by
   return "ok";
 }
 
-export function rescheduleScheduled(c: Ctx, draftId: number, sendAt: number): boolean {
+export function rescheduleScheduled(c: Ctx, draftId: number, sendAt: number, expectedSendAt?: number): boolean {
   const table = T(c, "scheduled_sends");
   const r = table.get(draftId);
   if (!r) return false;
+  if (expectedSendAt !== undefined && (r.send_at !== expectedSendAt || r.cancel_at != null)) return false;
   table.update(r, { send_at: sendAt, error: null, retry_at: null, sync_rev: r.sync_id ? (r.sync_rev ?? 0) + 1 : null });
   return true;
 }

@@ -67,7 +67,7 @@ const CLOCK = String.raw`\d{1,2}(?::\d{2}|\.\d{2}(?!\d))?(?:\s?[ap]\.?\s?m\b\.?|
 export const DAYISH = /\b(?:mon(?:day)?s?|tue(?:s|sday)?s?|wed(?:s|nesday)?s?|thu(?:rs?|rsday)?s?|fri(?:day)?s?|sat(?:urday)?s?|sun(?:day)?s?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bados?|domingos?|today|tonight|tomorrow|tmrw|hoy|ma[ñn]ana|jan(?:uary)?|feb(?:ruary)?|mar(?:ch)?|apr(?:il)?|june?|july?|aug(?:ust)?|sept?(?:ember)?|oct(?:ober)?|nov(?:ember)?|dec(?:ember)?|enero|febrero|marzo|abril|mayo|junio|julio|agosto|septiembre|octubre|noviembre|diciembre|ene|abr|ago|dic)\b\.?|\bmay\s+\d|\d(?:st|nd|rd|th)?\s+(?:of\s+)?may\b|\d{1,2}\/\d{1,2}|\d{4}-\d{2}|\b(?:the|el|d[ií]a)\s+\d{1,2}\b|\d(?:st|nd|rd|th)\b/iu;
 const RANGE = new RegExp(String.raw`(?<lead>\b(?:from|between|de|desde|entre)\s+(?:las?\s+)?)?(?<![\d/:.-])(?<from>${CLOCK})\s*(?:-|–|—|\bto\b|\buntil\b|\btill?\b|\band\b|\ba\b|\by\b|\bhasta\b)\s*(?:las?\s+)?(?<to>${CLOCK})(?![\d/:-]|\s*(?:days?|weeks?|people|personas|d[ií]as|semanas|min|%))`, "giu");
 const COUNTS: Readonly<Record<string, number>> = { two: 2, three: 3, four: 4, five: 5, dos: 2, tres: 3, cuatro: 4, fifteen: 15, twenty: 20, thirty: 30, forty: 40, "forty-five": 45, "forty five": 45, ninety: 90, quince: 15, veinte: 20, treinta: 30, cuarenta: 40, "cuarenta y cinco": 45 };
-const LENGTH = new RegExp(String.raw`\b(?:(?<n>\d{1,3}(?:\.5)?|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join("|")})[\s-]?(?<unit>min(?:ute|uto)?s?|m|h(?:ou)?rs?|h|horas?)(?<plus>\s+(?:y\s+media|and\s+a\s+half))?|(?<more>(?:una\s+)?hora y media|an hour and a half)|(?<quarter>quarter of an hour|cuarto de hora)|(?<half>half[\s-](?:an[\s-])?hour|media hora)|(?<one>an hour|one hour|one-hour|1-hour|una hora))\b`, "giu");
+const LENGTH = new RegExp(String.raw`\b(?:(?<n>\d{1,3}(?:\.5)?|${Object.keys(COUNTS).sort((a, b) => b.length - a.length).join("|")})[\s-]?(?:(?<unit>h(?:ou)?rs?|h|horas?)(?<plus>\s+(?:y\s+media|and\s+a\s+half)(?![\s-]*(?:hours?|hrs?|h\b|horas?)))?|(?<munit>min(?:ute|uto)?s?|m))|(?<more>(?:una\s+)?hora y media|an hour and a half)|(?<quarter>quarter of an hour|cuarto de hora)|(?<half>half[\s-](?:an[\s-])?hour|media hora)|(?<one>an hour|one hour|one-hour|1-hour|una hora))\b`, "giu");
 
 const EDGE = String.raw`\b(?:by|before|until|till|til|since|after|as of|starting|any ?time (?:from|after)|earliest|latest|from|antes (?:de|del)|hasta|para(?= el (?:fin|final))|desde|despues (?:de|del)|a partir (?:de|del)) (?:el |the |las? |a las? |at |noon |\w+day )?`;
 const LIMIT_BEFORE = new RegExp(`${EDGE}$`);
@@ -178,8 +178,9 @@ const WEEKDAY = String.raw`(?:(?:mon|tues?|wed(?:nes)?|thu(?:rs)?|fri|sat(?:ur)?
 /** "Monday 26 at 4 pm, Tuesday 27": a second day after the first one's clock, or a second weekday, is another time */
 const NEXT_ONE = new RegExp(String.raw`\d[^\n]*[,;/]\s*(?:${WEEKDAY}|tomorrow|today|hoy|ma[ñn]ana)\b|\b${WEEKDAY}\b.*\b${WEEKDAY}\b`, "iu");
 
-/** "need 3 hrs", "for 2h": how long, no clock */
+/** "need 3 hrs", "for 2h": how long, no clock (unless preceded by "at"/"a las" or another clock in a list like "10h o 11h") */
 const A_LENGTH = /^(?:\d|1[0-2]) ?h(?:rs?)?$/i;
+const CLOCK_BEFORE = /(?:\b(?:at|a las?)\s+|\d{1,2}(?::\d{2})?\s?(?:[ap]\.?m\.?|h)\s*(?:,|\bor\b|\bo\b|\band\b|\by\b|\/)\s*)$/i;
 
 /** how many clocks a run holds, by what says each is one: "1pm, 2pm" is two times (plan 523) */
 const clocksSaid = (run: string): number => [...run.matchAll(/(?:\b(?:at|las?)\s)?\d{1,2}(?::\d{2})?(?:\s?[ap]\.?\s?m\b)?/giu)].filter(([c]) => /\D/.test(c)).length;
@@ -199,7 +200,7 @@ function spansOf(text: string): Span[] {
       // two clocks are two times, and a time never ends in the next one's "at" (plan 523)
       if (clocksSaid(run) > 1 || /\s(?:at|a|las?)$/i.test(run)) continue;
       const says = phraseSays(run);
-      if (!says || (!says.day && !says.clock) || PLAIN_WORD.test(run) || (A_LENGTH.test(run) && !/\b(?:at|a las?)\s+$/i.test(text.slice(0, words[i]!.from))) || NEXT_ONE.test(run)) continue;
+      if (!says || (!says.day && !says.clock) || PLAIN_WORD.test(run) || (A_LENGTH.test(run) && !CLOCK_BEFORE.test(text.slice(0, words[i]!.from))) || NEXT_ONE.test(run)) continue;
       found = { from: words[i]!.from, to: words[j]!.to, ...says };
       end = j;
       break;
@@ -312,11 +313,12 @@ export function lengthIn(text: string): number | null {
     if (/\b(?:in|within|en|dentro de|every|cada|hace|last|last(?:ed|ing)?)\s+$/i.test(text.slice(0, m.index)) || MOVED_BY.test(text.slice(Math.max(0, m.index - 80), m.index)) || /^\s*(?:ago|early|earlier|late|later|before|after|antes|después|más tarde|away|drive|ride|from)\b/iu.test(text.slice(m.index + m[0].length))) continue;
     const g = m.groups!;
     const n = COUNTS[g.n?.toLowerCase() ?? ""] ?? Number(g.n);
-    const hours = /^h/i.test(g.unit ?? "");
+    const hours = !!g.unit;
+    const unit = g.unit ?? g.munit ?? "";
     const extra = g.plus && hours && !g.n?.includes(".") ? 30 : 0;
     const minutes = g.half ? 30 : g.quarter ? 15 : g.one ? 60 : g.more ? 90 : n * (hours ? 60 : 1) + extra;
     // "100m" is a distance, and "17h" a clock
-    if (minutes >= 5 && minutes <= 8 * 60 && !(/^m$/i.test(g.unit ?? "") && n > 90)) said.add(minutes);
+    if (minutes >= 5 && minutes <= 8 * 60 && !(/^m$/i.test(unit) && n > 90)) said.add(minutes);
   }
   return said.size === 1 ? [...said][0]! * MINUTE_MS : null;
 }
@@ -527,4 +529,9 @@ function midnight(at: number, zone: string): number {
   const p = new Intl.DateTimeFormat("en-US", { timeZone: zone, hourCycle: "h23", hour: "numeric", minute: "numeric" }).formatToParts(at);
   const v = (t: string) => Number(p.find((x) => x.type === t)?.value ?? 0);
   return at - (v("hour") * 60 + v("minute")) * MINUTE_MS;
+}
+
+/** the end (next local midnight) of an all-day start in a zone (23 h on spring-forward, 25 h on fall-back) */
+export function dayEndMs(startMs: number, zone: string): number {
+  return midnight(startMs + 36 * 3_600_000, zone);
 }

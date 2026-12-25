@@ -37,10 +37,11 @@ const NUMBER = /\d+(?:[.,:]\d+)*/g;
 const PLACEHOLDER = /\[[^\]\n]*\]/g;
 const LIST_MARK = /^\s*\d+[.)]\s/gm;
 
-/** 4,200 / 4.200 / 4200 are one number; 3.5 stays 3.5; a trailing period isn't part of it. */
+/** 4,200 / 4.200 / 4200 are one number; 09:30 and 9:30 are one clock; 3.5 stays 3.5; a trailing period isn't part of it. */
 function canonicalNumber(raw: string): string {
   const t = raw.replace(/[.,:]+$/, "");
   if (/^\d{1,3}(?:[.,]\d{3})+$/.test(t)) return t.replace(/[.,]/g, "");
+  if (/^0[1-9]:\d{2}$/.test(t)) return t.slice(1);
   return t.replace(",", ".");
 }
 

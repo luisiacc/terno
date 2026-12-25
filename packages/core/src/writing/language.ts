@@ -112,14 +112,17 @@ const NAMED: readonly [RegExp, string][] = [
   [/\b(?:in|en|em|auf|lingua)\s+(?:dutch|holand[eé]s|n[eé]erlandais|niederl[aä]ndisch|olandese|nederlands)\b/iu, "nl"],
 ];
 
-const NEGATION = /(?:(?:^|[\s,;(])(?:not|never|nunca|pas|nicht|niet)|(?:^|[,;.(:—–-]|\b(?:pero|but|mas|mais|y|and|et))\s*(?:no|n[aã]o|non))\s+$/iu;
+const NEGATION = /(?:^|[\s,;(])(?:not|never|no|nunca|pas|nicht|n[aã]o|non|niet)\s+$/iu;
+/** "say no in Spanish", "tell him no in French", "dile que no en inglés": "no" is the answer, not a negation of the language */
+const ANSWER_NO = /\b(?:que|say|saying|said|tell|telling|told|answer|answering|reply|replying|respond|responding|dile|diles|dime|decir|dis)(?:\s+(?:him|her|them|me|us|it)|-lui)?\s+(?:no|n[aã]o|non)\s+$/iu;
 
 /** The one language the instruction asks for: "in Spanish, not in English" is Spanish. Asking for two decides nothing here. */
 export function namedLanguage(instruction: string): string | null {
   const asked = new Set<string>();
   for (const [name, language] of NAMED) {
     for (const match of instruction.matchAll(new RegExp(name.source, `${name.flags}g`))) {
-      if (!NEGATION.test(instruction.slice(0, match.index))) asked.add(language);
+      const before = instruction.slice(0, match.index);
+      if (!NEGATION.test(before) || ANSWER_NO.test(before)) asked.add(language);
     }
   }
   return asked.size === 1 ? [...asked][0]! : null;

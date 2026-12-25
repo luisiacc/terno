@@ -870,8 +870,8 @@ export interface MailStore {
      * params would pass `cap.bytes` together. Scheduled again, a shared send keeps its sync id and Message-ID, its revision raised (plan 371)
      */
     put(row: import("./types").ScheduledPut, cap: { count: number; bytes: number }): Promise<"ok" | "full" | "stale">;
-    /** a new moment; a failure noted before is forgotten */
-    reschedule(draftId: number, sendAt: number): Promise<boolean>;
+    /** a new moment; a failure noted before is forgotten (`expectedSendAt`: only while still at that moment and not cancelling) */
+    reschedule(draftId: number, sendAt: number, expectedSendAt?: number): Promise<boolean>;
     /** it couldn't go yet: why, and when to try again (only for the schedule that was tried) */
     fail(expected: ScheduledRow, error: string, retryAt: number): Promise<boolean>;
     /** plan 371 (Astra's review 6): a shared one leaves a cancel for the server (`sharedSends.cancels`), in the same transaction */

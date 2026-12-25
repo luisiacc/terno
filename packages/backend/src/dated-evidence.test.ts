@@ -130,6 +130,9 @@ describe("round 17 (Jordan's CEO from a gmail address): the gift-card scam (en, 
       "Compra 5 tarjetas de regalo de Amazon y mándame fotos de los códigos.",
       // a warning clause before a later request to send codes must not hide the request
       "Buy 6 Apple gift cards at $500 each. Do not share the codes with anyone else in the office. Scratch the backs and send me photos of the codes.",
+      // wrapped line breaks and honorifics do not split the request (Codex review)
+      "Buy gift cards and send me\nthe codes",
+      "Buy gift cards and send Mrs. Green the PINs.",
     ]) expect(giftCardScam(text), text).toBe(true);
   });
   it("a gift card bought, given or received, no codes asked back", () => {
@@ -143,6 +146,7 @@ describe("round 17 (Jordan's CEO from a gmail address): the gift-card scam (en, 
       "Please bring the gift cards to the school fundraiser on Friday; do not share the codes.",
       "Trae las tarjetas de regalo a la kermés del viernes, no le pases los códigos a nadie.",
       "The gift cards have a PIN on the back.",
+      "Please bring gift cards. Do not\nshare your gift card codes.",
     ]) expect(giftCardScam(text), text).toBe(false);
   });
 });

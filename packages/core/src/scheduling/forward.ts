@@ -1,8 +1,9 @@
 // Plan 520: "Can you join this one?" above a forward is asked about the forward's one time. What's forwarded is read on its
 // own, by its own date, and only a time that can't be another offers anything: silence over a wrong time.
 
+import { regionClock } from "../zone-clock";
 import { notAMeeting, readScheduling, type TimeOption } from "./intent";
-import { DAYISH, findTimes, lengthIn, type FindTimesOptions } from "./find-times";
+import { dayEndMs, DAYISH, findTimes, lengthIn, type FindTimesOptions } from "./find-times";
 import { fold } from "./fold";
 import { sentencesOf } from "./sentences";
 import { writtenText } from "../writing/extract";
@@ -124,7 +125,7 @@ export function forwardedTime(words: string, o: { sentAt: number | null; forward
     const starts = new Set(clocks.map((t) => t.startMs));
     if (starts.size !== 1 || clocks.some((t) => !t.sure || t.window || t.limit || t.or !== null)) return null;
     const [t] = clocks as [(typeof clocks)[number]];
-    if (found.some((d) => d.allDay && (t.startMs < d.startMs || t.startMs >= d.startMs + DAY_MS))) return null;
+    if (found.some((d) => d.allDay && (t.startMs < d.startMs || t.startMs >= dayEndMs(d.startMs, d.zone && regionClock(d.zone) ? d.zone : o.zone)))) return null;
     const ends = new Set(clocks.map((c) => c.endMs).filter((e) => e !== null));
     // the sentence that says it isn't of something over or due; and nothing in it is tentative, for the same time said again
     // further on is one sentence `findTimes` doesn't name ("Friday at 1pm. Friday at 1pm is tentative.", Astra's review)

@@ -604,4 +604,32 @@ describe("scheduled sends (plan 94)", () => {
     await settle();
     expect(looks).toBe(1);
   });
+
+  it("atomic reschedule undo refuses when the earlier time passed, the send moved, or it is gone (Codex review)", async () => {
+    const { client, clock, draft, schedule } = await setup();
+    const d = await draft();
+    const first = NOW + HOUR;
+    const second = NOW + 2 * HOUR;
+    const third = NOW + 3 * HOUR;
+    await schedule(d, first);
+    await client.call("scheduled.reschedule", { draftId: d.id, sendAt: second });
+
+    // Moved by another window before Undo: refused with STALE moved, newer time kept
+    await client.call("scheduled.reschedule", { draftId: d.id, sendAt: third });
+    await expect(client.call("scheduled.reschedule", { draftId: d.id, sendAt: first, expectedSendAt: second })).rejects.toMatchObject({ code: "STALE", details: { reason: "moved" } });
+    expect((await client.call("scheduled.list", {})).items[0]!.sendAt).toBe(third);
+
+    // Earlier time already passed: refused with STALE past, send does NOT go out
+    clock.now = first + 1_000;
+    await expect(client.call("scheduled.reschedule", { draftId: d.id, sendAt: first, expectedSendAt: third })).rejects.toMatchObject({ code: "STALE", details: { reason: "past" } });
+    expect((await client.call("scheduled.list", {})).items[0]!.sendAt).toBe(third);
+
+    // Earlier time still ahead and unchanged: succeeds atomically
+    await expect(client.call("scheduled.reschedule", { draftId: d.id, sendAt: second, expectedSendAt: third })).resolves.toEqual({ ok: true });
+    expect((await client.call("scheduled.list", {})).items[0]!.sendAt).toBe(second);
+
+    // Gone (cancelled): refused with NOT_FOUND
+    await client.call("scheduled.cancel", { draftId: d.id });
+    await expect(client.call("scheduled.reschedule", { draftId: d.id, sendAt: third, expectedSendAt: second })).rejects.toMatchObject({ code: "NOT_FOUND" });
+  });
 });

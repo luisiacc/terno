@@ -2050,7 +2050,7 @@ export class SqlMailStore implements MailStore {
     list: async () => listScheduled(this.db),
     get: async (draftId) => getScheduled(this.db, draftId),
     put: async (row, cap) => putScheduled(this.db, row, cap),
-    reschedule: async (draftId, sendAt) => rescheduleScheduled(this.db, draftId, sendAt),
+    reschedule: async (draftId, sendAt, expectedSendAt) => rescheduleScheduled(this.db, draftId, sendAt, expectedSendAt),
     fail: async (expected, error, retryAt) => failScheduled(this.db, expected, error, retryAt),
     delete: async (draftId, expected) => deleteScheduled(this.db, draftId, expected),
     share: async (draftId, shared) => shareScheduled(this.db, draftId, shared),

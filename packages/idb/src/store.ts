@@ -2918,7 +2918,7 @@ export class IdbMailStore implements MailStore {
     get: (draftId) => this.early(() => getScheduled(this.c, draftId)),
     // plan 435: a conditional one reads its conversation (late tables) for its lines
     put: (row, cap) => this.command(() => putScheduled(this.c, row, cap), { early: !row.unlessReply }),
-    reschedule: (draftId, sendAt) => this.command(() => rescheduleScheduled(this.c, draftId, sendAt), { early: true }),
+    reschedule: (draftId, sendAt, expectedSendAt) => this.command(() => rescheduleScheduled(this.c, draftId, sendAt, expectedSendAt), { early: true }),
     fail: (expected, error, retryAt) => this.command(() => failScheduled(this.c, expected, error, retryAt), { early: true }),
     delete: (draftId, expected) => this.command(() => deleteScheduled(this.c, draftId, expected), { early: true }),
     share: (draftId, shared) => this.command(() => shareScheduled(this.c, draftId, shared), { early: true }),

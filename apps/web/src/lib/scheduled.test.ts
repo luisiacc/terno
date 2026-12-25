@@ -236,43 +236,39 @@ it("plan 435 (B1, Codex's code review, round 2): two refused presses in a row en
   resetSnacks();
 });
 
-it("undo of a reschedule refuses when the earlier time has passed or the send moved since", async () => {
+it("undo of a reschedule uses expectedSendAt atomically and maps stale/gone refusals to accurate notices", async () => {
   const { rescheduleScheduled } = await import("./scheduled");
   const { resetSnacks, runUndo, useSnack } = await import("./snack");
   resetSnacks();
   const past = Date.now() - 10_000;
   const future = Date.now() + 86_400_000;
-  let currentSendAt = future;
-  mocks.call.mockClear();
-  mocks.call.mockImplementation(async (method: string) =>
-    method === "scheduled.list" ? { items: [{ ...item(81), sendAt: currentSendAt }], failed: [] } : { ok: true },
-  );
-  // 1. Original time already passed before Undo: must NOT call scheduled.reschedule (which would send immediately)
-  applyScheduled({ items: [{ ...item(81), sendAt: past }], failed: [] });
-  await rescheduleScheduled(81, future);
-  mocks.call.mockClear();
-  await runUndo(useSnack.getState().undo!);
-  expect(mocks.call).toHaveBeenCalledWith("scheduled.list", {});
-  expect(mocks.call).not.toHaveBeenCalledWith("scheduled.reschedule", expect.anything());
-  expect(useSnack.getState().current?.message).toBe("The earlier time has passed, so it stays at the new one.");
 
-  // 2. Time changed again before Undo: refuses and leaves the newer time alone
+  const expectRefusal = async (before: number, error: { code: string; details?: { reason: string } }, expectedMessage: string) => {
+    mocks.call.mockClear();
+    mocks.call.mockImplementation(async () => ({ ok: true }));
+    applyScheduled({ items: [{ ...item(81), sendAt: before }], failed: [] });
+    await rescheduleScheduled(81, future);
+    mocks.call.mockClear();
+    mocks.call.mockRejectedValueOnce(error);
+    await runUndo(useSnack.getState().undo!);
+    expect(mocks.call).toHaveBeenCalledWith("scheduled.reschedule", { draftId: 81, sendAt: before, expectedSendAt: future });
+    expect(useSnack.getState().current?.message).toBe(expectedMessage);
+  };
+
+  await expectRefusal(past, { code: "STALE", details: { reason: "past" } }, "The earlier time has passed, so it stays at the new one.");
+  await expectRefusal(future - 60_000, { code: "STALE", details: { reason: "moved" } }, "Its time changed again since, so it stays as it is.");
+  await expectRefusal(future - 60_000, { code: "STALE", details: { reason: "cancelling" } }, "It won’t be sent. Terno finishes cancelling it once it’s back online, and the draft comes back then.");
+  await expectRefusal(future - 60_000, { code: "NOT_FOUND" }, "It was already sent or cancelled.");
+
+  // Unchanged and ahead: succeeds with expectedSendAt
   const later = Date.now() + 60_000;
-  applyScheduled({ items: [{ ...item(81), sendAt: later }], failed: [] });
-  await rescheduleScheduled(81, future);
-  currentSendAt = future + 60_000;
   mocks.call.mockClear();
-  await runUndo(useSnack.getState().undo!);
-  expect(mocks.call).not.toHaveBeenCalledWith("scheduled.reschedule", expect.anything());
-  expect(useSnack.getState().current?.message).toBe("Its time changed again since, so it stays as it is.");
-
-  // 3. Original time still ahead and unchanged: restores it
-  currentSendAt = future;
+  mocks.call.mockImplementation(async () => ({ ok: true }));
   applyScheduled({ items: [{ ...item(81), sendAt: later }], failed: [] });
   await rescheduleScheduled(81, future);
   mocks.call.mockClear();
   await runUndo(useSnack.getState().undo!);
-  expect(mocks.call).toHaveBeenCalledWith("scheduled.reschedule", { draftId: 81, sendAt: later });
+  expect(mocks.call).toHaveBeenCalledWith("scheduled.reschedule", { draftId: 81, sendAt: later, expectedSendAt: future });
   applyScheduled({ items: [], failed: [] });
   resetSnacks();
 });

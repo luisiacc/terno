@@ -550,10 +550,11 @@ describe("checkSpecifics", () => {
     expect(findPlaceholders(draft)).toEqual(["[date of 12]"]);
   });
 
-  it("flags an invented clock time even when a source has another clock time", () => {
+  it("flags an invented clock time even when a source has another clock time, while accepting equivalent 09:30/9:30 spellings", () => {
     expect(checkSpecifics("Let's meet at 5:15.", sources("Call at 3:30?"))).toEqual([{ kind: "number", text: "5:15" }]);
     expect(checkSpecifics("Version 1.2.3 is ready.", sources("Call at 3:30?"))).toEqual([{ kind: "number", text: "1.2.3" }]);
     expect(checkSpecifics("Let's meet at 3:30.", sources("Call at 3:30?"))).toEqual([]);
+    expect(checkSpecifics("Yes, 9:30 AM works.", sources("Call at 09:30 AM?"))).toEqual([]);
   });
 
   it("comes up empty on an ordinary draft", () => {

@@ -108,6 +108,8 @@ describe("namedLanguage", () => {
     ["no en inglés, en español", "es"],
     ["en español, no en inglés", "es"],
     ["escríbelo en español pero no en inglés", "es"],
+    ["Por favor no en inglés", null],
+    ["Responde en español no en inglés", "es"],
     ["say no in Spanish", "es"],
     ["tell him no in French", "fr"],
     ["dile que no en inglés", "en"],

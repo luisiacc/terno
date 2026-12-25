@@ -208,6 +208,7 @@ describe("site copy catalog boundary", () => {
       const files = {
         "apps/site/src/copy/en.ts": en,
         "apps/site/src/copy/es.ts": es,
+        "apps/site/src/copy/en.tsx": 'const View = () => <p>Hardcoded site text</p>;',
         "apps/site/src/copy/other.ts": 'export const other = { title: "Other copy" };',
         "apps/site/src/parts/view.tsx": 'const View = () => <button title="Open message">Read message</button>;',
         "apps/web/src/copy/en.ts": en,
@@ -217,11 +218,13 @@ describe("site copy catalog boundary", () => {
         writeFileSync(join(root, file), code);
       }
       expect(scannedFiles(root).sort()).toEqual([
+        "apps/site/src/copy/en.tsx",
         "apps/site/src/copy/other.ts",
         "apps/site/src/parts/view.tsx",
         "apps/web/src/copy/en.ts",
       ]);
       expect(scanRepo(root).map((f) => `${f.file} ${f.kind} ${f.text}`)).toEqual([
+        "apps/site/src/copy/en.tsx jsx-text Hardcoded site text",
         "apps/site/src/copy/other.ts prop Other copy",
         "apps/site/src/parts/view.tsx attr Open message",
         "apps/site/src/parts/view.tsx jsx-text Read message",

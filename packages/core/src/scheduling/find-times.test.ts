@@ -93,6 +93,9 @@ describe("the times an email names", () => {
     expect(min("por una hora y media")).toBe(90);
     expect(min("dos horas y media")).toBe(150);
     expect(min("2 hours and a half")).toBe(150);
+    // "and a half" before "-hour" belongs to the next duration, not the first (Codex review)
+    expect(min("45 minutes and a half-hour demo")).toBe(0);
+    expect(min("2 hours and a half-hour break")).toBe(0);
     expect(min("I'll call in 30 minutes")).toBe(0);
     expect(min("30 minutes, or an hour if you have it")).toBe(0);
   });
@@ -101,6 +104,8 @@ describe("the times an email names", () => {
     expect(times("Can we meet Tuesday at 3pm for 2h?")).toEqual(["10-27 15:00"]);
     expect(times("Can we meet Tuesday at 3pm for 2 h?")).toEqual(["10-27 15:00"]);
     expect(lengthIn("Can we meet Tuesday at 3pm for 2h?")).toBe(120 * 60_000);
+    // Spanish clock list with "h" keeps every alternative (Codex review)
+    expect(times("¿Nos vemos el martes a las 10h o 11h?")).toEqual(["10-27 10:00", "10-27 11:00"]);
     expect(times("Can we meet Tuesday at quarter to 3pm?")).toEqual(["10-27 14:45"]);
     expect(times("Can we meet Tuesday at half past 3pm?")).toEqual(["10-27 15:30"]);
     expect(times("Can we meet Tuesday at quarter to 12pm?")).toEqual(["10-27 11:45"]);

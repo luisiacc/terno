@@ -29,4 +29,3 @@ export function setUnlessReply(on: boolean): void {
   useUnlessReply.setState({ on });
   saveUnlessReply(on);
 }
-

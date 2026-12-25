@@ -23,4 +23,3 @@ export function savePeopleOrder(order: PeopleOpenOrder, storage: Pick<Storage, "
     // private mode: remembered for this session only
   }
 }
-

@@ -6,10 +6,11 @@
  */
 
 const WEEKDAYS: Record<string, number> = { sunday: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, tues: 2, wednesday: 3, weds: 3, thursday: 4, thu: 4, thurs: 4, friday: 5, fri: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
-/** short weekday names that are also common English words ("the sun", "we sat", "they wed") */
+/** short weekday names that are also common English words ("the sun", "we sat", "they wed", "SAT scores") */
 const SHORT_WEEKDAYS: Record<string, number> = { sun: 0, wed: 3, sat: 6 };
-const DAY_BEFORE = /\b(?:on|to|by|until|till|before|after|next|this|every|for|from|moved|rescheduled)\s+$/i;
-const DAY_AFTER = /^(?:[.,]|\s+(?:at\b|\d{1,2}\b|morning|afternoon|evening|night|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i;
+const PROSE_BEFORE = /\b(?:the|a|an|my|your|our|their|his|her|we|they|i|he|she|you|who|got|get|getting|be|been|were|was)\s+$/i;
+const DAY_BEFORE = /\b(?:on|to|by|until|till|before|after|next|this|every|moved|rescheduled)\s+$/i;
+const DAY_AFTER = /^(?:,\s*(?:\d{1,2}\b|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\.\s+(?:\d{1,2}\b|at\s+\d|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec)|\s+(?:at\s+(?:\d|noon\b)|\d{1,2}(?:st|nd|rd|th)?\b|morning|afternoon|evening|night|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i;
 const MONTHS: [RegExp, number][] = [
   [/^(?:jan(?:uary)?|ene(?:ro)?)$/, 1],
   [/^(?:feb(?:ruary|rero)?)$/, 2],
@@ -39,8 +40,11 @@ function daysSaid(words: string, relative: boolean): Said[] {
   for (const m of words.matchAll(/\b(sun|wed|sat)\b/gi)) {
     const raw = m[1]!;
     const idx = m.index ?? 0;
-    const capitalized = raw[0]! >= "A" && raw[0]! <= "Z";
-    if (capitalized || DAY_BEFORE.test(words.slice(0, idx)) || DAY_AFTER.test(words.slice(idx + raw.length))) {
+    const before = words.slice(0, idx);
+    const after = words.slice(idx + raw.length);
+    if (PROSE_BEFORE.test(before)) continue;
+    const titleCase = raw[0]! >= "A" && raw[0]! <= "Z" && raw[1]! >= "a" && raw[1]! <= "z";
+    if (titleCase || DAY_BEFORE.test(before) || DAY_AFTER.test(after)) {
       out.push({ weekday: SHORT_WEEKDAYS[raw.toLowerCase()]! });
     }
   }

@@ -1571,7 +1571,15 @@ export function createHandlers(b: Backend): Handlers {
       return { ok: true as const };
     },
     "scheduled.list": () => b.scheduled.refresh(),
-    "scheduled.reschedule": async ({ draftId, sendAt, now }) => {
+    "scheduled.reschedule": async ({ draftId, sendAt, now, expectedSendAt }) => {
+      if (expectedSendAt !== undefined) {
+        const r = await b.scheduled.undoReschedule(draftId, sendAt, expectedSendAt);
+        if (r === "gone") throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
+        if (r === "cancelling") throw new RpcError("STALE", L("sendLater.cancelling"), { reason: "cancelling" });
+        if (r === "moved") throw new RpcError("STALE", L("sendLater.undoMoved"), { reason: "moved" });
+        if (r === "past") throw new RpcError("STALE", L("sendLater.undoPast"), { reason: "past" });
+        return { ok: true as const };
+      }
       if (!(await b.scheduled.reschedule(draftId, sendAt, now === true))) throw new RpcError("NOT_FOUND", L("errors.scheduledGone"));
       return { ok: true as const };
     },

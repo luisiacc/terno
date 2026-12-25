@@ -328,12 +328,13 @@ export function scanSource(code: string, file: string): Finding[] {
  * The site's blog is English only, its articles and their pages (plan 361).
  */
 const SKIPPED_DIRS = new Set(["node_modules", "e2e", "e2e-web", "fixtures", "conformance", "test", "__snapshots__"]);
-const SKIPPED_PATHS = ["packages/mock-data/", "packages/backend/src/demo-calendar.ts", "packages/mcp/", "packages/i18n/src/locales/", "apps/web/src/web/sw.js", "apps/cloud/src/admin/", "apps/site/src/blog/", "apps/site/src/copy/en.ts", "apps/site/src/copy/es.ts"];
+const SKIPPED_PATHS = ["packages/mock-data/", "packages/mcp/", "packages/i18n/src/locales/", "apps/cloud/src/admin/", "apps/site/src/blog/"];
+const SKIPPED_FILES = new Set(["packages/backend/src/demo-calendar.ts", "apps/web/src/web/sw.js", "apps/site/src/copy/en.ts", "apps/site/src/copy/es.ts"]);
 
 function isScanned(path: string): boolean {
   if (!/\.tsx?$/.test(path) || path.endsWith(".d.ts")) return false;
   if (/\.test\.tsx?$/.test(path)) return false; // includes .perf.test.ts
-  return !SKIPPED_PATHS.some((p) => path.startsWith(p));
+  return !SKIPPED_FILES.has(path) && !SKIPPED_PATHS.some((p) => path.startsWith(p));
 }
 
 function walkFiles(dir: string, root: string, out: string[]): void {

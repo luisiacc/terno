@@ -74,7 +74,7 @@ export function withEvents(said: ConversationScheduling | null, events: readonly
   if (said.kind === "unsure") return doubted();
   // the same meeting may have been saved from any message of the conversation; a time it's called by has to be its own
   const named = said.kind === "cancelled" ? said.at : said.kind === "moved" ? said.from : null;
-  const means = (e: ScheduledEvent) => !named || (named.allDay ? e.startMs < named.startMs + DAY_MS && e.endMs > named.startMs : e.startMs === named.startMs);
+  const means = (e: ScheduledEvent) => !named || (named.allDay ? e.startMs < (named.endMs ?? named.startMs + DAY_MS) && e.endMs > named.startMs : e.startMs === named.startMs);
   const meant = known.filter(means);
   const only = meant.length === 1 ? meant[0]! : null;
   if (said.kind === "cancelled") return only ? { messageId: said.messageId, kind: "cancelled", options: [], answered: said.byUser, unsure: false, event: only } : doubted();

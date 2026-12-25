@@ -1,4 +1,5 @@
-import { DAYISH, findTimes, lengthIn, sameTimeAs, type FindTimesOptions, type MailTime } from "./find-times";
+import { regionClock } from "../zone-clock";
+import { dayEndMs, DAYISH, findTimes, lengthIn, sameTimeAs, type FindTimesOptions, type MailTime } from "./find-times";
 import { fold } from "./fold";
 import { NO, sentencesOf } from "./sentences";
 import { zoneLine } from "./zone-words";
@@ -23,18 +24,18 @@ export interface MailScheduling {
   /** one it only states, with nothing that asks or confirms: "Client call Wed 28 Oct, 14:00" */
   states: TimeOption | null;
   /** it says yes to what was offered: to everything (`any`), to the day or time it names, or to the nth; `either`: to each of several */
-  accepts: { any: boolean; either: boolean; times: { startMs: number; allDay: boolean; sure: boolean }[]; nth: number | null } | null;
+  accepts: { any: boolean; either: boolean; times: { startMs: number; allDay: boolean; sure: boolean; endMs?: number }[]; nth: number | null } | null;
   /** it turns down what was offered */
   declines: boolean;
   /** the new time of something already arranged, and the old one when it names it */
-  moves: { to: TimeOption; from: { startMs: number; allDay: boolean } | null } | null;
+  moves: { to: TimeOption; from: { startMs: number; allDay: boolean; endMs?: number } | null } | null;
   /** how much later it moves something arranged (earlier: below zero), when it says only that */
   shiftMs: number | null;
   /** of something arranged: it seems to change it, and that's all that reads */
   touches: boolean;
   /** it calls it off; `at`: the day or time it names for it */
   /** `more`: it calls off something else besides ("Scratch Friday. Cancel Thursday too.") */
-  cancels: { at: { startMs: number; allDay: boolean } | null; more: boolean } | null;
+  cancels: { at: { startMs: number; allDay: boolean; endMs?: number } | null; more: boolean } | null;
   /** how long it says they'd take */
   lengthMs: number | null;
   /** of the times it names, by their start, those it doesn't date: by a weekday alone ("week"), or a clock alone ("day") */
@@ -282,7 +283,8 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
   // "Thursday at 5" on a Thursday may be either one: both are offered, neither is ever the new time of something
   const open = (t: MailTime) => exact(t) || (!t.allDay && !t.limit && t.or !== null);
   const near = about && o.near !== undefined ? o.near : null;
-  const ofTheirs = (s: Sentence) => near !== null && s.times.some((t) => (t.allDay ? near >= t.startMs && near < t.startMs + DAY_MS : t.startMs === near));
+  const dayEnd = (t: Pick<MailTime, "startMs" | "zone">) => dayEndMs(t.startMs, t.zone && regionClock(t.zone) ? t.zone : o.zone);
+  const ofTheirs = (s: Sentence) => near !== null && s.times.some((t) => (t.allDay ? near >= t.startMs && near < dayEnd(t) : t.startMs === near));
 
   for (const [n, whole] of sentences.entries()) {
     // "Friday instead of Thursday at 4": Thursday is what it's not
@@ -296,7 +298,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       else if (what === "meeting" && changes(off, s.words)) {
         // "cancel our 4pm", with the one at 3 arranged, isn't about that one: its clock counts, the day it borrows or not
         const at = s.times.find((t) => t.sure && !t.borrowed) ?? s.times.find((t) => !t.allDay);
-        out.cancels ??= { at: at ? { startMs: !at.sure && near !== null && Math.abs(at.startMs - near) === DAY_MS / 2 ? near : at.startMs, allDay: at.allDay } : null, more: false };
+        out.cancels ??= { at: at ? { startMs: !at.sure && near !== null && Math.abs(at.startMs - near) === DAY_MS / 2 ? near : at.startMs, allDay: at.allDay, ...(at.allDay && { endMs: dayEnd(at) }) } : null, more: false };
       } else if (what === "unsure" && changes(off, s.words)) out.touches = about;
       // "my flight got cancelled, can we do Monday instead?" is read on
       if (what !== null) continue;
@@ -317,7 +319,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
       // the new time first, then which day it is: "moved to Sunday 7–10am" is this week's or that one's, for the user to pick
       // (plan 522). Of nothing arranged, only one it says for sure
       const said = timed.filter(about ? open : exact);
-      const moved = movedIn(whole, said.map((t) => ({ ...t, sure: true })), option) ?? (now && timed.length === 1 && said.length === 1 ? { to: option(said[0]!), from: null } : null);
+      const moved = movedIn(whole, said.map((t) => ({ ...t, sure: true })), option, o.zone) ?? (now && timed.length === 1 && said.length === 1 ? { to: option(said[0]!), from: null } : null);
       const to = moved && said.find((t) => t.startMs === moved.to.startMs);
       if (moved && to?.sure) {
         out.moves ??= moved;
@@ -356,7 +358,7 @@ export function readScheduling(text: string, o: ReadOptions): MailScheduling {
     if (yes || either) {
       const nth = either ? null : LAST.test(s.words) ? -1 : (NTH.find(([re]) => re.test(s.words))?.[1] ?? null);
       // one that reads two ways still says the yes isn't to just anything
-      const times = s.times.filter((t) => !t.limit).map((t) => ({ startMs: t.startMs, allDay: t.allDay, sure: t.sure }));
+      const times = s.times.filter((t) => !t.limit).map((t) => ({ startMs: t.startMs, allDay: t.allDay, sure: t.sure, ...(t.allDay && { endMs: dayEnd(t) }) }));
       out.accepts = { any: (out.accepts?.any ?? true) && !times.length && nth === null, either: either || out.accepts?.either === true, times: [...(out.accepts?.times ?? []), ...times], nth: nth ?? out.accepts?.nth ?? null };
     } else {
       const nth = NTH.find(([re]) => re.test(s.words))?.[1];
@@ -421,7 +423,7 @@ function listed(sentences: readonly Sentence[], n: number): boolean {
 }
 
 /** "from Thursday at 3 to Friday at 10", "move our call to Friday at 10": the new time is the one after its "to". */
-function movedIn(s: Sentence, timed: readonly MailTime[], option: (t: MailTime) => TimeOption): MailScheduling["moves"] {
+function movedIn(s: Sentence, timed: readonly MailTime[], option: (t: MailTime) => TimeOption, zone: string): MailScheduling["moves"] {
   const verb = MOVES.exec(s.words);
   const makes = verb?.[0].startsWith("make") === true;
   const said = verb?.index ?? 0;
@@ -431,5 +433,5 @@ function movedIn(s: Sentence, timed: readonly MailTime[], option: (t: MailTime) 
   // "our 4pm meeting": its clock is the old time too, on the day they're talking about
   const before = s.times.filter((t) => t !== to && t.sure && t.start < to.start);
   const from = before.find((t) => /\b(?:from|de|del|desde) (?:el )?$/.test(s.words.slice(0, t.start))) ?? before.at(-1);
-  return { to: option(to), from: from ? { startMs: from.startMs, allDay: from.allDay } : null };
+  return { to: option(to), from: from ? { startMs: from.startMs, allDay: from.allDay, ...(from.allDay && { endMs: dayEndMs(from.startMs, from.zone && regionClock(from.zone) ? from.zone : zone) }) } : null };
 }

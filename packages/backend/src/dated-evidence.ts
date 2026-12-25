@@ -630,7 +630,7 @@ const CODES_BACK = new RegExp(
 const DONT = /\b(?:don t|do not|never|no|nunca|no le|no les)\s+(?:\p{L}+ ){0,2}$/u;
 export function giftCardScam(text: string): boolean {
   if (!GIFT_CARDS.test(norm(text))) return false;
-  return text.split(/[.;!?\n]+/u).some((raw) => {
+  return text.split(/\n\s*\n|[;!?]+|(?<!\b(?:mr|mrs|ms|dr|prof|sr|sra|srta|dra|st))\.(?=\s|$)/iu).some((raw) => {
     const clause = norm(raw);
     const m = CODES_BACK.exec(clause);
     return !!m && !DONT.test(clause.slice(0, m.index));

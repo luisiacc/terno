@@ -29,6 +29,9 @@ describe("whether words say a day (plan 210, the Codex code review of v11)", () 
     expect(saysDay("the sun was out when we sat down", "2026-11-15")).toBe(false);
     expect(saysDay("the sun was out when we sat down", "2026-11-14")).toBe(false);
     expect(saysDay("they wed last year", "2026-11-18")).toBe(false);
+    expect(saysDay("We sat at the table.", "2026-11-14")).toBe(false);
+    expect(saysDay("Have fun in the sun.", "2026-11-15")).toBe(false);
+    expect(saysDay("Please send your SAT scores", "2026-11-14")).toBe(false);
   });
   it("within a slack: 'before Monday the 16th' for the Sunday, a zone's day either side", () => {
     expect(saysDay("meets Monday the 16th. Could you get them to me before then?", "2026-11-15")).toBe(false);

@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { conversationScheduling, type ConversationScheduling } from "./conversation";
+import { withEvents } from "./view";
 
 const zone = "America/New_York";
 /** Monday, October 26, 2026, 9:00 */
@@ -109,5 +110,28 @@ describe("what a conversation is arranging", () => {
 
   it("is settled by a booking's own word", () => {
     expect(talk(["clinic: Your appointment is confirmed for October 29 at 3 PM."])).toMatchObject({ kind: "agreed", option: { startMs: THU_3PM }, answered: false });
+  });
+
+  it("matches all-day boundaries in the local zone across DST spring-forward and fall-back days (Codex review)", () => {
+    // Spring-forward: Sun 2027-03-14 is 23h in America/New_York; Mon 2027-03-15 00:30 EDT is 04:30Z
+    const springMsgs = (lines: string[]) =>
+      lines.map((l, i) => {
+        const [, who, text] = /^(\w+): ([\s\S]+)$/.exec(l)!;
+        return { id: i + 1, from: `${who}@example.org`, mine: who === "me", others: 0, sentAt: Date.UTC(2027, 2, 10, 15 + i), text: text! };
+      });
+    // Mon March 15 at 12:30 AM offered, Sun March 14 accepted -> must NOT agree
+    expect(conversationScheduling(springMsgs(["ana: Can we meet Monday, March 15 at 12:30 AM?", "me: Sunday, March 14 works!"]), { zone })?.kind).not.toBe("agreed");
+    // Mon March 15 00:30 saved event must NOT be cancelled by "Sunday, March 14 is cancelled"
+    const monEvent = { id: 1, calendarId: 1, title: "Review", startMs: Date.UTC(2027, 2, 15, 4, 30), endMs: Date.UTC(2027, 2, 15, 5, 30), allDay: false, messageId: 1, plain: true, updatedMs: 0 };
+    const cancelled = conversationScheduling(springMsgs(["ana: Let's meet Monday, March 15 at 12:30 AM.", "ana: Our meeting on Sunday, March 14 is cancelled."]), { zone, events: [monEvent] });
+    expect(withEvents(cancelled, [monEvent], (id) => id)?.kind).toBe("saved");
+
+    // Fall-back: Sun 2027-11-07 is 25h in America/New_York; Sun 2027-11-07 23:30 EST is 2027-11-08T04:30Z
+    const fallMsgs = (lines: string[]) =>
+      lines.map((l, i) => {
+        const [, who, text] = /^(\w+): ([\s\S]+)$/.exec(l)!;
+        return { id: i + 1, from: `${who}@example.org`, mine: who === "me", others: 0, sentAt: Date.UTC(2027, 10, 3, 15 + i), text: text! };
+      });
+    expect(conversationScheduling(fallMsgs(["ana: Can we meet Sunday, November 7 at 11:30 PM?", "me: Sunday works!"]), { zone })).toMatchObject({ kind: "agreed", option: { startMs: Date.UTC(2027, 10, 8, 4, 30) } });
   });
 });

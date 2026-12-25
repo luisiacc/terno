@@ -98,8 +98,16 @@ export function putScheduled(db: Db, row: ScheduledPut, cap: { count: number; by
 }
 
 /** a new moment; a shared send's revision rises with it (plan 371), so it's published again */
-export function rescheduleScheduled(db: Db, draftId: number, sendAt: number): boolean {
-  return db.run("UPDATE scheduled_sends SET send_at = ?, error = NULL, retry_at = NULL, sync_rev = CASE WHEN sync_id IS NULL THEN NULL ELSE COALESCE(sync_rev, 0) + 1 END WHERE draft_id = ?", sendAt, draftId).changes > 0;
+export function rescheduleScheduled(db: Db, draftId: number, sendAt: number, expectedSendAt?: number): boolean {
+  const guard = expectedSendAt !== undefined ? " AND send_at = ? AND cancel_at IS NULL" : "";
+  return (
+    db.run(
+      "UPDATE scheduled_sends SET send_at = ?, error = NULL, retry_at = NULL, sync_rev = CASE WHEN sync_id IS NULL THEN NULL ELSE COALESCE(sync_rev, 0) + 1 END WHERE draft_id = ?" + guard,
+      sendAt,
+      draftId,
+      ...(expectedSendAt !== undefined ? [expectedSendAt] : []),
+    ).changes > 0
+  );
 }
 
 /** plan 371: shared with the account's other devices, or local again (null: every shared column cleared) */
