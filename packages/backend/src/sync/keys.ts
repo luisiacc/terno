@@ -96,9 +96,12 @@ export class ShareKeyring {
     const root = fromBase64Url(await this.secrets.open(name, blob, "other"));
     if (!root || root.length !== ROOT_BYTES) return null;
     const keys = this.derive(root);
-    root.fill(0);
     this.remember(name, keys);
-    return keys;
+    try {
+      return await keys;
+    } finally {
+      root.fill(0);
+    }
   }
 
   /** whether this Mac holds the epoch's `R` (no secret opened) */

@@ -65,7 +65,6 @@ describe("plan 376 step 5: the keyring's signing worker", () => {
     await ring.forget("a");
     await vi.waitFor(() => expect(two.sign(message)).rejects.toThrow("no such key"));
   });
-
   it("plan 551: ShareKeyring.forget() stops deleting secrets once its AbortSignal aborts", async () => {
     const worker = signingWorkers();
     noWebCryptoMlDsa();
@@ -90,5 +89,29 @@ describe("plan 376 step 5: the keyring's signing worker", () => {
     await ring.forget("a", undefined, ctl.signal);
     expect(deleted).toHaveLength(1);
     expect(blobs.size).toBe(2);
+  });
+
+  it("keys() loaded from storage derives the same kNotice and kNoticeId as keep(), not from an all-zero root", async () => {
+    const worker = signingWorkers();
+    const blobs = new Map<string, Uint8Array>();
+    const secrets = {
+      put: async (name: string, plain: string) => void blobs.set(name, new TextEncoder().encode(plain)),
+      open: async (_name: string, blob: Uint8Array) => new TextDecoder().decode(blob),
+      delete: async (name: string) => void blobs.delete(name),
+    } as unknown as SecretAccess;
+    const store = { secrets: { get: async (name: string) => blobs.get(name) ?? null, has: async (name: string) => blobs.has(name), names: async () => [...blobs.keys()] } };
+    noWebCryptoMlDsa();
+
+    const firstRing = new ShareKeyring(secrets, store as never, { signingWorker: worker.make });
+    const kept = await firstRing.keep("a", 1, new Uint8Array(32).fill(7));
+
+    // a fresh keyring simulates a relaunch loading the root from storage
+    const secondRing = new ShareKeyring(secrets, store as never, { signingWorker: worker.make });
+    const loaded = await secondRing.keys("a", 1);
+
+    expect(loaded).not.toBeNull();
+    expect(loaded!.kNotice).toEqual(kept.kNotice);
+    expect(loaded!.kNoticeId).toEqual(kept.kNoticeId);
+    expect(loaded!.kIndex).toEqual(kept.kIndex);
   });
 });

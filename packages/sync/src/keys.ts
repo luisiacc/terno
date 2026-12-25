@@ -85,10 +85,11 @@ export async function deriveShareKeys(root: Uint8Array, o: MlDsaOptions = {}): P
   // v2: the hybrid key (2026-12-08); each half from its own HKDF output
   const edSeed = hkdf32(root, "terno/share/v2/sign/ed25519");
   const dsaSeed = hkdf32(root, "terno/share/v2/sign/ml-dsa-65");
-  const kSeal = await crypto.subtle.importKey("raw", new Uint8Array(seal), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
-  seal.fill(0);
+  // derive every key from `root` synchronously before the first await so a caller may wipe `root` safely
   const kNotice = hkdf32(root, "terno/share/v1/notice");
   const kNoticeId = hkdf32(root, "terno/share/v1/notice-id");
+  const kSeal = await crypto.subtle.importKey("raw", new Uint8Array(seal), { name: "AES-GCM" }, false, ["encrypt", "decrypt"]);
+  seal.fill(0);
   const { mlDsa, publicKey: dsaPublic } = await mlDsaKeys(dsaSeed, o).finally(() => dsaSeed.fill(0));
   const verifyKey = new Uint8Array(32 + dsaPublic.length);
   verifyKey.set(ed25519.getPublicKey(edSeed));
