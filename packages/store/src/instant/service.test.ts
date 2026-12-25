@@ -1,5 +1,5 @@
 import { generateDataset } from "@terno/mock-data";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { corpusFromDataset } from "../conformance";
 import type { IndexBatch, IndexChange, Revision, SearchFeed, SearchMessageDoc, SearchThreadDoc } from "../search";
 import { InstantSearchEngine } from "./engine";
@@ -152,5 +152,32 @@ describe("InstantSearch", () => {
     await new Promise((r) => setTimeout(r, 300));
     expect(feed.heads - before).toBeLessThan(5);
     await s.close();
+  });
+
+  it("a snapshot that failed is tried again after 5 minutes, however long the time limit between snapshots is (plan 545)", async () => {
+    const realTimeout = setTimeout;
+    vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"] });
+    try {
+      const realYield = () => new Promise<void>((r) => realTimeout(r, 0));
+      const pass = async (ms: number) => {
+        await vi.advanceTimersByTimeAsync(ms);
+        for (let i = 0; i < 50; i++) await realYield();
+      };
+      let tries = 0;
+      const files = { read: async () => null, remove: async () => {}, replace: async () => { if (++tries === 1) throw new Error("disk full"); } };
+      const feed = new MemoryFeed();
+      const s = service(feed, { platform: { yield: realYield, files }, snapshotPath: "/nowhere/terno.db.search", snapshotEvery: { changes: 5000, ms: 60 * 60_000 } });
+      // the build is due at once, by its changes, and fails
+      for (let i = 0; i < 100 && !tries; i++) await pass(0);
+      expect(tries).toBe(1);
+      await pass(4 * 60_000);
+      expect(tries).toBe(1);
+      await pass(60_000);
+      expect(tries).toBe(2);
+      expect(s.report.snapshot).toBeDefined();
+      await s.close();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
