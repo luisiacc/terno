@@ -584,7 +584,6 @@ describe("IMAP provider against ImapKit", () => {
     await backend.syncAccount(account.id);
     const thread = (await client.call("threads.list", { view: "all" })).items.find((t) => t.subject === "Read-only copy")!;
     expect(thread).toBeDefined();
-    expect(ctl.sessions().some((session) => session.mailbox === "All" && session.readOnly)).toBe(true);
     const mutations: string[] = [];
     imap.server.script.add({ on: "command", run: true, when: (context) => {
       if (/^(?:UID )?(?:COPY|MOVE|STORE|EXPUNGE)$/.test(context.command ?? "")) {
@@ -595,6 +594,7 @@ describe("IMAP provider against ImapKit", () => {
     } });
     await client.call("threads.act", { threadIds: [thread.id], action: "moveToInbox" });
     await backend.runWorker();
+    expect(ctl.sessions().some((session) => session.mailbox === "All" && session.readOnly)).toBe(true);
     expect(mutations).toEqual(["UID COPY"]);
     expect(ctl.listMessages("All", { raw: true }).map((m) => [m.uid, m.raw?.toString()])).toEqual([[target.uid, targetRaw]]);
     expect(ctl.listMessages("INBOX", { raw: true }).map((m) => m.raw?.toString())).toEqual([targetRaw]);
@@ -3137,6 +3137,8 @@ describe("plan 266: the Inbox's new mail first, whatever another folder does", (
     const ctl = imap.server.control;
     const account = await addAccount(imap.port);
     await backend.syncAccount(account.id);
+    // wake the full pass (plan 552 skips the ordered read when every role folder is unchanged)
+    ctl.addMessage("Sent", { raw: raw({ subject: "Sent wake" }), flags: ["\\Seen"] });
     // the pass's second search of new Inbox UIDs is the ordered read's (the first is the early read's)
     let searches = 0;
     imap.server.script.add({ on: "command", command: "UID SEARCH", mailbox: "INBOX", match: /UID \d+:\*/i, run: true, when: () => { searches++; return false; } });

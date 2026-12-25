@@ -574,6 +574,45 @@ const snapshotOf = (mb: { exists: number; highestModseq?: bigint }): Snapshot =>
 /** Plan 68: without HIGHESTMODSEQ, flag changes don't show in STATUS: a quiet folder is checked on every fourth pass. */
 const CHECK_EVERY = 4;
 
+/** Plan 552: force a full role-folder read once per launch and every 15 minutes (heals a server that exposes modseq N+1 before N). */
+const FULL_PASS_EVERY_MS = 15 * 60_000;
+
+interface MailboxProbe {
+  uidValidity?: number;
+  uidNext?: number;
+  messages?: number;
+  highestModseq?: bigint;
+}
+
+interface ArrivalsReport {
+  found: number;
+  opened: MailboxProbe;
+  after: MailboxProbe | null;
+}
+
+/** Plan 552: a role folder matches its cursor only with CONDSTORE active (HIGHESTMODSEQ > 0) and all four counters equal. */
+function probeMatches(probe: MailboxProbe, state: MailboxState | undefined): boolean {
+  if (!state || state.messages === undefined || state.modseq === undefined) return false;
+  if (!Number.isSafeInteger(state.uidvalidity) || state.uidvalidity <= 0) return false;
+  if (probe.uidValidity !== state.uidvalidity || probe.uidNext !== state.uidnext || probe.messages !== state.messages) return false;
+  if (probe.highestModseq === undefined || probe.highestModseq <= 0n) return false;
+  return state.modseq === String(probe.highestModseq);
+}
+
+const mailboxProbe = (mb: { uidValidity?: bigint | number; uidNext?: number; exists?: number; highestModseq?: bigint; noModseq?: boolean }): MailboxProbe => ({
+  uidValidity: mb.uidValidity !== undefined ? Number(mb.uidValidity) : undefined,
+  uidNext: mb.uidNext !== undefined ? Number(mb.uidNext) : undefined,
+  messages: mb.exists,
+  highestModseq: mb.noModseq ? undefined : mb.highestModseq,
+});
+
+const statusProbe = (s: { uidValidity?: bigint | number; uidNext?: number; messages?: number; highestModseq?: bigint }): MailboxProbe => ({
+  uidValidity: s.uidValidity !== undefined ? Number(s.uidValidity) : undefined,
+  uidNext: s.uidNext !== undefined ? Number(s.uidNext) : undefined,
+  messages: s.messages,
+  highestModseq: s.highestModseq,
+});
+
 type ListedMailbox = Awaited<ReturnType<ImapFlow["list"]>>[number];
 
 function classifyMailbox(mailbox: ListedMailbox) {
@@ -730,12 +769,19 @@ const TEMPORARY_TEXT = /too many (?:simultaneous |concurrent )?connections|bandw
 // RFC 5530 codes that are about the credentials or the account: never "later", whatever the text says
 const CREDENTIAL_CODES = new Set(["AUTHENTICATIONFAILED", "AUTHORIZATIONFAILED", "EXPIRED", "PRIVACYREQUIRED", "CONTACTADMIN", "NOPERM"]);
 
+function responseCodeOf(e: { serverResponseCode?: unknown; response?: unknown }): string {
+  if (typeof e.serverResponseCode === "string") return e.serverResponseCode.toUpperCase();
+  const attrs = (e.response as { attributes?: { section?: { value?: unknown }[] }[] } | undefined)?.attributes;
+  const first = attrs?.[0]?.section?.[0]?.value;
+  return typeof first === "string" ? first.toUpperCase() : "";
+}
+
 /** A refusal the server means to pass (throttling, limits, busy): try again later, never "sign in again" or "failed". */
 export function temporaryRefusal(error: unknown): boolean {
   const e = error as { code?: unknown; serverResponseCode?: unknown; response?: unknown; responseText?: unknown; message?: unknown } | null;
   if (!e || typeof e !== "object") return false;
   if (e.code === "ETHROTTLE") return true;
-  const code = typeof e.serverResponseCode === "string" ? e.serverResponseCode.toUpperCase() : "";
+  const code = responseCodeOf(e);
   // an explicit credentials code wins over a "try again later" in its text (retrying a wrong password locks accounts)
   if (CREDENTIAL_CODES.has(code)) return false;
   if (TEMPORARY_CODES.has(code)) return true;
@@ -942,6 +988,13 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   let arrivals = 0;
   /** plan 267: messages whose body the parser refused while the repair list was full (bounded; cleared once one fits) */
   const unrecorded = new Set<number>();
+  /** plan 552: when the last full role-folder pass in this process finished cleanly (null: once per launch) */
+  let lastFullPassAt: number | null = null;
+  /** plan 552: whether the previous sync pass in this process finished cleanly past resumeResolved() */
+  let lastPassClean = false;
+  /** plan 552 (Codex review #1): tracks overlapping execute() calls so a sync finishing mid-action cannot overwrite invalidation */
+  let execEpoch = 0;
+  let activeExecs = 0;
 
   const makeClient = async (forIdle = false) => {
     const password = await ctx.getSecret("password");
@@ -1119,6 +1172,19 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   /** `keepOrphans` (plan 68, Codex R3): a pass where a folder failed part-way may have taken locations it didn't give back yet: nothing is removed for it */
   const locatorKey = (id: number, mailbox: string, uidvalidity: number, uid: number) => JSON.stringify([id, mailbox, uidvalidity, uid]);
 
+  /** Plan 552: acquires the lock and forces a fresh SELECT if the mailbox was already selected, so c.mailbox is never stale. */
+  async function lockFresh(c: ImapFlow, path: string) {
+    const prev = c.mailbox;
+    const lock = await c.getMailboxLock(path);
+    try {
+      if (c.mailbox === prev) await c.mailboxOpen(path);
+      return lock;
+    } catch (error) {
+      lock.release();
+      throw error;
+    }
+  }
+
   async function observeLocations(c: ImapFlow, ids: number[], check: () => void, evidence?: ReadonlyMap<string, string>): Promise<ImapLocation[]> {
     const unresolved = new Set(await locations.unresolved(ids));
     const rows = (await locations.of(ids)).filter((l) => !unresolved.has(l.message_id));
@@ -1132,7 +1198,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       byMailbox.set(row.mailbox, batch);
     }
     for (const [mailbox, batch] of byMailbox) {
-      const lock = await c.getMailboxLock(mailbox);
+      const lock = await lockFresh(c, mailbox);
       try {
         check();
         await assertValidity(c, mailbox, batch);
@@ -1346,8 +1412,10 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   }
 
   /** Unknown locators never establish logical identity from an envelope or arrival order. */
-  async function syncMailbox(c: ImapFlow, path: string, cursor: Cursor, sink: SyncSink, touched: Set<number>, opts: { reidentify?: boolean; checkpoint?: Snapshot | null; introduced: Set<number>; preview?: number; uids?: number[]; heldUids?: number[]; formerly?: { from: string; uidvalidity: number }; seen?: Set<number>; arrivals?: true; early?: ReadonlySet<number> }): Promise<number | undefined> {
-    const lock = await c.getMailboxLock(path);
+  async function syncMailbox(c: ImapFlow, path: string, cursor: Cursor, sink: SyncSink, touched: Set<number>, opts: { reidentify?: boolean; checkpoint?: Snapshot | null; introduced: Set<number>; preview?: number; uids?: number[]; heldUids?: number[]; formerly?: { from: string; uidvalidity: number }; seen?: Set<number>; arrivals?: true; early?: ReadonlySet<number>; fresh?: true; arrivalsCheck?: { report: ArrivalsReport | null } }): Promise<number | undefined> {
+    // plan 552: an idle pass leaves INBOX selected, so getMailboxLock takes its fast path without SELECT;
+    // lockFresh refreshes c.mailbox without sending STATUS on the selected mailbox (RFC 3501 §6.3.10)
+    const lock = opts.fresh ? await lockFresh(c, path) : await c.getMailboxLock(path);
     try {
       const mb = c.mailbox;
       if (!mb) return;
@@ -1356,6 +1424,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       // names, an unsolicited one too (another app flagging mail that arrived after our SEARCH), and that mail is unread
       const opened = snapshotOf(mb);
       const openedUidNext = Number(mb.uidNext);
+      const openedProbe = mailboxProbe(mb);
       let state = cursor.mailboxes[path];
       const hadState = state !== undefined;
       // plan 79: a preview is a first read's newest messages only, before that read (nothing to preview after it)
@@ -1509,7 +1578,14 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       if (opts.preview !== undefined) return uidvalidity;
       // a backfill chunk acknowledges nothing either: the folder's own state (uidnext, its snapshot) is the regular pass's
       // (nor does the early read of new mail, plan 266: the read after the sweeps takes the same UIDs and acknowledges them)
-      if (opts.uids || opts.arrivals) return uidvalidity;
+      if (opts.arrivals) {
+        if (opts.arrivalsCheck) {
+          const after = c.mailbox && c.mailbox.path === mb.path ? mailboxProbe(c.mailbox) : null;
+          opts.arrivalsCheck.report = { found: found.length, opened: openedProbe, after };
+        }
+        return uidvalidity;
+      }
+      if (opts.uids) return uidvalidity;
 
       // a first read or a reset read everything now; a mailbox we had is acknowledged as its sweep saw it
       const seen: Snapshot | null = reset || !hadState ? opened : (opts.checkpoint ?? null);
@@ -1727,7 +1803,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       if (yielding()) break;
       let lock: Awaited<ReturnType<ImapFlow["getMailboxLock"]>>;
       try {
-        lock = await c.getMailboxLock(mailbox);
+        lock = await lockFresh(c, mailbox);
       } catch (error) {
         const e = toProviderError(error);
         if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
@@ -1830,7 +1906,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       else byMailbox.set(l.mailbox, [l]);
     }
     for (const [mailbox, items] of byMailbox) {
-      const lock = await c.getMailboxLock(mailbox);
+      const lock = await lockFresh(c, mailbox);
       try {
         await assertValidity(c, mailbox, items);
         if (mode === "move" && c.mailbox && c.mailbox.readOnly) throw new ProviderError(L("errors.imap.readOnly"), false);
@@ -1879,7 +1955,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     const byMailbox = new Map<string, Loc[]>();
     for (const l of items) byMailbox.set(l.mailbox, [...(byMailbox.get(l.mailbox) ?? []), l]);
     for (const [mailbox, group] of byMailbox) {
-      const lock = await c.getMailboxLock(mailbox);
+      const lock = await lockFresh(c, mailbox);
       try {
         await assertValidity(c, mailbox, group);
         if (c.mailbox && c.mailbox.readOnly) throw new ProviderError(L("errors.imap.readOnly"), false);
@@ -1899,6 +1975,17 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   /** Plan 127: said before anything changes: a move with no UID map can't keep the message's identity (and a copy couldn't be told from new mail). */
   async function requireFolderMove(c: ImapFlow, destination: string): Promise<void> {
     if (!targetedCapability(c, "UIDPLUS")) throw new ProviderError(L("errors.imap.unsafeMove"), false);
+    // plan 552 (Codex review #6): never send STATUS on the currently selected mailbox (RFC 3501 §6.3.10)
+    if (c.mailbox && c.mailbox.path === destination) {
+      try {
+        const lock = await lockFresh(c, destination);
+        lock.release();
+      } catch (error) {
+        if (isNetworkError(error) || temporaryRefusal(error)) throw error;
+        throw new ProviderError(L("errors.folderExport.gone"), false);
+      }
+      return;
+    }
     // the server answered that it isn't there (a lost connection or a busy server is another matter, and goes again)
     const status = await c.status(destination, { uidValidity: true }).catch((error: unknown) => {
       if (isNetworkError(error) || temporaryRefusal(error)) throw error;
@@ -2058,10 +2145,17 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
 
     async sync(sink) {
       sink = { ...sink, signal: AbortSignal.any([sink.signal, incomingReset.signal]) };
+      // plan 552: a pass counts as clean only when it reaches the very end (past resumeResolved); a retry or overlapping execute() runs full
+      const wasClean = lastPassClean;
+      const startExecEpoch = execEpoch;
+      lastPassClean = false;
+      let firstAttempt = true;
       // plan 266 (Codex critique #7): what IDLE announced before this pass began is this pass's to read
       const heard = arrivals;
       const announced = () => arrivals !== heard;
       await withConnection(async (c) => {
+        const cleanBefore = wasClean && firstAttempt && activeExecs === 0 && execEpoch === startExecEpoch;
+        firstAttempt = false;
         const passGeneration = generation;
         const check = () => {
           sink.signal.throwIfAborted();
@@ -2090,10 +2184,12 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         cursor.pass = (cursor.pass ?? 0) + 1;
         const touched = new Set<number>();
         const introduced = new Set<number>();
+        let rolesChanged = !cursor.roles;
         {
           const changed = new Set<string>(cursor.roles ? [] : Object.keys(cursor.mailboxes));
           for (const role of Object.keys(SPECIAL_USE).map((key) => SPECIAL_USE[key]!)) {
             if (cursor.roles?.[role] === r[role]) continue;
+            rolesChanged = true;
             if (cursor.roles?.[role]) changed.add(cursor.roles[role]!);
             if (r[role]) changed.add(r[role]!);
           }
@@ -2215,8 +2311,9 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         // to that read, which plan 114 lets adopt it
         // (what it stores is new to this pass only once the ordered read meets it there: Codex code review #2)
         const early = new Set<number>();
+        const earlyCheck: { report: ArrivalsReport | null } = { report: null };
         if (r.inbox && cursor.mailboxes[r.inbox]) {
-          await syncMailbox(c, r.inbox, cursor, sink, touched, { introduced: early, seen, arrivals: true });
+          await syncMailbox(c, r.inbox, cursor, sink, touched, { introduced: early, seen, arrivals: true, fresh: true, arrivalsCheck: earlyCheck });
           if (sink.signal.aborted) return;
           if (sink.brief) await headStart(r.inbox);
         }
@@ -2262,11 +2359,98 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             }
           }
         }
+        // plan 552: skip sweeping and reading role folders all-or-nothing only when CONDSTORE (modseq > 0) matches
+        // every role folder, nothing else is pending, the previous pass finished cleanly, and the 15-minute full read
+        // is not due yet. Keep `boxes` intact: it feeds `vanished`, `covered`, and `firstRead`.
+        const listedNow = new Set(list.filter(selectableMailbox).map((m) => m.path));
+        const hasVanished = Object.keys(cursor.mailboxes).some((path) => !boxes.has(path) && !listedNow.has(path));
+        const now = Date.now();
+        const earlyReport = earlyCheck.report;
+        const canSkipRoles =
+          cleanBefore &&
+          lastFullPassAt !== null &&
+          now >= lastFullPassAt &&
+          now - lastFullPassAt < FULL_PASS_EVERY_MS &&
+          boxes.size > 0 &&
+          !incomplete &&
+          custom.length === 0 &&
+          list.length <= LISTED_MAX &&
+          !forceSnapshots &&
+          !cursor.fullCheck &&
+          !waiting.size &&
+          !unsettled.size &&
+          !rolesChanged &&
+          !(cursor.unlocated?.length) &&
+          !(cursor.orphans?.length) &&
+          !cursor.overflow &&
+          !Object.keys(cursor.resetPending ?? {}).length &&
+          !Object.keys(cursor.renamed ?? {}).length &&
+          !Object.keys(cursor.deleted ?? {}).length &&
+          !deletions.length &&
+          !(cursor.rebuild?.length) &&
+          !cursor.backfill &&
+          !sink.backfill &&
+          !Object.keys(cursor.previewed ?? {}).length &&
+          !hasVanished &&
+          earlyReport !== null &&
+          earlyReport.found === 0 &&
+          early.size === 0 &&
+          seen.size === 0 &&
+          touched.size === 0;
+        let rolesSkipped = false;
+        if (canSkipRoles) {
+          let allUnchanged = true;
+          for (const path of boxes) {
+            if (sink.signal.aborted) return;
+            const state = cursor.mailboxes[path];
+            if (path === r.inbox) {
+              if (!probeMatches(earlyReport.opened, state) || !earlyReport.after || !probeMatches(earlyReport.after, state)) {
+                allUnchanged = false;
+                break;
+              }
+              continue;
+            }
+            // Never STATUS the selected mailbox (RFC 3501 §6.3.10): fall back to a full pass if somehow selected.
+            if (c.mailbox && c.mailbox.path === path) {
+              allUnchanged = false;
+              break;
+            }
+            try {
+              clearRefusal(c);
+              const s = await c.status(path, { uidValidity: true, uidNext: true, messages: true, highestModseq: true });
+              if (!s) {
+                // plan 552 (Codex review #10): respect temporary refusals instead of hammering a throttled server with full sweeps
+                if (refusal(c) === "temporary") throw ProviderError.deferred(L("errors.imap.listRefused"));
+                allUnchanged = false;
+                break;
+              }
+              if (!probeMatches(statusProbe(s), state)) {
+                allUnchanged = false;
+                break;
+              }
+            } catch (error) {
+              const e = toProviderError(error);
+              if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
+              allUnchanged = false;
+              break;
+            }
+          }
+          // plan 552 (Codex review #5): recheck the live selected INBOX after STATUS calls so any
+          // untagged EXISTS / EXPUNGE / HIGHESTMODSEQ delivered during STATUS is acted on now.
+          if (allUnchanged && r.inbox) {
+            if (!c.mailbox || c.mailbox.path !== r.inbox || !probeMatches(mailboxProbe(c.mailbox), cursor.mailboxes[r.inbox])) {
+              allUnchanged = false;
+            }
+          }
+          rolesSkipped = allUnchanged;
+        }
         // first what the server expunged everywhere, then new mail anywhere: a message moved between folders keeps its identity (Codex R5)
         const swept = new Map<string, Snapshot | null>();
-        for (const path of boxes) {
-          if (sink.signal.aborted) return;
-          await isolated(path, async () => swept.set(path, await sweepMailbox(c, path, cursor, touched, remember)));
+        if (!rolesSkipped) {
+          for (const path of boxes) {
+            if (sink.signal.aborted) return;
+            await isolated(path, async () => swept.set(path, await sweepMailbox(c, path, cursor, touched, remember)));
+          }
         }
         for (const path of custom) {
           if (sink.signal.aborted) return;
@@ -2338,10 +2522,12 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         let foldersDone = 0;
         const folderRead = () => { if (firstRead) sink.progress?.({ done: ++foldersDone, total: boxes.size + custom.length, unit: "folders" }); };
         if (firstRead) sink.progress?.({ done: 0, total: boxes.size + custom.length, unit: "folders" });
-        for (const path of boxes) {
-          if (sink.signal.aborted) return;
-          await isolated(path, () => syncMailbox(c, path, cursor, sink, touched, { introduced, seen, early, checkpoint: swept.get(path) ?? null, reidentify: cursor.mailboxes[path] === undefined && (pending.size > 0 || vanishedIds.size > 0) }));
-          folderRead();
+        if (!rolesSkipped) {
+          for (const path of boxes) {
+            if (sink.signal.aborted) return;
+            await isolated(path, () => syncMailbox(c, path, cursor, sink, touched, { introduced, seen, early, checkpoint: swept.get(path) ?? null, reidentify: cursor.mailboxes[path] === undefined && (pending.size > 0 || vanishedIds.size > 0) }));
+            folderRead();
+          }
         }
         for (const path of custom) {
           if (sink.signal.aborted) return;
@@ -2419,7 +2605,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           delete cursor.mailboxes[path];
         }
         // A complete sequential pass permits flag reconciliation, not proof of disappearance.
-        const full = !incomplete && skipped === 0;
+        const full = !incomplete && skipped === 0 && !rolesSkipped;
         await addAll(touched, cursor.unlocated ?? []);
         if (full) await addAll(touched, cursor.orphans ?? []);
         // what the cut journal's scan found (those found again have a place now: their flags, nothing more)
@@ -2452,12 +2638,19 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         if (!full && cursor.overflow) cursor.fullCheck = true;
         // reconciled, or kept above as orphans: the journal is done with
         delete cursor.unlocated;
+        // plan 552 (Codex review #8): a cancelled backfill no longer has a request; drop its stale cursor entry
+        if (!sink.backfill) delete cursor.backfill;
         cursor.roles = { ...r };
         await ctx.saveCursor(cursor);
         await syncBodies(c, sink, announced);
         // plan 101: older mail, after everything new and its bodies
         await backfillMailboxes(c, cursor, sink, check);
         if (authoritative) await locations.resumeResolved();
+        check();
+        if (!incomplete && activeExecs === 0 && execEpoch === startExecEpoch) {
+          lastPassClean = true;
+          if (!rolesSkipped) lastFullPassAt = Date.now();
+        }
       }, sink.signal);
     },
 
@@ -2778,7 +2971,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         const read = await withConnection(async (c) => {
           let lock: Awaited<ReturnType<ImapFlow["getMailboxLock"]>>;
           try {
-            lock = await c.getMailboxLock(place.mailbox);
+            lock = await lockFresh(c, place.mailbox);
           } catch (error) {
             const e = toProviderError(error);
             if (e.retryable || e instanceof ProviderAuthError) throw e;
@@ -2819,6 +3012,11 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       if (!["markRead", "markUnread", "star", "unstar", "archive", "trash", "spam", "notSpam", "moveToInbox", MOVE_TO_FOLDER, LEAVE_FOLDER].includes(op.kind)) throw new ProviderError(`Unsupported operation ${op.kind}`, false);
       const ids = op.target.messageIds ?? [];
       if (ids.length === 0) return;
+      // plan 552: an action may fence or mutate a mailbox, so the next sync runs full (even if one overlaps this action)
+      execEpoch++;
+      activeExecs++;
+      lastPassClean = false;
+      try {
       await withConnection(async (c, beforeMutation) => {
         const r = await discoverRoles(c);
         const locs: Loc[] = await locations.of(ids);
@@ -2829,7 +3027,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           const byMailbox = new Map<string, Loc[]>();
           for (const l of locs) byMailbox.set(l.mailbox, [...(byMailbox.get(l.mailbox) ?? []), l]);
           for (const [mailbox, items] of byMailbox) {
-            const lock = await c.getMailboxLock(mailbox);
+            const lock = await lockFresh(c, mailbox);
             try {
               await assertValidity(c, mailbox, items);
               const uids = items.map((i) => i.uid);
@@ -2865,7 +3063,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             if (r.archive || !r.all) return void (await moveLocations(c, inbox, r.archive ?? (() => ensureMailbox(c, "archive", "Archive")), beforeMutation, admission));
             if (!targetedCapability(c, "UIDPLUS")) throw new ProviderError(L("errors.imap.unsafeMove"), false);
             // Gmail-style: archiving = removing the INBOX copy; All Mail keeps it
-            const lock = await c.getMailboxLock(r.inbox!);
+            const lock = await lockFresh(c, r.inbox!);
             try {
               await assertValidity(c, r.inbox!, inbox);
               if (c.mailbox && c.mailbox.readOnly) throw new ProviderError(L("errors.imap.readOnly"), false);
@@ -2955,6 +3153,10 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             throw new ProviderError(`Unsupported operation ${op.kind}`, false);
         }
       });
+      } finally {
+        execEpoch++;
+        activeExecs--;
+      }
     },
 
     watch(onChange) {
