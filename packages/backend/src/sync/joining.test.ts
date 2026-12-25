@@ -9,7 +9,7 @@
 import { joinPendingResponse, toBase64Url, type JoinPointerWire } from "@terno/cloud-protocol";
 import { buildJoinMessage } from "@terno/core";
 import { createMemoryJoinMailbox } from "@terno/mail";
-import { deriveShareKeys, joinData, joinPublicKey, newRoot, requestBind, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, joinData, joinPublicKey, newRoot, requestBind, sealHandover, type ShareKeys } from "@terno/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShareAccess } from "../cloud/pro";
 import { Joiner, Responder, type JoinBox, type JoiningHost, type JoinScope, type ResponderHost } from "./joining";
@@ -386,5 +386,160 @@ describe("plan 320 §4.7, the code review: what a transport hears", () => {
     const t = new ShareTransport(access, new TimeSync(), (m, route) => heard.push([m, route]));
     await t.call("join/pending", {}, joinPendingResponse);
     expect(heard).toEqual([[{ time: 5, gen: 0, seq: 1, epoch: 1, devicesRev: 3, joins: 2 }, "join/pending"]]);
+  });
+
+  it("plan 551: staged mailbox join interrupted during apply() does not drop its join secret after stop", async () => {
+    const r = rig();
+    const joinIdBytes = crypto.getRandomValues(new Uint8Array(16));
+    const joinId = b64(joinIdBytes);
+    const nNBytes = crypto.getRandomValues(new Uint8Array(16));
+    const nOBytes = crypto.getRandomValues(new Uint8Array(16));
+    const seed = bytes(32, 9);
+    const cN = bytes(32, 8);
+    const m = bytes(32, 6);
+    const ek = joinPublicKey(seed);
+    const bindN = requestBind(ACCT, "inst_nnnnnnnn", joinIdBytes, nNBytes, ek);
+    const sealed = await sealHandover(
+      { accountId: ACCT, installO: "inst_oooooooo", installN: "inst_nnnnnnnn", joinId: joinIdBytes, epoch: 1, nN: nNBytes, nO: nOBytes, ek },
+      { cN, bindN, m, root: r.root },
+    );
+    const keys = await deriveShareKeys(r.root);
+    const answerData = joinData("answer", joinIdBytes, m, sealed.bindO, r.clock.now + 86_400_000);
+    const answerRaw = buildJoinMessage({ address: EMAIL, kind: "answer", joinId: joinIdBytes, data: answerData, subject: "Terno", body: "Join", date: r.clock.now });
+    const answerPtr = await r.box!.write(answerRaw, async () => {}, new AbortController().signal);
+    expect(answerPtr).not.toBeNull();
+
+    const secretKey = `share:join:${ACCT}:${joinId}`;
+    r.secrets.set(secretKey, JSON.stringify({ seed: b64(seed), cN: b64(cN) }));
+    r.seed({ joinId, nN: b64(nNBytes), mode: "mailbox", phase: "waiting", ptr: PTR });
+    r.replies["join/wait"] = () =>
+      r.ok({
+        state: "answered",
+        answer: {
+          installO: "inst_oooooooo",
+          epoch: 1,
+          nO: b64(nOBytes),
+          ct: b64(sealed.ct),
+          sealed: b64(sealed.sealed),
+          verifyKey: b64(keys.verifyKey),
+          ptr: answerPtr,
+        },
+      });
+
+    const j = joinerOf(r);
+    const origSet = r.host.state.set;
+    let stagedHit!: () => void;
+    const stagedSeen = new Promise<void>((res) => (stagedHit = res));
+    r.host.state.set = async (s, k, v) => {
+      await origSet(s, k, v);
+      if (k === "join" && v && JSON.parse(v).phase === "staged") {
+        // Simulate shutdown arriving while apply() was awaiting state.set()
+        j.stop();
+        r.switchTo(null);
+        stagedHit();
+      }
+    };
+    const dropSpy = vi.spyOn(r.host.secret, "drop");
+
+    await j.wake();
+    await stagedSeen;
+    await new Promise<void>((res) => setImmediate(res));
+
+    expect(dropSpy).not.toHaveBeenCalled();
+    expect(r.secrets.has(secretKey)).toBe(true);
+  });
+
+  it("plan 551: resumed done() drops a lingering staged join secret before clearing state, and keeps state intact if interrupted again", async () => {
+    const r = rig();
+    const keys = await deriveShareKeys(r.root);
+    r.setKeys(keys);
+    const joinId = nonce();
+    const secretKey = `share:join:${ACCT}:${joinId}`;
+    r.secrets.set(secretKey, JSON.stringify({ seed: b64(bytes(32, 9)), cN: b64(bytes(32, 8)) }));
+    r.seed({ joinId, mode: "mailbox", phase: "staged", ptr: PTR, staged: { epoch: 1, answerPtr: PTR } });
+    r.replies["join/done"] = () => r.ok();
+
+    // First resume: shutdown interrupts during admitted() before secret.drop() — neither secret nor join marker may be lost
+    const j1 = joinerOf(r);
+    const origAdmitted = r.host.admitted;
+    let admittedHit!: () => void;
+    const admittedSeen = new Promise<void>((res) => (admittedHit = res));
+    r.host.admitted = async (s, epoch, k) => {
+      await origAdmitted(s, epoch, k);
+      j1.stop();
+      r.switchTo(null);
+      admittedHit();
+    };
+    const dropSpy = vi.spyOn(r.host.secret, "drop");
+
+    await j1.wake();
+    await admittedSeen;
+    await new Promise<void>((res) => setImmediate(res));
+
+    expect(dropSpy).not.toHaveBeenCalled();
+    expect(r.secrets.has(secretKey)).toBe(true);
+    expect(r.kept()?.phase).toBe("staged");
+
+    // Second resume: completes cleanly, dropping the lingering secret and clearing the join state
+    r.host.admitted = origAdmitted;
+    r.switchTo({ accountId: ACCT, email: EMAIL, installId: "inst_nnnnnnnn", session: "s1" });
+    const j2 = joinerOf(r);
+    await j2.wake();
+    await vi.waitFor(() => expect(r.kept()).toBeNull());
+    expect(r.secrets.has(secretKey)).toBe(false);
+  });
+
+  it("plan 551: Responder.prune() drops the answer secret before clearing the cleanup marker so shutdown never orphans the secret", async () => {
+    const r = rig({ member: true });
+    r.setKeys(await deriveShareKeys(r.root));
+    const markerKey = `${ACCT}/answer:old`;
+    const secretKey = `share:answer:${ACCT}:old`;
+    r.state.set(markerKey, JSON.stringify({ answerId: "x", until: r.clock.now - 3 * 86_400_000, over: true }));
+    r.secrets.set(secretKey, JSON.stringify({ m: "secret", proof: "proof" }));
+    r.replies["join/pending"] = () => r.ok(joinPendingResponse.parse({ ...meta(r.clock.now), pending: [] }));
+
+    // Interrupt prune() right after whichever deletion runs first (marker removal or secret drop):
+    // if marker removal runs before secret drop, shutdown orphans the secret forever;
+    // if secret drop runs first, shutdown preserves the marker and the next startup finishes cleanup cleanly.
+    const o1 = new Responder(r.responderHost);
+    stops.push(() => o1.stop());
+    const origSet = r.responderHost.state.set;
+    const origDrop = r.responderHost.secret.drop;
+    let interrupted = false;
+    r.responderHost.state.set = async (s, k, v) => {
+      await origSet(s, k, v);
+      if (!interrupted && k === "answer:old" && v === null) {
+        interrupted = true;
+        o1.stop();
+        r.switchTo(null);
+      }
+    };
+    r.responderHost.secret.drop = async (name) => {
+      if (!interrupted && name === secretKey) {
+        // Simulate shutdown interrupting prune() right before secret deletion completes
+        interrupted = true;
+        o1.stop();
+        r.switchTo(null);
+        return;
+      }
+      await origDrop(name);
+    };
+
+    await o1.check();
+
+    // After interruption before secret deletion, the marker MUST still exist so the next startup retries prune()
+    expect(r.secrets.has(secretKey)).toBe(true);
+    expect(r.state.has(markerKey)).toBe(true);
+
+    // Next startup restores live scope and completes cleanup
+    r.responderHost.state.set = origSet;
+    r.responderHost.secret.drop = origDrop;
+    r.switchTo({ accountId: ACCT, email: EMAIL, installId: "inst_nnnnnnnn", session: "s1" });
+    const o2 = new Responder(r.responderHost);
+    stops.push(() => o2.stop());
+    await o2.check();
+
+    expect(r.secrets.has(secretKey)).toBe(false);
+    expect(r.state.has(markerKey)).toBe(false);
   });
 });

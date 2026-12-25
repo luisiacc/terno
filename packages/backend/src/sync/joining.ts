@@ -250,7 +250,7 @@ export class Joiner {
     if (!this.host.live(s)) throw new Stale();
     this.kept = k;
     await this.host.state.set(s, JOIN_KEY, k ? JSON.stringify(k) : null);
-    this.host.changed();
+    if (this.host.live(s)) this.host.changed();
   }
 
   /**
@@ -281,13 +281,13 @@ export class Joiner {
       if (error instanceof Stale) return;
       throw error;
     }
-    if (!this.kept) return;
+    if (!this.kept || !this.host.live(s)) return;
     this.armGrace(this.kept);
     this.burstUntil = this.host.now() + WAIT_BURST_MS;
     this.running ??= this.run(s, this.runCtl.signal).finally(() => {
       this.running = null;
       // the burst's end changes what's offered ("Use a code instead" after 2 minutes, G14)
-      this.host.changed();
+      if (this.host.live(s)) this.host.changed();
     });
   }
 
@@ -386,7 +386,7 @@ export class Joiner {
       const k = this.kept;
       try {
         // this Mac became a member another way (it started an epoch, a code's commit): its own join has nothing left to do
-        if (this.host.memberEpoch() !== null && k.phase !== "staged") return await this.cancelOwn(s, k);
+        if (this.host.memberEpoch() !== null && k.phase !== "staged") return await this.cancelOwn(s, k, signal);
         // a share_busy's time not reached: waited for within the burst, else the next wake (A7)
         if (k.retryAt !== undefined && this.host.now() < k.retryAt) {
           if (k.retryAt > this.burstUntil) return;
@@ -492,10 +492,12 @@ export class Joiner {
       // the keys from R must be the epoch's the object holds: a lying server or a stale epoch otherwise
       const keys = await deriveShareKeys(opened.root);
       if (b64(keys.verifyKey) !== a.verifyKey) return await this.suspect(s, k);
-      if (!this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       // R kept first; only then does the X-Wing secret go (a quit between them opens it again, A6)
       await this.host.keep(s, opened.epoch, opened.root);
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       await this.apply(s, k, { ...k, phase: "staged", staged: { epoch: opened.epoch, answerPtr: a.ptr } });
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       await this.host.secret.drop(secretName(s.accountId, k.joinId));
     } finally {
       opened.root.fill(0);
@@ -507,19 +509,26 @@ export class Joiner {
   private async done(s: JoinScope, t: ShareTransport, k: Kept, signal: AbortSignal): Promise<void> {
     const staged = k.staged!;
     const keys = await this.host.keys(s, staged.epoch);
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     if (!keys) return this.end(s, k, "gone");
     const res = await t.call("join/done", { epoch: staged.epoch, joinId: k.joinId }, shareMeta, { sign: { keys, epoch: staged.epoch, route: "join/done" }, signal });
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     if (!res.ok) {
       if (res.failure.kind === "unreachable") throw new Error("unreachable");
       return this.end(s, k, "gone");
     }
-    if (!this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     // A15, G13: the membership is kept before the staged join goes, so a quit between them finishes it again
     await this.host.admitted(s, staged.epoch, keys);
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
+    // Drop any staged join secret left behind if a previous shutdown interrupted open() after apply(), before clearing state
+    await this.host.secret.drop(secretName(s.accountId, k.joinId));
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     this.failure = null;
     await this.write(s, null);
+    if (signal.aborted || !this.host.live(s)) return;
     // as a member, N removes both messages (Gmail's stay in Trash)
     const box = await this.host.mailbox(s);
+    if (signal.aborted || !this.host.live(s)) return;
     for (const ptr of [k.ptr, staged.answerPtr]) if (box && ptr && ptr.kind === box.kind) await box.remove(ptr, signal).catch(() => {});
   }
 
@@ -566,10 +575,12 @@ export class Joiner {
     await this.begin(s, "code", k.failures, { keepFailure: true });
   }
 
-  private async cancelOwn(s: JoinScope, k: Kept): Promise<void> {
+  private async cancelOwn(s: JoinScope, k: Kept, signal?: AbortSignal): Promise<void> {
     const t = await this.host.transport(s);
-    await t?.call("join/cancel", { joinId: k.joinId }, shareMeta).catch(() => {});
-    await this.clear(s, k);
+    if (signal?.aborted || !this.host.live(s)) return;
+    await t?.call("join/cancel", { joinId: k.joinId }, shareMeta, signal ? { signal } : undefined).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
+    await this.clear(s, k, signal);
   }
 
   /**
@@ -598,10 +609,14 @@ export class Joiner {
   }
 
   /** the join's secrets and its own message go */
-  private async clear(s: JoinScope, k: Kept): Promise<void> {
+  private async clear(s: JoinScope, k: Kept, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted || !this.host.live(s)) return;
     await this.host.secret.drop(secretName(s.accountId, k.joinId));
+    if (signal?.aborted || !this.host.live(s)) return;
     const box = k.ptr ? await this.host.mailbox(s) : null;
-    if (box && k.ptr?.kind === box.kind) await box.remove(k.ptr, this.runCtl.signal).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
+    if (box && k.ptr?.kind === box.kind) await box.remove(k.ptr, signal ?? this.runCtl.signal).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
     this.codeShowing = false;
     if (this.kept?.joinId === k.joinId) await this.write(s, null);
   }
@@ -705,7 +720,7 @@ export class Responder {
     const s = this.host.scope();
     if (!s) return;
     const signal = this.ctl.signal;
-    await this.prune(s).catch(() => {});
+    await this.prune(s, signal).catch(() => {});
     do {
       this.again = false;
       if (!this.host.live(s)) return;
@@ -817,6 +832,7 @@ export class Responder {
     if (res.ok && !res.value.won && kept.ptr) await box.remove(kept.ptr, signal).catch(() => {});
     // only that it was answered is kept, till the join's day ends (G13)
     await this.keep(s, v.joinId, { answerId: kept.answerId, nO: "", ct: "", sealed: "", bindO: "", epoch: kept.epoch, until: kept.until, over: true });
+    if (signal.aborted || !this.host.live(s)) throw new Stale();
     await this.host.secret.drop(secretOf);
   }
 
@@ -853,9 +869,10 @@ export class Responder {
   }
 
   /** answers whose join's day is over go (G13) */
-  private async prune(s: JoinScope): Promise<void> {
+  private async prune(s: JoinScope, signal: AbortSignal): Promise<void> {
     const now = this.host.now();
     for (const key of await this.host.state.keys(s, ANSWER_PREFIX)) {
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
       const raw = await this.host.state.get(s, key);
       let until = 0;
       try {
@@ -865,9 +882,11 @@ export class Responder {
       }
       // the server's clock may run ahead of this one: a day's slack is plenty
       if (until + JOIN_DAY_MS > now) continue;
-      if (!this.host.live(s)) throw new Stale();
-      await this.host.state.set(s, key, null);
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
+      // Drop the secret before removing the cleanup marker so an interruption never orphans the secret
       await this.host.secret.drop(answerSecretName(s.accountId, key.slice(ANSWER_PREFIX.length)));
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
+      await this.host.state.set(s, key, null);
     }
   }
 
