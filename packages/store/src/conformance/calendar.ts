@@ -204,5 +204,42 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       await s.calendar.updateCalendar(cal.id, { visible: false, now: NOW + 1 });
       expect(await s.calendar.range(T0, T0 + DAY)).toEqual([]);
     });
+
+    it("range({ alerts: true }) returns normalized alerts, demoSample and protection, while default range omits alerts and demoSample (plan 564)", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      const protection = { before: 15, after: 5, departure: true, kind: "busy" as const };
+      const eCustom = await s.calendar.saveEvent(event(cal.id, { title: "Custom", detail: { alerts: [0, 15, -1, 2.5, "10"] } }), [one(T0, T0 + H, "c")], null);
+      const eMuted = await s.calendar.saveEvent(event(cal.id, { title: "Muted", detail: { alerts: [] } }), [one(T0 + H, T0 + 2 * H, "m")], null);
+      const eNone = await s.calendar.saveEvent(event(cal.id, { title: "None", detail: { notes: "plain" } }), [one(T0 + 2 * H, T0 + 3 * H, "n")], null);
+      const eDemo = await s.calendar.saveEvent(event(cal.id, { title: "Demo", detail: { demoSample: true, alerts: [10] } }), [one(T0 + 3 * H, T0 + 4 * H, "d")], null);
+      const eDemoOnly = await s.calendar.saveEvent(event(cal.id, { title: "DemoOnly", detail: { demoSample: "yes" } }), [one(T0 + 3 * H + 30 * 60_000, T0 + 4 * H, "do")], null);
+      const eDemoFalse = await s.calendar.saveEvent(event(cal.id, { title: "DemoFalse", detail: { demoSample: false, alerts: [5] } }), [one(T0 + 4 * H, T0 + 5 * H, "df")], null);
+      const eProt = await s.calendar.saveEvent(event(cal.id, { title: "Protected", detail: { protection } }), [one(T0 + 5 * H, T0 + 6 * H, "p")], null);
+      const eDeclined = await s.calendar.saveEvent(event(cal.id, { title: "Declined", myAnswer: "declined", detail: { alerts: [10], demoSample: true, protection } }), [one(T0 + 6 * H, T0 + 7 * H, "dc")], null);
+
+      const store = await reopen(s);
+      const plain = await store.calendar.range(T0, T0 + DAY);
+      expect(plain).toHaveLength(8);
+      for (const h of plain) {
+        expect(Object.hasOwn(h, "alerts")).toBe(false);
+        expect(Object.hasOwn(h, "demoSample")).toBe(false);
+      }
+      expect(plain.find((h) => h.eventId === eProt.id)?.protection).toEqual(protection);
+
+      const withAlerts = await store.calendar.range(T0, T0 + DAY, undefined, { alerts: true });
+      const byId = (id: number) => withAlerts.find((h) => h.eventId === id)!;
+      expect(byId(eCustom.id).alerts).toEqual([0, 15]);
+      expect(Object.hasOwn(byId(eCustom.id), "demoSample")).toBe(false);
+      expect(byId(eMuted.id).alerts).toEqual([]);
+      expect(byId(eNone.id).alerts).toEqual([]);
+      expect(byId(eDemo.id)).toMatchObject({ alerts: [10], demoSample: true });
+      expect(byId(eDemoOnly.id)).toMatchObject({ alerts: [], demoSample: true });
+      expect(byId(eDemoFalse.id).alerts).toEqual([5]);
+      expect(Object.hasOwn(byId(eDemoFalse.id), "demoSample")).toBe(false);
+      expect(byId(eProt.id)).toMatchObject({ alerts: [], protection });
+      expect(byId(eDeclined.id)).toMatchObject({ alerts: [], protection });
+      expect(Object.hasOwn(byId(eDeclined.id), "demoSample")).toBe(false);
+    });
   });
 }

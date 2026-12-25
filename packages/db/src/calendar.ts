@@ -15,6 +15,9 @@ const RANGE_INST_COLS = "event_id, occurrence_key, calendar_id, start_ms, end_ms
 const RANGE_SHORT_SQL = `SELECT ${RANGE_INST_COLS} FROM cal_instances WHERE long = 0 AND start_ms >= ? AND start_ms < ? AND (end_ms > ? OR (end_ms = start_ms AND start_ms >= ?)) AND calendar_id IN (SELECT value FROM json_each(?))`;
 const RANGE_LONG_SQL = `SELECT ${RANGE_INST_COLS} FROM cal_instances WHERE long = 1 AND end_ms > ? AND start_ms < ? AND calendar_id IN (SELECT value FROM json_each(?))`;
 const RANGE_EVENTS_SQL = `SELECT e.id, e.title, e.location, e.status, e.my_answer, e.busy, e.rrule, e.recurrence_id, CASE WHEN instr(CAST(e.detail_json AS BLOB), X'2270726f74656374696f6e223a') > 0 THEN e.detail_json END AS protection_json FROM json_each(?) j CROSS JOIN cal_events e ON e.id = j.value WHERE e.status IS NOT 'cancelled'`;
+// Plan 564: reminder scans also need `alerts` and `demoSample` (skipped for declined events); normal UI range reads stay on `RANGE_EVENTS_SQL`.
+// X'22616c65727473223a' = `"alerts":`, X'2264656d6f53616d706c65223a' = `"demoSample":`.
+const RANGE_EVENTS_ALERTS_SQL = `SELECT e.id, e.title, e.location, e.status, e.my_answer, e.busy, e.rrule, e.recurrence_id, CASE WHEN (e.my_answer IS NOT 'declined' AND (instr(CAST(e.detail_json AS BLOB), X'22616c65727473223a') > 0 OR instr(CAST(e.detail_json AS BLOB), X'2264656d6f53616d706c65223a') > 0)) OR instr(CAST(e.detail_json AS BLOB), X'2270726f74656374696f6e223a') > 0 THEN e.detail_json END AS protection_json FROM json_each(?) j CROSS JOIN cal_events e ON e.id = j.value WHERE e.status IS NOT 'cancelled'`;
 
 const eventValues = (r: Omit<EventRow, "id">) => EV_COLS.map((c) => r[c]);
 
@@ -57,7 +60,7 @@ export function sqlCalendarRows(db: Db): CalendarRows {
       ...db.all<InstanceRow>(`SELECT ${INST} FROM cal_instances WHERE long = 0 AND start_ms >= ? AND start_ms < ?`, fromMs - LONG_SPAN_MS, toMs),
       ...db.all<InstanceRow>(`SELECT ${INST} FROM cal_instances WHERE long = 1 AND end_ms > ? AND start_ms < ?`, fromMs, toMs),
     ],
-    rangeBatch: (fromMs, toMs, calendarIds) => {
+    rangeBatch: (fromMs, toMs, calendarIds, options) => {
       if (calendarIds.length === 0) return { instances: [], events: [] };
       const ids = JSON.stringify(calendarIds);
       const instances = [
@@ -67,7 +70,8 @@ export function sqlCalendarRows(db: Db): CalendarRows {
       if (instances.length === 0) return { instances, events: [] };
       const eventIds = new Set<number>();
       for (const i of instances) eventIds.add(i.event_id);
-      return { instances, events: db.all<RangeEventRow>(RANGE_EVENTS_SQL, JSON.stringify([...eventIds])) };
+      const sql = options?.alerts ? RANGE_EVENTS_ALERTS_SQL : RANGE_EVENTS_SQL;
+      return { instances, events: db.all<RangeEventRow>(sql, JSON.stringify([...eventIds])) };
     },
   };
 }

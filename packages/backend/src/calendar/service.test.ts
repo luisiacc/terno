@@ -502,6 +502,263 @@ describe("alerts (plan 475)", () => {
       vi.useRealTimers();
     }
   });
+
+  it("alertMoments and wantsBackground avoid per-event store.calendar.event N+1 queries and read detail_json only for alert/demoSample/protection events (plan 564)", async () => {
+    const t = await setup({ kinds: ["gmail"] });
+    const db = sqlDb(t.backend.store);
+    const cal = await t.backend.store.calendar.createCalendar({
+      syncId: "g-primary",
+      accountId: t.accounts[0]!,
+      source: "google",
+      remoteId: "sam0@example.com",
+      name: "Google",
+      primary: true,
+      visible: true,
+      now: NOW,
+    });
+    const notes = "x".repeat(10_000);
+    const protection = { before: 15, after: 10, departure: true, kind: "busy" as const };
+    await t.backend.store.calendar.writeEvents(
+      Array.from({ length: 100 }, (_, i) => {
+        const startMs = NOW + 2 * DAY + i * 6 * H;
+        const endMs = startMs + H;
+        const localStart = new Date(startMs).toISOString().slice(0, 19);
+        const localEnd = new Date(endMs).toISOString().slice(0, 19);
+        const detail: Record<string, unknown> =
+          i < 20 ? { notes, alerts: [15] }
+          : i === 20 ? { notes, demoSample: true, alerts: [10] }
+          : i === 21 ? { notes, protection }
+          : { notes };
+        return {
+          input: {
+            syncId: `n1-ev-${i}`,
+            calendarId: cal.id,
+            uid: `n1-uid-${i}@example.com`,
+            start: { kind: "zoned" as const, local: localStart, zone: "UTC" },
+            end: { kind: "zoned" as const, local: localEnd, zone: "UTC" },
+            allDay: false,
+            firstMs: startMs,
+            title: `Event ${i}`,
+            detail,
+            now: NOW,
+          },
+          instances: [{ occurrenceKey: String(startMs), startMs, endMs, allDay: false }],
+          expandedTo: null,
+        };
+      }),
+    );
+
+    const expectedDetailBytes =
+      20 * Buffer.byteLength(JSON.stringify({ notes, alerts: [15] })) +
+      Buffer.byteLength(JSON.stringify({ notes, demoSample: true, alerts: [10] })) +
+      Buffer.byteLength(JSON.stringify({ notes, protection }));
+
+    const measure = async <T>(fn: () => Promise<T>) => {
+      let statements = 0;
+      let detailBytes = 0;
+      let eventCalls = 0;
+      const origAll = db.all.bind(db);
+      const origGet = db.get.bind(db);
+      const origEvent = t.backend.store.calendar.event.bind(t.backend.store.calendar);
+      const allSpy = vi.spyOn(db, "all").mockImplementation((sql, ...params) => {
+        statements++;
+        const rows = origAll(sql, ...params) as Record<string, unknown>[];
+        for (const r of rows) {
+          if (typeof r.detail_json === "string") detailBytes += Buffer.byteLength(r.detail_json);
+          if (typeof r.protection_json === "string") detailBytes += Buffer.byteLength(r.protection_json);
+        }
+        return rows;
+      });
+      const getSpy = vi.spyOn(db, "get").mockImplementation((sql, ...params) => {
+        statements++;
+        const r = origGet(sql, ...params) as Record<string, unknown> | undefined;
+        if (r && typeof r.detail_json === "string") detailBytes += Buffer.byteLength(r.detail_json);
+        if (r && typeof r.protection_json === "string") detailBytes += Buffer.byteLength(r.protection_json);
+        return r;
+      });
+      const evSpy = vi.spyOn(t.backend.store.calendar, "event").mockImplementation((id) => {
+        eventCalls++;
+        return origEvent(id);
+      });
+      try {
+        const result = await fn();
+        return { result, statements, detailBytes, eventCalls };
+      } finally {
+        allSpy.mockRestore();
+        getSpy.mockRestore();
+        evSpy.mockRestore();
+      }
+    };
+
+    const svc = t.backend.calendar as unknown as {
+      alertMoments(from: number, until: number): Promise<{ at: number; key: string; title: string; startMs: number; allDay: boolean }[]>;
+      wantsBackground(accountId: number): Promise<boolean>;
+    };
+    // Drain the initial background alerts() triggered by settings.update({ calendarEnabled: true }) in setup().
+    await t.backend.calendar.alerts();
+
+    const am = await measure(() => svc.alertMoments(NOW, NOW + 21 * DAY));
+    expect(am.result).toHaveLength(21); // 20 custom alerts + 1 departure protection (demoSample skipped)
+    expect(am.eventCalls).toBe(0);
+    expect(am.statements).toBe(5); // seriesToExtend + cal_calendars + 2 instance arms + 1 batched event query
+    expect(am.detailBytes).toBe(expectedDetailBytes);
+
+    const wb = await measure(() => svc.wantsBackground(t.accounts[0]!));
+    expect(wb.result).toBe(false);
+    expect(wb.eventCalls).toBe(0);
+    expect(wb.statements).toBe(7); // cal_calendars + outbox.read + 2 empty first-day instance arms + 2 second-window arms + 1 batched event query
+    expect(wb.detailBytes).toBe(expectedDetailBytes);
+
+    // CalendarService.range() RPC must never leak alerts or demoSample on CalendarInstance wire objects
+    const instances = await t.range(NOW, NOW + 30 * DAY);
+    expect(instances).toHaveLength(100);
+    for (const inst of instances) {
+      expect(Object.hasOwn(inst, "alerts")).toBe(false);
+      expect(Object.hasOwn(inst, "demoSample")).toBe(false);
+    }
+    expect(instances.find((i) => i.title === "Event 21")?.protection).toEqual(protection);
+
+    // Early-exit check: an imminent reminder exits on the first-day window without copying days 2–29 payloads
+    const imminentStart = NOW + 2 * H;
+    const imminentDetail = { notes, alerts: [15] };
+    await t.backend.store.calendar.saveEvent(
+      {
+        syncId: "n1-imminent",
+        calendarId: cal.id,
+        uid: "n1-imminent@example.com",
+        start: { kind: "zoned", local: new Date(imminentStart).toISOString().slice(0, 19), zone: "UTC" },
+        end: { kind: "zoned", local: new Date(imminentStart + H).toISOString().slice(0, 19), zone: "UTC" },
+        allDay: false,
+        firstMs: imminentStart,
+        title: "Imminent",
+        detail: imminentDetail,
+        now: NOW,
+      },
+      [{ occurrenceKey: String(imminentStart), startMs: imminentStart, endMs: imminentStart + H, allDay: false }],
+      null,
+    );
+    const wbEarly = await measure(() => svc.wantsBackground(t.accounts[0]!));
+    expect(wbEarly.result).toBe(true);
+    expect(wbEarly.eventCalls).toBe(0);
+    expect(wbEarly.statements).toBe(4); // cal_calendars + 2 first-day instance arms + 1 batched event query (outbox cached)
+    expect(wbEarly.detailBytes).toBe(Buffer.byteLength(JSON.stringify(imminentDetail)));
+
+    // Declined events must transfer 0 detail_json bytes during reminder scans
+    const declinedCal = await t.backend.store.calendar.createCalendar({
+      syncId: "g-declined",
+      accountId: t.accounts[0]!,
+      source: "google",
+      remoteId: "declined@example.com",
+      name: "Declined",
+      primary: false,
+      visible: true,
+      now: NOW,
+    });
+    await t.backend.store.calendar.updateCalendar(cal.id, { visible: false, now: NOW + 1 });
+    await t.backend.store.calendar.writeEvents(
+      Array.from({ length: 20 }, (_, i) => {
+        const startMs = NOW + 2 * DAY + i * 6 * H;
+        return {
+          input: {
+            syncId: `dec-${i}`,
+            calendarId: declinedCal.id,
+            uid: `dec-uid-${i}@example.com`,
+            start: { kind: "zoned" as const, local: new Date(startMs).toISOString().slice(0, 19), zone: "UTC" },
+            end: { kind: "zoned" as const, local: new Date(startMs + H).toISOString().slice(0, 19), zone: "UTC" },
+            allDay: false,
+            firstMs: startMs,
+            title: `Declined ${i}`,
+            myAnswer: "declined" as const,
+            detail: { notes, alerts: [15] },
+            now: NOW,
+          },
+          instances: [{ occurrenceKey: String(startMs), startMs, endMs: startMs + H, allDay: false }],
+          expandedTo: null,
+        };
+      }),
+    );
+    const amDeclined = await measure(() => svc.alertMoments(NOW, NOW + 21 * DAY));
+    expect(amDeclined.result).toEqual([]);
+    expect(amDeclined.detailBytes).toBe(0);
+    const wbDeclined = await measure(() => svc.wantsBackground(t.accounts[0]!));
+    expect(wbDeclined.result).toBe(false);
+    expect(wbDeclined.detailBytes).toBe(0);
+  });
+
+  it("alertMoments and wantsBackground preserve exact reminder parity across custom, muted, default, all-day, demoSample, departure protection, max lead cap, and malformed detail_json (plan 564)", async () => {
+    const t = await setup({ kinds: ["gmail"] });
+    const db = sqlDb(t.backend.store);
+    const cal = await t.backend.store.calendar.createCalendar({
+      syncId: "g-parity",
+      accountId: t.accounts[0]!,
+      source: "google",
+      remoteId: "sam0@example.com",
+      name: "Google",
+      primary: true,
+      visible: true,
+      now: NOW,
+    });
+    const add = (title: string, startMs: number, detail: Record<string, unknown>, extra: { allDay?: boolean; myAnswer?: "declined" | "accepted" } = {}) => {
+      const endMs = extra.allDay ? startMs + DAY : startMs + H;
+      const start = extra.allDay ? { kind: "date" as const, date: new Date(startMs).toISOString().slice(0, 10) } : { kind: "zoned" as const, local: new Date(startMs).toISOString().slice(0, 19), zone: "UTC" };
+      const end = extra.allDay ? { kind: "date" as const, date: new Date(endMs).toISOString().slice(0, 10) } : { kind: "zoned" as const, local: new Date(endMs).toISOString().slice(0, 19), zone: "UTC" };
+      return t.backend.store.calendar.saveEvent(
+        { syncId: `p-${title}`, calendarId: cal.id, uid: `p-${title}@x`, start, end, allDay: !!extra.allDay, firstMs: startMs, title, myAnswer: extra.myAnswer ?? null, detail, now: NOW },
+        [{ occurrenceKey: String(startMs), startMs, endMs, allDay: !!extra.allDay }],
+        null,
+      );
+    };
+
+    const svc = t.backend.calendar as unknown as {
+      alertMoments(from: number, until: number): Promise<{ at: number; key: string; title: string; startMs: number; allDay: boolean }[]>;
+      wantsBackground(accountId: number): Promise<boolean>;
+    };
+
+    const departure = { before: 20, after: 10, departure: true, kind: "busy" as const };
+    const nonDeparture = { before: 20, after: 10, departure: false, kind: "busy" as const };
+    // Stage 1: only suppressed / non-qualifying events -> wantsBackground must be false
+    await add("Default-none", NOW + 3 * H, {});
+    await add("Muted", NOW + 4 * H, { alerts: [] });
+    await add("Demo", NOW + 5 * H, { demoSample: true, alerts: [10], protection: departure });
+    await add("No-departure", NOW + 9 * H, { protection: nonDeparture });
+    await add("AllDay-departure-only", Date.UTC(2027, 0, 5), { protection: departure }, { allDay: true });
+    await add("Declined", NOW + 10 * H, { alerts: [10] }, { myAnswer: "declined" });
+    const bad = await add("Malformed", NOW + 11 * H, { alerts: [10] });
+    db.run(`UPDATE cal_events SET detail_json = '{"alerts": [10' WHERE id = ?`, bad.id);
+    // 40,321 min exceeds 28-day cap even though NOW + 28d + 2h - 40,321m falls inside (NOW, NOW + 24h]
+    const overCap = await add("Over-cap", NOW + 28 * DAY + 2 * H, { alerts: [40_321] });
+    expect(await svc.alertMoments(NOW, NOW + 7 * DAY)).toEqual([]);
+    expect(await svc.wantsBackground(t.accounts[0]!)).toBe(false);
+
+    // Stage 2: exact 28-day max lead (40,320m) at NOW + 28d + 2h -> caught by second window in wantsBackground
+    await t.backend.store.calendar.removeEvent(overCap.id);
+    const atCap = await add("At-cap", NOW + 28 * DAY + 2 * H, { alerts: [40_320, 40_321] });
+    expect(await svc.wantsBackground(t.accounts[0]!)).toBe(true);
+    await t.backend.store.calendar.removeEvent(atCap.id);
+    expect(await svc.wantsBackground(t.accounts[0]!)).toBe(false);
+
+    // Stage 3: departure-only timed event independently triggers wantsBackground
+    await add("Departure", NOW + 7 * H, { protection: departure });
+    expect(await svc.wantsBackground(t.accounts[0]!)).toBe(true);
+
+    // Stage 4: add custom, demoSample=false, departure-dedup, all-day alert, and at-cap together for full alertMoments parity
+    await add("Custom", NOW + 2 * H, { alerts: [10] });
+    await add("Demo-false", NOW + 6 * H, { demoSample: false, alerts: [10] });
+    await add("Departure-dedup", NOW + 8 * H, { alerts: [20], protection: departure });
+    await add("AllDay-alert", Date.UTC(2027, 0, 6), { alerts: [0], protection: departure }, { allDay: true });
+    await add("At-cap-again", NOW + 28 * DAY + 2 * H, { alerts: [40_320, 40_321] });
+
+    const moments = await svc.alertMoments(NOW, NOW + 7 * DAY);
+    const localAllDay = new Date(2027, 0, 6).getTime();
+    expect(moments.map((m) => [m.title, m.at, m.allDay])).toEqual([
+      ["Custom", NOW + 2 * H - 10 * 60_000, false],
+      ["At-cap-again", NOW + 2 * H, false],
+      ["Demo-false", NOW + 6 * H - 10 * 60_000, false],
+      ["Departure", NOW + 7 * H - 20 * 60_000, false],
+      ["Departure-dedup", NOW + 8 * H - 20 * 60_000, false],
+      ["AllDay-alert", localAllDay, true],
+    ]);
+  });
 });
 
 describe("alerts handed to the phone's system (plan 475 stage 5)", () => {
