@@ -85,12 +85,14 @@ describe("plan 298: the relay's credential (revision 4)", () => {
     expect(atProvider).toBe(before);
   });
 
-  it("refuses once the account isn't Pro: 403 not_pro, and no credential is issued", async () => {
+  it("refuses once the stored rows say the account isn't Pro: 403 not_pro, and no credential is issued", async () => {
     const lapsed = await proAccount(h, "lapsed@example.com");
     h.creem.update(lapsed.subscriptionId, { status: "canceled" });
-    // the credential route reads Creem before it decides
+    // the rows hear of it (here from the entitlement's re-read; before that: ai-credential.test.ts, plan 550)
     await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(lapsed.subscriptionId).run();
-    expect(await (await h.post("/v1/ai/credential", {}, `Session ${lapsed.session}`)).json()).toEqual({ error: "not_pro" });
+    expect(await (await h.post("/v1/entitlement", {}, `Session ${lapsed.session}`)).json()).toMatchObject({ token: null });
+    const refused = await h.post("/v1/ai/credential", {}, `Session ${lapsed.session}`);
+    expect([refused.status, await refused.json()]).toEqual([403, { error: "not_pro" }]);
     const res = await asAnthropic(lapsed, anthropicBody());
     expect(res.status).toBe(403);
     expect(await res.json()).toEqual({ error: "not_pro" });
