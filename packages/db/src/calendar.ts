@@ -1,11 +1,20 @@
 // Plan 475: the calendar's tables on SQLite (the rules are the store's, `@terno/store` calendar).
-import { LONG_SPAN_MS, type CalendarRow, type CalendarRows, type EventRow, type InstanceRow } from "@terno/store";
+import { LONG_SPAN_MS, type CalendarRow, type CalendarRows, type EventRow, type InstanceRow, type RangeEventRow } from "@terno/store";
 import type { Db } from "./sqlite";
 
 const CAL = "id, sync_id, account_id, source, remote_id, name, color, zone, access, is_primary, visible, position, sync_json, created_at, updated_at";
 const EV_COLS = ["sync_id", "calendar_id", "remote_id", "uid", "recurrence_id", "start_json", "end_json", "all_day", "first_ms", "rrule", "until_ms", "expanded_to", "status", "my_answer", "busy", "title", "location", "organizer", "etag", "sequence", "source_message_id", "detail_json", "created_at", "updated_at"] as const;
 const EV = `id, ${EV_COLS.join(", ")}`;
 const INST = "event_id, occurrence_key, calendar_id, start_ms, end_ms, all_day, long";
+// Plan 560: two separate partial-index arms (`cal_instances_short`, `cal_instances_long`) filter calendar_id and exact
+// overlap first, then one batched PK lookup fetches projected columns once per distinct event_id.
+// X'2270726f74656374696f6e223a' is the UTF-8 ASCII bytes of `"protection":`; BLOB `instr` uses byte-level memchr/memcmp
+// instead of UTF-8 codepoint counting or SQLite JSON parsing (avoiding parse cost on large attendee lists and SQLite
+// JSON depth/NUL quirks) while still returning NULL for untouched events.
+const RANGE_INST_COLS = "event_id, occurrence_key, calendar_id, start_ms, end_ms, all_day";
+const RANGE_SHORT_SQL = `SELECT ${RANGE_INST_COLS} FROM cal_instances WHERE long = 0 AND start_ms >= ? AND start_ms < ? AND (end_ms > ? OR (end_ms = start_ms AND start_ms >= ?)) AND calendar_id IN (SELECT value FROM json_each(?))`;
+const RANGE_LONG_SQL = `SELECT ${RANGE_INST_COLS} FROM cal_instances WHERE long = 1 AND end_ms > ? AND start_ms < ? AND calendar_id IN (SELECT value FROM json_each(?))`;
+const RANGE_EVENTS_SQL = `SELECT e.id, e.title, e.location, e.status, e.my_answer, e.busy, e.rrule, e.recurrence_id, CASE WHEN instr(CAST(e.detail_json AS BLOB), X'2270726f74656374696f6e223a') > 0 THEN e.detail_json END AS protection_json FROM json_each(?) j CROSS JOIN cal_events e ON e.id = j.value WHERE e.status IS NOT 'cancelled'`;
 
 const eventValues = (r: Omit<EventRow, "id">) => EV_COLS.map((c) => r[c]);
 
@@ -48,6 +57,18 @@ export function sqlCalendarRows(db: Db): CalendarRows {
       ...db.all<InstanceRow>(`SELECT ${INST} FROM cal_instances WHERE long = 0 AND start_ms >= ? AND start_ms < ?`, fromMs - LONG_SPAN_MS, toMs),
       ...db.all<InstanceRow>(`SELECT ${INST} FROM cal_instances WHERE long = 1 AND end_ms > ? AND start_ms < ?`, fromMs, toMs),
     ],
+    rangeBatch: (fromMs, toMs, calendarIds) => {
+      if (calendarIds.length === 0) return { instances: [], events: [] };
+      const ids = JSON.stringify(calendarIds);
+      const instances = [
+        ...db.all<Omit<InstanceRow, "long">>(RANGE_SHORT_SQL, fromMs - LONG_SPAN_MS, toMs, fromMs, fromMs, ids),
+        ...db.all<Omit<InstanceRow, "long">>(RANGE_LONG_SQL, fromMs, toMs, ids),
+      ];
+      if (instances.length === 0) return { instances, events: [] };
+      const eventIds = new Set<number>();
+      for (const i of instances) eventIds.add(i.event_id);
+      return { instances, events: db.all<RangeEventRow>(RANGE_EVENTS_SQL, JSON.stringify([...eventIds])) };
+    },
   };
 }
 

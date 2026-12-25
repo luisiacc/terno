@@ -187,5 +187,22 @@ export function defineCalendarConformance(fresh: () => Promise<MailStore>, reope
       expect((await store.calendar.calendar(cal.id))?.accountId).toBeNull();
       expect(await store.calendar.range(T0, T0 + DAY)).toHaveLength(1);
     });
+
+    it("range includes zero-length instances in [from, to), keeps protection, skips cancelled, and handles empty calendars", async () => {
+      const s = await fresh();
+      const cal = await s.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Mine", now: NOW });
+      const protection = { before: 15, after: 5, departure: false, kind: "busy" as const };
+      await s.calendar.saveEvent(event(cal.id, { title: "Zero at start" }), [one(T0, T0, "z0")], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "Zero at end" }), [one(T0 + DAY, T0 + DAY, "z1")], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "Cancelled", status: "cancelled" }), [one(T0 + H, T0 + 2 * H, "c")], null);
+      await s.calendar.saveEvent(event(cal.id, { title: "Protected", detail: { protection } }), [one(T0 + 2 * H, T0 + 3 * H, "p")], null);
+      const hits = await s.calendar.range(T0, T0 + DAY);
+      expect(hits.map((h) => h.title)).toEqual(["Zero at start", "Protected"]);
+      expect(hits[1]?.protection).toEqual(protection);
+      expect("protection" in hits[0]!).toBe(false);
+      expect(await s.calendar.range(T0, T0 + DAY, [])).toEqual([]);
+      await s.calendar.updateCalendar(cal.id, { visible: false, now: NOW + 1 });
+      expect(await s.calendar.range(T0, T0 + DAY)).toEqual([]);
+    });
   });
 }
