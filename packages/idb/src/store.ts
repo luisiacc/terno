@@ -219,7 +219,7 @@ import { idbCachedPage, IdbProviderStore } from "./provider-store";
 import { createMemDb, EARLY_TABLES, idbExists, LATE_TABLES, LOGICAL_SCHEMA, loadAll, ON_DEMAND_TABLES, PartialCommit, SEARCH_SCHEMA, openIdb, persist, readAll, readLazy, writeMeta } from "./schema";
 import { UncertainWriteError } from "./uncertainty";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, everWrittenTo, exactInSlice, fromAddress, generationForDraft, generationForMessage, generationPairs, hasBody, judgeProfile, listProfiles, liveThreads, readProfiles, resetProfile, restoreProfiles, sentHeadersInSlice, sentIds, sentIdsIn, sentNeedles, threadRecipients, transferGeneration, type ExactProgress } from "./writing";
-import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
+import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, readySummaryBodies, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { forwardOfTarget, readRuleState, receivedTimes } from "@terno/store";
 import { DONE_KIND, isMailboxAction, mailboxTargets, type FilterRun } from "@terno/store";
@@ -2759,6 +2759,7 @@ export class IdbMailStore implements MailStore {
   readonly aiSummaries: MailStore["aiSummaries"] = {
     get: (threadId) => this.read(() => getSummary(this.c, threadId)),
     sources: (threadId) => this.read(() => summarySources(this.c, threadId)),
+    readyBodies: (threadIds) => this.read(() => readySummaryBodies(this.c, threadIds)),
     text: (requests) => this.bodyCommand(() => this.exclusive(async () => {
       await this.readBodies(requests.map((r) => r.messageId));
       const out = new Map<number, string | null>();

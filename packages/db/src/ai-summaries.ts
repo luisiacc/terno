@@ -1,5 +1,5 @@
 import { repairAddresses, senderIsPerson } from "@terno/core";
-import { addressesOf, NEW_MAIL_MS, sourceStamp, summaryBlocked, type AiSummaryRow, type AiSummaryState, type NewMailMark, type NewMailWant, type NewMailWants, type SummarySources, type SummaryWrite, type SummaryWriteOutcome } from "@terno/store";
+import { addressesOf, NEW_MAIL_MS, sourceStamp, summaryBlocked, type AiSummaryRow, type AiSummaryState, type NewMailMark, type NewMailWant, type NewMailWants, type ReadySummaryBody, type SummarySources, type SummaryWrite, type SummaryWriteOutcome } from "@terno/store";
 import type { Db } from "./sqlite";
 
 /** Plan 131 revision 5 and plan 132 on SQLite (v48): see packages/store/src/ai-summaries.ts. */
@@ -147,6 +147,55 @@ export function pruneNewMail(db: Db, now: number): number {
 export function getSummary(db: Db, threadId: number): AiSummaryRow | null {
   const r = db.get<Raw>("SELECT * FROM ai_summaries WHERE thread_id = ?", threadId);
   return r ? toRow(r) : null;
+}
+
+/**
+ * Plan 563: ready summaries whose stored stamp still matches their thread's live sources (non-draft, non-trash
+ * messages), in at most two indexed queries (0 for `[]`, 1 when none are ready).
+ */
+export function readySummaryBodies(db: Db, threadIds: readonly number[]): Map<number, ReadySummaryBody> {
+  const out = new Map<number, ReadySummaryBody>();
+  const unique = [...new Set(threadIds.filter(Number.isSafeInteger))];
+  if (!unique.length) return out;
+  // json_each drives PK lookups into ai_summaries; correlated scalar subqueries keep PK lookups on threads and
+  // body_heads even when sqlite_stat1 has stale 1-row stats (a join can degrade to SCAN t / SCAN h)
+  const ready = db
+    .all<{ thread_id: number; account_id: number | null; source_stamp: string; body_json: string }>(
+      `SELECT s.thread_id,
+              (SELECT t.account_id FROM threads t WHERE t.id = s.thread_id) AS account_id,
+              s.source_stamp,
+              s.body_json
+       FROM json_each(?) j
+       CROSS JOIN ai_summaries s ON s.thread_id = j.value
+       WHERE s.state = 'ready' AND s.body_json IS NOT NULL AND s.source_stamp IS NOT NULL`,
+      JSON.stringify(unique),
+    )
+    .filter((r): r is { thread_id: number; account_id: number; source_stamp: string; body_json: string } => r.account_id !== null);
+  if (!ready.length) return out;
+  // only the matching live threads read their live messages (messages_thread) and body_heads PK
+  const sources = db.all<{ thread_id: number; id: number; body_state: string; body_tail_norm: string | null; capture_id: string | null }>(
+    `SELECT m.thread_id, m.id, m.body_state, m.body_tail_norm,
+            (SELECT h.capture_id FROM body_heads h WHERE h.message_id = m.id) AS capture_id
+     FROM json_each(?) j
+     CROSS JOIN messages m INDEXED BY messages_thread ON m.thread_id = j.value
+     WHERE m.is_draft = 0 AND m.is_trash = 0`,
+    JSON.stringify(ready.map((r) => r.thread_id)),
+  );
+  const byThread = new Map<number, { id: number; bodyState: string; capture: string | null; tail: string | null }[]>();
+  for (const m of sources) {
+    let list = byThread.get(m.thread_id);
+    if (!list) {
+      list = [];
+      byThread.set(m.thread_id, list);
+    }
+    list.push({ id: m.id, bodyState: m.body_state, capture: m.capture_id, tail: m.body_tail_norm });
+  }
+  for (const r of ready) {
+    if (sourceStamp(byThread.get(r.thread_id) ?? []) === r.source_stamp) {
+      out.set(r.thread_id, { accountId: r.account_id, bodyJson: r.body_json });
+    }
+  }
+  return out;
 }
 
 export function summarySources(db: Db, threadId: number): SummarySources | null {

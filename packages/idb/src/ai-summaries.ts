@@ -1,5 +1,5 @@
 import { repairAddresses, senderIsPerson } from "@terno/core";
-import { addressesOf, NEW_MAIL_MS, sourceStamp, summaryBlocked, type AiSummaryRow, type AiSummaryState, type NewMailMark, type NewMailWant, type NewMailWants, type SummarySources, type SummaryWrite, type SummaryWriteOutcome } from "@terno/store";
+import { addressesOf, NEW_MAIL_MS, sourceStamp, summaryBlocked, type AiSummaryRow, type AiSummaryState, type NewMailMark, type NewMailWant, type NewMailWants, type ReadySummaryBody, type SummarySources, type SummaryWrite, type SummaryWriteOutcome } from "@terno/store";
 import { T, type Ctx, type R } from "./mail";
 
 /** Plan 131 revision 5 and plan 132 on IndexedDB, like SQL's (packages/db/src/ai-summaries.ts). */
@@ -130,6 +130,34 @@ export function pruneNewMail(c: Ctx, now: number): number {
 export function getSummary(c: Ctx, threadId: number): AiSummaryRow | null {
   const r = T(c, "ai_summaries").get(threadId);
   return r ? toRow(r) : null;
+}
+
+/**
+ * Plan 563: ready summaries whose stored stamp still matches their thread's live sources (non-draft, non-trash
+ * messages), in one store read.
+ */
+export function readySummaryBodies(c: Ctx, threadIds: readonly number[]): Map<number, ReadySummaryBody> {
+  const out = new Map<number, ReadySummaryBody>();
+  if (!threadIds.length) return out;
+  const summaries = T(c, "ai_summaries");
+  const threads = T(c, "threads");
+  const messages = T(c, "messages");
+  const heads = T(c, "body_heads");
+  for (const threadId of new Set(threadIds)) {
+    if (!Number.isSafeInteger(threadId)) continue;
+    const row = summaries.get(threadId);
+    if (!row || row.state !== "ready" || row.body_json == null || row.source_stamp == null) continue;
+    const thread = threads.get(threadId);
+    if (!thread) continue;
+    const stamp = sourceStamp(
+      messages
+        .by("fk_thread_id", threadId)
+        .filter((r) => !r.is_draft && !r.is_trash)
+        .map((r) => ({ id: r.id, bodyState: r.body_state, capture: heads.get(r.id)?.capture_id, tail: r.body_tail_norm })),
+    );
+    if (stamp === row.source_stamp) out.set(threadId, { accountId: thread.account_id, bodyJson: row.body_json });
+  }
+  return out;
 }
 
 export function summarySources(c: Ctx, threadId: number): SummarySources | null {

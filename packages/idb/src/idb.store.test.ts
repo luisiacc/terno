@@ -457,3 +457,53 @@ describe("plan 565: IdbMailStore.threads.lastDatesByEmail batching", () => {
     expect(got).toEqual({ "is:bulk": NOW, "user@rev.test": NOW });
   });
 });
+
+it("plan 563: aiSummaries.readyBodies uses fk_thread_id index, skips non-ready threads, and never scans .all()", async () => {
+  const store = await open();
+  const [a] = await withAccounts(store);
+  await ingest(store, [
+    msg({ accountId: a!, providerMsgId: "rb-idb-1", providerThreadId: "rb-idb-t1", subject: "One", bodyText: "Body one" }),
+    msg({ accountId: a!, providerMsgId: "rb-idb-2", providerThreadId: "rb-idb-t2", subject: "Two", bodyText: "Body two" }),
+  ], NOW);
+  const snap = await store.debug.snapshot();
+  const m1 = snap.messages.find((x) => x.providerMsgId === "rb-idb-1")!;
+  const m2 = snap.messages.find((x) => x.providerMsgId === "rb-idb-2")!;
+  const src1 = (await store.aiSummaries.sources(m1.threadId))!;
+  const body1 = JSON.stringify({ summary: "One line.", items: [] });
+  expect(await store.aiSummaries.finish({
+    threadId: m1.threadId,
+    stamp: src1.stamp,
+    expectThrough: null,
+    now: NOW,
+    clearGeneration: store.aiSummaries.clearGeneration(),
+    contentHash: "h1",
+    promptVersion: 1,
+    language: "en",
+    model: "m",
+    provider: "p",
+    endpoint: null,
+    bodyJson: body1,
+  })).toBe("written");
+
+  const db = (store as unknown as { c: { db: { table(name: string): { all(): IterableIterator<unknown>; by(index: string, ...values: unknown[]): unknown[]; get(k: unknown): Record<string, unknown> | undefined } } } }).c.db;
+  const summariesTable = db.table("ai_summaries");
+  const messagesTable = db.table("messages");
+  const threadsTable = db.table("threads");
+
+  const summariesAll = vi.spyOn(summariesTable, "all");
+  const messagesAll = vi.spyOn(messagesTable, "all");
+  const threadsAll = vi.spyOn(threadsTable, "all");
+  const messagesBy = vi.spyOn(messagesTable, "by");
+
+  expect(await store.aiSummaries.readyBodies([])).toEqual(new Map());
+  expect(messagesBy).toHaveBeenCalledTimes(0);
+
+  const got = await store.aiSummaries.readyBodies([m1.threadId, m2.threadId, m1.threadId]);
+  expect(got).toEqual(new Map([[m1.threadId, { accountId: a!, bodyJson: body1 }]]));
+  expect(summariesAll).toHaveBeenCalledTimes(0);
+  expect(messagesAll).toHaveBeenCalledTimes(0);
+  expect(threadsAll).toHaveBeenCalledTimes(0);
+  // Only m1.threadId had a ready summary, so messages.by is called once (never for m2)
+  expect(messagesBy).toHaveBeenCalledTimes(1);
+  expect(messagesBy).toHaveBeenCalledWith("fk_thread_id", m1.threadId);
+});
