@@ -4,6 +4,7 @@ import { formatNumber, t } from "@terno/i18n";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { wroteDay } from "../lib/ask";
 import { useBoot } from "../lib/boot";
+import { useDay } from "../lib/use-day";
 import { markOf, metrics, usePalette } from "../theme";
 import { Avatar, colorOf } from "./avatar";
 import { ripple, showsPressed } from "./kit";
@@ -36,8 +37,9 @@ export function QuestionBubble({ text, selectable = false }: { text: string; sel
 export function OptionRow({ option: o, of, onPress }: { option: AskChoiceOption; of: "person" | "from" | "source"; onPress: () => void }) {
   const p = usePalette();
   const boot = useBoot();
+  const day = useDay();
   const account = o.accountId === undefined ? undefined : boot?.accounts.find((a) => a.id === o.accountId);
-  const when = o.at !== undefined ? listDate(o.at) : o.wrote !== undefined ? t("ask.task.choice.wrote", { day: wroteDay(o.wrote) }) : null;
+  const when = o.at !== undefined ? listDate(o.at, day) : o.wrote !== undefined ? t("ask.task.choice.wrote", { day: wroteDay(o.wrote) }) : null;
   const under = of === "source" ? [o.detail, o.snippet].filter(Boolean).join(" · ") : o.detail !== o.title ? o.detail : "";
   return (
     <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[o.title, under, when].filter(Boolean).join(", ")} onPress={onPress} style={({ pressed }) => [styles.source, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
@@ -71,12 +73,14 @@ export function OptionRow({ option: o, of, onPress }: { option: AskChoiceOption;
  */
 export function SourceRow({ source, n, view, first, onPress }: { source: AskSourceRef; n: number; view: AskSourceView | undefined; first: boolean; onPress: () => void }) {
   const p = usePalette();
+  const day = useDay();
   const from = source.fromName || source.fromEmail;
   const gone = view?.state === "gone";
   const where = gone ? t("ask.source.gone") : view?.state === "spam" ? t("ask.source.spam") : view?.state === "trash" ? t("ask.source.trash") : null;
   const subject = source.subject || t("common.noSubject");
+  const date = listDate(source.date, day);
   return (
-    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, listDate(source.date), subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
+    <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={[t("mobile.ask.source", { n }), from, date, subject, where].filter(Boolean).join(", ")} accessibilityState={{ disabled: gone }} disabled={gone} onPress={onPress} style={({ pressed }) => [styles.source, first && styles.firstSource, { backgroundColor: showsPressed(pressed) ? p.fill : p.bg }]}>
       <View style={[styles.n, { backgroundColor: p.pill }]}>
         <Text style={[styles.nText, { color: gone ? p.ink2 : p.accent }]} allowFontScaling={false}>
           {formatNumber(n)}
@@ -87,7 +91,7 @@ export function SourceRow({ source, n, view, first, onPress }: { source: AskSour
           <Text numberOfLines={1} style={[type.subhead, styles.from, { color: gone ? p.ink2 : p.ink }]}>
             {from}
           </Text>
-          <Text style={[type.footnote, { color: p.snippet }]}>{listDate(source.date)}</Text>
+          <Text style={[type.footnote, { color: p.snippet }]}>{date}</Text>
         </View>
         <Text numberOfLines={1} style={[type.subhead, { color: p.ink2 }]}>
           {where ?? subject}

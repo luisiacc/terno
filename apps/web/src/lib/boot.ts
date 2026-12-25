@@ -16,7 +16,7 @@ import { followNewAccounts, followSettings as followSidebarAccounts } from "~/li
 import { followPeoplePins } from "~/lib/people-pins";
 import { setSyncProgress } from "~/state/sync-progress";
 import { t } from "@terno/i18n";
-import { FREE_PLAN, leadScreen, type DesignId } from "@terno/core";
+import { FREE_PLAN, leadScreen, type Account, type DesignId } from "@terno/core";
 import { acquireDraftHold, trackDraftComposition, draftsSaved, dropRemovedDrafts, flushAllDrafts, loadDrafts, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { installQueryRecovery } from "~/rpc/reconnect";
 import { client, connectBackend } from "~/rpc/connection";
@@ -64,38 +64,44 @@ export async function boot(): Promise<void> {
   // Registered before readiness: an update cannot miss a document still starting.
   // plan 93: snippets an editor hasn't saved yet go too
   window.ternoDesktop?.onFlushDrafts?.(async () => (await Promise.all([draftsSaved(4000), snippetsSaved(4000), signaturesSaved(4000)])).every(Boolean), acquireDraftHold);
+  let offEarlyAccounts: (() => void) | null = null;
   try {
     await connectBackend();
+    // plan 549 (Codex review #2): subscribe before app.bootstrap so an accounts update arriving during bootstrap or
+    // launchSettings isn't dropped (healthy idle passes no longer re-broadcast it)
+    let earlyAccounts: Account[] | null = null;
+    offEarlyAccounts = client.on("accounts", (accounts) => { earlyAccounts = accounts; });
     const b = await client.call("app.bootstrap", {});
     // what theme.js painted from the launch cache is normally these settings already; when not, their faces first
     const settings = await launchSettings(b.settings, 150);
+    const initialAccounts = earlyAccounts ?? b.accounts;
     applyAppearance(settings);
     acceptNextFavorites();
     // plan 207: the first screen, in the same change as the rest (one first list, never the Inbox's and then the feed's).
     // A reload that brings a conversation back (List's address) keeps it; a remembered focus on an account waits for the
     // next launch on the Inbox (What matters is every account's)
     // plan 473: Back or Forward to an entry from before a reload loads the page: that entry's place, before any of these
-    const kept = reloadedPlace({ accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], spaces: settings.spaces, settings, devAi: b.devAi ?? null });
+    const kept = reloadedPlace({ accounts: initialAccounts, categories: b.categories, folders: b.folders ?? [], spaces: settings.spaces, settings, devAi: b.devAi ?? null });
     const launch = !kept && leadScreen(settings.firstScreen, todayOffered({ settings, devAi: b.devAi ?? null })) === "whatMatters" && !reloadsConversation();
     // plan 326: the remembered space first (a remembered focus outside it isn't taken: the space wins)
-    const space = kept ? {} : restoredSpace({ settings, spaces: settings.spaces, accounts: b.accounts });
-    const place: Partial<AppState> = kept ?? (launch ? { today: true, view: "all", accountId: null } : restoredFocus(b.accounts));
-    setApp({ ready: true, accounts: b.accounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, b.accounts) : place) });
+    const space = kept ? {} : restoredSpace({ settings, spaces: settings.spaces, accounts: initialAccounts });
+    const place: Partial<AppState> = kept ?? (launch ? { today: true, view: "all", accountId: null } : restoredFocus(initialAccounts));
+    setApp({ ready: true, accounts: initialAccounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, initialAccounts) : place) });
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();
     // plan 443: Accounts collapsed and the accounts kept in view, from the settings as they change; a new account opens it
     followSidebarAccounts();
     // plan 456: the people pinned to People's top, as the settings change them (another window, another device)
     followPeoplePins();
-    followNewAccounts(b.accounts);
+    followNewAccounts(initialAccounts);
     // plan 326: spaces as the backend changes them, the active one remembered, its counts
     installSpaces();
     // plan 351: the signatures, there before any composer opens, and as the backend changes them
     installSignatures(b.signatures);
     // a remembered open account that's no longer there (plan 67)
-    reconcileAccounts(b.accounts);
+    reconcileAccounts(initialAccounts);
     // plan 293 (CASA 6.6.1): what storage keeps of an account that's gone goes
-    reconcileAccountsUi(b.accounts);
+    reconcileAccountsUi(initialAccounts);
     installAppearanceListeners();
     // every stored draft comes back: replies onto their conversations, new ones to the drafts strip
     void loadDrafts().catch((error) => console.warn("[drafts] could not load", error));
@@ -164,7 +170,9 @@ export async function boot(): Promise<void> {
     });
     installQueryRecovery({ covered: listCovered, readerShown });
     const discover = discoverSenders(client);
-    discover(b.accounts, b.demo);
+    discover(initialAccounts, b.demo);
+    offEarlyAccounts();
+    offEarlyAccounts = null;
     client.on("accounts", (accounts) => {
       // plan 106: a rename or color still on its way stays shown
       // plan 169: and an order still on its way stays shown
@@ -271,6 +279,8 @@ export async function boot(): Promise<void> {
   } catch (error) {
     captureUi(error, { code: "boot.failed" });
     setApp({ fatal: error instanceof Error ? error.message : String(error) });
+  } finally {
+    offEarlyAccounts?.();
   }
 }
 

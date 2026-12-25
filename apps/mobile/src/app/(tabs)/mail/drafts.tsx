@@ -5,6 +5,7 @@ import { FlashList } from "@shopify/flash-list";
 import { Stack } from "expo-router";
 import { useClient } from "../../../client-context";
 import { useBoot } from "../../../lib/boot";
+import { useDay } from "../../../lib/use-day";
 import { composer } from "../../../lib/composer";
 import { draftToOpen } from "../../../lib/draft-open";
 import { dontSendElsewhere, elsewhereLabel, elsewhereSoonest } from "../../../lib/scheduled-elsewhere";
@@ -196,6 +197,7 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
   const p = usePalette();
   const client = useClient();
   const boot = useBoot();
+  const day = useDay();
   const { ids } = useMailScope();
   // as stored now: the row may be older than a save made since, or one kept while the list read again (draft-open)
   const open = async () => {
@@ -211,7 +213,7 @@ function DraftRow({ draft, first }: { draft: Draft; first: boolean }) {
         <Text numberOfLines={1} style={[type.headline, styles.to, { color: p.ink }]}>
           {to || subject}
         </Text>
-        <Text style={[type.subhead, { color: p.ink2 }]}>{listDate(draft.updatedAt)}</Text>
+        <Text style={[type.subhead, { color: p.ink2 }]}>{listDate(draft.updatedAt, day)}</Text>
       </View>
       {to ? (
         <Text numberOfLines={1} style={[type.subhead, { color: p.inkRead }]}>

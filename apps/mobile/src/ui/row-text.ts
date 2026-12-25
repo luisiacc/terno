@@ -36,8 +36,8 @@ const LEAD = { one: 12, two: 40, subject: 20 };
  * previews off, a result still has the one line that says why it's there (that sentence, or a preview holding a match).
  * The eye and VoiceOver get the same line (Codex review of plan 428, 8).
  */
-export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2, search?: RowSearch | null): ThreadRowText {
-  const date = listDate(thread.lastDate);
+export function threadRowText(thread: ThreadSummary, preview: PreviewLines = 2, search?: RowSearch | null, now?: number): ThreadRowText {
+  const date = listDate(thread.lastDate, now);
   const from = thread.fromName || thread.fromEmail;
   // what the row shows is what it says: "No subject" for none, no preview for a blank one (Astra's plan 427 code review, 2)
   const subject = thread.subject.trim() === "" ? t("common.noSubject") : thread.subject;

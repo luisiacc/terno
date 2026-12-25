@@ -22,10 +22,11 @@ export function NotifyDetails() {
   const port = lifecycleNative();
   if (!boot || !port) return null;
   const press = async () => {
-    const [permission, background, sync] = await Promise.all([
+    const [permission, background, sync, accounts] = await Promise.all([
       port.permission().catch(() => null),
       port.backgroundStatus?.().catch(() => null) ?? null,
       client.call("sync.details", {}).catch(() => null),
+      client.call("app.bootstrap", {}).then((b) => b.accounts, () => boot.accounts),
     ]);
     const s = boot.settings;
     copy(
@@ -39,7 +40,7 @@ export function NotifyDetails() {
         push: sync?.push ?? null,
         pro: boot.plan?.plan.tier === "pro",
         devices: state?.status ?? null,
-        accounts: boot.accounts.map((a) => ({ kind: a.kind, lastSyncAt: a.syncState.lastSyncAt })),
+        accounts: accounts.map((a) => ({ kind: a.kind, lastSyncAt: a.syncState.lastSyncAt })),
         wakes: wakeRecord.read(),
       }),
     );
