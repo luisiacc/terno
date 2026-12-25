@@ -7,7 +7,7 @@ import { messageParts, type AttachmentInfo, type MessageDetail, type ThreadDetai
 import type { Draft, ScheduledInfo } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { Stack, useFocusEffect, useIsPreview, useLocalSearchParams, useNavigation, useRouter } from "expo-router";
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ComponentRef } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type ComponentRef } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import Animated, { FadeIn } from "react-native-reanimated";
 import { useHeaderHeight } from "expo-router/react-navigation";
@@ -18,6 +18,7 @@ import { offersReplyAll } from "../lib/compose-open";
 import { composer } from "../lib/composer";
 import { outsideSpace, readOnOpen } from "../lib/read-on-open";
 import { readerAnchor } from "../lib/reader-anchor";
+import { useReaderDrafts } from "../lib/reader-drafts";
 import { useInvitationsRead } from "../lib/invitations";
 import { conversationInvitationKey } from "@terno/client/invitations";
 import { useShown } from "../lib/use-shown";
@@ -43,7 +44,7 @@ import { ReaderTop } from "../ui/reader-top";
 import { useReduceMotion } from "../ui/reduce-motion";
 import { snack } from "../ui/snack-store";
 import { ThreadFollowups } from "../ui/thread-followups";
-import { useHeldBackTurn, useScheduledMenu } from "../ui/scheduled-menu";
+import { useScheduledMenu } from "../ui/scheduled-menu";
 import { draftOrNew, draftToOpen } from "../lib/draft-open";
 import { scheduledLabel } from "../lib/scheduled";
 import { reminderShort } from "@terno/client/when";
@@ -120,19 +121,12 @@ function Page({ tab }: { tab: ListTab }) {
     else router.replace("/mail");
   }, [outside, preview, navigation, router]);
   const listed = useMemo(() => placeOfParam(from), [from]);
-  // its drafts, read again as a composer closes (no event says the phone's own saves: Astra's step 4 review, 5, 15), or a
-  // change to this conversation (a send), never to every other one a download brings (plan 425)
-  const touched = useSyncExternalStore(composer.subscribe, composer.touched);
   // plan 449 §5: its scheduled replies and forwards, read only while it's open; its drafts read again as one is scheduled
-  // or comes back (a cancel says no `drafts`: Codex 7)
+  // or comes back (a cancel says no `drafts`: Codex 7), as a composer closes (`composer.touched`), or on a change to this conversation
   const scheduledRead = useRpc("scheduled.list", valid && !preview ? {} : null, ["scheduled"]);
   const scheduledSnap = scheduledRead.data;
   const scheduledHere = useMemo(() => (scheduledSnap?.items ?? []).filter((s) => s.threadId === threadId).sort((a, b) => a.sendAt - b.sendAt), [scheduledSnap, threadId]);
-  const heldBack = useHeldBackTurn(scheduledSnap);
-  const { data: allDrafts, error: draftsError } = useRpc("drafts.list", valid && !preview ? {} : null, ["drafts", threadsChanged([threadId])], touched + heldBack);
-  const drafts = useMemo(() => (allDrafts ?? []).filter((d) => d.threadId === threadId).sort((a, b) => b.updatedAt - a.updatedAt), [allDrafts, threadId]);
-  // the AI card prepares nothing until it knows whether there's a draft here (a list that couldn't be read says none)
-  const draftsRead = allDrafts !== undefined || draftsError !== null;
+  const { drafts, draftsRead, draftsError } = useReaderDrafts(threadId, valid && !preview, scheduledSnap);
   // the AI card's: what Reply opened by hand tells it (plan 380 §4)
   const ai = useRef<ReaderAiHandle | null>(null);
   // plan 436: Back in the bottom bar where it shows (iOS 18+, Android), never in a preview; it and an act's leaving are one

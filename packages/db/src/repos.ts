@@ -933,7 +933,7 @@ function projectDrafts(db: Db, where = "", id?: number, normalize = true): Draft
     LEFT JOIN messages f ON f.id = d.forward_of_message_id
     LEFT JOIN messages sm ON sm.id = CASE WHEN d.mode = 'forward' THEN d.forward_of_message_id WHEN d.mode IN ('reply', 'replyAll') THEN d.in_reply_to_message_id END
     LEFT JOIN threads st ON st.id = sm.thread_id
-    ${where} ORDER BY d.updated_at DESC`, ...(id === undefined ? [] : [id])).map((d) => {
+    ${where} ORDER BY d.updated_at DESC, d.id DESC`, ...(id === undefined ? [] : [id])).map((d) => {
     const active = d.mode === "forward" ? d.forward_exists : d.mode === "new" ? 1 : d.reply_exists;
     const lost = d.mode !== "new" && !active && (d.thread_id === null || (d.mode === "forward" ? d.forward_of_message_id : d.in_reply_to_message_id) !== null);
     const { reply_exists: _reply, forward_exists: _forward, ...draft } = d;
@@ -941,8 +941,16 @@ function projectDrafts(db: Db, where = "", id?: number, normalize = true): Draft
   });
 }
 
-export function listDrafts(db: Db): DraftRow[] {
-  return projectDrafts(db);
+const UNSCHEDULED_DRAFT = "NOT EXISTS (SELECT 1 FROM scheduled_sends s WHERE s.draft_id = d.id)";
+
+export function listDrafts(db: Db, options?: { unscheduled?: boolean }): DraftRow[] {
+  return projectDrafts(db, options?.unscheduled ? `WHERE ${UNSCHEDULED_DRAFT}` : "");
+}
+
+/** Plan 562: drafts on `threadId` after orphan normalization, newest first (uses `drafts_thread`). */
+export function listDraftsForThread(db: Db, threadId: number, options?: { unscheduled?: boolean }): DraftRow[] {
+  const where = options?.unscheduled ? `WHERE d.thread_id = ? AND ${UNSCHEDULED_DRAFT}` : "WHERE d.thread_id = ?";
+  return projectDrafts(db, where, threadId).filter((d) => d.thread_id === threadId);
 }
 
 /** Message-IDs are stored as ingestion normalizes them: no <>, lower case. */

@@ -2516,6 +2516,76 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         await store.sync.remove([m.id]);
         expect((await store.drafts.list()).find((x) => x.id === d.id)).toMatchObject({ mode: "new", thread_id: null, forward_of_message_id: null, body_text: "mira" });
       });
+
+      it("plan 562: listForThread returns only drafts for that thread after orphan normalization, matching list()", async () => {
+        const store = await fresh();
+        const [a] = await withAccounts(store);
+        await ingest(store, [
+          msg({ accountId: a!, providerMsgId: "t1-keep", providerThreadId: "pt-1", rfcMessageId: "t1-keep@x.test", subject: "Thread 1" }),
+          msg({ accountId: a!, providerMsgId: "t1-del", providerThreadId: "pt-1", rfcMessageId: "t1-del@x.test", subject: "Re: Thread 1" }),
+          msg({ accountId: a!, providerMsgId: "t2-only", providerThreadId: "pt-2", rfcMessageId: "t2-only@x.test", subject: "Thread 2" }),
+        ]);
+        const snap = await store.debug.snapshot();
+        const mKeep = snap.messages.find((x) => x.providerMsgId === "t1-keep")!;
+        const mDel = snap.messages.find((x) => x.providerMsgId === "t1-del")!;
+        const mOther = snap.messages.find((x) => x.providerMsgId === "t2-only")!;
+        expect(mKeep.threadId).toBe(mDel.threadId);
+        expect(mOther.threadId).not.toBe(mKeep.threadId);
+
+        // Save drafts including equal timestamps (to verify deterministic id DESC tie-breaking across SQLite and IDB)
+        // and showSourceContext: true (to verify presentation_thread_id before and after source deletion).
+        const active = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, showSourceContext: true, to, cc: [], subject: "Re: Thread 1", bodyText: "active" }, NOW + 1))!;
+        const tieA = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "tie A" }, NOW + 1))!;
+        const tieB = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "tie B" }, NOW + 1))!;
+        const scheduled = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "scheduled" }, NOW + 2))!;
+        expect(await store.scheduled.put({ draftId: scheduled.id, generation: scheduled.generation!, revision: scheduled.revision, accountId: a!, sendAt: NOW + 3_600_000, setAt: NOW + 2, paramsJson: "{}" }, { count: 100, bytes: 1_000_000 })).toBe("ok");
+        const orphanReply = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mDel.threadId, inReplyToMessageId: mDel.id, showSourceContext: true, to, cc: [], subject: "Re: Thread 1", bodyText: "orphan reply" }, NOW + 3))!;
+        const orphanForward = (await store.drafts.save({ accountId: a!, mode: "forward", threadId: mDel.threadId, forwardOfMessageId: mDel.id, to, cc: [], subject: "Fwd: Thread 1", bodyText: "orphan fwd" }, NOW + 4))!;
+        const retained = (await store.drafts.save({
+          accountId: a!,
+          mode: "reply",
+          threadId: mDel.threadId,
+          inReplyToMessageId: mDel.id,
+          replyContext: { subject: "Re: Thread 1", sourceId: mDel.id, sourceAccountId: a!, rfcMessageId: "t1-del@x.test" },
+          to,
+          cc: [],
+          subject: "Re: Thread 1",
+          bodyText: "retained",
+        }, NOW + 5))!;
+        const other = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mOther.threadId, inReplyToMessageId: mOther.id, to, cc: [], subject: "Re: Thread 2", bodyText: "other" }, NOW + 6))!;
+        await store.drafts.save({ accountId: a!, mode: "new", to, cc: [], subject: "Standalone", bodyText: "standalone" }, NOW + 7);
+
+        // Before source deletion, showSourceContext populates presentation_thread_id for both active and orphanReply.
+        const beforeT1 = await store.drafts.listForThread(mKeep.threadId);
+        expect(beforeT1.find((d) => d.id === active.id)?.presentation_thread_id).toBe(mKeep.threadId);
+        expect(beforeT1.find((d) => d.id === orphanReply.id)?.presentation_thread_id).toBe(mKeep.threadId);
+
+        // Delete mDel while mKeep keeps the thread alive: d.thread_id stays mKeep.threadId in storage,
+        // so orphanReply and orphanForward must be excluded after normalization while retained stays.
+        await store.sync.remove([mDel.id]);
+
+        const all = await store.drafts.list();
+        const forT1 = await store.drafts.listForThread(mKeep.threadId);
+        const forT1Unscheduled = await store.drafts.listForThread(mKeep.threadId, { unscheduled: true });
+        const allUnscheduled = await store.drafts.list({ unscheduled: true });
+        const forT2 = await store.drafts.listForThread(mOther.threadId);
+
+        expect(forT1).toEqual(all.filter((d) => d.thread_id === mKeep.threadId));
+        expect(forT1.map((d) => d.id)).toEqual([retained.id, scheduled.id, tieB.id, tieA.id, active.id]);
+        expect(forT1.find((d) => d.id === active.id)?.presentation_thread_id).toBe(mKeep.threadId);
+        expect(all.find((d) => d.id === orphanReply.id)).toMatchObject({ mode: "new", thread_id: null, presentation_thread_id: null });
+        expect(forT1.map((d) => d.id)).not.toContain(orphanReply.id);
+        expect(forT1.map((d) => d.id)).not.toContain(orphanForward.id);
+
+        // unscheduled: true excludes scheduled drafts atomically in both list() and listForThread().
+        expect(forT1Unscheduled).toEqual(allUnscheduled.filter((d) => d.thread_id === mKeep.threadId));
+        expect(forT1Unscheduled.map((d) => d.id)).toEqual([retained.id, tieB.id, tieA.id, active.id]);
+        expect(allUnscheduled.map((d) => d.id)).not.toContain(scheduled.id);
+
+        expect(forT2).toEqual(all.filter((d) => d.thread_id === mOther.threadId));
+        expect(forT2.map((d) => d.id)).toEqual([other.id]);
+        expect(await store.drafts.listForThread(999_999)).toEqual([]);
+      });
     });
 
     describe("what settings edit", () => {

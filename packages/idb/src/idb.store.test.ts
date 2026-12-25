@@ -298,3 +298,32 @@ it("rolls back an SMTP confirmation cancelled between preparing the changes and 
   expect((await reopened.accounts.get(id!))!.nativeSenders).toBeUndefined();
   expect((await reopened.secrets.names()).some((key) => key.includes(":smtp_"))).toBe(false);
 });
+
+it("plan 562: drafts.listForThread uses the fk_thread_id index and never scans drafts.all()", async () => {
+  const store = await open();
+  const [a] = await withAccounts(store);
+  await ingest(store, [
+    msg({ accountId: a!, providerMsgId: "idb-t1", providerThreadId: "idb-pt1", subject: "One" }),
+    msg({ accountId: a!, providerMsgId: "idb-t2", providerThreadId: "idb-pt2", subject: "Two" }),
+  ], NOW);
+  const snap = await store.debug.snapshot();
+  const m1 = snap.messages.find((x) => x.providerMsgId === "idb-t1")!;
+  const m2 = snap.messages.find((x) => x.providerMsgId === "idb-t2")!;
+  const d1 = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: m1.threadId, inReplyToMessageId: m1.id, to: [], cc: [], subject: "Re: One", bodyText: "one" }, NOW + 1))!;
+  const d1Sched = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: m1.threadId, inReplyToMessageId: m1.id, to: [], cc: [], subject: "Re: One", bodyText: "sched" }, NOW + 2))!;
+  await store.scheduled.put({ draftId: d1Sched.id, generation: d1Sched.generation!, revision: d1Sched.revision, accountId: a!, sendAt: NOW + 3_600_000, setAt: NOW + 2, paramsJson: "{}" }, { count: 100, bytes: 1_000_000 });
+  await store.drafts.save({ accountId: a!, mode: "reply", threadId: m2.threadId, inReplyToMessageId: m2.id, to: [], cc: [], subject: "Re: Two", bodyText: "two" }, NOW + 3);
+
+  const draftsTable = (store as unknown as { c: { db: { table(name: string): { all(): IterableIterator<unknown>; by(index: string, ...values: unknown[]): unknown[] } } } }).c.db.table("drafts");
+  const allSpy = vi.spyOn(draftsTable, "all");
+  const bySpy = vi.spyOn(draftsTable, "by");
+
+  const allOnT1 = await store.drafts.listForThread(m1.threadId);
+  const editableOnT1 = await store.drafts.listForThread(m1.threadId, { unscheduled: true });
+
+  expect(allOnT1.map((d) => d.id)).toEqual([d1Sched.id, d1.id]);
+  expect(editableOnT1.map((d) => d.id)).toEqual([d1.id]);
+  expect(allSpy).toHaveBeenCalledTimes(0);
+  expect(bySpy).toHaveBeenCalledWith("fk_thread_id", m1.threadId);
+  expect(bySpy).toHaveBeenCalledTimes(2);
+});

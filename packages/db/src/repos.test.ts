@@ -253,3 +253,25 @@ describe("account ids", () => {
     expect(accountStamp(db, a.id)).toEqual({ id: a.id, email: "a@x.dev", createdAt: 1 });
   });
 });
+
+describe("plan 562: listDraftsForThread query plan", () => {
+  it("searches drafts using the drafts_thread index (with and without unscheduled filter)", async () => {
+    const { listDraftsForThread } = await import("./repos");
+    const db = testDb();
+    const sqls: { sql: string; params: unknown[] }[] = [];
+    const origAll = db.all.bind(db);
+    db.all = ((sql: string, ...params: unknown[]) => {
+      sqls.push({ sql, params });
+      return origAll(sql, ...(params as []));
+    }) as typeof db.all;
+    expect(listDraftsForThread(db, 42)).toEqual([]);
+    expect(listDraftsForThread(db, 42, { unscheduled: true })).toEqual([]);
+    db.all = origAll;
+    const draftQueries = sqls.filter((q) => q.sql.includes("FROM drafts d"));
+    expect(draftQueries).toHaveLength(2);
+    for (const q of draftQueries) {
+      const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...(q.params as []));
+      expect(plan.map((r) => r.detail)).toContain("SEARCH d USING INDEX drafts_thread (thread_id=?)");
+    }
+  });
+});

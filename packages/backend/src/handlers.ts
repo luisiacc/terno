@@ -1679,10 +1679,12 @@ export function createHandlers(b: Backend): Handlers {
       // enough per letter that the next few letters can narrow them on the client
       return b.autocomplete.initials({ accountId, limit: 20 });
     },
-    // plan 94: a scheduled draft isn't for editing (it shows as scheduled)
-    "drafts.list": async (_p, ctx) => {
-      const scheduled = new Set((await store.scheduled.list()).map((x) => x.draftId));
-      return (await store.drafts.list()).filter((d) => !scheduled.has(d.id)).map((d) => appDraft(toDraft(d), ctx.origin));
+    // plan 94: a scheduled draft isn't for editing (it shows as scheduled); plan 562: scope by thread and filter in one store snapshot
+    "drafts.list": async ({ threadId }, ctx) => {
+      const drafts = threadId === undefined
+        ? await store.drafts.list({ unscheduled: true })
+        : await store.drafts.listForThread(threadId, { unscheduled: true });
+      return drafts.map((d) => appDraft(toDraft(d), ctx.origin));
     },
     "drafts.sourceContext": ({ messageId }) => store.drafts.sourceContext(messageId),
     "drafts.delete": async ({ id, generation, revision }, ctx) => {
