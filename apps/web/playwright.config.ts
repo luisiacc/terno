@@ -64,8 +64,8 @@ export default defineConfig({
   ],
   webServer: {
     // a test build (render probe on) in its own directory, so it never ships
-    // (E2E_PREBUILT: `pnpm test:all` made this build already)
-    command: `${process.env.E2E_PREBUILT ? "" : `VITE_RENDER_PROBE=1 pnpm vite build --outDir ${OUT} && `}pnpm vite preview --outDir ${OUT} --port ${PORT} --strictPort --host 127.0.0.1`,
+    // (scripts/e2e-build.mjs keeps it while its sources stand; E2E_PREBUILT: `pnpm test:all` made this build already)
+    command: `${process.env.E2E_PREBUILT ? `OUT=${OUT}` : "OUT=$(node scripts/e2e-build.mjs)"} && pnpm vite preview --outDir "$OUT" --port ${PORT} --strictPort --host 127.0.0.1`,
     url: `http://127.0.0.1:${PORT}`,
     reuseExistingServer: !process.env.CI,
     timeout: 120_000,
