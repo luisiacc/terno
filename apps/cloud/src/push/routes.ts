@@ -108,14 +108,25 @@ export async function mailWakes(c: Ctx) {
   } });
 }
 
-/** Provider callbacks have no Terno session. Check the batch before waking any account object. */
-async function activeLeases(c: Ctx, rows: Lease[]) {
-  if (!rows.length) return [];
-  const accounts = [...new Set(rows.map((r) => r.account_id))];
-  const subs = await c.env.DB.prepare("SELECT * FROM subscriptions WHERE account_id IN (SELECT value FROM json_each(?))")
-    .bind(JSON.stringify(accounts)).all<SubscriptionRow>();
-  const active = new Set(accounts.filter((id) => choosePro(subs.results.filter((s) => s.account_id === id), c.now, { sandbox: sandboxTaken(c.env) })));
-  return rows.filter((r) => active.has(r.account_id));
+const LIVE_GMAIL_LEASE = "mail_leases WHERE route=?1 AND kind='gmail' AND renew!=2 AND expires>?2";
+// Unary + keeps SQLite off mail_leases_expiry (which matches nearly every live lease) so route PK probes run.
+const LIVE_OUTLOOK_LEASE = "mail_leases WHERE kind='outlook' AND renew!=2 AND +expires>?1 AND route IN (SELECT value FROM json_each(?2))";
+
+/** Provider callbacks have no Terno session. Decide Pro from the batched subscription rows before waking any object. */
+function activeAccounts(c: Ctx, subs: readonly SubscriptionRow[]): Set<string> {
+  const byAccount = new Map<string, SubscriptionRow[]>();
+  for (const sub of subs) {
+    if (!sub.account_id) continue;
+    const list = byAccount.get(sub.account_id) ?? [];
+    list.push(sub);
+    byAccount.set(sub.account_id, list);
+  }
+  const policy = { sandbox: sandboxTaken(c.env) };
+  const active = new Set<string>();
+  for (const [id, list] of byAccount) {
+    if (choosePro(list, c.now, policy)) active.add(id);
+  }
+  return active;
 }
 
 const googleBody = z.object({
@@ -128,9 +139,16 @@ export async function gmail(c: Ctx) {
   const body = await readJson(c.req, googleBody);
   const match = /\/subscriptions\/terno-([A-Za-z0-9_-]{43})$/.exec(body.subscription);
   if (!match || body.subscription !== resources(c.env, match[1]!).subscription) throw denied();
-  const row = await c.env.DB.prepare("SELECT * FROM mail_leases WHERE route=? AND kind='gmail' AND renew!=2 AND expires>?")
-    .bind(match[1], c.now).first<Lease>();
-  if (row && (await activeLeases(c, [row])).length) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, [await sha256(row.route + ":" + body.message.messageId)]);
+  const db = c.env.DB;
+  // One D1 trip for the lease and its account's subscriptions (plan 555).
+  const [leases, subs] = await db.batch([
+    db.prepare(`SELECT * FROM ${LIVE_GMAIL_LEASE}`).bind(match[1], c.now),
+    db.prepare(`SELECT * FROM subscriptions WHERE account_id = (SELECT account_id FROM ${LIVE_GMAIL_LEASE})`).bind(match[1], c.now),
+  ]);
+  const row = leases!.results[0] as Lease | undefined;
+  if (row && choosePro(subs!.results as SubscriptionRow[], c.now, { sandbox: sandboxTaken(c.env) })) {
+    await shareObject(c.env, row.account_id).mail(row.epoch, row.holds, [await sha256(row.route + ":" + body.message.messageId)]);
+  }
   return new Response(null, { status: 204 });
 }
 
@@ -157,24 +175,47 @@ export async function graph(c: Ctx) {
     groups.set(e.clientState, group);
   }
   if (groups.size) {
-    const result = await c.env.DB.prepare(`SELECT * FROM mail_leases WHERE kind='outlook' AND renew!=2 AND expires>?
-      AND route IN (SELECT value FROM json_each(?))`).bind(c.now, JSON.stringify([...groups.keys()])).all<Lease>();
-    const rows = result.results;
-    const live = new Set(await activeLeases(c, rows));
-    for (let i = 0; i < rows.length; i += 6) await Promise.all(rows.slice(i, i + 6).map(async (row) => {
+    const db = c.env.DB;
+    const routes = JSON.stringify([...groups.keys()]);
+    // One D1 trip for matched leases and their accounts' subscriptions (plan 555).
+    const [leases, subs] = await db.batch([
+      db.prepare(`SELECT * FROM ${LIVE_OUTLOOK_LEASE}`).bind(c.now, routes),
+      db.prepare(`SELECT * FROM subscriptions WHERE account_id IN (SELECT account_id FROM ${LIVE_OUTLOOK_LEASE})`).bind(c.now, routes),
+    ]);
+    const rows = leases!.results as Lease[];
+    const active = activeAccounts(c, subs!.results as SubscriptionRow[]);
+    const renewUpdates: D1PreparedStatement[] = [];
+    const wakes: { row: Lease; ids: string[]; renew: boolean }[] = [];
+    for (const row of rows) {
       const events = groups.get(row.route)!.filter((e) => e.subscriptionId === row.subscription);
       const removed = events.some((e) => e.lifecycleEvent === "subscriptionRemoved");
       const renew = removed || events.some((e) => e.lifecycleEvent === "reauthorizationRequired");
       if (renew) {
-        await c.env.DB.prepare("UPDATE mail_leases SET renew=1,subscription=? WHERE route=? AND subscription=? AND renew!=2")
-          .bind(removed ? null : row.subscription, row.route, row.subscription).run();
+        // Remember lifecycle renewals even during a Pro lapse (plan 493), before waking any phone.
+        renewUpdates.push(
+          db.prepare("UPDATE mail_leases SET renew=1,subscription=? WHERE route=? AND subscription=? AND renew!=2")
+            .bind(removed ? null : row.subscription, row.route, row.subscription),
+        );
       }
-      if (!live.has(row)) return;
+      if (!active.has(row.account_id)) continue;
       const ids = events.flatMap((e) => e.lifecycleEvent ? [e.lifecycleEvent + c.rid]
         : e.changeType && e.resourceData ? [e.resourceData.id] : []);
-      if (ids.length) await shareObject(c.env, row.account_id).mail(row.epoch, row.holds,
-        await Promise.all(ids.map((id) => sha256(row.route + ":" + row.subscription + ":" + id))), undefined, renew);
-    }));
+      if (ids.length) wakes.push({ row, ids, renew });
+    }
+    if (renewUpdates.length) await db.batch(renewUpdates);
+    // Settle all chunks before rethrowing so a failed wake cannot strand later routes whose subscription was cleared.
+    let firstError: { reason: unknown } | undefined;
+    for (let i = 0; i < wakes.length; i += 6) {
+      const settled = await Promise.allSettled(wakes.slice(i, i + 6).map(async ({ row, ids, renew }) => {
+        await shareObject(c.env, row.account_id).mail(row.epoch, row.holds,
+          await Promise.all(ids.map((id) => sha256(row.route + ":" + row.subscription + ":" + id))), undefined, renew);
+      }));
+      if (!firstError) {
+        const rejected = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+        if (rejected) firstError = { reason: rejected.reason };
+      }
+    }
+    if (firstError) throw firstError.reason;
   }
   return new Response(null, { status: 202 });
 }
