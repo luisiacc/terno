@@ -3149,8 +3149,8 @@ export class IdbMailStore implements MailStore {
   readonly drafts: MailStore["drafts"] = {
     save: (d, now) => this.command(() => saveDraft(this.c, d, now)),
     // waits for the messages: an orphan (its original gone) is told apart from a draft whose original is loading
-    list: () => this.read(() => listDrafts(this.c)),
-    listForThread: (threadId) => this.read(() => listDraftsForThread(this.c, threadId)),
+    list: (options) => this.read(() => listDrafts(this.c, options)),
+    listForThread: (threadId, options) => this.read(() => listDraftsForThread(this.c, threadId, options)),
     sourceContext: (id) => this.read(() => {
       const message = T(this.c, "messages").get(id);
       const thread = message ? T(this.c, "threads").get(message.thread_id) : undefined;

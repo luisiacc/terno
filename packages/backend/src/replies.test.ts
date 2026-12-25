@@ -634,4 +634,28 @@ describe("plan 562: replies.eligible uses one summary read and thread-scoped dra
     expect(await prepare(t)).toEqual({ status: "started" });
     await settled(t, "ready");
   });
+
+  it("marking Done while preferences load during the cache-hit recheck does not return a stale cached reply (Codex review #2)", async () => {
+    const { backend, put, prepare, settled, raw } = await setup();
+    const t = await put();
+    expect(await prepare(t)).toEqual({ status: "started" });
+    await settled(t, "ready");
+
+    // On cache hit, prepare() calls eligible() twice (before and after generationKey).
+    // Mark Done during the second eligible()'s writing:prefs read: summary must be read AFTER prefs so it sees Done.
+    let writingPrefReads = 0;
+    const origGet = backend.store.settings.get.bind(backend.store.settings);
+    const getSpy = vi.spyOn(backend.store.settings, "get").mockImplementation(async (key, fallback) => {
+      if (key === "writing:prefs") {
+        writingPrefReads++;
+        // Call 1: first eligible(); Call 2: generationKey(); Call 3: second eligible() cache-hit guard.
+        if (writingPrefReads === 3) raw.run("UPDATE threads SET waiting_since = NULL, in_inbox = 0 WHERE id = ?", t);
+      }
+      return origGet(key, fallback);
+    });
+
+    expect(await prepare(t)).toEqual({ status: "none" });
+    expect(writingPrefReads).toBe(3);
+    getSpy.mockRestore();
+  });
 });

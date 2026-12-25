@@ -2455,17 +2455,21 @@ function projectDraft(c: Ctx, d: DraftRow, normalize = true): DraftRow {
   return normalize && lost && !d.reply_context_json ? { ...d, mode: "new", thread_id: null, in_reply_to_message_id: null, forward_of_message_id: null, presentation_thread_id: null } : { ...d, presentation_thread_id: presentation };
 }
 
-export function listDrafts(c: Ctx): DraftRow[] {
+export function listDrafts(c: Ctx, options?: { unscheduled?: boolean }): DraftRow[] {
+  const scheduled = options?.unscheduled ? T(c, "scheduled_sends") : null;
   return [...T(c, "drafts").all()]
+    .filter((d) => !scheduled?.has(d.id))
     .sort((x, y) => y.updated_at - x.updated_at || y.id - x.id)
     .map(draftRow)
     .map((d) => projectDraft(c, d));
 }
 
 /** Plan 562: drafts on `threadId` after orphan normalization, newest first (uses `fk_thread_id`). */
-export function listDraftsForThread(c: Ctx, threadId: number): DraftRow[] {
+export function listDraftsForThread(c: Ctx, threadId: number, options?: { unscheduled?: boolean }): DraftRow[] {
+  const scheduled = options?.unscheduled ? T(c, "scheduled_sends") : null;
   return T(c, "drafts")
     .by("fk_thread_id", threadId)
+    .filter((d) => !scheduled?.has(d.id))
     .sort((x, y) => y.updated_at - x.updated_at || y.id - x.id)
     .map(draftRow)
     .map((d) => projectDraft(c, d))

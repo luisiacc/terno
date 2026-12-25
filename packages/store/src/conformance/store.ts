@@ -2532,9 +2532,15 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect(mKeep.threadId).toBe(mDel.threadId);
         expect(mOther.threadId).not.toBe(mKeep.threadId);
 
-        const active = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "active" }, NOW + 1))!;
-        const orphanReply = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mDel.threadId, inReplyToMessageId: mDel.id, to, cc: [], subject: "Re: Thread 1", bodyText: "orphan reply" }, NOW + 2))!;
-        const orphanForward = (await store.drafts.save({ accountId: a!, mode: "forward", threadId: mDel.threadId, forwardOfMessageId: mDel.id, to, cc: [], subject: "Fwd: Thread 1", bodyText: "orphan fwd" }, NOW + 3))!;
+        // Save drafts including equal timestamps (to verify deterministic id DESC tie-breaking across SQLite and IDB)
+        // and showSourceContext: true (to verify presentation_thread_id before and after source deletion).
+        const active = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, showSourceContext: true, to, cc: [], subject: "Re: Thread 1", bodyText: "active" }, NOW + 1))!;
+        const tieA = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "tie A" }, NOW + 1))!;
+        const tieB = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "tie B" }, NOW + 1))!;
+        const scheduled = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mKeep.threadId, inReplyToMessageId: mKeep.id, to, cc: [], subject: "Re: Thread 1", bodyText: "scheduled" }, NOW + 2))!;
+        expect(await store.scheduled.put({ draftId: scheduled.id, generation: scheduled.generation!, revision: scheduled.revision, accountId: a!, sendAt: NOW + 3_600_000, setAt: NOW + 2, paramsJson: "{}" }, { count: 100, bytes: 1_000_000 })).toBe("ok");
+        const orphanReply = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mDel.threadId, inReplyToMessageId: mDel.id, showSourceContext: true, to, cc: [], subject: "Re: Thread 1", bodyText: "orphan reply" }, NOW + 3))!;
+        const orphanForward = (await store.drafts.save({ accountId: a!, mode: "forward", threadId: mDel.threadId, forwardOfMessageId: mDel.id, to, cc: [], subject: "Fwd: Thread 1", bodyText: "orphan fwd" }, NOW + 4))!;
         const retained = (await store.drafts.save({
           accountId: a!,
           mode: "reply",
@@ -2545,9 +2551,14 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           cc: [],
           subject: "Re: Thread 1",
           bodyText: "retained",
-        }, NOW + 4))!;
-        const other = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mOther.threadId, inReplyToMessageId: mOther.id, to, cc: [], subject: "Re: Thread 2", bodyText: "other" }, NOW + 5))!;
-        await store.drafts.save({ accountId: a!, mode: "new", to, cc: [], subject: "Standalone", bodyText: "standalone" }, NOW + 6);
+        }, NOW + 5))!;
+        const other = (await store.drafts.save({ accountId: a!, mode: "reply", threadId: mOther.threadId, inReplyToMessageId: mOther.id, to, cc: [], subject: "Re: Thread 2", bodyText: "other" }, NOW + 6))!;
+        await store.drafts.save({ accountId: a!, mode: "new", to, cc: [], subject: "Standalone", bodyText: "standalone" }, NOW + 7);
+
+        // Before source deletion, showSourceContext populates presentation_thread_id for both active and orphanReply.
+        const beforeT1 = await store.drafts.listForThread(mKeep.threadId);
+        expect(beforeT1.find((d) => d.id === active.id)?.presentation_thread_id).toBe(mKeep.threadId);
+        expect(beforeT1.find((d) => d.id === orphanReply.id)?.presentation_thread_id).toBe(mKeep.threadId);
 
         // Delete mDel while mKeep keeps the thread alive: d.thread_id stays mKeep.threadId in storage,
         // so orphanReply and orphanForward must be excluded after normalization while retained stays.
@@ -2555,11 +2566,22 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
 
         const all = await store.drafts.list();
         const forT1 = await store.drafts.listForThread(mKeep.threadId);
+        const forT1Unscheduled = await store.drafts.listForThread(mKeep.threadId, { unscheduled: true });
+        const allUnscheduled = await store.drafts.list({ unscheduled: true });
         const forT2 = await store.drafts.listForThread(mOther.threadId);
+
         expect(forT1).toEqual(all.filter((d) => d.thread_id === mKeep.threadId));
-        expect(forT1.map((d) => d.id)).toEqual([retained.id, active.id]);
+        expect(forT1.map((d) => d.id)).toEqual([retained.id, scheduled.id, tieB.id, tieA.id, active.id]);
+        expect(forT1.find((d) => d.id === active.id)?.presentation_thread_id).toBe(mKeep.threadId);
+        expect(all.find((d) => d.id === orphanReply.id)).toMatchObject({ mode: "new", thread_id: null, presentation_thread_id: null });
         expect(forT1.map((d) => d.id)).not.toContain(orphanReply.id);
         expect(forT1.map((d) => d.id)).not.toContain(orphanForward.id);
+
+        // unscheduled: true excludes scheduled drafts atomically in both list() and listForThread().
+        expect(forT1Unscheduled).toEqual(allUnscheduled.filter((d) => d.thread_id === mKeep.threadId));
+        expect(forT1Unscheduled.map((d) => d.id)).toEqual([retained.id, tieB.id, tieA.id, active.id]);
+        expect(allUnscheduled.map((d) => d.id)).not.toContain(scheduled.id);
+
         expect(forT2).toEqual(all.filter((d) => d.thread_id === mOther.threadId));
         expect(forT2.map((d) => d.id)).toEqual([other.id]);
         expect(await store.drafts.listForThread(999_999)).toEqual([]);

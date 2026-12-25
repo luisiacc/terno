@@ -255,7 +255,7 @@ describe("account ids", () => {
 });
 
 describe("plan 562: listDraftsForThread query plan", () => {
-  it("searches drafts using the drafts_thread index", async () => {
+  it("searches drafts using the drafts_thread index (with and without unscheduled filter)", async () => {
     const { listDraftsForThread } = await import("./repos");
     const db = testDb();
     const sqls: { sql: string; params: unknown[] }[] = [];
@@ -265,10 +265,13 @@ describe("plan 562: listDraftsForThread query plan", () => {
       return origAll(sql, ...(params as []));
     }) as typeof db.all;
     expect(listDraftsForThread(db, 42)).toEqual([]);
+    expect(listDraftsForThread(db, 42, { unscheduled: true })).toEqual([]);
     db.all = origAll;
-    const draftQuery = sqls.find((q) => q.sql.includes("FROM drafts d"));
-    expect(draftQuery).toBeDefined();
-    const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${draftQuery!.sql}`, ...(draftQuery!.params as []));
-    expect(plan.map((r) => r.detail)).toContain("SEARCH d USING INDEX drafts_thread (thread_id=?)");
+    const draftQueries = sqls.filter((q) => q.sql.includes("FROM drafts d"));
+    expect(draftQueries).toHaveLength(2);
+    for (const q of draftQueries) {
+      const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...(q.params as []));
+      expect(plan.map((r) => r.detail)).toContain("SEARCH d USING INDEX drafts_thread (thread_id=?)");
+    }
   });
 });

@@ -75,8 +75,11 @@ export class ReplyService {
   private async eligible(threadId: number, stamp?: string): Promise<{ stamp: string } | null> {
     const { store } = this.b;
     if (!(await readFeatureFlags(store)).replies?.enabled) return null;
+    // Read preferences before the thread summary so marking Done while prefs load never sees a stale waitingSince (plan 562).
+    const prefs = await readPrefs(store);
+    if (!prefs.global.enabled) return null;
     const [summary] = await store.threads.summaries([threadId]);
-    if (!summary || !(await this.notMuted(summary.accountId))) return null;
+    if (!summary || !this.notMuted(summary.accountId, prefs)) return null;
     if (summary.waitingSince === null || summary.waitingSince === undefined) return null;
     if (this.b.now() - summary.waitingSince > WAITING_WINDOW_MS) return null;
     if (summary.inSpam || summary.inTrash || (!summary.inInbox && !summary.categoryIds.length)) return null;
@@ -89,11 +92,9 @@ export class ReplyService {
     return { stamp: sources.stamp };
   }
 
-  private async notMuted(accountId: number): Promise<boolean> {
+  private notMuted(accountId: number, prefs: Awaited<ReturnType<typeof readPrefs>>): boolean {
     // plan 211: nor a conversation of an account with AI off
-    if (!this.b.gate.ai(accountId)) return false;
-    const prefs = await readPrefs(this.b.store);
-    return prefs.global.enabled && prefs.accounts[String(accountId)]?.prepareReplies !== false;
+    return this.b.gate.ai(accountId) && prefs.accounts[String(accountId)]?.prepareReplies !== false;
   }
 
   private composeParams(p: Pick<Prepare, "threadId" | "accountId" | "sendAs" | "to" | "cc" | "answeringMessageId" | "timezone">): ParsedParamsOf<"ai.compose"> {

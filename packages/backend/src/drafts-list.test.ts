@@ -19,9 +19,12 @@ async function setup() {
   const dir = mkdtempSync(join(tmpdir(), "terno-drafts-list-"));
   const backend = new Backend({ dbPath: join(dir, "a.db"), version: "t", cipher: plaintextCipher, providers: demoRegistry, autoSync: false, now: () => NOW });
   await backend.store.ready;
-  const [c, s] = createMemoryTransportPair();
-  backend.connect(s, { clientId: "renderer", origin: "renderer" });
-  const client = new RpcClient(c);
+  const connect = (clientId: string, origin: "renderer" | "mcp" = "renderer") => {
+    const [c, s] = createMemoryTransportPair();
+    backend.connect(s, { clientId, origin });
+    return new RpcClient(c);
+  };
+  const client = connect("renderer");
   const { account } = await backend.store.accounts.create({ kind: "gmail", email: "me@terno.test", displayName: "Me", color: "brown", now: 0 });
   cleanups.push(async () => {
     await backend.stop();
@@ -36,11 +39,11 @@ async function setup() {
     const messageId = db.get<{ id: number }>("SELECT id FROM messages WHERE provider_msg_id = ?", m.providerMsgId!)!.id;
     return { threadId, messageId };
   };
-  return { backend, client, account, db, put };
+  return { backend, client, connect, account, db, put };
 }
 
 describe("plan 562: drafts.list({ threadId })", () => {
-  it("returns only unscheduled drafts for that thread, excludes scheduled/orphaned drafts, and never calls store.drafts.list()", async () => {
+  it("returns only unscheduled drafts for that thread, excludes scheduled/orphaned drafts, and reads in one snapshot without store.drafts.list() or store.scheduled.list()", async () => {
     const { backend, client, account, put } = await setup();
     const t1 = await put("t-1");
     const t1Second = await put("t-1");
@@ -58,20 +61,83 @@ describe("plan 562: drafts.list({ threadId })", () => {
 
     const listSpy = vi.spyOn(backend.store.drafts, "list");
     const listForThreadSpy = vi.spyOn(backend.store.drafts, "listForThread");
+    const scheduledListSpy = vi.spyOn(backend.store.scheduled, "list");
 
     const scoped = await client.call("drafts.list", { threadId: t1.threadId });
     expect(scoped.map((d) => d.id)).toEqual([active.id]);
     expect(listSpy).toHaveBeenCalledTimes(0);
-    expect(listForThreadSpy).toHaveBeenCalledWith(t1.threadId);
+    expect(listForThreadSpy).toHaveBeenCalledWith(t1.threadId, { unscheduled: true });
+    expect(scheduledListSpy).toHaveBeenCalledTimes(0);
 
-    // Unscoped drafts.list({}) still returns all unscheduled drafts (active, orphaned-as-new, t2, standalone).
+    // Unscoped drafts.list({}) still returns all unscheduled drafts in one snapshot (active, orphaned-as-new, t2, standalone).
     const all = await client.call("drafts.list", {});
     expect(all.map((d) => d.id)).toHaveLength(4);
     expect(all.map((d) => d.id)).not.toContain(scheduled.id);
-    expect(listSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledWith({ unscheduled: true });
+    expect(scheduledListSpy).toHaveBeenCalledTimes(0);
 
     listSpy.mockRestore();
     listForThreadSpy.mockRestore();
+    scheduledListSpy.mockRestore();
+  });
+
+  it("enforces strict schema validation and strips dismissed checks for MCP callers (Codex review #6)", async () => {
+    const { backend, client, connect, account, put } = await setup();
+    const t1 = await put("t-mcp");
+    await client.call("settings.update", { agents: { enabled: true, access: "read" } });
+    const checks = { attachment: true as const };
+    await client.call("drafts.save", { accountId: account.id, mode: "reply", threadId: t1.threadId, inReplyToMessageId: t1.messageId, to: [ANA], cc: [], subject: "Re: 1", bodyText: "with checks", checks });
+
+    // Strict schema rejects unknown keys and non-positive threadIds.
+    await expect(client.call("drafts.list", { threadId: t1.threadId, extra: 1 } as never)).rejects.toThrow(/Unrecognized key/);
+    await expect(client.call("drafts.list", { threadId: 0 })).rejects.toThrow();
+    await expect(client.call("drafts.list", { threadId: -5 })).rejects.toThrow();
+
+    // Renderer sees checks; MCP redacts checks on scoped drafts.list({ threadId }).
+    const rendererDrafts = await client.call("drafts.list", { threadId: t1.threadId });
+    expect(rendererDrafts).toHaveLength(1);
+    expect(rendererDrafts[0]!.checks).toEqual(checks);
+
+    const mcpClient = connect("mcp-agent", "mcp");
+    const mcpDrafts = await mcpClient.call("drafts.list", { threadId: t1.threadId });
+    expect(mcpDrafts).toHaveLength(1);
+    expect(mcpDrafts[0]!.checks).toBeUndefined();
+    expect(await backend.store.drafts.listForThread(t1.threadId)).toHaveLength(1);
+  });
+
+  it("never resurrects an already-sent scheduled draft or stale revision under concurrent send or edit (Codex review #1)", async () => {
+    const { backend, client, account, put } = await setup();
+    const t1 = await put("t-race");
+
+    // Case 1: scheduled draft is sent right after drafts.list starts (atomic snapshot prevents resurrecting sent draft).
+    const sched = (await client.call("drafts.save", { accountId: account.id, mode: "reply", threadId: t1.threadId, inReplyToMessageId: t1.messageId, to: [ANA], cc: [], subject: "Re: race", bodyText: "will send" }))!;
+    await client.call("compose.schedule", { accountId: account.id, to: [ANA], subject: sched.subject, bodyText: "will send", inReplyToMessageId: t1.messageId, draftId: sched.id, draftGeneration: sched.generation!, draftRevision: sched.revision, sendAt: NOW + 3_600_000 });
+
+    const origListForThread = backend.store.drafts.listForThread.bind(backend.store.drafts);
+    const sendSpy = vi.spyOn(backend.store.drafts, "listForThread").mockImplementationOnce(async (tid, opts) => {
+      const rows = await origListForThread(tid, opts);
+      // Simulate the scheduled send completing immediately after the store read.
+      await backend.store.compose.queueSend({ accountId: account.id, to: [ANA], cc: [], bcc: [], subject: sched.subject, bodyText: "will send", draftId: sched.id, draftGeneration: sched.generation!, recordReply: false, now: NOW + 1 });
+      return rows;
+    });
+    expect(await client.call("drafts.list", { threadId: t1.threadId })).toEqual([]);
+    sendSpy.mockRestore();
+
+    // Case 2: scheduled draft is edited (unscheduled with new revision) right after drafts.list starts (unscoped).
+    const sched2 = (await client.call("drafts.save", { accountId: account.id, mode: "reply", threadId: t1.threadId, inReplyToMessageId: t1.messageId, to: [ANA], cc: [], subject: "Re: race 2", bodyText: "v1" }))!;
+    await client.call("compose.schedule", { accountId: account.id, to: [ANA], subject: sched2.subject, bodyText: "v1", inReplyToMessageId: t1.messageId, draftId: sched2.id, draftGeneration: sched2.generation!, draftRevision: sched2.revision, sendAt: NOW + 3_600_000 });
+
+    const origList = backend.store.drafts.list.bind(backend.store.drafts);
+    const editSpy = vi.spyOn(backend.store.drafts, "list").mockImplementationOnce(async (opts) => {
+      const rows = await origList(opts);
+      await backend.store.drafts.save({ id: sched2.id, generation: sched2.generation!, baseRevision: sched2.revision, accountId: account.id, mode: "reply", threadId: t1.threadId, inReplyToMessageId: t1.messageId, to: [ANA], cc: [], subject: "Re: race 2", bodyText: "v2" }, NOW + 2);
+      return rows;
+    });
+    // Snapshot taken before the edit must not leak the scheduled v1 revision.
+    expect(await client.call("drafts.list", {})).toEqual([]);
+    editSpy.mockRestore();
+    // Subsequent call sees the new v2 revision.
+    expect((await client.call("drafts.list", { threadId: t1.threadId })).map((d) => d.bodyText)).toEqual(["v2"]);
   });
 
   it("reads and serializes only the opened thread's draft when 50 drafts exist", async () => {
