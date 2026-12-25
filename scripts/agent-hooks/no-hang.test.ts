@@ -10,6 +10,10 @@ describe("commands that would hang an agent's shell", () => {
     "cd a && cat >out.txt && ls",
     "cat >> log 2>&1; echo done",
     "(cat > x)",
+    "cat -n > x",
+    "cat   > x",
+    "cat > x # empty it",
+    "cat > ${TMPDIR}/x; ls",
     "cat <<'EOF' > a\ntext\nEOF\ncat > b; ls",
   ])("a cat with nothing to read: %s", (command) => expect(hang(command)).toMatch(/nothing to read/));
 
@@ -17,6 +21,8 @@ describe("commands that would hang an agent's shell", () => {
     'until ! pgrep -f "scripts/test-all.mjs" >/dev/null; do sleep 20; done; tail log',
     "while pgrep -f 'codex exec' >/dev/null; do sleep 5; done",
     "until ! pgrep -lf codex; do sleep 1; done",
+    "while pgrep -f '[c]odex' >/dev/null; do sleep 1; done; while pgrep -f vite >/dev/null; do sleep 1; done",
+    'until ! pgrep -f "x" >/dev/null && [ -s out ]; do sleep 1; done',
   ])("a wait that finds the other waits: %s", (command) => expect(hang(command)).toMatch(/kill -0/));
 
   it.each([
@@ -35,6 +41,11 @@ describe("commands that would hang an agent's shell", () => {
     'git commit -m "no more cat > file; ls"',
     'pgrep -f "vite" | head -1',
     'until ! pgrep -f "[c]odex exec" >/dev/null; do sleep 5; done',
+    "cat > ${TMPDIR}/run.sh <<'EOF'\nx\nEOF",
+    "while pgrep -f '^node scripts/test-all'; do sleep 1; done",
+    'until ! pgrep -f "vite" >/dev/null || [ $((++i)) -gt 40 ]; do sleep 1; done',
+    'echo "while pgrep -f x; do sleep 1; done"',
+    "echo a#b; cat a#b > c",
     "sleep 100 & pid=$!; while kill -0 $pid; do sleep 1; done",
     "until grep -q done log; do sleep 5; done",
   ])("leaves alone: %s", (command) => expect(hang(command)).toBeNull());
@@ -44,6 +55,8 @@ describe("commands that would hang an agent's shell", () => {
 
   it("refuses through the hook, saying what to write instead, and lets everything else by", () => {
     expect(hook(call("cat > x; ls"))).toMatchObject({ status: 2, stderr: expect.stringContaining("heredoc") });
+    expect(hook(call("cat -n > x"))).toMatchObject({ status: 2 });
+    expect(hook(call("cat   > x"))).toMatchObject({ status: 2 });
     expect(hook(call("cat > x <<'EOF'\ny\nEOF"))).toMatchObject({ status: 0, stderr: "" });
     expect(hook(call("ls -la"))).toMatchObject({ status: 0, stdout: "", stderr: "" });
     expect(hook("cat > not json")).toMatchObject({ status: 0, stderr: "" });
