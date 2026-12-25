@@ -1024,4 +1024,109 @@ describe("plan 567: idle sync knock guards", () => {
     await t.measureKnockTail([outlook]);
     expect(t.newestCalls).toEqual([]);
   });
+
+  it("Codex review round 3 #1: suspended welcomeSeen() resuming after an upgrade to Pro never returns or emits a stale Free state", async () => {
+    const fake = await startFakeCloud({ now: () => NOW });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const outlook = t.addAccount("outlook", "o@example.test");
+    t.setOwner("o@example.test", outlook);
+    await t.backend.pro.ownerChanged();
+
+    const emitted: string[] = [];
+    const offPlan = t.client.on("plan", (s) => emitted.push(s.plan.tier));
+    const changes: boolean[] = [];
+    const offChange = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      // Suspend owner.get() inside welcomeSeen()'s publish() -> verify() while the record is still Free
+      let verifyEntered!: () => void;
+      const verifyStarted = new Promise<void>((resolve) => { verifyEntered = resolve; });
+      let releaseVerify!: () => void;
+      const verifyGate = new Promise<void>((resolve) => { releaseVerify = resolve; });
+      let intercepted = false;
+      const origOwnerGet = t.backend.store.owner.get.bind(t.backend.store.owner);
+      const ownerSpy = vi.spyOn(t.backend.store.owner, "get").mockImplementation(async () => {
+        const value = await origOwnerGet();
+        if (!intercepted) {
+          intercepted = true;
+          verifyEntered();
+          await verifyGate;
+        }
+        return value;
+      });
+
+      const staleWelcome = t.client.call("plan.welcomeSeen", { at: 0 });
+      await verifyStarted;
+      ownerSpy.mockRestore();
+
+      // Upgrade to Pro completes and publishes Pro while welcomeSeen() is still suspended
+      await activatePro(t.client, fake);
+      expect(t.backend.pro.isPro()).toBe(true);
+      await expect.poll(() => emitted.indexOf("pro")).toBeGreaterThanOrEqual(0);
+      const firstPro = emitted.indexOf("pro");
+
+      // Resume suspended welcomeSeen() — must retry against the latest record and never return or emit Free
+      releaseVerify();
+      const welcomeState = await staleWelcome;
+      await settle();
+      expect(welcomeState.plan.tier).toBe("pro");
+      expect(t.backend.pro.isPro()).toBe(true);
+      expect(emitted.slice(firstPro)).not.toContain("free");
+      expect(changes.indexOf(true)).toBeGreaterThanOrEqual(0);
+      expect(changes.slice(changes.indexOf(true))).not.toContain(false);
+    } finally {
+      offPlan();
+      offChange();
+    }
+  });
+
+  it("Codex review round 3 #2: fromTheFuture verification recovers on clock correction even when the linked Pro email has no connected mailbox", async () => {
+    // Server clock stays at real time (NOW); only the local device clock skews behind and then recovers
+    const fake = await startFakeCloud({ now: () => NOW });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const work = t.addAccount("imap", "work@example.test");
+    t.setOwner("work@example.test", work, "imap");
+    await t.backend.pro.ownerChanged();
+
+    // Link a Pro Terno account whose mailbox (pro@other.test) is NOT connected on this device
+    fake.subscription("pro@other.test", { status: "active", periodEnd: NOW + 30 * DAY, interval: "month" });
+    await t.client.call("plan.sendCode", { email: "pro@other.test" });
+    const signed = await t.client.call("plan.verifyCode", { code: fake.lastCode("pro@other.test")!, email: "pro@other.test" });
+    expect(signed.plan.tier).toBe("pro");
+    expect(t.backend.pro.isPro()).toBe(true);
+    expect(t.backend.pro.cachedShareEmail()).toBe("pro@other.test");
+    await settle();
+
+    // Set local clock 3 days behind issuedAt (beyond CLOCK_SKEW_MS) and verify() -> fromTheFuture refusal
+    t.advance(-3 * DAY);
+    expect((await t.backend.pro.state()).plan.tier).toBe("free");
+    expect(t.backend.pro.isPro()).toBe(false);
+    await settle();
+
+    // Steady-state idle pass while still before the token's valid window stays at 0 DB/Keychain/SQL
+    t.advance(40_000);
+    expect(t.backend.pro.cachedShareEmail()).toBeNull();
+    expect(await t.measureKnockTail([work])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+    expect(t.backend.pro.isPro()).toBe(false);
+
+    // Correct local clock forward into the token's valid window: next idle pass on work@example.test recovers Pro and notifies listeners
+    const changes: boolean[] = [];
+    const off = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      t.advance(3 * DAY - 40_000);
+      expect(t.backend.pro.cachedShareEmail()).toBeUndefined();
+      await t.measureKnockTail([work]);
+      expect(t.backend.pro.isPro()).toBe(true);
+      expect(changes).toEqual([true]);
+
+      // Subsequent steady-state passes on work@example.test return to 0 DB/Keychain/SQL
+      t.advance(40_000);
+      expect(await t.measureKnockTail([work])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+    } finally {
+      off();
+    }
+  });
 });

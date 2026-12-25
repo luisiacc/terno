@@ -1,4 +1,4 @@
-import { aiCredentialResponse, APPLE_PRO_PRODUCTS, appleClaimResponse, appleIntervalOf, fromBase64Url, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type ProInterval, type TrustedKey } from "@terno/cloud-protocol";
+import { aiCredentialResponse, APPLE_PRO_PRODUCTS, appleClaimResponse, appleIntervalOf, CLOCK_SKEW_MS, fromBase64Url, appleTransactionResponse, changeResponse, toBase64Url, providerNonceResponse, providerSignInResponse, checkoutResponse, claimStartResponse, claimStatusResponse, CODE_TTL_MS, codeSentResponse, entitlementResponse, installResponse, plansResponse, portalResponse, sessionResponse, verifyEntitlement, type AiCredential, type CatalogTier, type ClaimStartResponse, type EntitlementPayload, type PlansResponse, type ProInterval, type TrustedKey } from "@terno/cloud-protocol";
 import { BUILT_IN_PRO, checkoutUrlAllowed, dateStyle, fullDateFormat, NO_PRO_OFFER, PRO_TIER_ID, type ApplePurchase, type AppleSubmitResult, type AppleSubmitState, type OfferTier, type Plan, type PlanState, type PlanStore, type Price, type ProOffer, type Purchase } from "@terno/core";
 import { RpcError } from "@terno/core/rpc";
 import { getLocale, L, localeTag } from "@terno/i18n";
@@ -67,6 +67,18 @@ function jwsProduct(jws: string): string | null {
     const bytes = fromBase64Url(jws.split(".")[1] ?? "");
     const payload: unknown = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
     return payload && typeof payload === "object" && typeof (payload as { productId?: unknown }).productId === "string" ? (payload as { productId: string }).productId : null;
+  } catch {
+    return null;
+  }
+}
+
+/** Plan 567 (Codex review round 3 #2): earliest `now` when a signature-verified `fromTheFuture` token leaves the skew window. */
+function entitlementValidFrom(token: string): number | null {
+  try {
+    const bytes = fromBase64Url(token.split(".")[0] ?? "");
+    const payload: unknown = bytes ? JSON.parse(new TextDecoder().decode(bytes)) : null;
+    const issuedAt = payload && typeof payload === "object" ? (payload as { issuedAt?: unknown }).issuedAt : undefined;
+    return typeof issuedAt === "number" && Number.isFinite(issuedAt) ? issuedAt - CLOCK_SKEW_MS : null;
   } catch {
     return null;
   }
@@ -193,6 +205,8 @@ export class ProService implements ProAccess {
   private verifiedToken: string | null = null;
   /** plan 567 (Codex review #1): token refused as expired and the clock timestamp then (forward time skips; clock rollback re-verifies) */
   private verifiedExpired: { token: string; at: number } | null = null;
+  /** plan 567 (Codex review round 3 #2): token refused as `fromTheFuture` and the earliest `now` when it enters validity */
+  private verifiedFuture: { token: string; validFrom: number } | null = null;
   /** plan 567: bumped on every `save()`, so an older concurrent `load()` never overwrites a newer record in memory */
   private recordRev = 0;
   /** plan 567 (Codex review round 2 #4): monotonic verification sequence guarding cached `ownerEmail` and verification results */
@@ -255,10 +269,15 @@ export class ProService implements ProAccess {
   /** read from storage every time (one key's row): what's verified is what's kept, never a copy that drifted */
   private async load(): Promise<CloudRecord> {
     if (!this.origin) return emptyRecord("");
-    const rev = this.recordRev;
-    const record = await loadRecord(this.host.store, this.origin, this.recordKey);
-    if (this.recordRev === rev) this.record = record;
-    return record;
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const rev = this.recordRev;
+      const record = await loadRecord(this.host.store, this.origin, this.recordKey);
+      if (this.recordRev === rev) {
+        this.record = record;
+        return record;
+      }
+    }
+    return this.record ?? (await loadRecord(this.host.store, this.origin, this.recordKey));
   }
 
   private async save(record: CloudRecord, verified?: EntitlementPayload | null): Promise<void> {
@@ -274,17 +293,20 @@ export class ProService implements ProAccess {
         this.verified = verified;
         this.verifiedToken = record.entitlement;
         this.verifiedExpired = null;
+        this.verifiedFuture = null;
         if (tierBefore !== null && (verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
       } else {
         this.verified = null;
         this.verifiedToken = null;
         this.verifiedExpired = null;
+        this.verifiedFuture = null;
       }
     } else if (!record.entitlement || record.entitlement !== prev?.entitlement || record.accountId !== prev?.accountId) {
       this.verifiedAppliedSeq = ++this.verifySeq;
       this.verified = null;
       this.verifiedToken = null;
       this.verifiedExpired = null;
+      this.verifiedFuture = null;
     }
     if (wasPro && !this.isPro()) this.changed();
   }
@@ -297,34 +319,52 @@ export class ProService implements ProAccess {
 
   /** Verifies the stored entitlement now (signature, key, clock, grace) and reads the owner: on start and every use. */
   private async verify(): Promise<CloudRecord> {
-    const rev = this.recordRev;
-    const seq = ++this.verifySeq;
-    const record = await this.load();
-    const ownerEmail = this.origin ? ((await this.ownerNow())?.email ?? null) : null;
-    const now = this.host.now();
-    const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, now) : null;
-    let updated = false;
-    // plan 567 (Codex review round 2 #4): guard ownerEmail against stale revisions/lookups independently of entitlement matching
-    if (this.recordRev === rev && seq > this.ownerAppliedSeq) {
-      this.ownerEmail = ownerEmail;
-      this.ownerAppliedSeq = seq;
-      updated = true;
+    return (await this.verifyWithRev()).record;
+  }
+
+  /**
+   * Plan 567 (Codex review round 3 #1): retries against the latest `recordRev` if a concurrent `save()` superseded this
+   * read so callers (`state()`, `publish()`, `shareAccess()`, etc.) never receive or emit a stale pre-upgrade record.
+   */
+  private async verifyWithRev(): Promise<{ record: CloudRecord; rev: number }> {
+    let record: CloudRecord = emptyRecord(this.origin ?? "");
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const rev = this.recordRev;
+      const seq = ++this.verifySeq;
+      record = await this.load();
+      if (this.recordRev !== rev) continue;
+      const ownerEmail = this.origin ? ((await this.ownerNow())?.email ?? null) : null;
+      if (this.recordRev !== rev) continue;
+      const now = this.host.now();
+      const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, now) : null;
+      if (this.recordRev !== rev) continue;
+      let updated = false;
+      // plan 567 (Codex review round 2 #4): guard ownerEmail against stale revisions/lookups independently of entitlement matching
+      if (seq > this.ownerAppliedSeq) {
+        this.ownerEmail = ownerEmail;
+        this.ownerAppliedSeq = seq;
+        updated = true;
+      }
+      if (seq > this.verifiedAppliedSeq) {
+        const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
+        this.verified = check?.ok ? check.payload : null;
+        // plan 567 (Codex review #1, round 3 #2): cache permanent refusals in verifiedToken; track time-dependent
+        // refusals (expired, fromTheFuture) with their thresholds so steady-state idle passes stay 0-cost while clock
+        // recovery immediately re-verifies before session or mailbox-email filters
+        this.verifiedToken = check && (check.ok || (check.reason !== "fromTheFuture" && check.reason !== "expired")) ? record.entitlement : null;
+        this.verifiedExpired = check && !check.ok && check.reason === "expired" && record.entitlement ? { token: record.entitlement, at: now } : null;
+        const validFrom = check && !check.ok && check.reason === "fromTheFuture" && record.entitlement ? entitlementValidFrom(record.entitlement) : null;
+        this.verifiedFuture = validFrom !== null && record.entitlement ? { token: record.entitlement, validFrom } : null;
+        this.verifiedAppliedSeq = seq;
+        // plan 308 (Codex code review #7): the pause was the old plan's limit; another plan (an upgrade here, or one made on
+        // another Mac and read in a refresh) starts unpaused, and the relay says again if this one's limit is reached too
+        if (tierBefore !== null && this.verified && (this.verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
+        updated = true;
+      }
+      if (updated) this.changed();
+      return { record, rev };
     }
-    if (seq > this.verifiedAppliedSeq && (this.recordRev === rev || this.record?.entitlement === record.entitlement)) {
-      const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
-      this.verified = check?.ok ? check.payload : null;
-      // plan 567 (Codex review #1): cache permanent refusals in verifiedToken; track expired with its timestamp so
-      // forward passes stay 0-cost while a backward clock correction immediately re-verifies
-      this.verifiedToken = check && (check.ok || (check.reason !== "fromTheFuture" && check.reason !== "expired")) ? record.entitlement : null;
-      this.verifiedExpired = check && !check.ok && check.reason === "expired" && record.entitlement ? { token: record.entitlement, at: now } : null;
-      this.verifiedAppliedSeq = seq;
-      // plan 308 (Codex code review #7): the pause was the old plan's limit; another plan (an upgrade here, or one made on
-      // another Mac and read in a refresh) starts unpaused, and the relay says again if this one's limit is reached too
-      if (tierBefore !== null && this.verified && (this.verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
-      updated = true;
-    }
-    if (updated) this.changed();
-    return record;
+    return { record: this.record ?? record, rev: this.recordRev };
   }
 
   /**
@@ -419,11 +459,29 @@ export class ProService implements ProAccess {
   /** The plan as of now, its entitlement verified again (plan 85 revision 6: on each use). */
   async state(): Promise<PlanState> {
     if (!this.client) return this.snapshot(emptyRecord(""));
-    return this.snapshot(await this.verify());
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { record, rev } = await this.verifyWithRev();
+      if (this.recordRev === rev) return this.snapshot(record);
+    }
+    return this.snapshot(this.record ?? emptyRecord(this.origin ?? ""));
   }
 
   private async publish(): Promise<PlanState> {
-    const state = await this.state();
+    if (!this.client) {
+      const state = this.snapshot(emptyRecord(""));
+      this.host.emit(state);
+      return state;
+    }
+    // plan 567 (Codex review round 3 #1): compute snapshot and emit synchronously against the current recordRev
+    // so a superseded verify() never emits an older Free state after a newer Pro upgrade
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const { record, rev } = await this.verifyWithRev();
+      if (this.recordRev !== rev) continue;
+      const state = this.snapshot(record);
+      this.host.emit(state);
+      return state;
+    }
+    const state = this.snapshot(this.record ?? emptyRecord(this.origin ?? ""));
     this.host.emit(state);
     return state;
   }
@@ -1413,8 +1471,9 @@ export class ProService implements ProAccess {
     const record = this.record;
     if (!record) return undefined;
     const now = this.host.now();
-    // plan 567 (Codex review round 2 #2): handle time-dependent entitlement state (grace expiry and clock rollback)
-    // before session (!signedIn) and mailbox-email filtering so listeners never stay stale
+    // plan 567 (Codex review round 2 #2, round 3 #2): handle time-dependent entitlement state (grace expiry,
+    // expired clock rollback, and fromTheFuture recovery) before session (!signedIn) and mailbox-email filtering
+    // so listeners never stay stale
     if (record.entitlement) {
       if (this.verifiedToken === record.entitlement) {
         if (this.verified) {
@@ -1425,6 +1484,12 @@ export class ProService implements ProAccess {
       } else if (this.verifiedExpired?.token === record.entitlement) {
         // forward passes stay 0-cost; a backward clock correction forces one re-verification before any session/email filter
         return now >= this.verifiedExpired.at ? null : undefined;
+      } else if (this.verifiedFuture?.token === record.entitlement) {
+        // passes still before the token's skew window stay 0-cost; once clock enters validity, re-verify before any filter
+        return now < this.verifiedFuture.validFrom ? null : undefined;
+      } else {
+        // entitlement not yet verified in memory: fall through to verify() once
+        return undefined;
       }
     }
     if (!record.signedIn || !record.installId || !record.accountId || !record.email || !record.owner || !record.entitlement) return null;
