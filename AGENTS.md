@@ -50,6 +50,13 @@ A behaviour is tested once, at the lowest level that can catch its failure: unit
 - the perf gate covering a hot path you touched, with the machine to itself
 - `pnpm test:smoke` after `TERNO_MAC_ARCH=arm64 TERNO_PACKAGE_DMG=0 pnpm dist:mac` for a desktop-only path (the one app smoke opens; without them it packages the Intel app and both DMGs too)
 
+**The machine is shared.** Several agents work on it at once, and past its cores everyone's work slows down, the same check costs more CPU, and timed gates mean nothing.
+- Typecheck the packages you changed while you work (`pnpm --filter <package> typecheck`); the whole repo once, before you hand over.
+- Run one heavy command at a time (a full suite, a build, packaging, a whole typecheck), never two side by side. Look at `uptime` before a timed gate: with a load above the core count, wait or say the number proves nothing.
+- Never search from `/` or `~` (`find /`, `grep -r … ~`): it walks every worktree and system volume for minutes, on several cores. Name the folder; a dependency's files are under this checkout's `node_modules`.
+- Stop what you started when you're done with it: dev servers, watchers, a simulator you booted.
+- When your branch has landed, say its worktree can go (its `node_modules` and builds take about a gigabyte); remove only one you made, once it's clean and in main.
+
 **`pnpm test:all`** (every gate, about 12 minutes, plan 139) is for changes that reach the whole database: a migration or schema change, the store contract and its conformance suite (`packages/store`), or shared query and storage code in `packages/db` or `packages/idb`. The shared checkout is busy, so before believing a failure there, check `git log` and the machine's load. What failed only on the crowded first pass is named as flaky: look at it.
 
 - A test repeats across a design, a store engine or a mode only if that can change its result.
