@@ -1,6 +1,9 @@
-# Plan 257: the nightly. Each night it starts release.yml for main's tip, as `pnpm release` does, unless main hasn't
-# changed since the last nightly or a release run is already queued or running. The nightly publishes itself as a
-# prerelease (never "Latest"): copies on Settings → About → Updates → Nightly take it; Stable never sees it.
+# Plans 257 and 553: the nightly. Each night it starts release.yml for main's tip, as `pnpm release` does, unless main
+# hasn't changed since the last nightly, a release run is already queued or running, or (for scheduled runs) a nightly
+# was published less than 12 hours ago — so the second cron retries when the first failed or was dropped (or builds a
+# later commit after a quiet 08:17 run) without ever publishing two scheduled nightlies in one day. The nightly
+# publishes itself as a prerelease (never "Latest"): copies on Settings → About → Updates → Nightly take it; Stable
+# never sees it.
 #
 # No secret and no environment here: this job only reads GitHub and dispatches. The signing and the release happen in
 # release.yml, behind the "release" environment. Schedules are best effort (GitHub can delay or skip one); "Run
@@ -11,6 +14,8 @@ on:
   schedule:
     # 08:17 UTC, the small hours in the Americas; off the hour, which GitHub delays first
     - cron: "17 8 * * *"
+    # 12:17 UTC second opportunity (retries a failed/dropped 08:17 run or builds after a quiet one; skips if a nightly is < 12 h old)
+    - cron: "17 12 * * *"
   workflow_dispatch:
 
 # nothing by default: the job asks for what it uses

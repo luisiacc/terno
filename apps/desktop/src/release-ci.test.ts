@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, KEEP_NIGHTLIES, localNightlyProblems, nightliesToPrune, nightlyBase, nightlyPlan, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storePackagesRun, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, isScheduledNightly, KEEP_NIGHTLIES, localNightlyProblems, NIGHTLY_SCHEDULE_GAP_MS, nightliesToPrune, nightlyBase, nightlyPlan, nightlyPublishedAt, nightlyStamp, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storePackagesRun, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -514,7 +514,7 @@ describe("plan 126: the release workflow", () => {
 // Plan 257: the nightly. Synthetic releases and commits only.
 const later = "fedcba9876543210fedcba9876543210fedcba98";
 const night = new Date("2026-11-25T08:17:42Z");
-type Release = { tag: string; prerelease: boolean; draft: boolean };
+type Release = { tag: string; prerelease: boolean; draft: boolean; publishedAt?: string | null };
 const rel = (tag: string, o: Partial<Release> = {}): Release => ({ tag, prerelease: /-/.test(tag), draft: false, ...o });
 type Reply = { status: number; stdout?: string; stderr?: string };
 /** A stand-in for gh that answers each GitHub read the nightly makes, and records every call. */
@@ -634,6 +634,167 @@ describe("plan 257: tonight's nightly", () => {
   });
 });
 
+describe("plan 553: second scheduled cron with 12-hour skip", () => {
+  const retry = new Date("2026-11-25T12:17:00Z");
+  const base = { pkgVersion: "0.1.5", newestSha: sha, mainSha: later, busy: false, now: retry };
+  const n24 = rel("v0.1.6-nightly.202611240817", { publishedAt: "2026-11-24T08:42:00Z" });
+  const n25Morning = rel("v0.1.6-nightly.202611250817", { publishedAt: "2026-11-25T08:42:00Z" });
+
+  it("scheduled run skips when the newest published nightly is less than 12 hours old, even if main moved", () => {
+    expect(NIGHTLY_SCHEDULE_GAP_MS).toBe(12 * 60 * 60_000);
+    const plan = nightlyPlan({ ...base, releases: [rel("v0.1.5"), n24, n25Morning], scheduled: true });
+    expect(plan).toEqual({ build: false, reason: expect.stringContaining("less than 12 hours old") });
+    // 1 ms before the 12-hour boundary still skips
+    const justBefore = new Date(Date.parse(n25Morning.publishedAt!) + NIGHTLY_SCHEDULE_GAP_MS - 1);
+    expect(nightlyPlan({ ...base, releases: [n25Morning], now: justBefore, scheduled: true }).build).toBe(false);
+  });
+
+  it("scheduled run builds when the newest published nightly is at least 12 hours old and main moved", () => {
+    // yesterday's nightly (today's first cron failed)
+    expect(nightlyPlan({ ...base, releases: [rel("v0.1.5"), n24], scheduled: true })).toEqual({ build: true, version: "0.1.6-nightly.202611251217" });
+    // exact 12-hour boundary builds
+    const atBoundary = new Date(Date.parse(n25Morning.publishedAt!) + NIGHTLY_SCHEDULE_GAP_MS);
+    expect(nightlyPlan({ ...base, releases: [n25Morning], now: atBoundary, scheduled: true })).toEqual({ build: true, version: "0.1.6-nightly.202611252042" });
+  });
+
+  it("scheduled run still skips when main is already the newest nightly's commit, regardless of age", () => {
+    expect(nightlyPlan({ ...base, releases: [n24], mainSha: sha, scheduled: true })).toEqual({ build: false, reason: expect.stringContaining("is already 0.1.6-nightly.202611240817") });
+    expect(nightlyPlan({ ...base, releases: [n25Morning], mainSha: sha, scheduled: true })).toEqual({ build: false, reason: expect.stringContaining("is already 0.1.6-nightly.202611250817") });
+  });
+
+  it("manual run (scheduled false or omitted) builds within 12 hours when main moved and nothing is busy", () => {
+    expect(nightlyPlan({ ...base, releases: [rel("v0.1.5"), n25Morning], scheduled: false })).toEqual({ build: true, version: "0.1.6-nightly.202611251217" });
+    expect(nightlyPlan({ ...base, releases: [rel("v0.1.5"), n25Morning] })).toEqual({ build: true, version: "0.1.6-nightly.202611251217" });
+  });
+
+  it("a nightly draft from a failed first attempt does not satisfy the 12-hour skip rule", () => {
+    const failedDraft = rel("v0.1.6-nightly.202611250817", { draft: true, publishedAt: null });
+    // with yesterday's published nightly
+    expect(nightlyPlan({ ...base, releases: [rel("v0.1.5"), n24, failedDraft], scheduled: true })).toEqual({ build: true, version: "0.1.6-nightly.202611251217" });
+    // with no prior published nightly at all
+    expect(nightlyPlan({ ...base, releases: [rel("v0.1.5"), failedDraft], newestSha: null, scheduled: true })).toEqual({ build: true, version: "0.1.6-nightly.202611251217" });
+  });
+
+  it("reads publishedAt first and falls back to a valid 12-digit UTC tag stamp", () => {
+    expect(nightlyPublishedAt(n25Morning)).toBe(Date.parse("2026-11-25T08:42:00Z"));
+    expect(nightlyPublishedAt(rel("v0.1.6-nightly.1", { publishedAt: "2026-11-25T08:42:00Z" }))).toBe(Date.parse("2026-11-25T08:42:00Z"));
+    expect(nightlyPublishedAt(rel("v0.1.6-nightly.202611250817"))).toBe(Date.UTC(2026, 10, 25, 8, 17));
+    expect(nightlyPublishedAt(rel("v0.1.6-nightly.202602300817"))).toBeNull();
+    expect(nightlyPublishedAt(rel("v0.1.6-nightly.1"))).toBeNull();
+  });
+
+  it("distinguishes scheduled CI runs from workflow_dispatch and local runs", () => {
+    expect(isScheduledNightly({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "schedule" })).toBe(true);
+    expect(isScheduledNightly({ GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: "workflow_dispatch" })).toBe(false);
+    expect(isScheduledNightly({ GITHUB_EVENT_NAME: "schedule" })).toBe(false);
+    expect(isScheduledNightly({})).toBe(false);
+  });
+
+  it("startNightly applies the 12-hour skip only when scheduled, retries after a failed draft, and skips when a morning run is still queued", () => {
+    const gPublished = fakeGh({ main: later, pkg: "0.1.5", releases: [rel("v0.1.5"), n25Morning], shas: { "v0.1.6-nightly.202611250817": sha }, runs: ["completed"] });
+    let dispatched = 0;
+    expect(startNightly({ run: gPublished.run, now: retry, start: () => (++dispatched, null), scheduled: true }).build).toBe(false);
+    expect(dispatched).toBe(0);
+    expect(startNightly({ run: gPublished.run, now: retry, start: () => (++dispatched, null), scheduled: false }).build).toBe(true);
+    expect(dispatched).toBe(1);
+
+    const gFailed = fakeGh({
+      main: later,
+      pkg: "0.1.5",
+      releases: [rel("v0.1.5"), n24, rel("v0.1.6-nightly.202611250817", { draft: true, publishedAt: null })],
+      shas: { "v0.1.6-nightly.202611240817": sha },
+      runs: ["completed"],
+    });
+    expect(startNightly({ run: gFailed.run, now: retry, start: () => (++dispatched, null), scheduled: true })).toMatchObject({ build: true, version: "0.1.6-nightly.202611251217" });
+    expect(dispatched).toBe(2);
+
+    // morning run still queued at 12:17: retry skips rather than displacing it
+    const gQueued = fakeGh({ main: later, pkg: "0.1.5", releases: [rel("v0.1.5"), n24], shas: { "v0.1.6-nightly.202611240817": sha }, runs: ["queued"] });
+    expect(startNightly({ run: gQueued.run, now: retry, start: () => (++dispatched, null), scheduled: true })).toMatchObject({ build: false, reason: expect.stringContaining("queued or running") });
+    expect(dispatched).toBe(2);
+  });
+
+  it("checks active runs before reading releases so a finishing morning build cannot be dispatched twice, and guards competing starts (Codex review)", () => {
+    // Transition 1: morning build is in_progress until releases are read, then finishes and publishes.
+    // Reading releases before checking active runs would see stale releases + completed run and dispatch a duplicate.
+    let morningFinished = false;
+    const finishingRun = (args: string[]): Reply => {
+      if (args[0] === "api" && args[1] === "--paginate") {
+        const res = fakeGh({ releases: morningFinished ? [rel("v0.1.5"), n24, n25Morning] : [rel("v0.1.5"), n24] }).run(args);
+        morningFinished = true;
+        return res;
+      }
+      if (args[0] === "run" && args[1] === "list") return { status: 0, stdout: JSON.stringify([{ status: morningFinished ? "completed" : "in_progress" }]) };
+      return fakeGh({ main: later, pkg: "0.1.5", shas: { "v0.1.6-nightly.202611240817": sha, "v0.1.6-nightly.202611250817": later } }).run(args);
+    };
+    let dispatched = 0;
+    expect(startNightly({ run: finishingRun, now: retry, start: () => (++dispatched, null), scheduled: true }).build).toBe(false);
+    expect(dispatched).toBe(0);
+
+    // Transition 2: idle at first check, then a competing release starts while releases are being read.
+    let runChecks = 0;
+    const competingStart = (args: string[]): Reply => {
+      if (args[0] === "run" && args[1] === "list") return { status: 0, stdout: JSON.stringify([{ status: ++runChecks === 1 ? "completed" : "queued" }]) };
+      return fakeGh({ main: later, pkg: "0.1.5", releases: [rel("v0.1.5"), n24], shas: { "v0.1.6-nightly.202611240817": sha } }).run(args);
+    };
+    expect(startNightly({ run: competingStart, now: retry, start: () => (++dispatched, null), scheduled: true })).toMatchObject({ build: false, reason: expect.stringContaining("queued or running") });
+    expect(dispatched).toBe(0);
+  });
+
+  it("CLI nightly entrypoint wires GITHUB_EVENT_NAME=schedule into the 12-hour rule, not workflow_dispatch", () => {
+    const dir = mkdtempSync(join(tmpdir(), "terno-nightly-cli-"));
+    try {
+      const bin = join(dir, "bin");
+      mkdirSync(bin);
+      const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60_000);
+      const recentTag = `v0.1.6-nightly.${nightlyStamp(twoHoursAgo)}`;
+      const releaseJson = JSON.stringify({ tag: recentTag, prerelease: true, draft: false, publishedAt: twoHoursAgo.toISOString() });
+      const pkgB64 = Buffer.from(JSON.stringify({ version: "0.1.5" })).toString("base64");
+      const marker = join(dir, "dispatched");
+      writeFileSync(
+        join(bin, "gh"),
+        `#!/bin/sh
+if [ "$1" = "api" ] && [ "$2" = "--paginate" ] && [ "$3" = "repos/luisiacc/terno/releases?per_page=100" ]; then
+  printf '%s\\n' '${releaseJson}'
+elif [ "$1" = "api" ] && [ "$2" = "repos/luisiacc/terno/commits/main" ]; then
+  printf '%s\\n' '${later}'
+elif [ "$1" = "api" ] && [ "$2" = "repos/luisiacc/terno/commits/${recentTag}" ]; then
+  printf '%s\\n' '${sha}'
+elif [ "$1" = "api" ] && [ "$2" = "repos/luisiacc/terno/contents/apps/desktop/package.json?ref=${later}" ]; then
+  printf '%s\\n' '${pkgB64}'
+elif [ "$1" = "run" ] && [ "$2" = "list" ]; then
+  printf '[{"status":"completed"}]\\n'
+elif [ "$1" = "workflow" ] && [ "$2" = "run" ]; then
+  printf 'dispatched\\n' > "${marker}"
+  printf 'https://github.com/luisiacc/terno/actions/runs/99\\n'
+else
+  printf 'unexpected gh call: %s\\n' "$*" >&2
+  exit 1
+fi
+`,
+      );
+      chmodSync(join(bin, "gh"), 0o755);
+      // restrict PATH to the stub directory and isolate HOME/env so real `gh` or credentials can never be reached
+      const runCli = (eventName: string) =>
+        spawnSync(process.execPath, [join(__dirname, "../scripts/release-ci.mjs"), "nightly"], {
+          encoding: "utf8",
+          env: { PATH: bin, HOME: dir, GITHUB_ACTIONS: "true", GITHUB_EVENT_NAME: eventName },
+        });
+      const sched = runCli("schedule");
+      expect(sched.status).toBe(0);
+      expect(sched.stdout).toContain("less than 12 hours old");
+      expect(() => readFileSync(marker)).toThrow();
+
+      const manual = runCli("workflow_dispatch");
+      expect(manual.status).toBe(0);
+      expect(manual.stdout).toContain("✓ building 0.1.6-nightly.");
+      expect(readFileSync(marker, "utf8").trim()).toBe("dispatched");
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
 describe("plan 257: a nightly by hand (pnpm release:nightly)", () => {
   const gh = (o: { signedIn?: boolean; tip?: string } = {}) => (args: string[]) => {
     if (args[0] === "auth") return { status: o.signedIn === false ? 1 : 0, stdout: "" };
@@ -726,7 +887,7 @@ describe("plan 257: publishing and pruning", () => {
     const nightlies = Array.from({ length: KEEP_NIGHTLIES + 2 }, (_, i) => rel(`v0.1.6-nightly.${100 + i}`));
     const g = fakeGh({ releases: nightlies, delete: (tag) => (tag === "v0.1.6-nightly.100" ? { status: 1 } : { status: 0 }) });
     expect(pruneNightlies(g.run)).toEqual(["v0.1.6-nightly.100"]);
-    expect(g.calls[0]).toEqual(["api", "--paginate", "repos/luisiacc/terno/releases?per_page=100", "--jq", ".[] | {tag: .tag_name, prerelease, draft}"]);
+    expect(g.calls[0]).toEqual(["api", "--paginate", "repos/luisiacc/terno/releases?per_page=100", "--jq", ".[] | {tag: .tag_name, prerelease, draft, publishedAt: .published_at}"]);
     expect(g.calls.filter((a) => a[1] === "delete")).toEqual(["v0.1.6-nightly.101", "v0.1.6-nightly.100"].map((t) => ["release", "delete", t, "--repo", "luisiacc/terno", "--cleanup-tag", "--yes"]));
   });
 });
@@ -739,6 +900,18 @@ describe("plan 257: the nightly workflow", () => {
     expect(on).toMatch(/schedule:\n\s+(#.*\n\s+)?- cron: "17 8 \* \* \*"/);
     expect(on).toContain("workflow_dispatch:");
     expect(on).not.toMatch(/pull_request|push:|workflow_run|issue|release:/);
+  });
+
+  it("plan 553: schedules two daily crons at least 2 hours apart and less than 12 hours apart", () => {
+    const on = nightly.slice(nightly.indexOf("\non:"), nightly.indexOf("\npermissions:"));
+    const crons = [...on.matchAll(/^\s*-\s*cron:\s*"(\d+)\s+(\d+)\s+\*\s+\*\s+\*"/gm)].map(([, min, hour]) => ({ min: Number(min), hour: Number(hour), totalMin: Number(hour) * 60 + Number(min) }));
+    expect(crons).toHaveLength(2);
+    const [first, second] = crons.sort((a, b) => a.totalMin - b.totalMin);
+    expect(first!.min).not.toBe(0);
+    expect(second!.min).not.toBe(0);
+    const gapMin = second!.totalMin - first!.totalMin;
+    expect(gapMin).toBeGreaterThanOrEqual(2 * 60);
+    expect(gapMin).toBeLessThan(12 * 60);
   });
 
   it("holds no secret and no environment: it reads GitHub and dispatches, from main only", () => {
