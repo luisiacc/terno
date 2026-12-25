@@ -658,4 +658,572 @@ describe("plan 551: launch does not wait on Terno's server", () => {
 
     expect(writeSpy).not.toHaveBeenCalled();
   });
+
+  it("finding 1: delayed devices/list for account A carrying a higher epoch does not stop account B with setUpElsewhere", async () => {
+    const shareA = new FakeShare();
+    const shareB = new FakeShare();
+    const acctB = "acct_bbbbbbbb";
+    const listAGate = deferred<void>();
+    const listAHit = deferred<void>();
+    shareA.before = async (route) => {
+      if (route === "devices/list") {
+        listAHit.resolve();
+        await listAGate.promise;
+      }
+    };
+    const rootA = newRoot();
+    const keysA = await deriveShareKeys(rootA);
+    shareA.epoch = 1;
+    shareA.verifyKey = keysA.verifyKey;
+    shareA.devices.set("inst_aaaaaaaa", { addedAt: NOW - 10_000, seenAt: null });
+
+    const rootB = newRoot();
+    const keysB = await deriveShareKeys(rootB);
+    shareB.epoch = 1;
+    shareB.verifyKey = keysB.verifyKey;
+    shareB.devices.set("inst_aaaaaaaa", { addedAt: NOW - 10_000, seenAt: null });
+
+    const mac = macOn(shareA, { install: "inst_aaaaaaaa", name: "Studio" });
+    await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(rootA), "other");
+    await mac.secrets.put(rootName(acctB, 1), toBase64Url(rootB), "other");
+    const pairedLocal = JSON.stringify({
+      epoch: 1,
+      paired: true,
+      switches: { shareAiWork: true, syncSettings: true },
+      stopped: null,
+      pendingAdded: null,
+      starting: null,
+      pendingCommit: null,
+      devicesRev: null,
+      added: [],
+      knockedMessage: 0,
+    });
+    await mac.store.syncRecords.state.set(ACCOUNT, [{ k: "devices", v: pairedLocal }]);
+    await mac.store.syncRecords.state.set(acctB, [{ k: "devices", v: pairedLocal }]);
+
+    await mac.devices.open();
+    const catching = mac.devices.catchUp();
+    await listAHit.promise;
+
+    // Switch to account B (at epoch 1) while account A's devices/list is still in flight
+    shareB.session("sess_b", "inst_aaaaaaaa", true);
+    const accB = { ...access(shareB, "inst_aaaaaaaa"), accountId: acctB, email: "b@example.com", session: "sess_b" };
+    vi.spyOn(mac.pro, "shareAccess").mockResolvedValue(accB);
+    await mac.devices.refresh();
+    expect(mac.devices.account()).toBe(acctB);
+    expect(mac.devices.standing()).toBe("paired");
+
+    // Account A's delayed response arrives carrying epoch 5
+    shareA.epoch = 5;
+    listAGate.resolve();
+    await catching;
+    await flushMicrotasks();
+
+    expect(mac.devices.standing()).toBe("paired");
+    expect(mac.devices.records()).not.toBeNull();
+  });
+
+  it("finding 2: replacing the session while devices/list is in flight withholds scheduledSync.started() until the new session's catch-up finishes", async () => {
+    const share = new FakeShare();
+    const list1Gate = deferred<void>();
+    const list2Gate = deferred<void>();
+    let listCount = 0;
+    share.before = async (route) => {
+      if (route === "devices/list") {
+        listCount++;
+        if (listCount === 1) await list1Gate.promise;
+        else if (listCount === 2) await list2Gate.promise;
+      }
+    };
+    const { backend, acc, clock } = await pairedBackend(share, "inst_aaaaaaaa");
+    await seedDuePeerSend(backend, share, clock.now);
+    const startedSpy = vi.spyOn(backend.scheduledSync, "started");
+
+    let currentAccess = acc;
+    vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => currentAccess);
+
+    await backend.start();
+    await vi.waitFor(() => expect(listCount).toBe(1));
+
+    // Replace the session while session A's devices/list is still in flight
+    const acc2 = { ...acc, session: "sess_2" };
+    share.session("sess_2", acc.installId, true);
+    currentAccess = acc2;
+    await backend.devices.refresh();
+
+    // Release session A's stale devices/list: readiness must NOT fire yet
+    list1Gate.resolve();
+    await flushMicrotasks();
+    expect(startedSpy).not.toHaveBeenCalled();
+    expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+
+    // A second devices/list must run for the new session before readiness fires
+    await vi.waitFor(() => expect(listCount).toBe(2));
+    expect(startedSpy).not.toHaveBeenCalled();
+
+    list2Gate.resolve();
+    await vi.waitFor(() => expect(startedSpy).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(share.calls.filter((c) => c.route === "sends/claim")).toHaveLength(1));
+  });
+
+  it("finding 3: terminal refusal while serial() is busy immediately blocks concurrent aiShare() and devicesRev metadata list does not block serial()", async () => {
+    const share = new FakeShare();
+    const serialGate = deferred<void>();
+    const serialHit = deferred<void>();
+    const pullGate = deferred<void>();
+    share.before = async (route) => {
+      if (route === "devices/list") {
+        serialHit.resolve();
+        await serialGate.promise;
+      }
+      if (route === "records/pull") await pullGate.promise;
+    };
+    const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+    const root = newRoot();
+    const keys = await deriveShareKeys(root);
+    share.epoch = 1;
+    share.verifyKey = keys.verifyKey;
+    share.devices.set("inst_aaaaaaaa", { addedAt: NOW - 10_000, seenAt: null });
+    share.devices.set("inst_other", { addedAt: NOW - 10_000, seenAt: null });
+    await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root), "other");
+    await mac.store.syncRecords.state.set(ACCOUNT, [
+      {
+        k: "devices",
+        v: JSON.stringify({
+          epoch: 1,
+          paired: true,
+          switches: { shareAiWork: true, syncSettings: true },
+          stopped: null,
+          pendingAdded: null,
+          starting: null,
+          pendingCommit: null,
+          devicesRev: 1,
+          added: [],
+          knockedMessage: 0,
+        }),
+      },
+    ]);
+
+    await mac.devices.open();
+    const before = await mac.devices.aiShare();
+    const clearBefore = await mac.devices.aiShare({ clear: true });
+    expect(before).not.toBeNull();
+    expect(clearBefore).not.toBeNull();
+
+    // Hold serial() busy via listNow()
+    const blocking = mac.devices.listNow().catch(() => null);
+    await serialHit.promise;
+
+    // Remove this device and let records/pull receive 403 not_member while serial() is still blocked
+    share.devices.delete("inst_aaaaaaaa");
+    pullGate.resolve();
+    await vi.waitFor(() => expect(before!.stopped.aborted).toBe(true));
+    expect(clearBefore!.stopped.aborted).toBe(true);
+
+    // Concurrent aiShare() calls while stopWith() is still waiting on serial() must be rejected immediately
+    expect(await mac.devices.aiShare()).toBeNull();
+    expect(await mac.devices.aiShare({ clear: true })).toBeNull();
+
+    serialGate.resolve();
+    await blocking;
+    await vi.waitFor(() => expect(mac.devices.standing()).toBe("removed"));
+
+    // Part 2: metadata-triggered devicesRev list must use nonblocking fetchList() so removal is not blocked behind it
+    const share2 = new FakeShare();
+    const metaListGate = deferred<void>();
+    const metaListHit = deferred<void>();
+    let pullCount = 0;
+    const pull2Gate = deferred<void>();
+    share2.before = async (route) => {
+      if (route === "devices/list") {
+        metaListHit.resolve();
+        await metaListGate.promise;
+      }
+      if (route === "records/pull") {
+        pullCount++;
+        if (pullCount === 2) await pull2Gate.promise;
+      }
+    };
+    const mac2 = macOn(share2, { install: "inst_aaaaaaaa", name: "Studio" });
+    const root2 = newRoot();
+    const keys2 = await deriveShareKeys(root2);
+    share2.epoch = 1;
+    share2.verifyKey = keys2.verifyKey;
+    share2.devicesRev = 2;
+    share2.devices.set("inst_aaaaaaaa", { addedAt: NOW - 10_000, seenAt: null });
+    share2.devices.set("inst_other", { addedAt: NOW - 10_000, seenAt: null });
+    await mac2.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root2), "other");
+    await mac2.store.syncRecords.state.set(ACCOUNT, [
+      {
+        k: "devices",
+        v: JSON.stringify({
+          epoch: 1,
+          paired: true,
+          switches: { shareAiWork: true, syncSettings: true },
+          stopped: null,
+          pendingAdded: null,
+          starting: null,
+          pendingCommit: null,
+          devicesRev: 1,
+          added: [],
+          knockedMessage: 0,
+        }),
+      },
+    ]);
+    await mac2.devices.open();
+    // First pull returns devicesRev=2 > 1, triggering metadata devices/list which hangs on metaListGate
+    await metaListHit.promise;
+    // Remove device and trigger a second pull: standing must transition immediately without waiting on metaListGate
+    share2.devices.delete("inst_aaaaaaaa");
+    const secondPull = mac2.devices.records()!.pull();
+    pull2Gate.resolve();
+    await secondPull;
+    await vi.waitFor(() => expect(mac2.devices.standing()).toBe("removed"));
+    metaListGate.resolve();
+    await flushMicrotasks();
+  });
+
+  it("finding 4: an older devices/list response arriving after a newer one does not restore a removed device", async () => {
+    const share = new FakeShare();
+    const root = newRoot();
+    const keys = await deriveShareKeys(root);
+    share.epoch = 1;
+    share.verifyKey = keys.verifyKey;
+    share.devices.set("inst_aaaaaaaa", { addedAt: NOW - 10_000, seenAt: null });
+    share.devices.set("inst_removed1", { addedAt: NOW - 5_000, seenAt: null });
+
+    const list1Gate = deferred<void>();
+    const list1Hit = deferred<void>();
+    let listCalls = 0;
+    const origFetch = share.fetch;
+    const client = new CloudClient("https://share.test", async (input, init) => {
+      const route = new URL(String(input)).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+      if (route === "devices/list") {
+        listCalls++;
+        if (listCalls === 1) {
+          // Capture the server response BEFORE the device is removed, then hold it until after request #2 finishes
+          const resp = await origFetch(input, init);
+          list1Hit.resolve();
+          await list1Gate.promise;
+          return resp;
+        }
+      }
+      return origFetch(input, init);
+    });
+
+    const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+    mac.access.client = client;
+    await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root), "other");
+    await mac.store.syncRecords.state.set(ACCOUNT, [
+      {
+        k: "devices",
+        v: JSON.stringify({
+          epoch: 1,
+          paired: true,
+          switches: { shareAiWork: true, syncSettings: false },
+          stopped: null,
+          pendingAdded: null,
+          starting: null,
+          pendingCommit: null,
+          devicesRev: 1,
+          added: [],
+          knockedMessage: 0,
+        }),
+      },
+    ]);
+
+    await mac.devices.open();
+    const catching = mac.devices.catchUp();
+    await list1Hit.promise;
+
+    // Remove the other device (plain removal does not bump devicesRev) and trigger a newer list via wake()
+    share.devices.delete("inst_removed1");
+    mac.devices.wake();
+    await vi.waitFor(() => expect(mac.devices.current().devices.map((d) => d.installId)).toEqual(["inst_aaaaaaaa"]));
+
+    // Release the older response containing inst_removed1: it must NOT overwrite the newer list
+    list1Gate.resolve();
+    await catching;
+    await flushMicrotasks();
+    expect(mac.devices.current().devices.map((d) => d.installId)).toEqual(["inst_aaaaaaaa"]);
+  });
+
+  it("finding 5: 401 unauthorized during resumeStarting() and recoverCommit() with no existing membership settles to signedOut without deadlock", async () => {
+    // 5a: resumeStarting() with no existing membership (epoch: null, paired: false, starting: 1)
+    {
+      const share = new FakeShare();
+      const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+      const root = newRoot();
+      await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root), "other");
+      await mac.store.syncRecords.state.set(ACCOUNT, [
+        {
+          k: "devices",
+          v: JSON.stringify({
+            epoch: null,
+            paired: false,
+            switches: { shareAiWork: true, syncSettings: true },
+            stopped: null,
+            pendingAdded: null,
+            starting: 1,
+            pendingCommit: null,
+            devicesRev: null,
+            added: [],
+            knockedMessage: 0,
+          }),
+        },
+      ]);
+      share.sessions.delete(mac.access.session);
+      vi.spyOn(mac.pro, "shareSessionRefused").mockImplementation(async (s) => {
+        mac.sessionsRefused.push(s);
+        mac.signOut();
+      });
+
+      await mac.devices.open();
+      expect(mac.devices.standing()).toBe("off");
+      await mac.devices.catchUp();
+      expect(mac.sessionsRefused).toEqual([mac.access.session]);
+      expect(mac.devices.standing()).toBe("signedOut");
+    }
+
+    // 5b: recoverCommit() with no existing membership (epoch: null, paired: false, pendingCommit set)
+    {
+      const share = new FakeShare();
+      const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+      const root = newRoot();
+      await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root), "other");
+      await mac.store.syncRecords.state.set(ACCOUNT, [
+        {
+          k: "devices",
+          v: JSON.stringify({
+            epoch: null,
+            paired: false,
+            switches: { shareAiWork: true, syncSettings: true },
+            stopped: null,
+            pendingAdded: null,
+            starting: null,
+            pendingCommit: { installId: "inst_nnnnnnnn", epoch: 1, body: JSON.stringify({ epoch: 1, pairingId: "p1", installN: "inst_nnnnnnnn", sealed: "AA" }), until: NOW + 60_000 },
+            devicesRev: null,
+            added: [],
+            knockedMessage: 0,
+          }),
+        },
+      ]);
+      share.sessions.delete(mac.access.session);
+      vi.spyOn(mac.pro, "shareSessionRefused").mockImplementation(async (s) => {
+        mac.sessionsRefused.push(s);
+        mac.signOut();
+      });
+
+      await mac.devices.open();
+      expect(mac.devices.standing()).toBe("off");
+      await mac.devices.catchUp();
+      expect(mac.sessionsRefused).toEqual([mac.access.session]);
+      expect(mac.devices.standing()).toBe("signedOut");
+    }
+  });
+
+  it("finding 6: stop() during moveTo()'s saveLocal() does not delete older epoch secrets", async () => {
+    const share = new FakeShare();
+    const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+    const root1 = newRoot();
+    const root2 = newRoot();
+    const keys2 = await deriveShareKeys(root2);
+    share.epoch = 2;
+    share.verifyKey = keys2.verifyKey;
+    share.devices.set("inst_aaaaaaaa", { addedAt: NOW - 5_000, seenAt: null });
+    await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root1), "other");
+    await mac.secrets.put(rootName(ACCOUNT, 2), toBase64Url(root2), "other");
+    await mac.store.syncRecords.state.set(ACCOUNT, [
+      {
+        k: "devices",
+        v: JSON.stringify({
+          epoch: 1,
+          paired: true,
+          switches: { shareAiWork: true, syncSettings: true },
+          stopped: null,
+          pendingAdded: null,
+          starting: 2,
+          pendingCommit: null,
+          devicesRev: null,
+          added: [],
+          knockedMessage: 0,
+        }),
+      },
+    ]);
+
+    const saveGate = deferred<void>();
+    const saveHit = deferred<void>();
+    const origSet = mac.store.syncRecords.state.set.bind(mac.store.syncRecords.state);
+    vi.spyOn(mac.store.syncRecords.state, "set").mockImplementation(async (acct, writes) => {
+      if (acct === ACCOUNT && writes.some((w) => w.k === "devices")) {
+        saveHit.resolve();
+        await saveGate.promise;
+      }
+      return origSet(acct, writes);
+    });
+    const deleteSpy = vi.spyOn(mac.secrets, "delete");
+
+    await mac.devices.open();
+    const catching = mac.devices.catchUp();
+    await saveHit.promise;
+    mac.devices.stop();
+    saveGate.resolve();
+    await catching;
+    await flushMicrotasks();
+
+    expect(deleteSpy).not.toHaveBeenCalled();
+    expect(await mac.store.secrets.has(rootName(ACCOUNT, 1))).toBe(true);
+  });
+
+  it("finding 7: stop() during startCalendar()'s rejoin() and moveTo()'s beginEpoch() performs zero writes after shutdown", async () => {
+    // 7a: stop() during startCalendar()'s candidate engine rejoin()
+    {
+      const share = new FakeShare();
+      const cal = memoryCalendar();
+      const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio", calendar: cal.calendar });
+      const root2 = newRoot();
+      await mac.secrets.put(rootName(ACCOUNT, 2), toBase64Url(root2), "other");
+      await mac.store.syncRecords.state.set(ACCOUNT, [
+        {
+          k: "devices",
+          v: JSON.stringify({
+            epoch: 2,
+            paired: true,
+            switches: { shareAiWork: true, syncSettings: true },
+            stopped: null,
+            pendingAdded: null,
+            starting: null,
+            pendingCommit: null,
+            devicesRev: null,
+            added: [],
+            knockedMessage: 0,
+          }),
+        },
+      ]);
+      // Calendar previously ran in epoch 1 so startCalendar() invokes engine.rejoin()
+      await mac.store.syncRecords.state.set(`${ACCOUNT}~calm`, [{ k: "epoch", v: "1" }]);
+      await mac.store.syncRecords.outbox.enqueue(
+        `${ACCOUNT}~cal`,
+        [{ kind: "cal", key: "k1", hlc: "0000000000001-0000-inst_aaaaaaaa", payload: JSON.stringify({ v: {} }) }],
+        NOW,
+      );
+
+      const rejoinGate = deferred<void>();
+      const rejoinHit = deferred<void>();
+      const origNext = mac.store.syncRecords.outbox.next.bind(mac.store.syncRecords.outbox);
+      vi.spyOn(mac.store.syncRecords.outbox, "next").mockImplementation(async (acct, limit) => {
+        if (acct === `${ACCOUNT}~cal`) {
+          rejoinHit.resolve();
+          await rejoinGate.promise;
+        }
+        return origNext(acct, limit);
+      });
+      const ackSpy = vi.spyOn(mac.store.syncRecords.outbox, "ack");
+      const setSpy = vi.spyOn(mac.store.syncRecords.state, "set");
+
+      const opening = mac.devices.open();
+      await rejoinHit.promise;
+      ackSpy.mockClear();
+      setSpy.mockClear();
+      mac.devices.stop();
+      rejoinGate.resolve();
+      await opening;
+      await flushMicrotasks();
+
+      expect(ackSpy).not.toHaveBeenCalled();
+      expect(setSpy).not.toHaveBeenCalled();
+    }
+
+    // 7b: stop() during moveTo()'s temporary engine beginEpoch()
+    {
+      const share = new FakeShare();
+      const mac = macOn(share, { install: "inst_aaaaaaaa", name: "Studio" });
+      const root1 = newRoot();
+      const root2 = newRoot();
+      const keys2 = await deriveShareKeys(root2);
+      share.epoch = 2;
+      share.verifyKey = keys2.verifyKey;
+      share.devices.set("inst_aaaaaaaa", { addedAt: NOW - 5_000, seenAt: null });
+      await mac.secrets.put(rootName(ACCOUNT, 1), toBase64Url(root1), "other");
+      await mac.secrets.put(rootName(ACCOUNT, 2), toBase64Url(root2), "other");
+      await mac.store.syncRecords.state.set(ACCOUNT, [
+        {
+          k: "devices",
+          v: JSON.stringify({
+            epoch: 1,
+            paired: true,
+            switches: { shareAiWork: true, syncSettings: false },
+            stopped: null,
+            pendingAdded: null,
+            starting: 2,
+            pendingCommit: null,
+            devicesRev: null,
+            added: [],
+            knockedMessage: 0,
+          }),
+        },
+      ]);
+
+      await mac.devices.open();
+      const loadGate = deferred<void>();
+      const loadHit = deferred<void>();
+      const origAll = mac.store.syncRecords.state.all.bind(mac.store.syncRecords.state);
+      vi.spyOn(mac.store.syncRecords.state, "all").mockImplementation(async (acct) => {
+        if (acct === ACCOUNT) {
+          loadHit.resolve();
+          await loadGate.promise;
+        }
+        return origAll(acct);
+      });
+      const setSpy = vi.spyOn(mac.store.syncRecords.state, "set");
+
+      const catching = mac.devices.catchUp();
+      await loadHit.promise;
+      setSpy.mockClear();
+      mac.devices.stop();
+      loadGate.resolve();
+      await catching;
+      await flushMicrotasks();
+
+      expect(setSpy).not.toHaveBeenCalled();
+    }
+  });
+
+  it("finding 8: phone away(true) -> away(false) while devices/list is already in flight retries catch-up before scheduledSync.started() fires", async () => {
+    const share = new FakeShare();
+    const list1Gate = deferred<void>();
+    const list2Gate = deferred<void>();
+    let listCalls = 0;
+    share.before = async (route) => {
+      if (route === "devices/list") {
+        listCalls++;
+        if (listCalls === 1) await list1Gate.promise;
+        else if (listCalls === 2) await list2Gate.promise;
+      }
+    };
+    const { backend, clock } = await pairedBackend(share, "inst_aaaaaaaa");
+    await seedDuePeerSend(backend, share, clock.now);
+    const startedSpy = vi.spyOn(backend.scheduledSync, "started");
+
+    await backend.start();
+    await vi.waitFor(() => expect(listCalls).toBe(1));
+
+    // Rapid background -> foreground transition while the first devices/list is still in flight
+    backend.away(true);
+    backend.away(false);
+
+    // Release the first list: because away(true) interrupted it, readiness must NOT fire yet
+    list1Gate.resolve();
+    await flushMicrotasks();
+    expect(startedSpy).not.toHaveBeenCalled();
+    expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+
+    // The retry must issue a second devices/list, and readiness fires only once that second list resolves
+    await vi.waitFor(() => expect(listCalls).toBe(2));
+    expect(startedSpy).not.toHaveBeenCalled();
+
+    list2Gate.resolve();
+    await vi.waitFor(() => expect(startedSpy).toHaveBeenCalledTimes(1));
+    await vi.waitFor(() => expect(share.calls.filter((c) => c.route === "sends/claim")).toHaveLength(1));
+  });
 });

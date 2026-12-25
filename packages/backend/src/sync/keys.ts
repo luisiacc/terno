@@ -126,10 +126,16 @@ export class ShareKeyring {
   }
 
   /** Forgets one epoch's `R` (an older one once a newer is kept, or one the server refused to register). */
-  async drop(accountId: string, epoch: number): Promise<void> {
+  async drop(accountId: string, epoch: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
     const name = rootName(accountId, epoch);
-    this.release(name);
-    if (await this.store.secrets.has(name)) await this.secrets.delete(name, "other");
+    if (await this.store.secrets.has(name)) {
+      if (signal?.aborted) return;
+      this.release(name);
+      await this.secrets.delete(name, "other");
+    } else {
+      this.release(name);
+    }
   }
 
   /** Plan 540: the key of a phone alone, made the first time it's asked for; never one that says who the person is. */
@@ -144,10 +150,16 @@ export class ShareKeyring {
   }
 
   /** Every epoch's `R` this Mac holds for the account but `keep` (signing out: none kept, nor a phone's own key). */
-  async forget(accountId: string, keep?: number): Promise<void> {
-    if (keep === undefined && (await this.store.secrets.has(soloName(accountId)))) await this.secrets.delete(soloName(accountId), "other");
+  async forget(accountId: string, keep?: number, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted) return;
+    if (keep === undefined && (await this.store.secrets.has(soloName(accountId)))) {
+      if (signal?.aborted) return;
+      await this.secrets.delete(soloName(accountId), "other");
+    }
+    if (signal?.aborted) return;
     const prefix = `${PREFIX}${accountId}:`;
     for (const name of await this.store.secrets.names()) {
+      if (signal?.aborted) return;
       if (!name.startsWith(prefix) || (keep !== undefined && name === rootName(accountId, keep))) continue;
       this.release(name);
       await this.secrets.delete(name, "other");

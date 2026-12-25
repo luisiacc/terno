@@ -250,7 +250,7 @@ export class Joiner {
     if (!this.host.live(s)) throw new Stale();
     this.kept = k;
     await this.host.state.set(s, JOIN_KEY, k ? JSON.stringify(k) : null);
-    this.host.changed();
+    if (this.host.live(s)) this.host.changed();
   }
 
   /**
@@ -492,10 +492,12 @@ export class Joiner {
       // the keys from R must be the epoch's the object holds: a lying server or a stale epoch otherwise
       const keys = await deriveShareKeys(opened.root);
       if (b64(keys.verifyKey) !== a.verifyKey) return await this.suspect(s, k);
-      if (!this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       // R kept first; only then does the X-Wing secret go (a quit between them opens it again, A6)
       await this.host.keep(s, opened.epoch, opened.root);
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       await this.apply(s, k, { ...k, phase: "staged", staged: { epoch: opened.epoch, answerPtr: a.ptr } });
+      if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
       await this.host.secret.drop(secretName(s.accountId, k.joinId));
     } finally {
       opened.root.fill(0);
@@ -711,7 +713,7 @@ export class Responder {
     const s = this.host.scope();
     if (!s) return;
     const signal = this.ctl.signal;
-    await this.prune(s).catch(() => {});
+    await this.prune(s, signal).catch(() => {});
     do {
       this.again = false;
       if (!this.host.live(s)) return;
@@ -823,6 +825,7 @@ export class Responder {
     if (res.ok && !res.value.won && kept.ptr) await box.remove(kept.ptr, signal).catch(() => {});
     // only that it was answered is kept, till the join's day ends (G13)
     await this.keep(s, v.joinId, { answerId: kept.answerId, nO: "", ct: "", sealed: "", bindO: "", epoch: kept.epoch, until: kept.until, over: true });
+    if (signal.aborted || !this.host.live(s)) throw new Stale();
     await this.host.secret.drop(secretOf);
   }
 
@@ -859,9 +862,10 @@ export class Responder {
   }
 
   /** answers whose join's day is over go (G13) */
-  private async prune(s: JoinScope): Promise<void> {
+  private async prune(s: JoinScope, signal: AbortSignal): Promise<void> {
     const now = this.host.now();
     for (const key of await this.host.state.keys(s, ANSWER_PREFIX)) {
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
       const raw = await this.host.state.get(s, key);
       let until = 0;
       try {
@@ -871,8 +875,9 @@ export class Responder {
       }
       // the server's clock may run ahead of this one: a day's slack is plenty
       if (until + JOIN_DAY_MS > now) continue;
-      if (!this.host.live(s)) throw new Stale();
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
       await this.host.state.set(s, key, null);
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
       await this.host.secret.drop(answerSecretName(s.accountId, key.slice(ANSWER_PREFIX.length)));
     }
   }

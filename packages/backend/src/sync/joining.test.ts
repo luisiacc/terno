@@ -9,7 +9,7 @@
 import { joinPendingResponse, toBase64Url, type JoinPointerWire } from "@terno/cloud-protocol";
 import { buildJoinMessage } from "@terno/core";
 import { createMemoryJoinMailbox } from "@terno/mail";
-import { deriveShareKeys, joinData, joinPublicKey, newRoot, requestBind, type ShareKeys } from "@terno/sync";
+import { deriveShareKeys, joinData, joinPublicKey, newRoot, requestBind, sealHandover, type ShareKeys } from "@terno/sync";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShareAccess } from "../cloud/pro";
 import { Joiner, Responder, type JoinBox, type JoiningHost, type JoinScope, type ResponderHost } from "./joining";
@@ -386,5 +386,66 @@ describe("plan 320 §4.7, the code review: what a transport hears", () => {
     const t = new ShareTransport(access, new TimeSync(), (m, route) => heard.push([m, route]));
     await t.call("join/pending", {}, joinPendingResponse);
     expect(heard).toEqual([[{ time: 5, gen: 0, seq: 1, epoch: 1, devicesRev: 3, joins: 2 }, "join/pending"]]);
+  });
+
+  it("plan 551: staged mailbox join interrupted during apply() does not drop its join secret after stop", async () => {
+    const r = rig();
+    const joinIdBytes = crypto.getRandomValues(new Uint8Array(16));
+    const joinId = b64(joinIdBytes);
+    const nNBytes = crypto.getRandomValues(new Uint8Array(16));
+    const nOBytes = crypto.getRandomValues(new Uint8Array(16));
+    const seed = bytes(32, 9);
+    const cN = bytes(32, 8);
+    const m = bytes(32, 6);
+    const ek = joinPublicKey(seed);
+    const bindN = requestBind(ACCT, "inst_nnnnnnnn", joinIdBytes, nNBytes, ek);
+    const sealed = await sealHandover(
+      { accountId: ACCT, installO: "inst_oooooooo", installN: "inst_nnnnnnnn", joinId: joinIdBytes, epoch: 1, nN: nNBytes, nO: nOBytes, ek },
+      { cN, bindN, m, root: r.root },
+    );
+    const keys = await deriveShareKeys(r.root);
+    const answerData = joinData("answer", joinIdBytes, m, sealed.bindO, r.clock.now + 86_400_000);
+    const answerRaw = buildJoinMessage({ address: EMAIL, kind: "answer", joinId: joinIdBytes, data: answerData, subject: "Terno", body: "Join", date: r.clock.now });
+    const answerPtr = await r.box!.write(answerRaw, async () => {}, new AbortController().signal);
+    expect(answerPtr).not.toBeNull();
+
+    const secretKey = `share:join:${ACCT}:${joinId}`;
+    r.secrets.set(secretKey, JSON.stringify({ seed: b64(seed), cN: b64(cN) }));
+    r.seed({ joinId, nN: b64(nNBytes), mode: "mailbox", phase: "waiting", ptr: PTR });
+    r.replies["join/wait"] = () =>
+      r.ok({
+        state: "answered",
+        answer: {
+          installO: "inst_oooooooo",
+          epoch: 1,
+          nO: b64(nOBytes),
+          ct: b64(sealed.ct),
+          sealed: b64(sealed.sealed),
+          verifyKey: b64(keys.verifyKey),
+          ptr: answerPtr,
+        },
+      });
+
+    const j = joinerOf(r);
+    const origSet = r.host.state.set;
+    let stagedHit!: () => void;
+    const stagedSeen = new Promise<void>((res) => (stagedHit = res));
+    r.host.state.set = async (s, k, v) => {
+      await origSet(s, k, v);
+      if (k === "join" && v && JSON.parse(v).phase === "staged") {
+        // Simulate shutdown arriving while apply() was awaiting state.set()
+        j.stop();
+        r.switchTo(null);
+        stagedHit();
+      }
+    };
+    const dropSpy = vi.spyOn(r.host.secret, "drop");
+
+    await j.wake();
+    await stagedSeen;
+    await new Promise<void>((res) => setImmediate(res));
+
+    expect(dropSpy).not.toHaveBeenCalled();
+    expect(r.secrets.has(secretKey)).toBe(true);
   });
 });

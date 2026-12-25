@@ -311,11 +311,13 @@ export class RecordsEngine implements SendsLink {
 
   /** Reads the account's state (the clock, cursors, families); no request. */
   async load(): Promise<void> {
-    if (this.loaded) return;
+    if (this.loaded || this.halted) return;
     this.state = await this.host.store.state.all(this.host.acct);
+    if (this.halted) return;
     const last = readClock(this.state.get(CLOCK_KEY));
     if (last && parseHlc(last)) this.clock.observe(last);
     else if (this.state.has(CLOCK_KEY)) await this.writeState([{ k: CLOCK_KEY, v: null }]);
+    if (this.halted) return;
     this.loaded = true;
   }
 
@@ -572,8 +574,9 @@ export class RecordsEngine implements SendsLink {
 
   /** queued only, never pushed by this engine (a Mac whose syncing can't run now: the next engine sends it) */
   async queueLocal(kind: string, key: string, next: { value: unknown } | { deleted: true }): Promise<void> {
+    if (this.halted) return;
     const change = await this.change(kind, key, next);
-    if (change) await this.commit(change);
+    if (change && !this.halted) await this.commit(change);
   }
 
   /**
@@ -583,7 +586,9 @@ export class RecordsEngine implements SendsLink {
    */
   async sendOnly(kind: string, key: string, next: { value: unknown }): Promise<boolean> {
     await this.load();
+    if (this.halted) return false;
     const change = await this.change(kind, key, next);
+    if (this.halted) return false;
     const mirror = change?.mirror?.[0];
     const entry = change?.outbox?.[0];
     if (!change || !mirror || !entry) return false;
@@ -1794,13 +1799,18 @@ export class RecordsEngine implements SendsLink {
    */
   async rejoin(): Promise<void> {
     await this.load();
+    if (this.halted) return;
     const families = [...this.host.registry.families().keys()].filter((f) => this.joined(f));
     // G9: the families' pushes still queued from the last epoch never go up under this one before its mark says how it
     // joins: seeded from a mirror, the reconcile sends what the mirror holds newer; seeded fresh, the join sends its own
     const gated = new Set(this.host.registry.kinds().filter((k) => this.host.registry.get(k)?.family));
-    const queued = await this.host.store.outbox.next(this.host.acct, Math.max(1, await this.host.store.outbox.count(this.host.acct)));
+    const count = await this.host.store.outbox.count(this.host.acct);
+    if (this.halted) return;
+    const queued = await this.host.store.outbox.next(this.host.acct, Math.max(1, count));
+    if (this.halted) return;
     const drop = queued.filter((e) => gated.has(e.kind)).map((e) => ({ kind: e.kind, key: e.key, version: e.version }));
     if (drop.length) await this.host.store.outbox.ack(this.host.acct, drop);
+    if (this.halted) return;
     await this.writeState([...this.epochResets(), { k: K.reconcile, v: "all" }, { k: K.rejoinAt, v: String(this.host.now()) }, ...families.map((f) => ({ k: K.deferred(f), v: "1" }))]);
     this.seen = new Map();
   }
@@ -1813,6 +1823,7 @@ export class RecordsEngine implements SendsLink {
    */
   async beginEpoch(epoch: number, seed: boolean): Promise<void> {
     await this.load();
+    if (this.halted) return;
     if (this.epochStart()?.epoch === epoch) return;
     const families = [...this.host.registry.families().keys()];
     const start: EpochStart = { epoch, seeds: seed ? Object.fromEntries(families.map((f) => [f, this.joined(f) ? "mirror" : "local"])) : {} };
@@ -2066,7 +2077,7 @@ export class RecordsEngine implements SendsLink {
   }
 
   private async writeState(writes: SyncStateWrite[]): Promise<void> {
-    if (!writes.length) return;
+    if (this.halted || !writes.length) return;
     await this.host.store.state.set(this.host.acct, writes);
     for (const w of writes) {
       if (w.v === null) this.state.delete(w.k);

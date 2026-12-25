@@ -65,4 +65,30 @@ describe("plan 376 step 5: the keyring's signing worker", () => {
     await ring.forget("a");
     await vi.waitFor(() => expect(two.sign(message)).rejects.toThrow("no such key"));
   });
+
+  it("plan 551: ShareKeyring.forget() stops deleting secrets once its AbortSignal aborts", async () => {
+    const worker = signingWorkers();
+    noWebCryptoMlDsa();
+    const blobs = new Map<string, Uint8Array>();
+    const deleted: string[] = [];
+    const ctl = new AbortController();
+    const secrets = {
+      put: async (name: string, plain: string) => void blobs.set(name, new TextEncoder().encode(plain)),
+      open: async (_name: string, blob: Uint8Array) => new TextDecoder().decode(blob),
+      delete: async (name: string) => {
+        deleted.push(name);
+        blobs.delete(name);
+        ctl.abort();
+      },
+    } as unknown as SecretAccess;
+    const store = { secrets: { get: async (name: string) => blobs.get(name) ?? null, has: async (name: string) => blobs.has(name), names: async () => [...blobs.keys()] } };
+    const ring = new ShareKeyring(secrets, store as never, { signingWorker: worker.make });
+    await ring.keep("a", 1, root());
+    await ring.keep("a", 2, new Uint8Array(32).fill(4));
+    await ring.keep("a", 3, new Uint8Array(32).fill(5));
+
+    await ring.forget("a", undefined, ctl.signal);
+    expect(deleted).toHaveLength(1);
+    expect(blobs.size).toBe(2);
+  });
 });

@@ -1706,6 +1706,7 @@ export class BackendCore {
    */
   away(away: boolean): void {
     this.front.set(away && !this.stopped);
+    if (away && !this.stopped) this.frontGen++;
     this.devices.updateListener();
     if (away && !this.stopped) {
       // plan 549: flush deferred lastSyncAt before the OS suspends or kills the app so background checks don't starve accounts
@@ -1813,19 +1814,22 @@ export class BackendCore {
   /** plan 551: catchUp() hasn't completed in the foreground yet; if away(true) cuts it short, the next front retries it before scheduledSync.started() */
   private pendingCatchUp = false;
   private devicesCatchUp: Promise<void> | null = null;
+  /** monotonic generation bumped on away(true) so a rapid away(true) -> away(false) while catchUp() is suspended still forces a foreground retry */
+  private frontGen = 0;
 
   private startDevicesCatchUp(): void {
     if (this.stopped || this.front.away || this.devicesCatchUp) return;
+    const gen = this.frontGen;
     const run = this.devices
       .catchUp()
       .catch((error: unknown) => {
         this.log("warn", "Devices couldn't catch up", error instanceof Error ? error.name : error);
-        return !this.stopped && !this.front.away;
+        return !this.stopped && !this.front.away && this.frontGen === gen;
       })
       .then((done) => {
         if (this.devicesCatchUp === run) this.devicesCatchUp = null;
         if (this.stopped) return;
-        if (!done || this.front.away) {
+        if (!done || this.front.away || this.frontGen !== gen) {
           if (!this.front.away && this.pendingCatchUp) this.startDevicesCatchUp();
           return;
         }

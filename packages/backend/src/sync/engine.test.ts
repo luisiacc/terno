@@ -1311,4 +1311,32 @@ describe("plan 571: skip idle pull writes and duplicate heldAccounts read", () =
       expect((await B2.store.syncRecords.writeLocal(write)).applied).toEqual([true]);
     }
   });
+
+  it("plan 551: stop() during load() skips malformed-clock cleanup write after shutdown", async () => {
+    const share = new FakeShare();
+    const keys = await shareKeys();
+    const B = await engineOn(share, { install: "inst_bbbbbbbb", keys, kinds: [memoryKind("set", null).adapter] });
+    await B.store.syncRecords.state.set(ACCOUNT, [{ k: CLOCK_KEY, v: '"not-an-hlc"' }]);
+
+    let release!: () => void;
+    const held = new Promise<void>((res) => (release = res));
+    let hit!: () => void;
+    const seen = new Promise<void>((res) => (hit = res));
+    const origAll = B.store.syncRecords.state.all.bind(B.store.syncRecords.state);
+    vi.spyOn(B.store.syncRecords.state, "all").mockImplementation(async (acct) => {
+      hit();
+      await held;
+      return origAll(acct);
+    });
+    const setSpy = vi.spyOn(B.store.syncRecords.state, "set");
+
+    const loading = B.engine.load();
+    await seen;
+    B.engine.stop();
+    release();
+    await loading;
+
+    expect(setSpy).not.toHaveBeenCalled();
+    expect(await B.store.syncRecords.state.get(ACCOUNT, CLOCK_KEY)).toBe('"not-an-hlc"');
+  });
 });
