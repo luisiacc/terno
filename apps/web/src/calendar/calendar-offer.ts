@@ -4,6 +4,7 @@
  */
 import type { Account, CalendarConnection } from "@terno/core";
 import { t } from "@terno/i18n";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { create } from "zustand";
 import { useShallow } from "zustand/react/shallow";
 import { WEB } from "~/lib/diag";
@@ -30,23 +31,13 @@ export function parseMark(raw: string | null): OfferMark {
   return Number.isFinite(at) && at > 0 ? at : null;
 }
 
-function readMark(): OfferMark {
-  try {
-    return parseMark(localStorage.getItem(CALENDAR_OFFER_KEY));
-  } catch {
-    return null;
-  }
-}
+const readMark = (): OfferMark => parseMark(readStorage(CALENDAR_OFFER_KEY));
 
 export const useOfferMark = create<{ mark: OfferMark }>(() => ({ mark: readMark() }));
 
 function write(mark: number | "done"): void {
   useOfferMark.setState({ mark });
-  try {
-    localStorage.setItem(CALENDAR_OFFER_KEY, String(mark));
-  } catch {
-    // kept for this session only
-  }
+  writeStorage(CALENDAR_OFFER_KEY, String(mark));
 }
 
 /**

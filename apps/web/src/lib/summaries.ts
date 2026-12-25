@@ -4,6 +4,7 @@ import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { forgetAsk } from "~/lib/ask";
 import { localized } from "~/lib/i18n";
+import { readStorage, writeStorage } from "~/lib/storage";
 
 /**
  * Plan 132: what the reader knows of each thread's summary. In a small store outside the reader, so a request survives
@@ -43,13 +44,7 @@ const OPEN_KEY = "terno:summaryOpen";
 /** threads remembered: a thread opened again asks again */
 const KEPT = 100;
 
-function storedOpen(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(OPEN_KEY) !== "closed";
-  } catch {
-    return true;
-  }
-}
+const storedOpen = (): boolean => readStorage(OPEN_KEY) !== "closed";
 
 export const useSummaries = create<SummariesState>(() => ({ byThread: new Map(), open: storedOpen(), reveal: null }));
 
@@ -181,11 +176,7 @@ export function bodyArrivedForSummary(threadId: number): void {
 
 export function setSummaryOpen(open: boolean): void {
   useSummaries.setState({ open });
-  try {
-    globalThis.localStorage?.setItem(OPEN_KEY, open ? "open" : "closed");
-  } catch {
-    /* a private window: it holds for this session */
-  }
+  writeStorage(OPEN_KEY, open ? "open" : "closed");
 }
 
 let revealSeq = 0;

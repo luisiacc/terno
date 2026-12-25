@@ -1,5 +1,6 @@
 import { Fragment, memo, useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { create } from "zustand";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { COUNTED_VIEWS, FOLDER_VIEWS, folderRef, inAllInbox, leadScreen, separatesTabs, tabRef, tabsOf, viewRef, type Account, type FirstScreen, type Category, type CategoryColor, type CountedView, type Folder, type FolderView, type Tab, type View } from "@terno/core";
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { Shortcut } from "@terno/ui/components/shortcut";
@@ -73,13 +74,7 @@ const MORE_VIEWS = VIEWS.slice(PINNED).map((f) => f.view);
 // ── More: open or closed, remembered on this device (like the format bar)
 
 const MORE_KEY = "terno:sidebar-more";
-function readMore(): boolean {
-  try {
-    return localStorage.getItem(MORE_KEY) === "open";
-  } catch {
-    return false;
-  }
-}
+const readMore = (): boolean => readStorage(MORE_KEY) === "open";
 /**
  * Stacked rows share no margin, so a hovered row's fill would touch the selected one's: each fill
  * stops half a pixel short at the top and bottom (a transparent border it isn't painted under),
@@ -164,11 +159,7 @@ export const useSidebarMore = create<{ open: boolean }>(() => ({ open: readMore(
 function toggleMore(): void {
   const open = !useSidebarMore.getState().open;
   useSidebarMore.setState({ open });
-  try {
-    localStorage.setItem(MORE_KEY, open ? "open" : "closed");
-  } catch {
-    // private mode: remembered for this session only
-  }
+  writeStorage(MORE_KEY, open ? "open" : "closed");
 }
 
 /** plan 67 (the owner, 2026-11-10): what a press on an account's row was (a keyboard press has no click count) */

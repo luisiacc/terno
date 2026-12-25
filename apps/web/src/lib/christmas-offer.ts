@@ -8,6 +8,7 @@ import { celebrating, finishCelebration, firstSnowfall } from "~/lib/celebrate";
 import { useSetup } from "~/lib/first-run";
 import { focusFooter } from "~/lib/sidebar-footer";
 import { registerUndo, snack, useSnack, withdrawSnack } from "~/lib/snack";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { getApp, useApp } from "~/state/app";
 
 /**
@@ -18,13 +19,7 @@ export const CHRISTMAS_OFFER_KEY = "terno:christmas-offer";
 /** the palette the card's Try switches to */
 export const CHRISTMAS_OFFER_THEME = "first-snow-light";
 
-function readYear(): number | null {
-  try {
-    return Number(localStorage.getItem(CHRISTMAS_OFFER_KEY)) || null;
-  } catch {
-    return null;
-  }
-}
+const readYear = (): number | null => Number(readStorage(CHRISTMAS_OFFER_KEY)) || null;
 
 /**
  * The year it was used or hidden, reactive like the Pro box's dismissal (another window hears the storage event), and a
@@ -38,11 +33,7 @@ export const useChristmasOffer = create<{ year: number | null; seen: number; for
 export function closeChristmasOffer(now: number = Date.now()): void {
   const year = new Date(now).getFullYear();
   useChristmasOffer.setState({ year, forced: false });
-  try {
-    localStorage.setItem(CHRISTMAS_OFFER_KEY, String(year));
-  } catch {
-    // kept for this session only
-  }
+  writeStorage(CHRISTMAS_OFFER_KEY, String(year));
 }
 
 if (typeof window !== "undefined") {

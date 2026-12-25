@@ -2,6 +2,7 @@ import type { Account, Folder, Tab, View } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { getApp, markVisit, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
 import { folderRowSteps, type FolderRow } from "@terno/client/folder-tree";
 
@@ -18,22 +19,13 @@ export const listedByAccount = (v: View) => (ACCOUNT_VIEWS as readonly View[]).i
 
 const KEY = "terno:sidebar-account";
 function read(): number | null {
-  try {
-    const id = Number(localStorage.getItem(KEY));
-    return Number.isInteger(id) && id > 0 ? id : null;
-  } catch {
-    return null;
-  }
+  const id = Number(readStorage(KEY));
+  return Number.isInteger(id) && id > 0 ? id : null;
 }
 export const useOpenAccount = create<{ id: number | null }>(() => ({ id: read() }));
 export function setOpenAccount(id: number | null): void {
   useOpenAccount.setState({ id });
-  try {
-    if (id === null) localStorage.removeItem(KEY);
-    else localStorage.setItem(KEY, String(id));
-  } catch {
-    // private mode: remembered for this session only
-  }
+  writeStorage(KEY, id === null ? null : String(id));
 }
 
 /** You're somewhere in this account's folders (a category tab filters its Inbox, so it counts as inside). */
@@ -94,14 +86,7 @@ export function reconcileAccounts(accounts: readonly Account[]): void {
 export const SOLO_VIEWS = ["inbox", "starred", "sent", "archive", "all", "spam", "trash"] as const satisfies readonly View[];
 
 const SOLO_KEY = "terno:sidebar-solo";
-function remember(id: number | null): void {
-  try {
-    if (id === null) localStorage.removeItem(SOLO_KEY);
-    else localStorage.setItem(SOLO_KEY, String(id));
-  } catch {
-    // private mode: remembered for this session only
-  }
-}
+const remember = (id: number | null): void => writeStorage(SOLO_KEY, id === null ? null : String(id));
 
 /** Focus on an account: its Inbox, unless you're already in one of its places (then you stay). */
 export function focusAccount(id: number): void {

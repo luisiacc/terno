@@ -5,18 +5,13 @@ import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { noteCheckout } from "~/lib/first-run";
 import { snack } from "~/lib/snack";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { setApp, useApp, type AppState } from "~/state/app";
 
 /** Plan 297: the sidebar box, once dismissed, never comes back (My Account stays the way in). */
 export const PRO_BOX_KEY = "terno:pro-offer";
 
-function readDismissed(): boolean {
-  try {
-    return localStorage.getItem(PRO_BOX_KEY) === "dismissed";
-  } catch {
-    return false;
-  }
-}
+const readDismissed = (): boolean => readStorage(PRO_BOX_KEY) === "dismissed";
 
 /**
  * Rev. 10: reactive, unlike the tips' marker: the window that dismisses hides it at once, another window hears the
@@ -26,11 +21,7 @@ export const useProBox = create<{ dismissed: boolean }>(() => ({ dismissed: read
 
 export function dismissProBox(): void {
   useProBox.setState({ dismissed: true });
-  try {
-    localStorage.setItem(PRO_BOX_KEY, "dismissed");
-  } catch {
-    // kept for this session only
-  }
+  writeStorage(PRO_BOX_KEY, "dismissed");
 }
 
 if (typeof window !== "undefined") {

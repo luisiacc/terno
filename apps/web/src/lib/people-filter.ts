@@ -1,6 +1,7 @@
 import { PEOPLE_FILTER_ACCOUNTS_MAX, PEOPLE_WITHIN, type PeopleFilter, type PeopleWithin } from "@terno/core";
 import { localeTag, t } from "@terno/i18n";
 import type { Account } from "@terno/core";
+import { local } from "~/lib/storage";
 
 /**
  * Plan 287: People's filter as the user set it (the date of the last email, the accounts), remembered on this device. What
@@ -49,15 +50,6 @@ export const withoutDate = (choice: PeopleFilterChoice): PeopleFilterChoice => (
 export const hasDate = (choice: PeopleFilterChoice): boolean => !!choice.within || !!choice.range;
 
 const STORAGE_KEY = "terno:people-filter";
-
-/** localStorage, if this context has one (reading the global itself can throw) */
-function local(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}
 
 /** The stored choice; anything unreadable is no filter. */
 export function loadPeopleFilter(storage: Pick<Storage, "getItem"> | null = local()): PeopleFilterChoice {

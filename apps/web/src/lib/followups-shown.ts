@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { readStorage, writeStorage } from "~/lib/storage";
 
 /**
  * Plan 296: whether the reader shows a conversation's follow-up cards, one choice for every conversation (as the summary's
@@ -6,13 +7,7 @@ import { create } from "zustand";
  */
 const KEY = "terno:followupsShown";
 
-function stored(): boolean {
-  try {
-    return globalThis.localStorage?.getItem(KEY) !== "hidden";
-  } catch {
-    return true;
-  }
-}
+const stored = (): boolean => readStorage(KEY) !== "hidden";
 
 export const useFollowupsShown = create<{ shown: boolean }>(() => ({ shown: stored() }));
 
@@ -23,9 +18,5 @@ globalThis.addEventListener?.("storage", (e: StorageEvent) => {
 
 export function setFollowupsShown(shown: boolean): void {
   useFollowupsShown.setState({ shown });
-  try {
-    globalThis.localStorage?.setItem(KEY, shown ? "shown" : "hidden");
-  } catch {
-    /* a private window: it holds for this session */
-  }
+  writeStorage(KEY, shown ? "shown" : "hidden");
 }

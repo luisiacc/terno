@@ -1,4 +1,5 @@
 import { create } from "zustand";
+import { local } from "~/lib/storage";
 
 export { canWaitForReply, type Later } from "@terno/client/send-later";
 
@@ -29,11 +30,3 @@ export function setUnlessReply(on: boolean): void {
   saveUnlessReply(on);
 }
 
-/** localStorage, if this context has one (reading the global itself can throw) */
-function local(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}

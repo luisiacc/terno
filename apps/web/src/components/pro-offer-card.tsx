@@ -1,4 +1,5 @@
 import { localeTag, t } from "@terno/i18n";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { Button } from "@terno/ui/components/button";
 import { CloseButton } from "@terno/ui/components/close-button";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
@@ -82,21 +83,11 @@ function ProOfferBox() {
 
 /** the paused card, once hidden, stays hidden for that pause (a new pause shows again): a per-window convenience */
 const PAUSE_HIDDEN_KEY = "terno:ai-paused-hidden";
-function readPauseHidden(): number {
-  try {
-    return Number(localStorage.getItem(PAUSE_HIDDEN_KEY)) || 0;
-  } catch {
-    return 0;
-  }
-}
+const readPauseHidden = (): number => Number(readStorage(PAUSE_HIDDEN_KEY)) || 0;
 const usePauseHidden = create<{ until: number }>(() => ({ until: readPauseHidden() }));
 function hidePause(until: number): void {
   usePauseHidden.setState({ until });
-  try {
-    localStorage.setItem(PAUSE_HIDDEN_KEY, String(until));
-  } catch {
-    // kept for this session only
-  }
+  writeStorage(PAUSE_HIDDEN_KEY, String(until));
 }
 
 /** a date kept on one line ("December 1", "1 de diciembre") */

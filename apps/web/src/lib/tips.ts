@@ -2,6 +2,7 @@ import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { getApp } from "~/state/app";
 import { snack } from "./snack";
+import { readStorage as read, writeStorage as write } from "./storage";
 import { TIPS, tipKey, type TipId } from "./tip-ids";
 
 export { TIPS, tipKey, type TipId };
@@ -30,22 +31,6 @@ export const tipsOn = (): boolean => {
   const settings = getApp().settings;
   return settings != null && settings.tips !== false;
 };
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    return null;
-  }
-}
-function write(key: string, value: string | null): void {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {
-    // storage refused: a hint may show again, which is harmless
-  }
-}
 
 export function tipShown(id: TipId): boolean {
   try {

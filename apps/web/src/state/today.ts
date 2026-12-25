@@ -1,4 +1,5 @@
 import { todayAvailable } from "~/lib/ai";
+import { readStorage, writeStorage } from "~/lib/storage";
 import { addressKey, dayKeyOf, DIGEST_FEED_ROW, DIGEST_ROW_ID, type DigestItem, type DigestRow, type FeedRowId, type HistoryKey, type ItemRef, type TodayCounts, type TodayHistoryItem, type TodayList, type ThreadSummary } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useState } from "react";
@@ -108,13 +109,7 @@ interface TodayState {
 
 /** Plan 204: Coming up's open or closed, a convenience of this machine's: storage can be missing or refuse. */
 const COMING_UP_KEY = "terno.today.comingUp";
-function storedComingUp(): boolean {
-  try {
-    return localStorage.getItem(COMING_UP_KEY) === "open";
-  } catch {
-    return false;
-  }
-}
+const storedComingUp = (): boolean => readStorage(COMING_UP_KEY) === "open";
 
 export const useToday = create<TodayState>(() => ({ rows: [], counts: { missed: 0, today: 0, waiting: 0, overdue: 0 }, comingUp: 0, moments: [], answered: false, answeredDay: null, comingUpOpen: storedComingUp(), laterPick: null, laterMenu: null, menuRow: null, digest: null, fromDigest: null, pick: null, takenAway: new Set(), digestView: null, notNewsletters: new Set() }));
 
@@ -312,11 +307,7 @@ export function feedRowsOfItem(ref: ItemRef): FeedRow[] {
  * Esc does: its rows leave the feed, and j/k never walk them while it's closed.
  */
 export function setComingUpOpen(open: boolean): void {
-  try {
-    localStorage.setItem(COMING_UP_KEY, open ? "open" : "closed");
-  } catch {
-    // remembered for this session only
-  }
+  writeStorage(COMING_UP_KEY, open ? "open" : "closed");
   if (!open) leaveComingUp();
   useToday.setState({ comingUpOpen: open });
   if (!getApp().today) return;

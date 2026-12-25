@@ -3,6 +3,7 @@ import type { AppSettings, SettingsPatch } from "@terno/core/rpc";
 import { create } from "zustand";
 import { reconcileSettings, updateAppearance } from "~/lib/appearance";
 import { NO_ATTEMPT, type ConnectAttempt } from "~/lib/connect-attempt";
+import { readStorage as read, writeStorage as write } from "~/lib/storage";
 import { client } from "~/rpc/connection";
 import { todayOffered } from "~/lib/ai";
 import { getApp, navigate, setApp, useApp } from "~/state/app";
@@ -23,25 +24,6 @@ export const BOUGHT_KEY = "terno:first-run-bought";
 export const SETUP_STEPS = ["welcome", "matters", "look", "pro", "account", "confirm"] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 export type SetupPlace = SetupStep | "done";
-
-function read(key: string): string | null {
-  try {
-    return localStorage.getItem(key);
-  } catch {
-    // no storage: the setup runs, and a reload starts it over
-    return null;
-  }
-}
-
-/** Written, or (null) taken away; with no storage, kept for this session only. */
-function write(key: string, value: string | null): void {
-  try {
-    if (value === null) localStorage.removeItem(key);
-    else localStorage.setItem(key, value);
-  } catch {
-    // this session only
-  }
-}
 
 const readWithoutPro = () => read(WITHOUT_PRO_KEY) === "1";
 

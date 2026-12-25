@@ -1,3 +1,5 @@
+import { local } from "~/lib/storage";
+
 /**
  * The list's quick filter (plan 12's unread filter, generalized in plan 15
  * to unread, with attachments and starred), like Mail's message filter: per
@@ -111,15 +113,6 @@ export function parseLegacy(raw: string | null): Map<string, ListFilter> {
     return new Map(v.filter(goodKey).slice(-MAX_KEYS).map((k) => [categoryInboxKey(k), "unread" as const]));
   } catch {
     return new Map();
-  }
-}
-
-/** localStorage, if this context has one (reading the global itself can throw) */
-function local(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
   }
 }
 

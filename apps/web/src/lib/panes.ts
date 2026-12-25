@@ -1,3 +1,5 @@
+import { local } from "~/lib/storage";
+
 /**
  * Plan 21: the sidebar's and the list's widths, chosen by dragging their
  * edges and remembered on this device. CSS does the layout (globals.css
@@ -40,15 +42,6 @@ export function parsePanes(raw: string | null): PaneWidths {
     return { sidebar: valid("sidebar", v.sidebar), list: valid("list", v.list), feed: valid("list", v.feed) };
   } catch {
     return NONE;
-  }
-}
-
-/** localStorage, if this context has one (reading the global itself can throw) */
-function local(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
   }
 }
 

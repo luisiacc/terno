@@ -1,4 +1,5 @@
 import { PEOPLE_OPEN_ORDERS, type PeopleOpenOrder } from "@terno/core";
+import { local } from "~/lib/storage";
 
 /** Plan 354: Open's order, remembered on this device (the default isn't stored). */
 const STORAGE_KEY = "terno:people-order";
@@ -23,11 +24,3 @@ export function savePeopleOrder(order: PeopleOpenOrder, storage: Pick<Storage, "
   }
 }
 
-/** localStorage, if this context has one (reading the global itself can throw) */
-function local(): Storage | null {
-  try {
-    return globalThis.localStorage ?? null;
-  } catch {
-    return null;
-  }
-}

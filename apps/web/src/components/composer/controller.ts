@@ -2,6 +2,7 @@ import type { SnippetValues } from "@terno/core";
 import type { BodyText } from "./body-text";
 import { useSyncExternalStore } from "react";
 import { create } from "zustand";
+import { readStorage, writeStorage } from "~/lib/storage";
 
 /**
  * The rich composer's seam (plan 16), free of ProseMirror: the editor
@@ -257,23 +258,13 @@ export const cancelFocusBody = (key: string): boolean => {
 // ── the format bar's visibility, remembered on this device
 
 const SHOWN_KEY = "terno:format-bar";
-function readShown(): boolean {
-  try {
-    // quiet until asked for (plan 158): only someone who opened it keeps it open
-    return localStorage.getItem(SHOWN_KEY) === "shown";
-  } catch {
-    return false;
-  }
-}
+// quiet until asked for (plan 158): only someone who opened it keeps it open
+const readShown = (): boolean => readStorage(SHOWN_KEY) === "shown";
 export const useFormatBar = create<{ shown: boolean }>(() => ({ shown: readShown() }));
 export function toggleFormatBar(): void {
   const shown = !useFormatBar.getState().shown;
   useFormatBar.setState({ shown });
-  try {
-    localStorage.setItem(SHOWN_KEY, shown ? "shown" : "hidden");
-  } catch {
-    // private mode: remembered for this session only
-  }
+  writeStorage(SHOWN_KEY, shown ? "shown" : "hidden");
 }
 
 /** A popover or menu is open (the format bar's, a link's): Esc closes it, not the draft. */
