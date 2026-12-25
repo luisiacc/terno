@@ -53,6 +53,9 @@ const indexAnswers = (real: IdbMailStore): IdbMailStore => {
       expect(page.strategy, p.query).toMatch(/^instant:/);
       return page;
     }) : real.threads.searchText(p),
+    lastDatesByEmail: (emails, o) => emails.every(covered)
+      ? answered(() => real.threads.lastDatesByEmail(emails, o))
+      : (async () => { expect(await real.instant!.settled()).toBe(true); return real.threads.lastDatesByEmail(emails, o); })(),
   };
   const query = async <V,>(scope: CategorizeScope, work: () => Promise<V>): Promise<V> => {
     if (scope.kind === "query" && !covered(scope.query)) return work();

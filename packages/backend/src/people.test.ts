@@ -707,3 +707,115 @@ describe("plan 559: people followups check reads feature flags without secrets",
     }
   });
 });
+
+describe("plan 565: people.lastEmails batches through store.threads.lastDatesByEmail", () => {
+  for (const instantSearch of [true, false] as const) {
+    it(`60 emails (30 matched, 30 unmatched) with instantSearch=${instantSearch}: 1 lastDatesByEmail, 0 searchText, 2 scope queries, 0 pendingBodies, 0 SUMMARY_COLUMNS`, async () => {
+      const dir = mkdtempSync(join(tmpdir(), "terno-people-565-"));
+      const backend = new Backend({
+        dbPath: join(dir, "a.db"),
+        version: "t",
+        cipher: plaintextCipher,
+        providers: demoRegistry,
+        autoSync: false,
+        demoAi: true,
+        instantSearch,
+        now: () => NOW,
+      });
+      await backend.store.ready;
+      cleanups.push(async () => {
+        await backend.stop();
+        rmSync(dir, { recursive: true, force: true });
+      });
+      const [c, s] = createMemoryTransportPair();
+      backend.connect(s, { clientId: "r", origin: "renderer" });
+      const client = new RpcClient(c);
+      const { account } = await backend.store.accounts.create({ kind: "gmail", email: "me@terno.test", displayName: "Me", color: "brown", now: 0 });
+      await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
+
+      const me = { name: "Me", email: account.email };
+      await backend.store.sync.ingest(
+        Array.from({ length: 30 }, (_, i) =>
+          msg({
+            accountId: account.id,
+            date: NOW - DAY + i * 1000,
+            from: { name: `Sender ${i}`, email: `sender${i}@people.test` },
+            to: [me],
+            subject: `Hello ${i}`,
+            providerMsgId: `b565-${i}`,
+          }),
+        ),
+        { applyFilters: false, now: NOW, classifier: null },
+      );
+      if (instantSearch) {
+        const instant = (backend.store as unknown as { instant: { settled(): Promise<boolean> } }).instant;
+        expect(await instant.settled()).toBe(true);
+      }
+
+      const emails = [
+        ...Array.from({ length: 30 }, (_, i) => `sender${i}@people.test`),
+        ...Array.from({ length: 30 }, (_, i) => `missing${i}@people.test`),
+      ];
+
+      const searchTextSpy = vi.spyOn(backend.store.threads, "searchText");
+      const batchSpy = vi.spyOn(backend.store.threads, "lastDatesByEmail");
+      const db = sqlDb(backend.store);
+      const sqls: string[] = [];
+      const origGet = db.get.bind(db);
+      const origAll = db.all.bind(db);
+      const origRun = db.run.bind(db);
+      const origExec = db.exec.bind(db);
+      const dbSpies = [
+        vi.spyOn(db, "get").mockImplementation((sql, ...p) => { sqls.push(sql); return origGet(sql, ...p); }),
+        vi.spyOn(db, "all").mockImplementation((sql, ...p) => { sqls.push(sql); return origAll(sql, ...p); }),
+        vi.spyOn(db, "run").mockImplementation((sql, ...p) => { sqls.push(sql); return origRun(sql, ...p); }),
+        vi.spyOn(db, "exec").mockImplementation((sql) => { sqls.push(sql); return origExec(sql); }),
+      ];
+
+      const { last } = await client.call("people.lastEmails", { emails });
+
+      for (const spy of dbSpies) spy.mockRestore();
+      expect(batchSpy).toHaveBeenCalledTimes(1);
+      expect(searchTextSpy).toHaveBeenCalledTimes(0);
+
+      for (let i = 0; i < 30; i++) {
+        expect(last[`sender${i}@people.test`]).toBe(NOW - DAY + i * 1000);
+        expect(last[`missing${i}@people.test`]).toBe(0);
+      }
+
+      const loadScopeQueries = sqls.filter((q) => q === "SELECT id, email, display_name FROM accounts" || q === "SELECT id, name FROM categories");
+      const pendingBodies = sqls.filter((q) => q.includes("body_state != 'full'"));
+      const summaryCols = sqls.filter((q) => q.includes("AS has_spam") || q.includes("group_concat(category_id)"));
+      expect(loadScopeQueries).toHaveLength(2);
+      expect(pendingBodies).toHaveLength(0);
+      expect(summaryCols).toHaveLength(0);
+
+      // Empty filter accounts returns {} without querying the store
+      batchSpy.mockClear();
+      expect(await client.call("people.lastEmails", { emails: ["sender0@people.test"], filter: { accounts: [] } })).toEqual({ last: {} });
+      expect(batchSpy).toHaveBeenCalledTimes(0);
+
+      // Duplicates are deduped before reaching the store
+      const dup = await client.call("people.lastEmails", { emails: ["sender0@people.test", "sender0@people.test", "missing0@people.test"] });
+      expect(dup.last).toEqual({ "sender0@people.test": NOW - DAY, "missing0@people.test": 0 });
+      expect(batchSpy).toHaveBeenLastCalledWith(["sender0@people.test", "missing0@people.test"], { now: NOW });
+
+      // Prototype property names (both matched and zero-filled) stay safe own properties
+      await backend.store.sync.ingest(
+        [msg({ accountId: account.id, date: NOW, from: { name: "Dev", email: "dev@people.test" }, to: [me], subject: "constructor note", providerMsgId: "b565-proto" })],
+        { applyFilters: false, now: NOW, classifier: null },
+      );
+      if (instantSearch) {
+        const instant = (backend.store as unknown as { instant: { settled(): Promise<boolean> } }).instant;
+        expect(await instant.settled()).toBe(true);
+      }
+      const proto = await backend.people.lastEmails(["constructor", "__proto__", "toString"]);
+      expect(Object.getOwnPropertyDescriptor(proto.last, "constructor")?.value).toBe(NOW);
+      expect(Object.getOwnPropertyDescriptor(proto.last, "__proto__")?.value).toBe(0);
+      expect(Object.getOwnPropertyDescriptor(proto.last, "toString")?.value).toBe(0);
+
+      batchSpy.mockRestore();
+      searchTextSpy.mockRestore();
+    });
+  }
+});

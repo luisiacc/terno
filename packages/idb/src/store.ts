@@ -1091,6 +1091,110 @@ export class IdbMailStore implements MailStore {
     return { items: page.items, nextCursor: page.nextCursor, revision, strategy: page.strategy, complete: true, pendingBodies };
   }
 
+  /**
+   * Plan 565: batched newest-thread `lastDate` per email (`place: "all"`), resolving scope once
+   * inside `early` with no `summariesInOrder` and no `pendingBodies`. Uses InstantSearch when
+   * current at the revision (rechecking between scans if it catches up), and restarts cleanly
+   * (up to 2 times) if a concurrent write changes the revision mid-batch.
+   */
+  private async lastDatesByEmail(emails: readonly string[], o: { accountIds?: readonly number[]; now: number }): Promise<Record<string, number>> {
+    const unique = [...new Set(emails)];
+    if (!unique.length) return {};
+    const MAX_RESTARTS = 2;
+
+    for (let attempt = 0; ; attempt++) {
+      const out: Record<string, number> = {};
+      const setDate = (email: string, date: number) => {
+        Object.defineProperty(out, email, { value: date, enumerable: true, writable: true, configurable: true });
+      };
+      let answered = 0;
+      const initial = await this.early(() => {
+        const lookup = {
+          accounts: [...T(this.c, "accounts").all()].map((a) => ({ id: a.id as number, email: a.email as string, display_name: a.display_name as string })),
+          categories: [...T(this.c, "categories").all()].map((x) => ({ id: x.id as number, name: x.name as string })),
+        };
+        const revision = this.revision();
+        const ram = this.instant?.at(revision) ?? null;
+        const fallback: { email: string; search: ResolvedSearch }[] = [];
+        for (const email of unique) {
+          const search = resolveSearch(parseSearch(email, o.now), email, { place: "all", accountIds: o.accountIds }, lookup);
+          if (search.impossible) continue;
+          if (ram && instantCovers(search)) {
+            const ids = ram.search({ search, limit: 1 }, revision);
+            if (ids.threadIds.length > 0) {
+              const date = ram.lastDate(ids.threadIds[0]!);
+              if (date !== undefined) setDate(email, date);
+            }
+            answered++;
+          } else {
+            fallback.push({ email, search });
+          }
+        }
+        return { revision, fallback };
+      });
+
+      let batchRev = initial.revision;
+      let remaining = initial.fallback;
+      let scannedOne = false;
+      let restart = false;
+
+      while (remaining.length > 0) {
+        const entry = remaining[0]!;
+        // If InstantSearch caught up during an earlier scan, drain all remaining covered entries from RAM in one early read.
+        if (scannedOne && this.instant && instantCovers(entry.search)) {
+          const drained = await this.early(() => {
+            const rev = this.revision();
+            const ram = this.instant?.at(rev) ?? null;
+            if (!ram) return null;
+            if (answered > 0 && !sameRevision(rev, batchRev) && attempt < MAX_RESTARTS) return { restart: true as const, rev, left: remaining };
+            const left: { email: string; search: ResolvedSearch }[] = [];
+            for (const item of remaining) {
+              if (instantCovers(item.search)) {
+                const ids = ram.search({ search: item.search, limit: 1 }, rev);
+                if (ids.threadIds.length > 0) {
+                  const date = ram.lastDate(ids.threadIds[0]!);
+                  if (date !== undefined) setDate(item.email, date);
+                }
+                answered++;
+              } else {
+                left.push(item);
+              }
+            }
+            return { restart: false as const, rev, left };
+          });
+          if (drained) {
+            if (drained.restart) {
+              restart = true;
+              break;
+            }
+            batchRev = drained.rev;
+            remaining = drained.left;
+            continue;
+          }
+        }
+
+        remaining = remaining.slice(1);
+        // scanPage returns at most limit + 1 threads: limit 0 stops the final thread walk after the single newest match.
+        const scanned = await this.scan(
+          { search: entry.search, limit: 1 },
+          (ids, at) => ({ at, date: ids.length ? (T(this.c, "threads").get(ids[0]!)?.last_date as number | undefined) : undefined }),
+          undefined,
+          0,
+        );
+        scannedOne = true;
+        if (answered > 0 && !sameRevision(scanned.at, batchRev) && attempt < MAX_RESTARTS) {
+          restart = true;
+          break;
+        }
+        batchRev = scanned.at;
+        if (scanned.date !== undefined) setDate(entry.email, scanned.date);
+        answered++;
+      }
+
+      if (!restart) return out;
+    }
+  }
+
   private resolve(p: { query: string; accountId?: number; accountIds?: readonly number[]; categoryId?: number; threadAttachments?: boolean; threadFilter?: ThreadFilter; now?: number; place?: SearchView }) {
     const lookup = {
       accounts: [...T(this.c, "accounts").all()].map((a) => ({ id: a.id as number, email: a.email as string, display_name: a.display_name as string })),
@@ -1169,6 +1273,7 @@ export class IdbMailStore implements MailStore {
       });
       return this.searchPage({ search, cursor, limit: p.limit }, p.signal);
     }),
+    lastDatesByEmail: (emails, o) => this.bodyCommand(() => this.lastDatesByEmail(emails, o)),
     act: ({ threadIds, action, signal, now }) =>
       this.command(() => {
         const flagBefore = flagEpochs(idbFlags(this.c));
