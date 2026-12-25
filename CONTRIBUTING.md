@@ -76,7 +76,7 @@ Mention anything you couldn't check. Depending on the change:
   before and after.
 - **UI:** before/after screenshots in light and dark, plus a short recording when motion or
   interaction matters. Attach them to the pull request rather than committing them.
-- **Desktop-only paths:** `pnpm dist:mac` and `pnpm --filter @terno/desktop test:smoke`.
+- **Desktop-only paths:** `TERNO_MAC_ARCH=arm64 TERNO_PACKAGE_DMG=0 pnpm dist:mac` and `pnpm --filter @terno/desktop test:smoke`.
 
 Please use the demo mailbox (`pnpm dev`, `pnpm dev:desktop:demo`) for screenshots and reports, and
 redact anything personal from logs.

@@ -20,6 +20,9 @@ const e2eDir = process.env.E2E_PORT ? `dist-e2e-${process.env.E2E_PORT}` : "dist
 const env = { ...process.env, TERNO_TEST_BACKGROUND: "1", E2E_PREBUILT: "1" };
 delete env.ELECTRON_RUN_AS_NODE;
 
+/** the one Mac app smoke and `startup` open (apps/desktop/e2e/packaged-app.ts); the other architecture's is release.mjs's to build and check */
+const macArch = process.arch === "x64" ? "x64" : "arm64";
+
 /** vitest writes what failed where `again` can read it */
 const vitest = (project, flags = "") => {
   const report = join(logs, `${project}.json`);
@@ -47,7 +50,7 @@ const SUITES = {
   e2e: playwright("pnpm test:e2e", "e2e"),
   // no DMG: smoke runs the .app, and a release checks its DMG as it makes it. Niced: it ends well before e2e does, so what
   // it gives up it can spare, and nothing in it is timed (what is runs in `startup`)
-  smoke: { commands: ["TERNO_PACKAGE_DMG=0 nice -n 10 pnpm dist:mac", "nice -n 10 pnpm test:smoke"], results: "desktop-smoke", again: () => "pnpm test:smoke --last-failed" },
+  smoke: { commands: [`TERNO_MAC_ARCH=${macArch} TERNO_PACKAGE_DMG=0 nice -n 10 pnpm dist:mac`, "nice -n 10 pnpm test:smoke"], results: "desktop-smoke", again: () => "pnpm test:smoke --last-failed" },
   perf: vitest("perf"),
   "ui-perf": playwright("pnpm test:ui-perf", "e2e"),
   // a packaged app's start, with nothing else running (it needs the build smoke made)
