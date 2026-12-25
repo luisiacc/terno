@@ -128,6 +128,8 @@ describe("round 17 (Jordan's CEO from a gmail address): the gift-card scam (en, 
       "Buy 6 $500 Apple gift cards and send Daniel photos of the codes",
       "Can you grab four Google Play cards and text me the PINs?",
       "Compra 5 tarjetas de regalo de Amazon y mándame fotos de los códigos.",
+      // a warning clause before a later request to send codes must not hide the request
+      "Buy 6 Apple gift cards at $500 each. Do not share the codes with anyone else in the office. Scratch the backs and send me photos of the codes.",
     ]) expect(giftCardScam(text), text).toBe(true);
   });
   it("a gift card bought, given or received, no codes asked back", () => {
