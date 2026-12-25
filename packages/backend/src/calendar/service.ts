@@ -11,7 +11,7 @@ import { parseDate } from "@terno/calendar/wall";
 import { zoneTimeline } from "@terno/calendar/zone-time";
 import { formatSpan } from "@terno/calendar/span";
 import { L, tIn } from "@terno/i18n";
-import type { CalendarRecord, CalendarStore, EventInput, EventRecord, EventSave, EventTimeValue, MailStore, ModelDelta } from "@terno/store";
+import { calendarAlerts, type CalendarRecord, type CalendarStore, type EventInput, type EventRecord, type EventSave, type EventTimeValue, type MailStore, type ModelDelta, type RangeHit } from "@terno/store";
 import type { Account } from "@terno/core";
 import { EXPANDED_ALL, HORIZON_MS, engineEvent, expand } from "./expand";
 import { mailLocale } from "../mail-locale";
@@ -130,15 +130,13 @@ const onlineMeeting = (cal: CalendarRecord, family: readonly EventRecord[]) => c
  */
 const conflictScope = (family: readonly EventRecord[], row: EventRecord): readonly EventRecord[] => (family.some((e) => e.recurrenceId === "") ? family : family.filter((e) => e.id === row.id));
 
-function reminderLeads(event?: EventRecord | null) {
-  if (!event || event.detail.demoSample) return [];
-  const leads = alertsOf(event.detail.alerts).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS);
-  const block = calendarProtection(event.detail.protection);
-  if (!event.allDay && block?.departure && block.before && !leads.includes(block.before)) leads.push(block.before);
+function reminderLeads(hit: Pick<RangeHit, "allDay" | "alerts" | "demoSample" | "protection">): number[] {
+  if (hit.demoSample) return [];
+  const leads = (hit.alerts ?? []).filter((m) => m * 60_000 <= ALERT_LEAD_MAX_MS);
+  const block = hit.protection;
+  if (!hit.allDay && block?.departure && block.before && !leads.includes(block.before)) leads.push(block.before);
   return leads;
 }
-
-const alertsOf = (v: unknown): number[] => (Array.isArray(v) ? v.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : []);
 
 /** The largest calendar file a message's tile adds: a message's calendar file is an invitation or a few events (Astra round 3 #12). */
 const CALENDAR_FILE_MAX = 1024 * 1024;
@@ -381,18 +379,19 @@ export class CalendarService {
     const store = this.host.store;
     const hits = await this.serial(async () => {
       await this.extend(until + ALERT_LEAD_MAX_MS);
-      return store.calendar.range(from, until + ALERT_LEAD_MAX_MS);
+      return store.calendar.range(from, until + ALERT_LEAD_MAX_MS, undefined, { alerts: true });
     });
     const leads = new Map<number, number[]>();
     const out: AlertMoment[] = [];
     for (const h of hits) {
       if (h.status === "cancelled" || h.myAnswer === "declined") continue;
-      if (!leads.has(h.eventId)) {
-        const e = await store.calendar.event(h.eventId);
-        leads.set(h.eventId, reminderLeads(e));
+      let eventLeads = leads.get(h.eventId);
+      if (!eventLeads) {
+        eventLeads = reminderLeads(h);
+        leads.set(h.eventId, eventLeads);
       }
       const start = h.allDay ? localDay(h.startMs) : h.startMs;
-      for (const m of leads.get(h.eventId)!) {
+      for (const m of eventLeads) {
         const at = start - m * 60_000;
         if (at > from && at <= until) out.push({ at, key: `${h.eventId}-${h.occurrenceKey}-${m}`, title: h.title, startMs: start, allDay: h.allDay });
       }
@@ -722,14 +721,22 @@ export class CalendarService {
     // verification #10)
     const now = this.host.now();
     const until = now + DAY_MS;
-    const leads = new Map<number, number[]>();
-    for (const h of await store.range(now, until + ALERT_LEAD_MAX_MS, shown)) {
-      if (h.status === "cancelled" || h.myAnswer === "declined") continue;
-      if (!leads.has(h.eventId)) leads.set(h.eventId, reminderLeads(await store.event(h.eventId)));
-      const start = h.allDay ? localDay(h.startMs) : h.startMs;
-      if (leads.get(h.eventId)!.some((m) => start - m * 60_000 > now && start - m * 60_000 <= until)) return true;
-    }
-    return false;
+    const dueIn = async (fromMs: number, toMs: number): Promise<boolean> => {
+      const leads = new Map<number, number[]>();
+      for (const h of await store.range(fromMs, toMs, shown, { alerts: true })) {
+        if (h.status === "cancelled" || h.myAnswer === "declined") continue;
+        let eventLeads = leads.get(h.eventId);
+        if (!eventLeads) {
+          eventLeads = reminderLeads(h);
+          leads.set(h.eventId, eventLeads);
+        }
+        const start = h.allDay ? localDay(h.startMs) : h.startMs;
+        if (eventLeads.some((m) => start - m * 60_000 > now && start - m * 60_000 <= until)) return true;
+      }
+      return false;
+    };
+    // Check the next day first so an imminent reminder exits early without reading all 28 lead days.
+    return (await dueIn(now, until)) || dueIn(until, until + ALERT_LEAD_MAX_MS);
   }
 
   /** Connecting this account's calendar may start: Calendar is on, and it's a Google or Outlook account. */
@@ -1089,9 +1096,9 @@ export class CalendarService {
         { organizerRevision: e.etag }),
       canSplit: writable(cal) && splittable(rule, family),
       canInvite: ours && writable(cal),
-      alerts: alertsOf(e.detail.alerts),
+      alerts: calendarAlerts(e.detail.alerts),
       ...(cal.source === "google" || this.simulated.has(cal.id) ? {
-        emailAlerts: alertsOf(e.detail.emailAlerts),
+        emailAlerts: calendarAlerts(e.detail.emailAlerts),
         meetLink: meetingOf(e.detail.google ?? head.detail.google),
       } : cal.source === "graph" ? { meetLink: outlookConference(e.detail.graph ?? head.detail.graph) } : {}),
       ...(cal.source !== "graph" && { visibility: eventVisibility(e.detail) }),
@@ -1308,7 +1315,7 @@ export class CalendarService {
       // Saving All from an exception must not copy its private overrides onto every occurrence.
       const leads = (key: "alerts" | "emailAlerts") => {
         const sent = d[key];
-        return sent && (!exception || JSON.stringify(sent) !== JSON.stringify(alertsOf(exception.detail[key]))) ? sent : alertsOf(was[key]);
+        return sent && (!exception || JSON.stringify(sent) !== JSON.stringify(calendarAlerts(exception.detail[key]))) ? sent : calendarAlerts(was[key]);
       };
       const alerts = leads("alerts");
       const emailAlerts = google ? leads("emailAlerts") : [];

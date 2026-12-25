@@ -155,7 +155,18 @@ export interface InstanceRecord {
   allDay: boolean;
 }
 
-/** Projected event columns `rangeRows` reads, fetched once per distinct event id (plan 560). */
+/** Valid non-negative integer alert leads in minutes from `detail.alerts` (or `emailAlerts`). */
+export function calendarAlerts(value: unknown): number[] {
+  return Array.isArray(value) ? value.filter((n): n is number => typeof n === "number" && Number.isInteger(n) && n >= 0) : [];
+}
+
+/** Optional projections on `CalendarStore.range` / `rangeRows`. */
+export interface RangeOptions {
+  /** Include normalized `alerts` and `demoSample` from `detail_json` for reminder scheduling (plan 564); declined events skip alert/demoSample projection. */
+  alerts?: boolean;
+}
+
+/** Projected event columns `rangeRows` reads, fetched once per distinct event id (plan 560, 564). */
 export interface RangeEventRow {
   id: number;
   title: string;
@@ -165,7 +176,7 @@ export interface RangeEventRow {
   busy: number;
   rrule: string | null;
   recurrence_id: string;
-  /** `detail_json` only when it contains `"protection":`, else null so untouched payloads never cross the driver. */
+  /** `detail_json` only when it contains `"protection":` (or `"alerts":` / `"demoSample":` when `options.alerts` is set), else null. */
   protection_json: string | null;
 }
 
@@ -183,6 +194,10 @@ export interface RangeHit extends InstanceRecord {
   myAnswer: EventAnswer | null;
   busy: boolean;
   protection?: CalendarProtection;
+  /** normalized alert leads in minutes; populated only when `range(..., { alerts: true })` (plan 564) */
+  alerts?: readonly number[];
+  /** true for seeded demo sample events (skipped by reminders); populated only when `range(..., { alerts: true })` (plan 564) */
+  demoSample?: boolean;
   /** a series' instance */
   recurring: boolean;
 }
@@ -290,7 +305,7 @@ export interface CalendarStore {
    */
   writeEvents(saves: readonly EventSave[], remove?: readonly number[]): Promise<EventRecord[]>;
   /** the instances overlapping `[fromMs, toMs)` (half-open), in start order, from visible calendars or those given */
-  range(fromMs: number, toMs: number, calendarIds?: readonly number[]): Promise<RangeHit[]>;
+  range(fromMs: number, toMs: number, calendarIds?: readonly number[], options?: RangeOptions): Promise<RangeHit[]>;
   /** series whose instances stop before `beforeMs` (a horizon to extend), oldest horizon first */
   seriesToExtend(beforeMs: number, limit: number): Promise<EventRecord[]>;
 }
@@ -317,8 +332,8 @@ export interface CalendarRows {
   addInstances(rows: readonly InstanceRow[]): void;
   /** short instances starting in [fromMs − LONG_SPAN_MS, toMs) and long ones ending after fromMs and starting before toMs */
   instancesIn(fromMs: number, toMs: number): InstanceRow[];
-  /** plan 560: optional batched read of filtered instances and distinct projected event rows for `calendarIds`. */
-  rangeBatch?(fromMs: number, toMs: number, calendarIds: readonly number[]): RangeBatch;
+  /** plan 560/564: optional batched read of filtered instances and distinct projected event rows for `calendarIds`. */
+  rangeBatch?(fromMs: number, toMs: number, calendarIds: readonly number[], options?: RangeOptions): RangeBatch;
 }
 
 const safeJson = (text: string): Record<string, unknown> => {
@@ -510,24 +525,34 @@ export function extendInstanceRows(rows: CalendarRows, eventId: number, instance
 }
 
 /** The instances overlapping [fromMs, toMs), in start order, each with what painting it needs. */
-export function rangeRows(rows: CalendarRows, fromMs: number, toMs: number, calendarIds?: readonly number[]): RangeHit[] {
+export function rangeRows(rows: CalendarRows, fromMs: number, toMs: number, calendarIds?: readonly number[], options?: RangeOptions): RangeHit[] {
   if (!finite(fromMs) || !finite(toMs) || toMs <= fromMs || toMs - fromMs > CALENDAR_LIMITS.rangeMs) throw bad();
   const shown = new Set(calendarIds ?? rows.calendars().filter((c) => c.visible === 1).map((c) => c.id));
   if (shown.size === 0) return [];
-  type EventView = Pick<RangeHit, "title" | "location" | "status" | "myAnswer" | "busy" | "protection" | "recurring">;
+  const withAlerts = options?.alerts === true;
+  type EventView = Pick<RangeHit, "title" | "location" | "status" | "myAnswer" | "busy" | "protection" | "alerts" | "demoSample" | "recurring">;
   const decode = (
     e: Pick<EventRow, "title" | "location" | "status" | "my_answer" | "busy" | "rrule" | "recurrence_id">,
-    protection: CalendarProtection | undefined,
+    detailJson: string | null,
   ): EventView | null => {
     const status = known(EVENT_STATUSES, e.status);
     if (status === "cancelled") return null;
+    const myAnswer = e.my_answer === null ? null : known(EVENT_ANSWERS, e.my_answer);
+    const includeAlerts = withAlerts && myAnswer !== "declined";
+    // Parse detail_json at most once per distinct event_id.
+    const raw = detailJson !== null ? safeJson(detailJson) : null;
+    const protection = raw ? calendarProtection(raw.protection) : undefined;
+    const alerts = withAlerts ? (includeAlerts && raw ? calendarAlerts(raw.alerts) : []) : undefined;
+    const demoSample = includeAlerts && Boolean(raw?.demoSample);
     return {
       title: e.title,
       location: e.location,
       status,
-      myAnswer: e.my_answer === null ? null : known(EVENT_ANSWERS, e.my_answer),
+      myAnswer,
       busy: e.busy === 1,
       ...(protection && { protection }),
+      ...(withAlerts && { alerts }),
+      ...(demoSample && { demoSample: true }),
       recurring: e.rrule !== null || e.recurrence_id !== "",
     };
   };
@@ -546,30 +571,31 @@ export function rangeRows(rows: CalendarRows, fromMs: number, toMs: number, cale
       myAnswer: e.myAnswer,
       busy: e.busy,
       ...(e.protection && { protection: e.protection }),
+      ...(e.alerts !== undefined && { alerts: e.alerts }),
+      ...(e.demoSample && { demoSample: true }),
       recurring: e.recurring,
     });
   };
   if (rows.rangeBatch) {
-    const { instances, events } = rows.rangeBatch(fromMs, toMs, [...shown]);
+    const { instances, events } = rows.rangeBatch(fromMs, toMs, [...shown], options);
     const byId = new Map<number, EventView | null>();
-    for (const e of events) {
-      const protection = typeof e.protection_json === "string" ? calendarProtection(safeJson(e.protection_json).protection) : undefined;
-      byId.set(e.id, decode(e, protection));
-    }
+    for (const e of events) byId.set(e.id, decode(e, typeof e.protection_json === "string" ? e.protection_json : null));
     for (const i of instances) {
       if (!shown.has(i.calendar_id) || i.start_ms >= toMs || (i.end_ms <= fromMs && !(i.end_ms === i.start_ms && i.start_ms >= fromMs))) continue;
       const e = byId.get(i.event_id);
       if (e) push(i, e);
     }
   } else {
+    const needsDetail = (row: EventRow) =>
+      row.detail_json.includes('"protection":') ||
+      (withAlerts && row.my_answer !== "declined" && (row.detail_json.includes('"alerts":') || row.detail_json.includes('"demoSample":')));
     const events = new Map<number, EventView | null>();
     for (const i of rows.instancesIn(fromMs, toMs)) {
       // exact half-open overlap after the index's bound; a zero-length instance at fromMs counts (it's in the range)
       if (!shown.has(i.calendar_id) || i.start_ms >= toMs || (i.end_ms <= fromMs && !(i.end_ms === i.start_ms && i.start_ms >= fromMs))) continue;
       if (!events.has(i.event_id)) {
         const row = rows.event(i.event_id);
-        const protection = row && row.detail_json.includes('"protection":') ? calendarProtection(safeJson(row.detail_json).protection) : undefined;
-        events.set(i.event_id, row ? decode(row, protection) : null);
+        events.set(i.event_id, row ? decode(row, needsDetail(row) ? row.detail_json : null) : null);
       }
       const e = events.get(i.event_id);
       if (e) push(i, e);
@@ -610,7 +636,7 @@ export function calendarStore(read: <V>(fn: (rows: CalendarRows) => V) => Promis
       for (const id of remove) r.deleteEvent(id);
       return saves.map((s) => saveEventRows(r, s.input, s.instances, s.expandedTo));
     }),
-    range: (fromMs, toMs, calendarIds) => read((r) => rangeRows(r, fromMs, toMs, calendarIds)),
+    range: (fromMs, toMs, calendarIds, options) => read((r) => rangeRows(r, fromMs, toMs, calendarIds, options)),
     seriesToExtend: (beforeMs, limit) => read((r) => r.seriesBefore(beforeMs, limit).flatMap((row) => toEventRecord(row) ?? [])),
   };
 }

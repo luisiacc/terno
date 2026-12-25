@@ -401,7 +401,7 @@ export class CalendarSync implements DevicesCalendar {
       scanEvents: (calendarId) => store().scanEvents(calendarId),
       eventKeys: (calendarId) => store().eventKeys(calendarId),
       extendInstances: (eventId, instances, expandedTo) => store().extendInstances(eventId, instances, expandedTo),
-      range: (fromMs, toMs, calendarIds) => store().range(fromMs, toMs, calendarIds),
+      range: (fromMs, toMs, calendarIds, options) => store().range(fromMs, toMs, calendarIds, options),
       // the order is this device's own (plan 534)
       reorderCalendars: (ids) => store().reorderCalendars(ids),
       seriesToExtend: (beforeMs, limit) => store().seriesToExtend(beforeMs, limit),

@@ -309,4 +309,115 @@ describe("calendar range SQL batching and projection (plan 560)", () => {
       [20, "k-b"],
     ]);
   });
+
+  it("projects alerts and demoSample only when options.alerts is true, keeps UI range untouched, and matches fallback parity (plan 564)", async () => {
+    const db = testDb();
+    const store = new SqlMailStore(db);
+    const cal = await store.calendar.createCalendar({ syncId: "c1", accountId: null, source: "local", name: "Work", now: NOW });
+    const pad = "x".repeat(10_000);
+    const protection = { before: 15, after: 10, departure: true, kind: "busy" as const };
+
+    const eCustom = await store.calendar.saveEvent(ev(cal.id, { title: "Custom alerts", detail: { notes: pad, alerts: [0, 15, -5, 1.5, "10", null] } }), [inst(T0, T0 + H, "a1")], null);
+    const eMuted = await store.calendar.saveEvent(ev(cal.id, { title: "Muted alerts", detail: { notes: pad, alerts: [] } }), [inst(T0 + H, T0 + 2 * H, "a2")], null);
+    const ePlain = await store.calendar.saveEvent(ev(cal.id, { title: "Plain notes", detail: { notes: pad } }), [inst(T0 + 2 * H, T0 + 3 * H, "a3")], null);
+    const eDemo = await store.calendar.saveEvent(ev(cal.id, { title: "Demo sample", detail: { notes: pad, demoSample: true, alerts: [10] } }), [inst(T0 + 3 * H, T0 + 4 * H, "a4")], null);
+    const eDemoOnly = await store.calendar.saveEvent(ev(cal.id, { title: "Demo truthy only", detail: { notes: pad, demoSample: "yes" } }), [inst(T0 + 3 * H + 30 * 60_000, T0 + 4 * H, "a4b")], null);
+    const eDemoFalse = await store.calendar.saveEvent(ev(cal.id, { title: "Demo false", detail: { notes: pad, demoSample: false, alerts: [5] } }), [inst(T0 + 4 * H, T0 + 5 * H, "a5")], null);
+    const eProt = await store.calendar.saveEvent(ev(cal.id, { title: "Protected", detail: { notes: pad, protection } }), [inst(T0 + 5 * H, T0 + 6 * H, "a6")], null);
+    const eDeclinedAlerts = await store.calendar.saveEvent(ev(cal.id, { title: "Declined alerts", myAnswer: "declined", detail: { notes: pad, alerts: [15] } }), [inst(T0 + 5 * H + 30 * 60_000, T0 + 6 * H, "a6b")], null);
+    const eDeclinedProt = await store.calendar.saveEvent(ev(cal.id, { title: "Declined protected", myAnswer: "declined", detail: { notes: pad, alerts: [15], demoSample: true, protection } }), [inst(T0 + 5 * H + 45 * 60_000, T0 + 6 * H, "a6c")], null);
+    const eNul = await store.calendar.saveEvent(ev(cal.id, { title: "NUL alerts key", detail: { notes: pad, ["alerts\u0000x"]: [10] } }), [inst(T0 + 6 * H, T0 + 7 * H, "a7")], null);
+    const eBadAlerts = await store.calendar.saveEvent(ev(cal.id, { title: "Malformed alerts json" }), [inst(T0 + 7 * H, T0 + 8 * H, "a8")], null);
+    const eDeepAlerts = await store.calendar.saveEvent(ev(cal.id, { title: "Deep nested alerts" }), [inst(T0 + 8 * H, T0 + 9 * H, "a9")], null);
+    const eSeries = await store.calendar.saveEvent(ev(cal.id, { title: "Daily series", rrule: "RRULE:FREQ=DAILY", detail: { notes: pad, alerts: [20] } }), [
+      inst(T0 + 9 * H, T0 + 10 * H, "s1"),
+      inst(T0 + DAY + 9 * H, T0 + DAY + 10 * H, "s2"),
+    ], null);
+
+    db.run(`UPDATE cal_events SET detail_json = '{"alerts": [10' WHERE id = ?`, eBadAlerts.id);
+    db.run("UPDATE cal_events SET detail_json = ? WHERE id = ?", `{"deep":${"[".repeat(1001)}1${"]".repeat(1001)},"alerts":[30]}`, eDeepAlerts.id);
+
+    const measure = async (opts?: { alerts?: boolean }) => {
+      let statements = 0;
+      let detailBytes = 0;
+      const queries: { sql: string; params: unknown[] }[] = [];
+      const origAll = db.all.bind(db);
+      const allSpy = vi.spyOn(db, "all").mockImplementation((sql, ...params) => {
+        statements++;
+        queries.push({ sql, params });
+        const rows = origAll(sql, ...params) as Record<string, unknown>[];
+        for (const r of rows) {
+          if (typeof r.detail_json === "string") detailBytes += Buffer.byteLength(r.detail_json);
+          if (typeof r.protection_json === "string") detailBytes += Buffer.byteLength(r.protection_json);
+        }
+        return rows;
+      });
+      try {
+        const hits = await store.calendar.range(T0, T0 + 3 * DAY, [cal.id], opts);
+        return { hits, statements, detailBytes, queries };
+      } finally {
+        allSpy.mockRestore();
+      }
+    };
+
+    const rawBytes = (e: { id: number }) => Buffer.byteLength(db.get<{ detail_json: string }>("SELECT detail_json FROM cal_events WHERE id = ?", e.id)!.detail_json);
+
+    // Normal UI range (both undefined and explicit { alerts: false }): ONLY protected events cross SQLite; no alerts/demoSample keys.
+    const expectedUiBytes = rawBytes(eProt) + rawBytes(eDeclinedProt);
+    for (const opts of [undefined, { alerts: false }]) {
+      const ui = await measure(opts);
+      expect(ui.statements).toBe(3);
+      expect(ui.detailBytes).toBe(expectedUiBytes);
+      for (const h of ui.hits) {
+        expect(Object.hasOwn(h, "alerts")).toBe(false);
+        expect(Object.hasOwn(h, "demoSample")).toBe(false);
+      }
+    }
+
+    // Alerts range: Plain notes, NUL-key, and declined-without-protection events transfer 0 detail_json bytes; recurring series transfers detail_json ONCE.
+    const al = await measure({ alerts: true });
+    expect(al.statements).toBe(3);
+    const expectedAlertBytes = [eCustom, eMuted, eDemo, eDemoOnly, eDemoFalse, eProt, eDeclinedProt, eBadAlerts, eDeepAlerts, eSeries]
+      .reduce((sum, e) => sum + rawBytes(e), 0);
+    expect(al.detailBytes).toBe(expectedAlertBytes);
+
+    // EXPLAIN QUERY PLAN for RANGE_EVENTS_ALERTS_SQL probes cal_events via INTEGER PRIMARY KEY before and after ANALYZE.
+    const checkEventPlan = () => {
+      const q = al.queries[2]!;
+      const plan = db.all<{ detail: string }>(`EXPLAIN QUERY PLAN ${q.sql}`, ...(q.params as (string | number | null)[])).map((r) => r.detail).join(" | ");
+      expect(plan).toMatch(/SEARCH e USING INTEGER PRIMARY KEY \(rowid=\?\)/);
+      expect(plan).not.toMatch(/SCAN (e|cal_events)\b/);
+    };
+    checkEventPlan();
+    db.exec("ANALYZE");
+    checkEventPlan();
+
+    // Exact parity (values + keys) between rangeBatch and fallback path with { alerts: true } and without.
+    const sqlRows = sqlCalendarRows(db);
+    const fallbackRows = { ...sqlRows, rangeBatch: undefined };
+    for (const opts of [undefined, { alerts: false }, { alerts: true }]) {
+      const batched = rangeRows(sqlRows, T0, T0 + 3 * DAY, [cal.id], opts);
+      const fallback = rangeRows(fallbackRows, T0, T0 + 3 * DAY, [cal.id], opts);
+      expect(batched).toEqual(fallback);
+      expect(batched.map((h) => Object.keys(h).sort())).toEqual(fallback.map((h) => Object.keys(h).sort()));
+    }
+
+    const byId = (id: number) => al.hits.find((h) => h.eventId === id)!;
+    expect(byId(eCustom.id).alerts).toEqual([0, 15]);
+    expect(byId(eMuted.id).alerts).toEqual([]);
+    expect(byId(ePlain.id).alerts).toEqual([]);
+    expect(byId(eDemo.id)).toMatchObject({ alerts: [10], demoSample: true });
+    expect(byId(eDemoOnly.id)).toMatchObject({ alerts: [], demoSample: true });
+    expect(byId(eDemoFalse.id).alerts).toEqual([5]);
+    expect(Object.hasOwn(byId(eDemoFalse.id), "demoSample")).toBe(false);
+    expect(byId(eProt.id)).toMatchObject({ alerts: [], protection });
+    expect(byId(eDeclinedAlerts.id).alerts).toEqual([]);
+    expect(Object.hasOwn(byId(eDeclinedAlerts.id), "demoSample")).toBe(false);
+    expect(byId(eDeclinedProt.id)).toMatchObject({ alerts: [], protection });
+    expect(Object.hasOwn(byId(eDeclinedProt.id), "demoSample")).toBe(false);
+    expect(byId(eNul.id).alerts).toEqual([]);
+    expect(byId(eBadAlerts.id).alerts).toEqual([]);
+    expect(byId(eDeepAlerts.id).alerts).toEqual([30]);
+    expect(al.hits.filter((h) => h.eventId === eSeries.id).map((h) => h.alerts)).toEqual([[20], [20]]);
+  });
 });
