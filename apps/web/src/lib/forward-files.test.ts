@@ -8,6 +8,7 @@ import type { DraftInput } from "@terno/store";
 import { t } from "@terno/i18n";
 const { rpc } = vi.hoisted(() => ({ rpc: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call: (method: string, params: unknown) => method === "drafts.sourceContext" ? Promise.resolve({ threadId: 7, accountId: 1 }) : rpc(method, params) } }));
+import { removeDraftAttachment } from "@terno/client/forward-attachments";
 const { openCompose, sendDraft } = await import("./compose");
 const { clearEmptySend, useEmptySend } = await import("./send-problem");
 const { useAttachmentUploads } = await import("./attachments");
@@ -32,7 +33,10 @@ function backend(initial: ThreadDetail) {
   let current = initial;
   rpc.mockImplementation(async (method: string, p: { assetId?: string }) => {
     if (method === "threads.get") return current;
-    if (method === "attachments.info") return { ...ref, assetId: p.assetId! };
+    if (method === "attachments.info") {
+      const part = current.messages.flatMap((m) => m.attachments).find((a) => a.assetId === p.assetId);
+      return part ? { assetId: p.assetId!, filename: part.filename, mime: part.mime, size: part.size, contentId: part.contentId ?? null } : { ...ref, assetId: p.assetId! };
+    }
     return { ok: true };
   });
   useThreads.setState({ details: new Map([[7, initial]]) });
@@ -680,5 +684,69 @@ describe("plan 392: Send and a forward's files", () => {
     expect(await sendDraft(key)).toBe(false);
     expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
     expect(sends()).toEqual([]);
+  });
+
+  it("plan 545: a removed original file stays removed across reload, recapture with a new assetId, and while a pending sibling is adopted", async () => {
+    const sibling: AttachmentRef = { assetId: "22222222-2222-4222-8222-222222222222", filename: "slides.pdf", mime: "application/pdf", size: 900, contentId: null };
+    const bothCaptured = (): ThreadDetail => ({
+      ...captured(),
+      messages: [{ ...captured().messages[0]!, attachments: [{ id: 1, ...ref }, { id: 2, ...sibling }] }],
+    });
+    const onePending = (): ThreadDetail => ({
+      ...captured(),
+      messages: [{ ...captured().messages[0]!, attachmentState: "pending", attachments: [{ id: 1, ...ref }, { id: 2, filename: sibling.filename, mime: sibling.mime, size: sibling.size }] }],
+    });
+    const server = backend(onePending());
+    await openCompose("forward", 7);
+    const key = theDraft().key;
+    editDraft(key, { toText: "ana@example.test", bodyText: "FYI" });
+    await vi.waitFor(() => expect(useDrafts.getState().drafts[key]!.attachments).toEqual([ref]));
+    // Remove report.pdf via the shared chip-removal helper
+    editDraft(key, removeDraftAttachment(useDrafts.getState().drafts[key]!, ref.assetId, { sourceParts: onePending().messages[0]!.attachments }));
+    expect(useDrafts.getState().drafts[key]!.attachments).toEqual([]);
+    expect(useDrafts.getState().drafts[key]!.forwardExcluded).toEqual([expect.objectContaining({ assetId: ref.assetId, filename: ref.filename })]);
+    // Simulate reload: clear forward-files memory and thread cache; original also recaptures report.pdf with a brand-new assetId while sibling finishes capturing
+    resetForwardFiles();
+    useThreads.setState({ details: new Map() });
+    const recaptured: ThreadDetail = {
+      ...bothCaptured(),
+      messages: [{ ...bothCaptured().messages[0]!, attachments: [{ id: 1, ...ref, assetId: "99999999-9999-4999-8999-999999999999" }, { id: 2, ...sibling }] }],
+    };
+    server.set(recaptured);
+    expect(await sendDraft(key)).toBe(true);
+    // Excluded report.pdf must NOT be sent, while uncaptured sibling slides.pdf WAS adopted and sent
+    expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([sibling]);
+  });
+
+  it("plan 545: a pre-migration legacy forward (forwardExcluded === null) fails closed on Send instead of silently re-attaching missing originals", async () => {
+    const server = backend(captured());
+    const key = createDraft({ ...replyFields("forward", captured(), account, { forwardRefs: [] }), toText: "ana@example.test", bodyText: "Sending without file", forwardExcluded: null });
+    server.set(captured());
+    expect(await sendDraft(key)).toBe(false);
+    expect(useEmptySend.getState()).toMatchObject({ key, reason: "files" });
+    expect(useDrafts.getState().drafts[key]!.attachments).toEqual([]);
+    expect(sends()).toEqual([]);
+  });
+
+  it("plan 545: removing a chip while Send waits cancels Send via fileEditRev", async () => {
+    vi.useFakeTimers();
+    const { key } = await forward(notCaptured());
+    editDraft(key, { bodyText: "See attached" });
+    await vi.waitFor(() => expect(retries()).toBe(1));
+    await flush();
+    const going = sendDraft(key);
+    await flush();
+    expect(useEmptySend.getState().reason).toBe("attaching");
+    editDraft(key, { attachments: [] });
+    expect(await going).toBe(false);
+    expect(sends()).toEqual([]);
+  });
+
+  it("plan 545: a restored cross-account forward (threadId === null) resolves its original via drafts.sourceContext", async () => {
+    const server = backend(captured());
+    const key = createDraft({ ...replyFields("forward", captured(), account, { forwardRefs: [] }), threadId: null, toText: "ana@example.test", bodyText: "FYI", forwardExcluded: [{ assetId: ref.assetId, filename: ref.filename, mime: ref.mime, size: ref.size }] });
+    server.set(captured());
+    expect(await sendDraft(key)).toBe(true);
+    expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([]);
   });
 });

@@ -1,4 +1,4 @@
-import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftChecks, type DraftSignature, type Handoff } from "@terno/core";
+import { formatAddressList, hasRecipient, isValidEmail, parseAddressList, signatureBlock, signatureImageHash, type Address, type AttachmentRef, type DraftChecks, type DraftSignature, type ForwardExcludedEntry, type Handoff } from "@terno/core";
 import type { Draft, DraftAddress, DraftMode, ReplyContext } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { emailDocument, GAP, textToHtml } from "@terno/richtext/quote";
@@ -46,6 +46,8 @@ export interface DraftFields {
   signature?: DraftSignature | null;
   /** plan 433: what its before-you-send line was told already (×, Read it) */
   checks?: DraftChecks | null;
+  /** plan 545: original forward parts the user removed (`null`: pre-migration legacy forward, fail closed) */
+  forwardExcluded?: ForwardExcludedEntry[] | null;
 }
 
 /** A stored draft's fields, as a composer holds them (recipients as text, Terno's own remembered per field) */
@@ -76,6 +78,7 @@ export function draftFields(d: Draft): DraftFields {
     handoff: d.handoff ?? null,
     signature: d.signature ?? null,
     checks: d.checks ?? null,
+    forwardExcluded: d.mode === "forward" ? (d.forwardExcluded ?? null) : null,
   };
 }
 
@@ -116,11 +119,12 @@ export function sendHtml(bodyHtml: string, d: Pick<DraftFields, "quotedText" | "
  * Nothing the user put in the fields: no text, no subject of theirs, no file, no signature chosen, only the addresses
  * Terno filled in. (A composer adds what it alone knows: a send in flight, files a stored revision still owns.)
  */
-export function nothingTyped(d: Pick<DraftFields, "bodyText" | "bodyHtml" | "subjectEdited" | "attachments" | "signature" | "auto" | "toText" | "ccText" | "bccText">): boolean {
+export function nothingTyped(d: Pick<DraftFields, "bodyText" | "bodyHtml" | "subjectEdited" | "attachments" | "signature" | "auto" | "toText" | "ccText" | "bccText" | "forwardExcluded">): boolean {
   // plan 351 (Codex critique 1): a signature chosen (none too) or edited is the user's work; the account's default isn't
   // plan 351 (Gemini review): the pictures a send made the draft's files of aren't something written
+  // plan 545: removing an original forward attachment is also authored work (collapsing shouldn't silently discard it)
   const files = (d.attachments ?? []).filter((a) => signatureImageHash(a.contentId ?? "") === null);
-  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || files.length || d.signature) return false;
+  if (d.bodyText.trim() || /<img\b/i.test(d.bodyHtml) || d.subjectEdited || files.length || d.signature || (d.forwardExcluded?.length ?? 0) > 0) return false;
   return (["to", "cc", "bcc"] as const).every((field) => {
     const auto = d.auto[field].map((email) => email.toLowerCase());
     return parseAddressList(d[`${field}Text`]).every((a) => auto.includes(a.email.toLowerCase()));

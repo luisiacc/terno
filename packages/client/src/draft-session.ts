@@ -53,6 +53,8 @@ export function saveParams(d: DraftFields, identity: DraftIdentity | null) {
     uiState: d.uiState,
     // plan 210 (iteration 4): only a forward keeps one
     ...(d.mode === "forward" && { handoff: d.handoff ?? null }),
+    // plan 545: original forward files removed by the user (only when known)
+    ...(d.mode === "forward" && d.forwardExcluded !== undefined && { forwardExcluded: d.forwardExcluded }),
     sendAs: d.sendAs ?? null,
     signature: d.signature ?? null,
   };

@@ -1,4 +1,4 @@
-import type { AttachmentRef, ThreadDetail } from "@terno/core";
+import { unexcludedForwardParts, type AttachmentRef, type ThreadDetail } from "@terno/core";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
 import { getApp } from "~/state/app";
@@ -6,7 +6,7 @@ import { signatureStamp } from "./signatures";
 import { loadThread, useThreads } from "~/state/threads";
 import { draftAttachmentBudget } from "./attachments";
 import { mergeAttachmentRefs } from "./compose-fields";
-import { beginDraftWork, editDraft, fieldsOf, flushDraft, materialize, useDrafts, type LocalDraft } from "./drafts";
+import { adoptForwardFiles, beginDraftWork, fieldsOf, flushDraft, materialize, useDrafts, type LocalDraft } from "./drafts";
 
 /**
  * Plan 60: a forward never waits for the original's files. It opens with the
@@ -189,7 +189,7 @@ let lookCount = 0;
  * Forward pressed on a forward already open: a fetch that failed (or never ran, after a reload) runs again. `signal`: the
  * Send that asked went away (Cancel, a change): its look starts nothing when it answers.
  */
-export async function ensureForwardFiles(key: string, threadId: number, signal?: AbortSignal): Promise<void> {
+export async function ensureForwardFiles(key: string, threadId: number | null, signal?: AbortSignal): Promise<void> {
   if (sessions.get(key)?.timer || sessions.get(key)?.running) return;
   const d = useDrafts.getState().drafts[key];
   if (!d || d.mode !== "forward" || d.forwardOfMessageId === null || d.forwardOfMessageId === undefined) return;
@@ -198,12 +198,18 @@ export async function ensureForwardFiles(key: string, threadId: number, signal?:
   const look = ++lookCount;
   looks.set(key, look);
   try {
-    const detail = await loadThread(threadId);
+    let resolvedThreadId = threadId;
+    if (resolvedThreadId === null) {
+      const ctx = await client.call("drafts.sourceContext", { messageId: d.forwardOfMessageId }).catch(() => null);
+      if (looks.get(key) !== look || signal?.aborted || !ctx) return;
+      resolvedThreadId = ctx.threadId;
+    }
+    const detail = await loadThread(resolvedThreadId);
     // (after landing, Codex review #2) a newer look, or a Send that went away, owns what happens next
     if (looks.get(key) !== look || signal?.aborted) return;
     const message = detail?.messages.find((m) => m.id === d.forwardOfMessageId);
     // (plan 392, Codex code review #5) still that forward, whatever a save made of the draft object meanwhile
-    if (message && isForwardOf(useDrafts.getState().drafts[key], message.id)) fetchForwardFiles(key, { threadId, messageId: message.id, accountId: message.accountId });
+    if (message && isForwardOf(useDrafts.getState().drafts[key], message.id)) fetchForwardFiles(key, { threadId: resolvedThreadId, messageId: message.id, accountId: message.accountId });
   } finally {
     if (looks.get(key) === look) looks.delete(key);
   }
@@ -308,10 +314,24 @@ async function settleOnce(s: Session, detail: ThreadDetail | null): Promise<bool
   // the original is gone: nothing to bring
   if (!message) { forget(s.key); return true; }
   const seen = offered.get(offeredKey(s.key, s.messageId))!;
-  const missing = () => message.attachments.filter((a) => !a.assetId || !seen.has(a.assetId));
+  const currentDraft = () => useDrafts.getState().drafts[s.key];
+  const d0 = currentDraft();
+  // plan 545: pre-migration legacy forwards (`forwardExcluded === null`) have unknown removal decisions:
+  // never silently re-attach missing originals on Send; ask if any original part is absent or capture is incomplete.
+  if (d0 && d0.forwardExcluded === null) {
+    const absent = unexcludedForwardParts(message.attachments, d0.attachments ?? [], [], seen);
+    if (message.attachmentState === "complete" && !absent.length) { stopSession(s.key); setState(s.key, null); return true; }
+    setStatus(s.key, { status: "failed", names: absent.map((a) => a.filename) });
+    stopSession(s.key);
+    return true;
+  }
+  const missing = () => {
+    const cur = currentDraft();
+    return unexcludedForwardParts(message.attachments, cur?.attachments ?? [], cur?.forwardExcluded ?? [], seen);
+  };
   const complete = () => message.attachmentState === "complete" && !missing().length;
   if (complete()) { stopSession(s.key); setState(s.key, null); return true; }
-  const d = useDrafts.getState().drafts[s.key];
+  const d = currentDraft();
   if (d && d.accountId !== s.accountId) {
     setState(s.key, { status: "account", account: getApp().accounts.find((a) => a.id === s.accountId)?.email ?? "" });
     return false;
@@ -325,7 +345,7 @@ async function settleOnce(s: Session, detail: ThreadDetail | null): Promise<bool
     details.set(part.assetId, said);
   }
   const refs: AttachmentRef[] = [];
-  for (const part of message.attachments) {
+  for (const part of missing()) {
     if (!part.assetId || seen.has(part.assetId) || s.unconfirmed.has(part.assetId) || conflicting.has(part.assetId) || refs.some((r) => r.assetId === part.assetId)) continue;
     let ref = s.verified.get(part.assetId);
     if (!ref) {
@@ -353,7 +373,7 @@ async function settleOnce(s: Session, detail: ThreadDetail | null): Promise<bool
 
 /** What may change between a look and the edit: any of it, and the files wait for the next look. */
 const unchanged = (a: LocalDraft, b: LocalDraft) =>
-  a.id === b.id && a.generation === b.generation && a.localRev === b.localRev && a.bodyVersion === b.bodyVersion && a.bodyText === b.bodyText && a.bodyHtml === b.bodyHtml && a.attachments === b.attachments && a.accountId === b.accountId && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.sending === b.sending && !b.recovery;
+  a.id === b.id && a.generation === b.generation && a.localRev === b.localRev && a.bodyVersion === b.bodyVersion && a.bodyText === b.bodyText && a.bodyHtml === b.bodyHtml && a.attachments === b.attachments && a.forwardExcluded === b.forwardExcluded && a.accountId === b.accountId && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && a.sending === b.sending && !b.recovery;
 
 /** Adds confirmed files to the draft, the way an attached file joins it. "wait": not now (a later look tries again). */
 async function adopt(s: Session, refs: readonly AttachmentRef[]): Promise<"adopted" | "wait" | "tooLarge"> {
@@ -380,7 +400,7 @@ async function adopt(s: Session, refs: readonly AttachmentRef[]): Promise<"adopt
     const live = materialize(s.key);
     if (!alive(s) || opening() || !takes(live) || !unchanged(snapshot, live) || signatureStamp(live) !== signature) return "wait";
     if (!fits) return "tooLarge";
-    if (!editDraft(s.key, { attachments })) return "wait";
+    if (!adoptForwardFiles(s.key, attachments)) return "wait";
     for (const ref of refs) seen.add(ref.assetId);
     await flushDraft(s.key);
     return "adopted";

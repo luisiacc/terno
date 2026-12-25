@@ -39,6 +39,7 @@
     "./folder-rules": "./src/folder-rules.ts",
     "./folder-tree": "./src/folder-tree.ts",
     "./followups": "./src/followups.ts",
+    "./forward-attachments": "./src/forward-attachments.ts",
     "./format": "./src/format.ts",
     "./icon-fit": "./src/icon-fit.ts",
     "./invitation-time": "./src/invitation-time.ts",

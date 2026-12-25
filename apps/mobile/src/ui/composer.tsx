@@ -1,4 +1,5 @@
 import { sameDraftSender, senders } from "@terno/client/compose-fields";
+import { removeDraftAttachment } from "@terno/client/forward-attachments";
 import { draftingOffered } from "@terno/client/ai-offer";
 import { oneButton } from "@terno/client/one-button";
 import { nothingTyped, recipientProblem, type DraftFields } from "@terno/client/draft-fields";
@@ -517,6 +518,8 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
     setProblem(changed ? null : t("mobile.compose.fromUnsaved"));
   };
 
+  /** Assets added manually during this composer session so removing them never pollutes `forwardExcluded` (plan 545). */
+  const manualAssets = useRef(new Set<string>());
   /**
    * The composer is held from the moment a picker opens: iOS's closes before its copies are made, and a Send in that gap
    * went without them (Astra's review of step 4). It's let go once they're in, or nothing came, whatever happened.
@@ -542,7 +545,9 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
       }
       if (!picked.files.length || !still()) return;
       setAdding(picked.files.length);
+      const beforeIds = new Set((session.fields.attachments ?? []).map((a) => a.assetId));
       const result = await attachToDraft({ rpc: client, session, accounts, signature, open: still, yieldTo: nextTask }, picked.files);
+      for (const a of session.fields.attachments ?? []) if (!beforeIds.has(a.assetId)) manualAssets.current.add(a.assetId);
       if (still()) {
         setF(session.fields);
         setProblem(result.problem);
@@ -696,7 +701,7 @@ function Composer({ open, back, onInner }: { open: ComposerOpen; back: { current
                   <Text numberOfLines={1} style={[type.subhead, styles.grow, { color: p.ink }]}>
                     {a.filename} <Text style={{ color: p.ink2 }}>{formatBytes(a.size)}</Text>
                   </Text>
-                  <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit({ attachments: (f.attachments ?? []).filter((x) => x.assetId !== a.assetId) })}>
+                  <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.compose.removeFile", { name: a.filename })} disabled={held} hitSlop={8} onPress={() => edit(removeDraftAttachment(f, a.assetId, { manualAssetIds: manualAssets.current }))}>
                     <Icon name="close" size={14} color={p.ink2} />
                   </Pressable>
                 </View>

@@ -87,3 +87,47 @@ test("files that never come are named with Try again, and the forward sends with
   await expect.poll(() => server.smtp.length).toBe(1);
   expect((await parseRaw(server.smtp[0]!.raw)).attachments).toEqual([]);
 });
+
+test("plan 545: removing an original forward attachment survives reload, discard+Undo, and Send", async ({ app: page, server }) => {
+  const store = server.backend.store, [account] = await store.accounts.list();
+  (server.backend as unknown as { syncAccount: () => Promise<void> }).syncAccount = async () => {};
+  const { touched } = await store.sync.ingest([msg({
+    accountId: account!.id,
+    providerMsgId: "fwd-remove-src",
+    subject: "Forward remove fixture",
+    bodyText: "Two attachments inside.",
+    hasAttachments: true,
+    attachments: [
+      { filename: "secret.pdf", mime: "application/pdf", size: 4, bytes: new Uint8Array([1, 2, 3, 4]) },
+      { filename: "public.txt", mime: "text/plain", size: 2, bytes: new Uint8Array([65, 66]) },
+    ],
+  })], { applyFilters: false, now: Date.now(), classifier: null });
+  await page.reload();
+  await selectThread(page, touched[0]!, 'subject:"Forward remove fixture"');
+  await respond(page, "forward");
+  await expect(page.getByTestId("draft-attachment")).toHaveCount(2);
+
+  // Remove secret.pdf and fill recipient
+  await page.getByRole("button", { name: "Remove secret.pdf" }).click();
+  await expect(page.getByTestId("draft-attachment")).toHaveCount(1);
+  await page.getByTestId("compose-to").fill("external@test.com");
+  await expect.poll(async () => JSON.parse((await store.drafts.list())[0]?.forward_excluded_json ?? "[]").length).toBe(1);
+
+  // Discard and Undo must keep secret.pdf removed
+  await page.getByTestId("compose-discard").click();
+  await page.locator("[data-testid=snack]").filter({ hasText: "Draft discarded" }).getByTestId("snack-action").click();
+  await expect(page.getByTestId("draft-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("draft-attachment").first()).toContainText("public.txt");
+
+  // Full page reload must not re-attach secret.pdf
+  await page.reload();
+  await selectThread(page, touched[0]!, 'subject:"Forward remove fixture"');
+  await expect(page.getByTestId("draft-attachment")).toHaveCount(1);
+  await expect(page.getByTestId("draft-attachment").first()).toContainText("public.txt");
+
+  // Send and verify SMTP payload contains only public.txt
+  await page.getByTestId("compose-send").click();
+  await expect.poll(() => server.smtp.length).toBe(1);
+  const sent = await parseRaw(server.smtp[0]!.raw);
+  expect(sent.attachments.map((a) => a.filename)).toEqual(["public.txt"]);
+});

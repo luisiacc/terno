@@ -116,6 +116,10 @@ async function withDraftFiles(key: string, work: (draft: LocalDraft, current: (r
   }
 }
 
+const manualAssets = new Set<string>();
+/** Plan 545: assets uploaded manually in this session (removing them never marks an original forward file excluded). */
+export const manualAttachmentIds = (): ReadonlySet<string> => manualAssets;
+
 async function attachFilesNow(key: string, files: readonly File[], o: { contentIds?: readonly (string | null)[]; placed?: (refs: AttachmentRef[]) => void }): Promise<boolean> {
   if (!files.length) return false;
   return withDraftFiles(key, async (draft, current) => {
@@ -173,6 +177,7 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
       if (!fits) throw new Error(t("attachments.tooLarge"));
       const live = current(true);
       if (!editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], staged) })) throw new Error(t("attachments.unavailable"));
+      for (const ref of staged) manualAssets.add(ref.assetId);
       adopted = true;
       o.placed?.(staged);
       await flushDraft(key);

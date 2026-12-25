@@ -1063,12 +1063,14 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
     const sourceChanged = converted.mode !== original.mode || (converted.mode === "forward" ? converted.forwardOfMessageId !== undefined && converted.forwardOfMessageId !== original.forwardOfMessageId : converted.inReplyToMessageId !== undefined && converted.inReplyToMessageId !== original.inReplyToMessageId);
     const resetContext = converted.threadId !== undefined || sourceChanged;
     const bodyChanged = (converted.bodyText !== undefined && converted.bodyText !== original.bodyText) || (converted.bodyHtml !== undefined && converted.bodyHtml !== original.bodyHtml);
+    const filesEdited = (converted.attachments !== undefined && converted.attachments !== original.attachments) || (converted.forwardExcluded !== undefined && converted.forwardExcluded !== original.forwardExcluded);
     const expected: LocalDraft = {
       ...original, ...converted,
       ...(resetContext ? { departedThreadId: undefined, presentationThreadId: converted.showSourceContext && converted.threadId === null ? draftPresentationThread(original) ?? undefined : undefined, sourceContextThreadId: undefined, presentationExpired: false, presentationEpoch: (original.presentationEpoch ?? 0) + 1 } : {}),
       ...(converted.attachments?.length === 0 && original.recovery && (original.recovery.state === "missing" || original.recovery.state === "refused") ? { attachmentOwner: false } : {}),
       localRev: original.localRev + 1, status: original.status === "saving" ? "saving" : "dirty", updatedAt: receipt.updatedAt, tooLong: false,
       ...(bodyChanged ? { bodyVersion: original.bodyVersion + 1, canonical: false } : {}),
+      ...(filesEdited ? { fileEditRev: (original.fileEditRev ?? 0) + 1 } : {}),
     };
     const fresh = () => mine === intent && currentIntent() && sameStoredDraft(expected);
     if (!shallow(receipt, expected) || !fresh()) return;
@@ -1381,13 +1383,13 @@ function sayRecipientProblem(key: string, problem: { field: "to" | "cc" | "bcc";
 function forwardFilesForSend(key: string, d: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): "ready" | "missing" | Promise<"ready" | "missing" | "cancelled"> {
   if (d.mode !== "forward" || d.forwardOfMessageId === null || d.forwardOfMessageId === undefined) return "ready";
   // known now: answered in the gesture itself (no await before Send's sound is primed and the draft turns read-only)
-  const known = !forwardFilesKnown(key) || d.threadId === null ? null : forwardFilesOutcome(key);
+  const known = !forwardFilesKnown(key) ? null : forwardFilesOutcome(key);
   return known === "ready" || known === "missing" ? known : waitForForwardFiles(key, d, later, answered);
 }
 
-/** (Codex code review #2) what Send was pressed on: a draft made into something else meanwhile never goes by that Send */
+/** (Codex code review #2 & plan 545) what Send was pressed on: mode/recipient/sender or user attachment edits cancel the wait */
 const sameSend = (a: LocalDraft, b: LocalDraft | undefined) =>
-  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && sameDraftSender(a, b) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject;
+  !!b && !b.recovery && a.mode === b.mode && a.forwardOfMessageId === b.forwardOfMessageId && sameDraftSender(a, b) && a.toText === b.toText && a.ccText === b.ccText && a.bccText === b.bccText && a.subject === b.subject && (a.fileEditRev ?? 0) === (b.fileEditRev ?? 0);
 
 async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Later | undefined, answered: readonly SendQuestion[]): Promise<"ready" | "missing" | "cancelled"> {
   const stop = new AbortController();
@@ -1407,7 +1409,7 @@ async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Late
   const ended = (outcome: "ready" | "missing" | "cancelled") =>
     putAway || !sameSend(pressed, useDrafts.getState().drafts[key]) ? "cancelled" : late ? "missing" : stop.signal.aborted ? "cancelled" : outcome;
   try {
-    if (!forwardFilesKnown(key) && pressed.threadId !== null) await Promise.race([ensureForwardFiles(key, pressed.threadId, stop.signal), stopped]);
+    if (!forwardFilesKnown(key)) await Promise.race([ensureForwardFiles(key, pressed.threadId, stop.signal), stopped]);
     if (stop.signal.aborted) return ended("cancelled");
     // (Codex code review #5) an original that couldn't be looked at: its files aren't known to be here, so Send asks
     if (!forwardFilesKnown(key)) return "missing";

@@ -110,6 +110,10 @@ export interface LocalDraft {
   signature?: import("@terno/core").DraftSignature | null;
   /** plan 433: what its before-you-send line was told already (×, Read it) */
   checks?: import("@terno/core").DraftChecks | null;
+  /** plan 545: original forward parts explicitly removed (`null`: pre-migration legacy forward) */
+  forwardExcluded?: import("@terno/core").ForwardExcludedEntry[] | null;
+  /** plan 545: bumped on user attachment edits (add/remove), never on background forward-file adoption */
+  fileEditRev?: number;
 }
 
 export type { DraftFields } from "@terno/client/draft-fields";
@@ -233,8 +237,8 @@ export function fromServer(d: Draft): LocalDraft {
 /** A draft's content, without its identity or save state (its body as the editor has it now). */
 export function fieldsOf(d: LocalDraft): DraftFields {
   const cur = materialize(d.key) ?? d;
-  const { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature, checks } = cur;
-  return { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null, checks: checks ?? null };
+  const { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff, signature, checks, forwardExcluded } = cur;
+  return { showSourceContext, attachments, accountId, sendAs, threadId, mode, toText, ccText, bccText, auto, subject, subjectEdited, bodyText, bodyHtml, quotedText, includeQuote, replyContext, inReplyToMessageId, forwardOfMessageId, uiState, handoff: handoff ?? null, signature: signature ?? null, checks: checks ?? null, ...(forwardExcluded !== undefined && { forwardExcluded }) };
 }
 
 // ───────────────────────────── the editor's body ─────────────────────────────
@@ -739,7 +743,11 @@ export function editDraftRecipients(key: string, field: "to" | "cc" | "bcc", tex
 export function addSendFiles(key: string, attachments: import("@terno/core").AttachmentRef[]): boolean {
   return editDraftFields(key, { attachments }, false, true);
 }
-function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: boolean, sendFiles = false): boolean {
+/** Plan 545: background adoption of pending original forward files (does not bump `fileEditRev`). */
+export function adoptForwardFiles(key: string, attachments: import("@terno/core").AttachmentRef[]): boolean {
+  return editDraftFields(key, { attachments }, false, false, true);
+}
+function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: boolean, sendFiles = false, fromForwardAdopt = false): boolean {
   if (draftEditsHeld()) return false;
   // a body patch is compared with the body as the editor has it now
   const d = "bodyText" in patch || "bodyHtml" in patch ? materialize(key) : get(key);
@@ -752,6 +760,7 @@ function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: b
   const sourceChanged = mode !== d.mode || (mode === "forward" ? patch.forwardOfMessageId !== undefined && patch.forwardOfMessageId !== d.forwardOfMessageId : patch.inReplyToMessageId !== undefined && patch.inReplyToMessageId !== d.inReplyToMessageId);
   const resetContext = patch.threadId !== undefined || sourceChanged || patch.showSourceContext === false;
   const bodyChanged = (patch.bodyText !== undefined && patch.bodyText !== d.bodyText) || (patch.bodyHtml !== undefined && patch.bodyHtml !== d.bodyHtml);
+  const filesEdited = !fromForwardAdopt && !sendFiles && ((patch.attachments !== undefined && patch.attachments !== d.attachments) || (patch.forwardExcluded !== undefined && patch.forwardExcluded !== d.forwardExcluded));
   const bodySource = bodyChanged ? sources.get(key) : undefined;
   const bodySourceVersion = bodySource?.editVersion;
   const next: LocalDraft = {
@@ -766,6 +775,7 @@ function editDraftFields(key: string, patch: Partial<DraftFields>, recipients: b
     updatedAt: now(),
     tooLong: false,
     ...(bodyChanged ? { bodyVersion: d.bodyVersion + 1, canonical: false } : {}),
+    ...(filesEdited ? { fileEditRev: (d.fileEditRev ?? 0) + 1 } : {}),
   };
   const w = writer(key);
   if (w?.ackRead) {
@@ -903,6 +913,8 @@ function save(key: string, copy = false, persistNew = false): Promise<void> {
     signature: d.signature ?? null,
     // plan 433: what its before-you-send line was told already
     checks: d.checks ?? null,
+    // plan 545: original forward parts removed by the user (only sent when known on a forward)
+    ...(d.mode === "forward" && d.forwardExcluded !== undefined && { forwardExcluded: d.forwardExcluded }),
   };
   if (get(key) !== d || writers.get(key) !== w || w.operation !== operation) return Promise.resolve();
   publishWriter(w, d, saving, !copy);

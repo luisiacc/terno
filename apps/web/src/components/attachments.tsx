@@ -1,4 +1,5 @@
 import { importFeedback } from "@terno/client/calendar/format";
+import { removeDraftAttachment } from "@terno/client/forward-attachments";
 import { client } from "~/rpc/connection";
 import { useEffect, useMemo, useRef, useState, type ReactElement, type SyntheticEvent } from "react";
 import { CalendarDays, Download, ExternalLink, Paperclip } from "@terno/ui/icons";
@@ -11,8 +12,9 @@ import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "@terno/ui/com
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from "@terno/ui/components/context-menu";
 import { cn } from "@terno/ui/lib/utils";
 import { isQuiet, quietly } from "@terno/ui/lib/ui-feedback";
-import { AttachmentOpenFailed, attachFiles, canOpenAttachment, downloadAttachment, openAttachment, useAttachmentUploads } from "~/lib/attachments";
+import { AttachmentOpenFailed, attachFiles, canOpenAttachment, downloadAttachment, manualAttachmentIds, openAttachment, useAttachmentUploads } from "~/lib/attachments";
 import { editDraft, type LocalDraft } from "~/lib/drafts";
+import { useThreads } from "~/state/threads";
 import { chipRefs } from "~/lib/inline-images";
 import { formatBytes } from "~/lib/format";
 import { retryForwardFiles, useForwardFiles, type ForwardFiles } from "~/lib/forward-files";
@@ -60,7 +62,11 @@ export function DraftAttachments({ d }: { d: LocalDraft }) {
           removeProps={{ disabled: d.sending || busy }}
           onRemove={(e) => {
             const body = e.currentTarget.closest("[data-testid=composer]")?.querySelector<HTMLElement>("[data-testid=compose-body]");
-            editDraft(d.key, { attachments: d.attachments!.filter((x) => x.assetId !== a.assetId) });
+            const sourceParts =
+              d.mode === "forward" && d.forwardOfMessageId != null && d.threadId != null
+                ? useThreads.getState().details.get(d.threadId)?.messages.find((m) => m.id === d.forwardOfMessageId)?.attachments
+                : undefined;
+            editDraft(d.key, removeDraftAttachment(d, a.assetId, { manualAssetIds: manualAttachmentIds(), sourceParts }));
             body?.focus({ preventScroll: true });
             // plan 188: focus went to the text; what happened is said
             announce(t("attachments.removed", { name: a.filename }));

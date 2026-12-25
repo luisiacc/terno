@@ -195,6 +195,7 @@ export function replyFields(mode: Exclude<DraftMode, "new">, detail: ThreadDetai
     replyContext: mode === "forward" ? null : { subject: detail.thread.subject, sourceId: last.id, sourceAccountId: last.accountId, rfcMessageId: last.rfcMessageId, contextId: uuid() },
     inReplyToMessageId: mode === "forward" ? null : last.id,
     forwardOfMessageId: mode === "forward" ? last.id : null,
+    forwardExcluded: mode === "forward" ? [] : null,
     uiState: "open",
   };
 }
@@ -275,6 +276,7 @@ export function convertFields(d: DraftFields, mode: Exclude<DraftMode, "new">, d
     replyContext: sourceId === undefined && mode !== "forward" && d.mode !== "forward" && d.mode !== "new" ? d.replyContext : fresh.replyContext,
     inReplyToMessageId: sourceId === undefined && mode !== "forward" && d.mode !== "forward" && d.mode !== "new" ? d.inReplyToMessageId : fresh.inReplyToMessageId,
     forwardOfMessageId: fresh.forwardOfMessageId,
+    forwardExcluded: mode !== "forward" ? null : d.mode === "forward" && d.forwardOfMessageId === fresh.forwardOfMessageId ? (d.forwardExcluded ?? []) : [],
     uiState: "open",
     // plan 210 (iteration 4): a hand-off is a forward's: turned into a reply, it hands nothing on (its Undo brings it back)
     ...(mode !== "forward" && { handoff: null }),
