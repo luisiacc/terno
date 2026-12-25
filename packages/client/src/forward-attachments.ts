@@ -28,17 +28,24 @@ export function removeDraftAttachment(
   const removed = list.find((x) => x.assetId === assetId);
   const attachments = list.filter((x) => x.assetId !== assetId);
   if (!removed || d.mode !== "forward" || d.forwardOfMessageId == null) return { attachments };
+  // Plan 545 (Codex review #4): a legacy/unknown-exclusion forward (`null`) stays `null` (fail closed),
+  // never promoted to a partial list that would silently restore earlier pre-upgrade removals.
+  if (d.forwardExcluded === null) return { attachments, forwardExcluded: null };
   if (opts.manualAssetIds?.has(assetId)) return { attachments };
+  let matchedIndex: number | undefined;
   if (opts.sourceParts) {
-    const removedSig = forwardFileSignature(removed);
-    const matchesOriginal = opts.sourceParts.some(
-      (p) => (p.assetId && p.assetId === removed.assetId) || forwardFileSignature(p) === removedSig,
-    );
-    if (!matchesOriginal) return { attachments };
+    const byId = opts.sourceParts.findIndex((p) => p.assetId && p.assetId === removed.assetId);
+    if (byId >= 0) matchedIndex = byId;
+    else {
+      const removedSig = forwardFileSignature(removed);
+      const bySig = opts.sourceParts.findIndex((p) => forwardFileSignature(p) === removedSig);
+      if (bySig < 0) return { attachments };
+      matchedIndex = bySig;
+    }
   }
   const existing = d.forwardExcluded ?? [];
   if (existing.some((e) => e.assetId === removed.assetId)) return { attachments, forwardExcluded: existing };
-  const entry: ForwardExcludedEntry = forwardExcludedEntry(removed);
+  const entry: ForwardExcludedEntry = forwardExcludedEntry(removed, false, matchedIndex);
   const forwardExcluded = existing.length < MAX_ATTACHMENT_COUNT ? [...existing, entry] : existing;
   return { attachments, forwardExcluded };
 }

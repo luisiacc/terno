@@ -66,7 +66,7 @@ export function DraftAttachments({ d }: { d: LocalDraft }) {
               d.mode === "forward" && d.forwardOfMessageId != null && d.threadId != null
                 ? useThreads.getState().details.get(d.threadId)?.messages.find((m) => m.id === d.forwardOfMessageId)?.attachments
                 : undefined;
-            editDraft(d.key, removeDraftAttachment(d, a.assetId, { manualAssetIds: manualAttachmentIds(), sourceParts }));
+            editDraft(d.key, removeDraftAttachment(d, a.assetId, { manualAssetIds: manualAttachmentIds(d.key), sourceParts }));
             body?.focus({ preventScroll: true });
             // plan 188: focus went to the text; what happened is said
             announce(t("attachments.removed", { name: a.filename }));

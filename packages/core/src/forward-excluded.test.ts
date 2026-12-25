@@ -38,4 +38,14 @@ describe("forwardExcluded (plan 545)", () => {
     expect(unexcludedForwardParts([dupA, dupB], [], [forwardExcludedEntry(dupA, true)])).toEqual([dupB]);
     expect(unexcludedForwardParts([dupA, dupB], [], [forwardExcludedEntry(dupA, true), forwardExcludedEntry(dupB, true)])).toEqual([]);
   });
+
+  it("disambiguates identical-metadata parts using source slot index across recapture (Codex #5)", () => {
+    const first = { assetId: UUID1, filename: "doc.pdf", mime: "application/pdf", size: 100 };
+    const second = { assetId: UUID2, filename: "doc.pdf", mime: "application/pdf", size: 100 };
+    // User removed slot 1 (second); both parts are later recaptured with brand-new assetIds
+    const excluded = [forwardExcludedEntry(second, false, 1)];
+    const recapturedFirst = { ...first, assetId: "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa" };
+    const recapturedSecond = { ...second, assetId: "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb" };
+    expect(unexcludedForwardParts([recapturedFirst, recapturedSecond], [], excluded)).toEqual([recapturedFirst]);
+  });
 });

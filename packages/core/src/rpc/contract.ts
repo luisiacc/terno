@@ -571,6 +571,8 @@ export interface ExportedDraft {
   replyContext?: { subject: string; sourceAccountEmail: string | null; rfcMessageId: string | null } | null;
   inReplyTo: string | null;
   forwardOf: string | null;
+  /** plan 545: source account email when a forward crosses accounts (`threadId === null`) */
+  forwardOfAccountEmail?: string | null;
   uiState: "open" | "collapsed";
   updatedAt: number;
   /** plan 351: its own signature choice (absent or null: its account's default) */
@@ -863,6 +865,7 @@ export const exportDraftSchema = z.object({
   replyContext: z.object({ subject: z.string().max(998), sourceAccountEmail: z.string().max(320).nullable(), rfcMessageId: z.string().min(1).max(1000).nullable() }).nullable().optional(),
   inReplyTo: z.string().max(1000).nullable().default(null),
   forwardOf: z.string().max(1000).nullable().default(null),
+  forwardOfAccountEmail: z.string().max(320).nullable().optional(),
   uiState: z.enum(["open", "collapsed"]).default("open"),
   // plan 351 (files from before carry none: the account's default)
   signature: draftSignatureSchema.nullable().optional(),

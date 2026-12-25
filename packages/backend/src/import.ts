@@ -137,6 +137,8 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
     const context = d.reply_context_json ? JSON.parse(d.reply_context_json) as import("@terno/core/rpc").ReplyContext : null;
     const sourceAccountEmail = context ? emailOf(context.sourceAccountId) : null;
     const sourceRef = context ? (await ref(context.sourceId) ?? context.rfcMessageId ?? null) : null;
+    const forwardSource = d.mode === "forward" && d.forward_of_message_id != null ? await store.drafts.messageSource(d.forward_of_message_id) : null;
+    const forwardOfAccountEmail = forwardSource && forwardSource.accountId !== d.account_id ? emailOf(forwardSource.accountId) : null;
     drafts.push({
       ...(context ? { replyContext: { subject: context.subject, sourceAccountEmail, rfcMessageId: sourceRef } } : {}),
       accountEmail: emailOf(d.account_id),
@@ -152,7 +154,8 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       quotedText: d.quoted_text,
       includeQuote: d.include_quote === 1,
       inReplyTo: await ref(d.in_reply_to_message_id),
-      forwardOf: await ref(d.forward_of_message_id),
+      forwardOf: forwardSource ? forwardSource.rfcMessageId : await ref(d.forward_of_message_id),
+      ...(forwardOfAccountEmail ? { forwardOfAccountEmail } : {}),
       uiState: d.ui_state,
       updatedAt: d.updated_at,
       sendAs: portableSender(d.send_as),
@@ -391,8 +394,13 @@ async function restoreInto(b: Backend, items: Pending, options: { final: boolean
         left.drafts.push(d);
         continue;
       }
-      const sourceAccount = d.replyContext ? (d.replyContext.sourceAccountEmail ? idOf(d.replyContext.sourceAccountEmail) : undefined) : accountId;
+      const sourceAccount = d.replyContext
+        ? (d.replyContext.sourceAccountEmail ? idOf(d.replyContext.sourceAccountEmail) : undefined)
+        : d.mode === "forward" && d.forwardOfAccountEmail
+          ? idOf(d.forwardOfAccountEmail)
+          : accountId;
       if (d.replyContext && (sourceAccount === undefined || !d.replyContext.rfcMessageId || !await store.drafts.findMessage(sourceAccount, d.replyContext.rfcMessageId))) { left.drafts.push(d); continue; }
+      if (d.mode === "forward" && d.forwardOfAccountEmail && sourceAccount === undefined) { left.drafts.push(d); continue; }
       const draft = await draftFrom(b, accountId, d, sourceAccount);
       if (!draft) continue;
       const final = options.final === true || options.final === accountId;
@@ -468,7 +476,7 @@ async function draftFrom(b: Backend, accountId: number, d: ExportDraft, sourceAc
       ...base,
       mode: d.mode,
       ...(d.replyContext ? { replyContext: { subject: d.replyContext.subject, sourceId: original.id, sourceAccountId, rfcMessageId: d.replyContext.rfcMessageId } } : {}),
-      threadId: original.threadId,
+      threadId: d.mode === "forward" && sourceAccountId !== accountId ? null : original.threadId,
       bodyText: d.bodyText,
       bodyHtml: d.bodyHtml,
       quotedText: d.quotedText,

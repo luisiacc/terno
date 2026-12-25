@@ -749,4 +749,31 @@ describe("plan 392: Send and a forward's files", () => {
     expect(await sendDraft(key)).toBe(true);
     expect((sends()[0]![1] as { attachments?: AttachmentRef[] }).attachments).toEqual([]);
   });
+
+  it("plan 545 (Codex #1 & #2): manual-upload tracking is per-draft bounded and conversion preserves removal-only work with Undo", async () => {
+    const { manualAttachmentIds } = await import("./attachments");
+    const { removeDraftAttachment } = await import("@terno/client/forward-attachments");
+    const { runUndo, useSnack } = await import("./snack");
+    const { composeLanding } = await import("./compose");
+    const detail = captured();
+    const server = backend(detail);
+    server.set(detail);
+    // Per-draft manualAttachmentIds is empty for a new forward draft (even if another draft uploaded the same assetId earlier)
+    const key = createDraft({ ...replyFields("forward", detail, account, { forwardRefs: [ref] }), forwardExcluded: [] });
+    expect(manualAttachmentIds(key).size).toBe(0);
+    // Remove the only attachment, reset localRev to simulate reload, and convert to Reply
+    const removed = removeDraftAttachment(useDrafts.getState().drafts[key]!, ref.assetId, { manualAssetIds: manualAttachmentIds(key), sourceParts: [ref] });
+    editDraft(key, removed);
+    useDrafts.setState((s) => ({ drafts: { ...s.drafts, [key]: { ...s.drafts[key]!, localRev: 0, savedRev: 0 } } }));
+    useSnack.setState({ undo: null, current: null });
+    await composeLanding("reply", detail.thread.id);
+    const undo = useSnack.getState().undo;
+    expect(undo).not.toBeNull();
+    // Undoing conversion restores the forward with its exclusion intact
+    await runUndo(undo!);
+    const restored = useDrafts.getState().drafts[key]!;
+    expect(restored.mode).toBe("forward");
+    expect(restored.forwardExcluded).toHaveLength(1);
+    expect(restored.attachments).toEqual([]);
+  });
 });

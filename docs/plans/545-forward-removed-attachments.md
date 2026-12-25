@@ -118,4 +118,13 @@ Revised every section after Codex's read-only critique against the codebase (12 
 9. **Mobile parity:** Added shared removal helper (`packages/client/src/forward-attachments.ts`) and `DraftSession` persistence for `apps/mobile/src/ui/composer.tsx:695-699`.
 10. **Export/import & failed-alias recovery:** Covered portable part keys in `packages/backend/src/import.ts` and safe `null` state on legacy backups and alias-refusal draft recreation (`draft-contents.ts:38-56`).
 11. **`nothingTyped` guard:** Counted explicit forward exclusions as authored work so removing the last file doesn't silently discard the draft on collapse.
+
+## Changes after Codex code review
+
+Addressed all 5 Plan 545 findings from Codex's post-implementation read-only code review (with regression tests for every finding):
+1. **Per-draft bounded manual-upload tracking (#1):** Scoped `manualAssets` per draft key (`Map<string, Set<string>>`) and evicted entries when drafts close in `apps/web/src/lib/attachments.ts`, preventing unbounded growth and ensuring forwarding a Sent message that reused an uploaded `assetId` still records exclusions.
+2. **Conversion Undo for removal-only work (#2):** Included `(d.forwardExcluded?.length ?? 0) > 0` in `written()` (`apps/web/src/lib/compose.ts`) so converting a reloaded forward after removing its attachment registers Undo.
+3. **Legacy `null` stays fail-closed on edit (#4):** Updated `removeDraftAttachment` (`packages/client/src/forward-attachments.ts`) so removing a file from a legacy forward (`forwardExcluded === null`) keeps `forwardExcluded: null` instead of promoting it to a partial array that would silently restore earlier pre-upgrade removals.
+4. **Positional disambiguation for identical-metadata attachments (#5):** Added optional 0-based `index` to `ForwardExcludedEntry` (`packages/core/src/forward-excluded.ts`), recorded on removal and preserved in portable backup export, so recapturing two identical-metadata PDFs excludes the exact removed slot.
+5. **Cross-account forward backup fidelity (#6):** Exported `forwardOfAccountEmail` via `store.drafts.messageSource` (`packages/backend/src/import.ts`, `packages/core/src/rpc/contract.ts`, `packages/db`, `packages/idb`) so cross-account forwards restore against their true source account (`threadId: null`) instead of attaching files from a colliding Message-ID in the sender account.
 12. **Real reload E2E coverage:** Added full browser E2E test through chip click, autosave, reload, Send, and queued payload inspection (`apps/web/e2e/forward-capture.spec.ts`).

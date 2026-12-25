@@ -38,12 +38,30 @@ describe("removeDraftAttachment (plan 545)", () => {
 
     const afterOrig = removeDraftAttachment({ ...d, ...afterManual }, orig.assetId, { manualAssetIds: new Set([manual.assetId]), sourceParts: [orig] });
     expect(afterOrig.attachments).toEqual([]);
-    expect(afterOrig.forwardExcluded).toEqual([{ assetId: UUID1, filename: "report.pdf", mime: "application/pdf", size: 400 }]);
+    expect(afterOrig.forwardExcluded).toEqual([{ assetId: UUID1, index: 0, filename: "report.pdf", mime: "application/pdf", size: 400 }]);
   });
 
   it("treats explicit forward exclusions as authored work so collapsing does not discard the draft", () => {
     const d = base({ attachments: [], forwardExcluded: [{ assetId: UUID1, filename: "report.pdf", mime: "application/pdf", size: 400 }] });
     expect(nothingTyped(d)).toBe(false);
     expect(nothingTyped(base({ attachments: [], forwardExcluded: [] }))).toBe(true);
+  });
+
+  it("keeps legacy forwardExcluded=null fail-closed and records source slot index on modern forwards (Codex #4 & #5)", () => {
+    const a = { assetId: UUID1, filename: "doc.pdf", mime: "application/pdf", size: 100 };
+    const b = { assetId: UUID2, filename: "doc.pdf", mime: "application/pdf", size: 100 };
+    const legacy = removeDraftAttachment(
+      { mode: "forward", forwardOfMessageId: 42, attachments: [b], forwardExcluded: null },
+      b.assetId,
+      { sourceParts: [a, b] },
+    );
+    expect(legacy).toEqual({ attachments: [], forwardExcluded: null });
+    const modern = removeDraftAttachment(
+      { mode: "forward", forwardOfMessageId: 42, attachments: [a, b], forwardExcluded: [] },
+      b.assetId,
+      { sourceParts: [a, b] },
+    );
+    expect(modern.attachments).toEqual([a]);
+    expect(modern.forwardExcluded).toEqual([{ assetId: UUID2, index: 1, filename: "doc.pdf", mime: "application/pdf", size: 100 }]);
   });
 });

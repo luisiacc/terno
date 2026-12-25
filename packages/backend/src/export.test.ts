@@ -338,3 +338,48 @@ it("plan 545: exports portable forwardExcluded without local assetIds, imports t
   const legacyDraft = (await dest.call("drafts.list", {})).find((d) => d.bodyText === "Legacy FYI")!;
   expect(legacyDraft.forwardExcluded).toBeNull();
 });
+
+it("plan 545 (Codex #6): cross-account forward backup preserves sourceAccountEmail and never attaches a colliding message in the sender account", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terno-cross-fwd-"));
+  const make = (name: string) => {
+    const b = new Backend({ dbPath: join(dir, name), version: "test", cipher: plaintextCipher, providers: demoRegistry, autoSync: false });
+    cleanups.push(() => b.stop());
+    return b;
+  };
+  cleanups.push(async () => { rmSync(dir, { recursive: true, force: true }); });
+  const source = make("source.db"), target = make("target.db");
+  const setup = async (b: Backend) => {
+    const acctA = (await b.store.accounts.create({ kind: "gmail", email: "source-a@example.test", displayName: "A", color: "brown", now: 0 })).account.id;
+    const acctB = (await b.store.accounts.create({ kind: "gmail", email: "sender-b@example.test", displayName: "B", color: "cyan", now: 0 })).account.id;
+    const baseMsg = { providerThreadId: "t", rfcMessageId: "shared-id@example.test", inReplyTo: null, references: [], from: { name: "Ana", email: "ana@example.test" }, to: [], cc: [], bcc: [], date: 1, snippet: "x", bodyText: "x", bodyHtml: null, bodyState: "full" as const, listId: null, isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 10 };
+    await b.store.sync.ingest([
+      { ...baseMsg, accountId: acctA, providerMsgId: "msg-in-a", subject: "Real source in A" },
+      { ...baseMsg, accountId: acctB, providerMsgId: "msg-in-b", subject: "Colliding msg in B" },
+    ], { applyFilters: false, now: 1, classifier: null });
+    const snap = await b.store.debug.snapshot();
+    return { acctA, acctB, msgA: snap.messages.find((m) => m.providerMsgId === "msg-in-a")!, msgB: snap.messages.find((m) => m.providerMsgId === "msg-in-b")! };
+  };
+  const src = await setup(source);
+  const dst = await setup(target);
+  await source.store.drafts.save({
+    accountId: src.acctB,
+    threadId: null,
+    mode: "forward",
+    forwardOfMessageId: src.msgA.id,
+    to: [{ name: "", email: "out@example.test" }],
+    cc: [],
+    subject: "Fwd: Real source in A",
+    bodyText: "cross-account",
+    forwardExcluded: [],
+  }, 1);
+  const invoke = (b: Backend) => { const [c, s] = createMemoryTransportPair(); b.connect(s, { clientId: "r", origin: "renderer" }); return new RpcClient(c); };
+  const dump = await invoke(source).call("app.export", {});
+  expect(dump.drafts[0]!.forwardOfAccountEmail).toBe("source-a@example.test");
+  const dest = invoke(target);
+  expect((await dest.call("app.import", { data: dump })).drafts).toBe(1);
+  const imported = (await dest.call("drafts.list", {}))[0]!;
+  expect(imported.accountId).toBe(dst.acctB);
+  expect(imported.threadId).toBeNull();
+  expect(imported.forwardOfMessageId).toBe(dst.msgA.id);
+  expect(imported.forwardOfMessageId).not.toBe(dst.msgB.id);
+});

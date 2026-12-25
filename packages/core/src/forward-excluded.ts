@@ -8,6 +8,8 @@ import { attachmentCid, attachmentFilename, attachmentMime, MAX_ATTACHMENT_BYTES
  */
 export interface ForwardExcludedEntry {
   assetId?: string;
+  /** 0-based position in the original message's attachments array (disambiguates identical metadata on recapture/backup). */
+  index?: number;
   filename: string;
   mime: string;
   size: number;
@@ -17,6 +19,7 @@ export interface ForwardExcludedEntry {
 export const forwardExcludedEntrySchema = z
   .object({
     assetId: z.string().uuid().optional(),
+    index: z.number().int().min(0).optional(),
     filename: z.string().min(1).max(180),
     mime: z.string().max(120),
     size: z.number().int().min(0).max(MAX_ATTACHMENT_BYTES),
@@ -28,6 +31,7 @@ export const forwardExcludedSchema = z.array(forwardExcludedEntrySchema).max(MAX
 
 export type ForwardPartLike = {
   assetId?: string;
+  index?: number;
   filename: string;
   mime: string;
   size: number;
@@ -40,10 +44,12 @@ export function forwardFileSignature(part: Pick<ForwardPartLike, "filename" | "m
 }
 
 /** Normalized entry for persistence (`portable`: strips local assetId for backup export). */
-export function forwardExcludedEntry(part: ForwardPartLike, portable = false): ForwardExcludedEntry {
+export function forwardExcludedEntry(part: ForwardPartLike, portable = false, index?: number): ForwardExcludedEntry {
   const contentId = attachmentCid(part.contentId ?? null);
+  const pos = index ?? part.index;
   return {
     ...(!portable && part.assetId ? { assetId: part.assetId } : {}),
+    ...(pos !== undefined ? { index: pos } : {}),
     filename: attachmentFilename(part.filename),
     mime: attachmentMime(part.mime),
     size: part.size,
@@ -76,8 +82,8 @@ export function forwardExcludedJson(list: readonly ForwardExcludedEntry[] | null
 /**
  * Returns the original parts still owed to a forward draft: any part already present on the draft,
  * explicitly excluded, or seen in-memory is omitted. Exact `assetId` matches consume first; remaining
- * entries match by canonical signature multiset so recaptured or backup-imported parts stay excluded
- * without hiding a distinct identical sibling.
+ * indexed exclusions match their exact source slot (when its canonical signature agrees); remaining
+ * index-less entries fall back to canonical signature multiset matching.
  */
 export function unexcludedForwardParts<T extends ForwardPartLike>(
   parts: readonly T[],
@@ -87,9 +93,13 @@ export function unexcludedForwardParts<T extends ForwardPartLike>(
 ): T[] {
   const knownIds = new Set<string>(seenIds ?? []);
   const sigCounts = new Map<string, number>();
-  const addSig = (p: ForwardPartLike) => {
-    const sig = forwardFileSignature(p);
-    sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
+  const indexedFallback: ForwardPartLike[] = [];
+  const addFallback = (p: ForwardPartLike) => {
+    if (p.index !== undefined) indexedFallback.push(p);
+    else {
+      const sig = forwardFileSignature(p);
+      sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
+    }
   };
   const assetIdsOnDraftOrExcluded = new Set<string>();
   const byAsset = new Map<string, ForwardPartLike>();
@@ -98,11 +108,10 @@ export function unexcludedForwardParts<T extends ForwardPartLike>(
       assetIdsOnDraftOrExcluded.add(p.assetId);
       byAsset.set(p.assetId, p);
     } else {
-      addSig(p);
+      addFallback(p);
     }
   }
-  // First pass: exact assetId matches (also tracks which assetId-bearing entries were NOT matched by assetId,
-  // e.g. because the original part was recaptured with a brand-new assetId)
+  // Pass 1: exact assetId matches
   const matchedIndex = new Set<number>();
   const consumedIds = new Set<string>();
   for (let i = 0; i < parts.length; i++) {
@@ -112,10 +121,20 @@ export function unexcludedForwardParts<T extends ForwardPartLike>(
       consumedIds.add(part.assetId);
     }
   }
-  // Any assetId-bearing entry whose assetId did not match any current original part falls back to signature match
   for (const [id, entry] of byAsset) {
-    if (!consumedIds.has(id)) addSig(entry);
+    if (!consumedIds.has(id)) addFallback(entry);
   }
+  // Pass 2: exact slot index + signature match (disambiguates identical-metadata parts after recapture or backup)
+  for (const entry of indexedFallback) {
+    const idx = entry.index!;
+    if (idx >= 0 && idx < parts.length && !matchedIndex.has(idx) && forwardFileSignature(parts[idx]!) === forwardFileSignature(entry)) {
+      matchedIndex.add(idx);
+    } else {
+      const sig = forwardFileSignature(entry);
+      sigCounts.set(sig, (sigCounts.get(sig) ?? 0) + 1);
+    }
+  }
+  // Pass 3: canonical signature multiset fallback
   const owed: T[] = [];
   for (let i = 0; i < parts.length; i++) {
     if (matchedIndex.has(i)) continue;

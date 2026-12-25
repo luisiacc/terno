@@ -1,4 +1,4 @@
-import { changeSenders, deliveryOf } from "@terno/store";
+import { changeSenders, deliveryOf, RevisionError } from "@terno/store";
 import { aliasDraft, refusedAliasDraft } from "@terno/store";
 import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSenders, placedVisible, placementOf, placementPage, placementsByRule, placementsNeedingLook, PlacementWatch, refileHiddenFilings, releaseHiddenFilings, removeKeptSender, unkeepSender } from "./put-away";
 import { checkAnswer, noteSeenRows, writeAnswer } from "@terno/store";
@@ -451,6 +451,18 @@ export class IdbMailStore implements MailStore {
           db.confirm();
         }
       }
+      // plan 546 (SQL v109): record the pre-upgrade message id high-water mark so legacy stripped senders match twins without conflating newly ingested ASCII senders
+      if (typeof meta.logicalSchema === "number" && meta.logicalSchema < 109) {
+        const hwm = Number(JSON.parse((db.table("settings").get("message_id_hwm")?.value_json as string | undefined) ?? "0")) || 0;
+        if (hwm > 0) {
+          db.tx(() => db.table("settings").put({ key: "plan546_legacy_max_id", value_json: JSON.stringify(hwm) }));
+          const commit = db.takeCommit();
+          if (commit) {
+            await persist(idb, commit, "strict", o.platform);
+            db.confirm();
+          }
+        }
+      }
       if (meta.logicalSchema === undefined) await writeMeta(idb, { logicalSchema: LOGICAL_SCHEMA, createdAt: Date.now() });
       else if (meta.logicalSchema !== LOGICAL_SCHEMA || foldersPending) await writeMeta(idb, { logicalSchema: LOGICAL_SCHEMA, ...(foldersPending && { foldersPending: true }) });
       o.signal?.throwIfAborted();
@@ -796,7 +808,11 @@ export class IdbMailStore implements MailStore {
       identity: `idb-${SEARCH_SCHEMA}`,
       head: async () => this.early(() => this.revision()),
       changes: async (after, through, maxCommits) => {
-        const ids = await this.read(() => searchChangeIds(this.c, after, through, maxCommits));
+        const ids = await this.read(() => {
+          const repairSeq = getSetting<number>(this.c, "contacts_repair_seq", 0);
+          if (repairSeq > after.seq && repairSeq <= through.seq) throw new RevisionError("gap", "sender address repaired");
+          return searchChangeIds(this.c, after, through, maxCommits);
+        });
         const out: ContactBatch[] = [];
         for (const b of ids) {
           const messages: ContactMessage[] = [];
@@ -3273,6 +3289,11 @@ export class IdbMailStore implements MailStore {
       drafts.delete(id);
     }),
     messageRef: (id) => this.read(() => (T(this.c, "messages").get(id)?.rfc_message_id as string | null | undefined) ?? null),
+    messageSource: (id) =>
+      this.read(() => {
+        const m = T(this.c, "messages").get(id);
+        return m ? { rfcMessageId: (m.rfc_message_id as string | null | undefined) ?? null, accountId: m.account_id as number } : null;
+      }),
     findMessage: (accountId, rfc) =>
       this.read(() => {
         const id = canonicalMessageId(rfc) ?? "";

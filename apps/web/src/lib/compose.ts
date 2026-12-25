@@ -318,7 +318,7 @@ function pinnedFor(threadId: number, shown: ReturnType<typeof getApp>["draftShow
 }
 
 /** Does a draft carry anything the user wrote? */
-const written = (d: LocalDraft) => d.bodyText.trim() !== "" || d.subjectEdited || d.localRev > 0 || (d.attachments?.length ?? 0) > 0;
+const written = (d: LocalDraft) => d.bodyText.trim() !== "" || d.subjectEdited || d.localRev > 0 || (d.attachments?.length ?? 0) > 0 || (d.forwardExcluded?.length ?? 0) > 0;
 
 const activeSourceId = (d: LocalDraft) => d.mode === "forward" ? d.forwardOfMessageId : d.mode === "new" ? null : d.inReplyToMessageId;
 function sameStoredDraft(snapshot: LocalDraft, viewing = false): boolean {

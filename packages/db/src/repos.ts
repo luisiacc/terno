@@ -1011,6 +1011,11 @@ export function messageRef(db: Db, messageId: number): string | null {
   return db.get<{ r: string | null }>("SELECT rfc_message_id AS r FROM messages WHERE id = ?", messageId)?.r ?? null;
 }
 
+export function messageSource(db: Db, messageId: number): { rfcMessageId: string | null; accountId: number } | null {
+  const r = db.get<{ rfc_message_id: string | null; account_id: number }>("SELECT rfc_message_id, account_id FROM messages WHERE id = ?", messageId);
+  return r ? { rfcMessageId: r.rfc_message_id, accountId: r.account_id } : null;
+}
+
 export function findMessageByRef(db: Db, accountId: number, rfcMessageId: string): { id: number; threadId: number } | null {
   const r = db.get<{ id: number; thread_id: number }>("SELECT id, thread_id FROM messages WHERE account_id = ? AND rfc_message_id = ? ORDER BY id DESC LIMIT 1", accountId, normalizeRfcId(rfcMessageId));
   return r ? { id: r.id, threadId: r.thread_id } : null;

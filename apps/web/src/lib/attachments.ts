@@ -116,9 +116,15 @@ async function withDraftFiles(key: string, work: (draft: LocalDraft, current: (r
   }
 }
 
-const manualAssets = new Set<string>();
-/** Plan 545: assets uploaded manually in this session (removing them never marks an original forward file excluded). */
-export const manualAttachmentIds = (): ReadonlySet<string> => manualAssets;
+const manualAssetsByDraft = new Map<string, Set<string>>();
+const EMPTY_MANUAL_ASSETS: ReadonlySet<string> = new Set();
+useDrafts.subscribe((state) => {
+  for (const k of manualAssetsByDraft.keys()) {
+    if (!state.drafts[k]) manualAssetsByDraft.delete(k);
+  }
+});
+/** Plan 545: assets uploaded manually to this draft (per-draft bounded; forwarding a Sent copy never inherits them). */
+export const manualAttachmentIds = (key: string): ReadonlySet<string> => manualAssetsByDraft.get(key) ?? EMPTY_MANUAL_ASSETS;
 
 async function attachFilesNow(key: string, files: readonly File[], o: { contentIds?: readonly (string | null)[]; placed?: (refs: AttachmentRef[]) => void }): Promise<boolean> {
   if (!files.length) return false;
@@ -177,7 +183,9 @@ async function attachFilesNow(key: string, files: readonly File[], o: { contentI
       if (!fits) throw new Error(t("attachments.tooLarge"));
       const live = current(true);
       if (!editDraft(key, { attachments: mergeAttachmentRefs(live.attachments ?? [], staged) })) throw new Error(t("attachments.unavailable"));
-      for (const ref of staged) manualAssets.add(ref.assetId);
+      let manual = manualAssetsByDraft.get(key);
+      if (!manual) manualAssetsByDraft.set(key, (manual = new Set()));
+      for (const ref of staged) manual.add(ref.assetId);
       adopted = true;
       o.placed?.(staged);
       await flushDraft(key);

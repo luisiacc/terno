@@ -262,7 +262,7 @@ export interface ProviderStore {
   repairs?: Pick<import("./capture-repair").CaptureRepairs, "get" | "list">;
   pendingFlagSnapshots(request: FlagSnapshotRequest): Promise<FlagSnapshotPage>;
   /** `isDraft`: plan 259, a draft whose content another app may still change (Outlook keeps its id when it sends it) */
-  messageByProviderId(providerMsgId: string): Promise<{ id: number; subject: string; fromEmail: string; isDraft?: boolean } | null>;
+  messageByProviderId(providerMsgId: string): Promise<{ id: number; subject: string; fromEmail: string; isDraft?: boolean; legacySender?: boolean } | null>;
   /** Scan at most 50 account/provider keys, then exclude local rows. next is the last scanned key; absent only on an empty scan. */
   syncedMessagePage(after?: string): Promise<{ items: { id: number; providerMsgId: string }[]; next?: string }>;
   /**
@@ -1195,6 +1195,8 @@ export interface MailStore {
     delete(id: number, generation?: string, revision?: number): Promise<void>;
     /** a message's Message-ID (what a draft answers or forwards, portably, in an export) */
     messageRef(messageId: number): Promise<string | null>;
+    /** plan 545: a message's Message-ID and owning account (so cross-account forward backups keep their source account) */
+    messageSource(messageId: number): Promise<{ rfcMessageId: string | null; accountId: number } | null>;
     /** the newest message of an account with that Message-ID (any case, with or without <>), for an import */
     findMessage(accountId: number, rfcMessageId: string): Promise<{ id: number; threadId: number } | null>;
   };

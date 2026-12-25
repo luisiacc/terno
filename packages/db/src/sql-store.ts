@@ -186,6 +186,7 @@ import {
   nextOpAttemptAt,
   saveDraft,
   messageRef,
+  messageSource,
   findMessageByRef,
   normalizeRfcId,
   saveFilter,
@@ -2273,6 +2274,7 @@ export class SqlMailStore implements MailStore {
     sourceContext: async (id) => this.db.get<{ threadId: number; accountId: number }>("SELECT t.id AS threadId, t.account_id AS accountId FROM messages m JOIN threads t ON t.id = m.thread_id AND t.account_id = m.account_id WHERE m.id = ?", id) ?? null,
     delete: async (id, generation, revision) => this.db.tx(() => deleteDraft(this.db, id, generation, revision)),
     messageRef: async (id) => messageRef(this.db, id),
+    messageSource: async (id) => messageSource(this.db, id),
     findMessage: async (accountId, rfc) => findMessageByRef(this.db, accountId, rfc),
   };
 
