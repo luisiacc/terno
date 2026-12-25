@@ -95,19 +95,34 @@ function gh(args) {
 }
 
 const RUN_URL = /https:\/\/github\.com\/[^\s]+\/actions\/runs\/\d+/;
-const listRuns = (run) => {
-  const r = run(["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--event", "workflow_dispatch", "--limit", "10", "--json", "databaseId,url"]);
+const hasActiveRun = (runs) => runs.some((x) => x.status !== "completed");
+const listRuns = (run, { strict = false } = {}) => {
+  const args = ["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "databaseId,url,status"];
+  if (strict) return JSON.parse(ghRead(run, args, "the release runs"));
+  const r = run(args);
   return r.status === 0 ? JSON.parse(r.stdout) : null;
 };
+
+/** Thrown by `dispatch({ ..., abortIfBusy: true })` when its pre-dispatch snapshot shows an active release run. */
+export class ReleaseBusyError extends Error {
+  constructor() {
+    super("a release run is queued or running");
+    this.name = "ReleaseBusyError";
+  }
+}
 
 /**
  * Starts the workflow for `sha` and returns its run's URL (or null when GitHub hasn't
  * listed it yet). gh prints the URL when GitHub returns it; otherwise it is the first
  * run that wasn't listed before the dispatch (never a timestamp guess, which an earlier
- * run inside the clock-skew window could match).
+ * run inside the clock-skew window could match). With `abortIfBusy`, aborts with
+ * `ReleaseBusyError` if the pre-dispatch snapshot shows an active release run (best
+ * effort: GitHub has no atomic check-and-dispatch).
  */
-export function dispatch({ sha, version }, run = gh, wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
-  const before = new Set((listRuns(run) ?? []).map((x) => x.databaseId));
+export function dispatch({ sha, version, abortIfBusy = false }, run = gh, wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
+  const snapshot = listRuns(run, { strict: abortIfBusy });
+  if (abortIfBusy && hasActiveRun(snapshot)) throw new ReleaseBusyError();
+  const before = new Set((snapshot ?? []).map((x) => x.databaseId));
   const started = run(dispatchArgs({ sha, version }));
   if (started.status !== 0) throw new Error(`gh workflow run failed: ${(started.stderr ?? "").trim()}`);
   const printed = RUN_URL.exec(`${started.stdout ?? ""}\n${started.stderr ?? ""}`);
@@ -140,6 +155,18 @@ export function deleteFailedDraft(version, run = gh) {
 /** Nightlies kept on the Releases page; a copy only ever needs the newest. */
 export const KEEP_NIGHTLIES = 10;
 
+/**
+ * Rolling minimum gap between scheduled nightly publications (plan 553): lets a second cron retry a failed or dropped
+ * first run (or build after a quiet one) while skipping scheduled runs within 12 hours of the newest published nightly.
+ * Manual runs bypass this.
+ */
+export const NIGHTLY_SCHEDULE_GAP_MS = 12 * 60 * 60_000;
+
+/** Whether this run was started by `.github/workflows/nightly.yml`'s cron schedule (not `workflow_dispatch` or local `pnpm release:nightly`). */
+export function isScheduledNightly(env = process.env) {
+  return env.GITHUB_ACTIONS === "true" && env.GITHUB_EVENT_NAME === "schedule";
+}
+
 /** `0.1.5` → `0.1.6` */
 export function nextPatch(version) {
   const [major, minor, patch] = version.split(".").map(Number);
@@ -151,9 +178,27 @@ export function nightlyStamp(now) {
   return now.toISOString().slice(0, 16).replace(/\D/g, "");
 }
 
+/** Published nightlies as release records, newest version first. */
+function publishedNightlies(releases) {
+  return releases.filter((r) => r.prerelease && !r.draft && NIGHTLY_TAG.test(r.tag)).sort((a, b) => compareRelease(b.tag.slice(1), a.tag.slice(1)));
+}
+
 /** The published nightlies' versions, newest first. */
 export function nightlyVersions(releases) {
-  return releases.filter((r) => r.prerelease && !r.draft && NIGHTLY_TAG.test(r.tag)).map((r) => r.tag.slice(1)).sort((a, b) => compareRelease(b, a));
+  return publishedNightlies(releases).map((r) => r.tag.slice(1));
+}
+
+/** When a published nightly went out (UTC ms): GitHub's `published_at`, falling back to its YYYYMMDDHHmm tag stamp. */
+export function nightlyPublishedAt(release) {
+  if (typeof release?.publishedAt === "string" && release.publishedAt) {
+    const ms = Date.parse(release.publishedAt);
+    if (Number.isFinite(ms)) return ms;
+  }
+  const m = /-nightly\.(\d{12})$/.exec(release?.tag ?? "");
+  if (!m) return null;
+  const s = m[1];
+  const ms = Date.UTC(+s.slice(0, 4), +s.slice(4, 6) - 1, +s.slice(6, 8), +s.slice(8, 10), +s.slice(10, 12));
+  return Number.isFinite(ms) && nightlyStamp(new Date(ms)) === s ? ms : null;
 }
 
 /**
@@ -170,13 +215,21 @@ export function nightlyBase(pkgVersion, releases) {
 }
 
 /**
- * Tonight's decision, from what GitHub says (plan 257): skip while a release runs or when main is the newest
- * nightly's commit, else `<base>-nightly.<UTC minute>`, which must sort above every published nightly.
+ * Tonight's decision, from what GitHub says (plans 257 and 553): skip while a release runs, when main is the newest
+ * nightly's commit, or (for scheduled runs only) when the newest published nightly is less than 12 hours old; else
+ * `<base>-nightly.<UTC minute>`, which must sort above every published nightly.
  */
-export function nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy, now }) {
+export function nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy, now, scheduled = false }) {
   if (busy) return { build: false, reason: "a release run is queued or running: it would replace a waiting one, so tonight is skipped" };
-  const newest = nightlyVersions(releases)[0] ?? null;
+  const newestRelease = publishedNightlies(releases)[0] ?? null;
+  const newest = newestRelease?.tag.slice(1) ?? null;
   if (newest && newestSha === mainSha) return { build: false, reason: `main (${mainSha.slice(0, 10)}) is already ${newest}` };
+  if (scheduled && newestRelease) {
+    const publishedAt = nightlyPublishedAt(newestRelease);
+    if (publishedAt !== null && now.getTime() - publishedAt < NIGHTLY_SCHEDULE_GAP_MS) {
+      return { build: false, reason: `${newest} is less than 12 hours old: scheduled runs wait 12 hours between nightlies` };
+    }
+  }
   const version = `${nightlyBase(pkgVersion, releases)}-nightly.${nightlyStamp(now)}`;
   if (newest && compareRelease(version, newest) <= 0) return { build: false, reason: `${version} wouldn't sort above ${newest}` };
   return { build: true, version };
@@ -200,32 +253,48 @@ function ghRead(run, args, what) {
   return r.stdout;
 }
 
-/** Every release on GitHub (all pages, drafts too), as { tag, prerelease, draft }. */
+/** Every release on GitHub (all pages, drafts too), as { tag, prerelease, draft, publishedAt }. */
 export function listReleases(run = gh) {
-  const out = ghRead(run, ["api", "--paginate", `repos/${REPO}/releases?per_page=100`, "--jq", ".[] | {tag: .tag_name, prerelease, draft}"], "the releases");
+  const out = ghRead(run, ["api", "--paginate", `repos/${REPO}/releases?per_page=100`, "--jq", ".[] | {tag: .tag_name, prerelease, draft, publishedAt: .published_at}"], "the releases");
   return out.split("\n").filter(Boolean).map((line) => JSON.parse(line));
 }
 
 /** Whether any release.yml run hasn't finished (queued, waiting, pending or in progress). */
 export function releaseBusy(run = gh) {
   const runs = JSON.parse(ghRead(run, ["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "status"], "the release runs"));
-  return runs.some((x) => x.status !== "completed");
+  return hasActiveRun(runs);
 }
 
 /** The scheduler: reads GitHub, decides, and starts release.yml for main's tip (`expect`: the tip it must be, by hand). */
-export function startNightly({ run = gh, now = new Date(), start = dispatch, expect = null } = {}) {
+export function startNightly({ run = gh, now = new Date(), start = dispatch, expect = null, scheduled = false } = {}) {
   const mainSha = ghRead(run, ["api", `repos/${REPO}/commits/main`, "--jq", ".sha"], "main's tip").trim();
   if (!SHA.test(mainSha)) throw new Error(`main's tip "${mainSha}" isn't a SHA`);
   // by hand: main moved after the checks, so it would build a commit this checkout doesn't have (Codex review)
   if (expect && mainSha !== expect) throw new Error(`GitHub's main moved to ${mainSha.slice(0, 10)} while this started: pull, then run it again`);
+  // check for an active release before reading releases, so a build finishing between the two reads cannot look idle against a stale release list (plan 553 Codex review)
+  if (releaseBusy(run)) return { ...nightlyPlan({ pkgVersion: "0.0.0", releases: [], newestSha: null, mainSha, busy: true, now, scheduled }), mainSha };
   const content = ghRead(run, ["api", `repos/${REPO}/contents/apps/desktop/package.json?ref=${mainSha}`, "--jq", ".content"], "the desktop package.json");
   const pkgVersion = JSON.parse(Buffer.from(content, "base64").toString("utf8")).version;
   if (!/^\d+\.\d+\.\d+$/.test(pkgVersion)) throw new Error(`apps/desktop/package.json's version ${pkgVersion} isn't x.y.z`);
   const releases = listReleases(run);
   const newest = nightlyVersions(releases)[0];
   const newestSha = newest ? ghRead(run, ["api", `repos/${REPO}/commits/v${newest}`, "--jq", ".sha"], `v${newest}'s commit`).trim() : null;
-  const plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: releaseBusy(run), now });
-  if (plan.build) plan.url = start({ sha: mainSha, version: plan.version }, run);
+  let plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: false, now, scheduled });
+  if (plan.build) {
+    if (start === dispatch) {
+      // re-check active runs inside dispatch()'s pre-dispatch snapshot (best effort: GitHub has no atomic check-and-dispatch)
+      try {
+        plan.url = dispatch({ sha: mainSha, version: plan.version, abortIfBusy: true }, run);
+      } catch (e) {
+        if (e instanceof ReleaseBusyError) plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: true, now, scheduled });
+        else throw e;
+      }
+    } else if (releaseBusy(run)) {
+      plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: true, now, scheduled });
+    } else {
+      plan.url = start({ sha: mainSha, version: plan.version }, run);
+    }
+  }
   return { ...plan, mainSha };
 }
 
@@ -404,6 +473,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && ["store", "store-resol
 
 if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "nightly") {
   const local = process.env.GITHUB_ACTIONS !== "true";
+  const scheduled = isScheduledNightly(process.env);
   try {
     const git = (...args) => execFileSync("git", args, { encoding: "utf8" }).trim();
     const head = local ? git("rev-parse", "HEAD") : null;
@@ -411,7 +481,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url) && process.argv[2] === "n
       const problems = localNightlyProblems({ head, dirty: git("status", "--porcelain", "--untracked-files=no") });
       if (problems.length) throw new Error(problems[0]);
     }
-    const r = startNightly({ expect: head });
+    const r = startNightly({ expect: head, scheduled });
     if (!r.build) console.log(`· no nightly ${local ? "now" : "tonight"}: ${r.reason}`);
     else {
       console.log(`✓ building ${r.version} from ${r.mainSha.slice(0, 10)} on GitHub (macOS and Linux)${r.url ? `: ${r.url}` : ""}`);
