@@ -5,10 +5,9 @@ import { sha256 } from "../crypto";
 import type { Env } from "../env";
 import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
-import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
-import { choosePro } from "../eligibility";
+import { resyncStale, type SubscriptionRow } from "../billing";
 import { guardFor, sandboxTaken } from "../apple/state";
-import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
+import { budgetOf, proFor, proNow, RESYNC_MS, type ProNow } from "../pro";
 import { reportError, reportProviderLimit } from "../report";
 import { featureOf } from "./feature";
 import { errorCode, LIMITS, readHead } from "./provider-error";
@@ -61,18 +60,6 @@ async function access(c: Ctx, token: string): Promise<{ accountId: string; subs:
   const cat = catalogFrom(c.env, tiers!.results, products!.results, revision!.results);
   rememberCatalog(c, cat);
   return { accountId, subs: subs!.results as SubscriptionRow[], cat };
-}
-
-/**
- * Pro from the rows as stored. Creem is asked again only on the way to refusing (a renewal the rows haven't heard of yet);
- * a stale row of an account that is Pro is read again after the answer has started, never before it.
- */
-async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
-  const isStale = (row: SubscriptionRow) => needsResync(row, c.now, RESYNC_MS);
-  const best = choosePro(subs, c.now, { sandbox: sandboxTaken(c.env) });
-  if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
-  const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
-  return fresh && { pro: fresh, resync: false };
 }
 
 /** when a period is over and no renewal is known yet, the app asks again this soon (review 2026-11-28, Astra #5) */
@@ -143,12 +130,15 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
     try {
       slot = await reserveIn(pro);
     } catch (error) {
-      // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
-      // on: a renewal not heard of yet. Creem is asked (bounded), and the request tries once more in the new period.
+      // review 2026-11-28 (Astra #5, Fable #7): the guard refused (`ai_guard` or reservation-level `too_large`) in a period
+      // that's over, or on a row Creem may have moved on (a renewal not heard of yet, or a paid tier upgrade raising the
+      // guard: plan 550, Codex's review). Creem is asked (bounded), and the request tries once more when the period rolled
+      // over or the effective guard increased.
       const ended = budgetOf(pro, c.now).end <= c.now;
-      if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
+      const limitRefusal = error instanceof Refusal && (error.error === "ai_guard" || error.error === "too_large");
+      if (!limitRefusal || !(ended || now.resync)) throw error;
       const renewed = await proFor(c, accountId);
-      if (!renewed || budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period) throw error;
+      if (!renewed || (budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period && guardOf(renewed) <= guardOf(pro))) throw error;
       slot = await reserveIn(renewed);
       held = renewed;
     }
@@ -171,7 +161,7 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
   // any refusal too: `reserve`), and a stale row is read again from Creem; a failure leaves either for the next request
   // plan 303: a failure here is still left for the next request, and reported as ours
   c.exec.waitUntil(sweep(db, accountId, Date.now()).catch((error: unknown) => reportError(c, error, "sweep", answer.status)));
-  if (now.resync) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch((error: unknown) => reportError(c, error, "resync", answer.status)));
+  if (now.resync && held === pro) c.exec.waitUntil(resyncStale(c, subs, RESYNC_MS).catch((error: unknown) => reportError(c, error, "resync", answer.status)));
   return answer;
 }
 

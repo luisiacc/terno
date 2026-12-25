@@ -1,5 +1,5 @@
 import { AI_CREDENTIAL_TTL_MS, PRO_TIER, type AiCredential, type EntitlementResponse } from "@terno/cloud-protocol";
-import { requireSession } from "./auth";
+import { LIVE_SESSION, requireSession, sessionHash, slide, unauthorized } from "./auth";
 import { ENDED_SQL, reconcileClaim, resyncStale, type ClaimRow, type SubscriptionRow } from "./billing";
 import type { Ctx } from "./context";
 import { catalogOf, tierById, tierWords, type Catalog } from "./catalog";
@@ -9,7 +9,7 @@ import { CreemError, isCreemPage } from "./creem";
 import { randomToken, sha256 } from "./crypto";
 import { json, readCapped, Refusal } from "./http";
 import { joinHints } from "./codes";
-import { mint, proFor } from "./pro";
+import { mint, proFor, proNow } from "./pro";
 
 /** `POST /v1/entitlement` (session): the signed token while the account is Pro, or `{ token: null }`. */
 export async function entitlement(c: Ctx): Promise<Response> {
@@ -49,14 +49,25 @@ export async function portal(c: Ctx): Promise<Response> {
   return json({ url });
 }
 
-/** `POST /v1/ai/credential` (session, revision 4): an hour's token good only for the relay, while the account is Pro. */
+/**
+ * `POST /v1/ai/credential` (session, revision 4): an hour's token good only for the relay, while the account is Pro.
+ * Plan 550: a person's AI request waits on this, so it's two trips to D1, and Pro is decided on the rows as stored. The
+ * relay decides again on every request, and reads a stale row from Creem after its answer, so nothing here does.
+ */
 export async function aiCredential(c: Ctx): Promise<Response> {
-  const session = await requireSession(c);
+  const tokenHash = await sessionHash(c);
+  const db = c.env.DB;
+  const [who, subs] = await db.batch([
+    db.prepare("SELECT account_id, used_at FROM sessions WHERE token_hash = ?1 AND revoked_at IS NULL AND expires_at > ?2").bind(tokenHash, c.now),
+    db.prepare(`SELECT * FROM subscriptions WHERE account_id = (${LIVE_SESSION})`).bind(tokenHash, c.now),
+  ]);
+  const session = who!.results[0] as { account_id: string; used_at: number } | undefined;
+  if (!session) throw unauthorized();
+  await slide(c, tokenHash, session.used_at);
   await readCapped(c.req, 16_384);
-  if (!(await proFor(c, session.accountId))) throw new Refusal("not_pro", 403);
+  if (!(await proNow(c, session.account_id, subs!.results as SubscriptionRow[]))) throw new Refusal("not_pro", 403);
   const token = randomToken();
   const expiresAt = c.now + AI_CREDENTIAL_TTL_MS;
-  const db = c.env.DB;
   const [, made] = await db.batch([
     db.prepare("DELETE FROM ai_credentials WHERE expires_at <= ?").bind(c.now),
     // only while the session is still live: a sign-out racing this request leaves no credential behind
@@ -65,9 +76,9 @@ export async function aiCredential(c: Ctx): Promise<Response> {
         `INSERT INTO ai_credentials (token_hash, account_id, session_hash, created_at, expires_at)
          SELECT ?1, ?2, ?3, ?4, ?5 WHERE EXISTS (SELECT 1 FROM sessions WHERE token_hash = ?3 AND account_id = ?2 AND revoked_at IS NULL AND expires_at > ?4)`,
       )
-      .bind(await sha256(token), session.accountId, session.tokenHash, c.now, expiresAt),
+      .bind(await sha256(token), session.account_id, tokenHash, c.now, expiresAt),
   ]);
-  if (made?.meta.changes !== 1) throw new Refusal("unauthorized", 401);
+  if (made?.meta.changes !== 1) throw unauthorized();
   return json({ token, expiresAt } satisfies AiCredential);
 }
 

@@ -149,14 +149,17 @@ describe("plan 298: Astra review", () => {
   it("8. an AI credential issued while its session signs out isn't stored, and the relay refuses one whose session ended", async () => {
     const pro = await proAccount(h, "signout-race@example.com");
     const hash = (await h.db.prepare("SELECT token_hash FROM sessions WHERE account_id = ?").bind(pro.accountId).first<{ token_hash: string }>())!.token_hash;
-    // the account's subscription is re-read from Creem while the credential is made: sign-out lands then
-    await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(pro.subscriptionId).run();
+    // the account's subscription is re-read from Creem while the credential is made: sign-out lands then (plan 550: only a
+    // row that no longer says Pro is, here a renewal not heard of; without Creem: ai-credential.test.ts)
+    await h.db.prepare("UPDATE subscriptions SET synced_at = 0, period_end = 1, eligible_until = 1 WHERE id = ?").bind(pro.subscriptionId).run();
+    h.creem.update(pro.subscriptionId, { status: "active" });
     h.creem.beforeAnswer = async () => {
       h.creem.beforeAnswer = null;
       await h.db.prepare("UPDATE sessions SET revoked_at = ? WHERE token_hash = ?").bind(Date.now(), hash).run();
     };
     const before = await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE account_id = ?").bind(pro.accountId).first<number>("n");
     expect((await h.post("/v1/ai/credential", {}, `Session ${pro.session}`)).status).toBe(401);
+    expect(h.creem.beforeAnswer).toBeNull();
     expect(await h.db.prepare("SELECT COUNT(*) AS n FROM ai_credentials WHERE account_id = ?").bind(pro.accountId).first<number>("n")).toBe(before);
 
     // a credential left from before (the session ended without sign-out's cleanup) is refused by the relay

@@ -83,10 +83,11 @@ function networkFor(auth: string | undefined): string {
 }
 
 /**
- * Plan 555: the Worker with its D1 trips, prepared SQL and share-object mail wakes counted. Each response reports
+ * Plan 550 / 555: the Worker with its D1 trips, prepared SQL and share-object mail wakes counted. Each response reports
  * `x-d1-trips` (a standalone statement or a batch is one trip), `x-call-trace` (completion order of DB trips and
- * `SHARE.mail`) and `x-d1-queries` (executed read SQL and bound params). Sending `x-fail-mail-once: 1` rejects the
- * first `SHARE.mail` call in that request to test partial-failure recovery.
+ * `SHARE.mail`) and `x-d1-queries` (executed read SQL and bound params). Sending `x-before-trip-2` runs that SQL
+ * immediately before the second DB trip; sending `x-fail-mail-once: 1` rejects the first `SHARE.mail` call in that
+ * request to test partial-failure recovery.
  */
 const COUNTED = `
 import worker from "./worker.mjs";
@@ -99,9 +100,10 @@ export default {
     let trips = 0;
     const trace = [];
     const queries = [];
+    const between = req.headers.get("x-before-trip-2");
     let failMail = req.headers.get("x-fail-mail-once") === "1";
     const trip = async (tag, run) => {
-      trips++;
+      if (++trips === 2 && between) await env.DB.prepare(between).run();
       const res = await run();
       trace.push(tag);
       return res;
