@@ -1,4 +1,5 @@
-import { inDomain, normalizeText } from "../text";
+import { canonicalEmail } from "../address";
+import { emailDomain, inDomain, normalizeText } from "../text";
 import { isFullEmail } from "../search/parse";
 
 /** A from condition that names one address exactly matches the address only, never a display name (SQL rules too). */
@@ -130,11 +131,8 @@ function textOp(op: TextOp, haystack: string, needle: string): boolean {
   }
 }
 
-/** The sender address's domain as the stores keep it (`from_domain`): "" without an "@". */
-const senderDomain = (fromEmail: string): string => {
-  const at = fromEmail.lastIndexOf("@");
-  return normalizeText(at === -1 ? "" : fromEmail.slice(at + 1));
-};
+/** The sender address's canonical domain as the stores keep it (`from_domain`): "" without an "@". */
+const senderDomain = (fromEmail: string): string => emailDomain(canonicalEmail(fromEmail));
 
 /** A condition's value as the evaluators compare it: normalized text, or a pattern with its accents folded by the matcher. */
 export const ruleValue = (op: TextOp, value: string): string => (op === "matches" ? value : normalizeText(value));
@@ -224,19 +222,23 @@ function evaluateCondition(c: Condition, msg: RuleMessage, now: number): boolean
         (msg.bodyComplete !== false && (msg.testBody ? msg.testBody("contains", c.value) : bodyMatches("contains", msg.bodyText, c.value)))
       );
     case "from": {
-      const v = ruleValue(c.op, c.value);
-      // "is exactly this address" is the address: a display name made to look like it doesn't pass (plan 80)
-      if (fromIsAddress(c.op, v)) return normalizeText(msg.fromEmail) === v;
-      // "ends with example.com" is the address's domain, on a label boundary; never the name (plan 393)
-      const domain = ruleDomain("from", c.op, v);
+      const canon = c.op === "matches" ? c.value : canonicalEmail(c.value);
+      // "is exactly this address" is the canonical mailbox: accents stay distinct, a display name doesn't pass (plan 80, plan 546)
+      if (fromIsAddress(c.op, canon)) return canonicalEmail(msg.fromEmail) === canon;
+      // "ends with example.com" is the canonical address's domain, on a label boundary; never the name (plan 393, plan 546)
+      const domain = ruleDomain("from", c.op, canon);
       if (domain !== null) return inDomain(senderDomain(msg.fromEmail), domain);
+      const v = ruleValue(c.op, c.value);
       return textOp(c.op, normalizeText(msg.fromName), v) || textOp(c.op, normalizeText(msg.fromEmail), v);
     }
     case "fromDomain": {
-      const v = ruleValue(c.op, c.value);
-      // plan 393: "is example.com" and "ends with example.com" take its subdomains, on a label boundary
-      const domain = ruleDomain("fromDomain", c.op, v);
-      return domain !== null ? inDomain(senderDomain(msg.fromEmail), domain) : textOp(c.op, senderDomain(msg.fromEmail), v);
+      const canon = c.op === "matches" ? c.value : canonicalEmail(c.value);
+      // plan 393 + plan 546: "is example.com" and "ends with example.com" take its canonical subdomains, on a label boundary
+      const domain = ruleDomain("fromDomain", c.op, canon);
+      if (domain !== null) return inDomain(senderDomain(msg.fromEmail), domain);
+      return c.op === "matches"
+        ? textOp("matches", normalizeText(senderDomain(msg.fromEmail)), c.value)
+        : textOp(c.op, senderDomain(msg.fromEmail), canon);
     }
     case "recipients": {
       const v = ruleValue(c.op, c.value);

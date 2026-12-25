@@ -291,3 +291,31 @@ describe("parseRaw: a message's text is what the reader shows when the plain par
     expect(withoutQuotes(text!)).toBe("See you at the dock on Friday at noon");
   });
 });
+
+describe("plan 546: NFC canonicalization for accented, +tag, and IDN addresses", () => {
+  it("normalizes both NFC and decomposed NFD From and explicit Reply-To to deliverable NFC addresses", async () => {
+    const { asciiEmail, canonicalEmail, isValidEmail } = await import("@terno/core");
+    const { envelopeOf } = await import("./smtp-wire");
+    const nfdFrom = `Jos\u0065\u0301+Sales@Bu\u0308cher.de`;
+    const nfdReply = `Mari\u0301a+Support@Bu\u0308cher.de`;
+    const raw = [
+      `From: José <${nfdFrom}>`,
+      `Reply-To: María <${nfdReply}>`,
+      "To: Me <me@example.test>",
+      "Subject: Accented",
+      "Message-ID: <accented@test>",
+      "Content-Type: text/plain; charset=utf-8",
+      "",
+      "Hola",
+    ].join("\r\n");
+    const parsed = await parseRaw(raw);
+    expect(parsed.from.email).toBe("josé+sales@bücher.de");
+    expect(parsed.replyTo).toEqual([{ name: "María", email: "maría+support@bücher.de" }]);
+    expect(canonicalEmail(nfdFrom)).toBe("josé+sales@bücher.de");
+    expect(isValidEmail(parsed.from.email)).toBe(true);
+    expect(isValidEmail(parsed.replyTo[0]!.email)).toBe(true);
+    expect(asciiEmail(parsed.from.email)).toBe("josé+sales@xn--bcher-kva.de");
+    const env = envelopeOf({ from: { name: "Me", email: "me@example.test" }, to: parsed.replyTo, cc: [], bcc: [], subject: "Re: Accented", text: "ok", messageId: "m1@example.test", inReplyTo: null, references: [], providerThreadId: null });
+    expect(env.to).toEqual(["maría+support@xn--bcher-kva.de"]);
+  });
+});

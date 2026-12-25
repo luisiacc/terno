@@ -181,4 +181,11 @@ describe("reply destinations", () => {
     expect(parseAddressList(forward.ccText)).toEqual([{ name: "Session", email: "SESSION@HELP.TEST" }]);
     expect(forward.bccText).toBe("Private <private@help.test>");
   });
+
+  it("plan 546: replying to an accented +tag IDN sender preserves the deliverable address", () => {
+    const accented = { name: "José", email: "josé+sales@bücher.de" };
+    const t = { ...detail, messages: [{ ...detail.messages[0]!, from: accented, replyTo: [] }] };
+    const draft = replyFields("reply", t, me);
+    expect(parseAddressList(draft.toText)).toEqual([accented]);
+  });
 });

@@ -94,7 +94,7 @@ const TERM_SPLIT = /[\s,;<>"()'.+_-]+/;
 export function normalizeEmail(email: string): string | null {
   let e = email.trim().replace(/^mailto:/i, "");
   if (e.startsWith("<") && e.endsWith(">")) e = e.slice(1, -1);
-  e = e.toLowerCase();
+  e = e.normalize("NFC").toLowerCase();
   return e.length <= 320 && VALID.test(e) ? e : null;
 }
 

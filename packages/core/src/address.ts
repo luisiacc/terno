@@ -46,6 +46,15 @@ export function formatAddress(a: Address): string {
 }
 
 /**
+ * Deliverable mailbox address as stored and matched canonically (plan 546):
+ * trimmed, NFC-composed, and lowercased — preserving `+tags`, accents, and IDN domains.
+ */
+export function canonicalEmail(raw: string | null | undefined): string {
+  if (!raw) return "";
+  return raw.trim().normalize("NFC").toLowerCase();
+}
+
+/**
  * An address as it is written out (`formatAddress`): no invisible characters in the address, the name's spaces folded.
  * What shows it, says it and checks it reads this, so it never differs from what the draft keeps and Send takes.
  */

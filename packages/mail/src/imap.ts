@@ -6,7 +6,7 @@ import { FOLDERS_PER_ACCOUNT_MAX, MAX_INCOMING_MIME_BYTES } from "@terno/core";
 import { sha1 } from "@noble/hashes/legacy.js";
 import { bytesToHex, utf8ToBytes } from "@noble/hashes/utils.js";
 import type { ImapFlow, FetchMessageObject, MessageStructureObject } from "imapflow";
-import { JOIN_HEADER, bulkHeaders, isJoinEnvelope, parseListUnsubscribe } from "@terno/core";
+import { JOIN_HEADER, bulkHeaders, canonicalEmail, isJoinEnvelope, normalizeText, parseListUnsubscribe } from "@terno/core";
 import { L, type Localized } from "@terno/i18n";
 import type { IncomingMessage, ProviderFolder, ImapLocation, FlagSnapshotPage } from "@terno/store";
 import { createImapJoinMailbox } from "./imap-join";
@@ -1301,11 +1301,13 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
             continue;
           }
           if (!env) throw new ProviderError(L("errors.imap.listRefused"), false);
-          const envelope = { subject: env.subject ?? "", fromEmail: (env.from?.[0]?.address ?? "").toLowerCase(), date: new Date(env.date ?? m.internalDate ?? 0).getTime(), size: m.size ?? 0, rfcMessageId: messageKey(env.messageId) };
+          const envelope = { subject: env.subject ?? "", fromEmail: canonicalEmail(env.from?.[0]?.address ?? ""), date: new Date(env.date ?? m.internalDate ?? 0).getTime(), size: m.size ?? 0, rfcMessageId: messageKey(env.messageId) };
           const fingerprint = noMessageIdKey(envelope);
           let key = messageKey(env.messageId) ?? fingerprint;
           let existing = await store.messageByProviderId(key);
-          if (existing && (existing.subject !== envelope.subject || existing.fromEmail !== envelope.fromEmail)) {
+          // plan 546: pre-fix rows stored accent-stripped from_email; match folded legacy sender without colliding distinct canonical senders
+          const sameExistingSender = existing !== null && (existing.fromEmail === envelope.fromEmail || (existing.fromEmail !== "" && normalizeText(envelope.fromEmail) === existing.fromEmail));
+          if (existing && (existing.subject !== envelope.subject || !sameExistingSender)) {
             key = `${key}#${fingerprint}`;
             existing = await store.messageByProviderId(key);
           }

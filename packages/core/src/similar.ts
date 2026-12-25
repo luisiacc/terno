@@ -3,9 +3,11 @@
  * on. A scope is matched exactly against received mail (store indexes) and,
  * for the future, as the filter rule that says the same thing.
  */
+import { canonicalEmail } from "./address";
 import { CONSUMER_DOMAINS } from "./categorize/features";
 import { proposalKey, type DestructiveAction } from "./learning/propose";
 import { ruleDomain } from "./rules/addresses";
+import { fromIsAddress } from "./rules/evaluate";
 import { foldPattern, subjectEnds, subjectGeneralizes, subjectGlob, subjectKey, subjectPattern } from "./rules/pattern";
 import type { Condition, FilterRule, TextCondition } from "./rules/schema";
 import { normalizeText } from "./text";
@@ -135,9 +137,9 @@ export function similarRule(scope: SimilarScope, action: SimilarAction): FilterR
 export function similarLearnedKey(scope: SimilarScope, action: SimilarAction): string | null {
   switch (scope.kind) {
     case "sender":
-      return proposalKey("sender", normalizeText(scope.email), action);
+      return proposalKey("sender", canonicalEmail(scope.email), action);
     case "domain":
-      return proposalKey("domain", normalizeText(scope.domain), action);
+      return proposalKey("domain", canonicalEmail(scope.domain), action);
     case "list":
       return proposalKey("list", normalizeText(scope.listId), action);
     case "subject":
@@ -162,12 +164,18 @@ export function similarValue(scope: SimilarScope): string {
 function canonCondition(c: Condition): Condition {
   if (typeof c.value !== "string") return { ...c, negate: Boolean(c.negate) };
   if (c.op === "matches") return { ...c, value: foldPattern(c.value.trim()), negate: Boolean(c.negate) };
+  if (c.field === "from" || c.field === "fromDomain") {
+    const canon = canonicalEmail(c.value);
+    if (c.field === "from" && fromIsAddress(c.op, canon)) return { ...c, value: canon, negate: Boolean(c.negate) };
+    const domain = ruleDomain(c.field, c.op, canon);
+    if (domain !== null) return { field: "fromDomain", op: "equals", value: domain, negate: Boolean(c.negate) };
+    if (c.field === "fromDomain") return { ...c, value: canon, negate: Boolean(c.negate) };
+  }
   const value = normalizeText(c.value.trim());
   // plan 393: "@example.com", ".example.com" and "example.com" name one domain; the sender's at it is one test, however it's said
-  const domain = c.field === "from" || c.field === "fromDomain" || c.field === "recipients" ? ruleDomain(c.field, c.op, value) : null;
+  const domain = c.field === "recipients" ? ruleDomain(c.field, c.op, value) : null;
   if (domain === null) return { ...c, value, negate: Boolean(c.negate) };
-  if (c.field === "recipients") return { ...c, value: domain, negate: Boolean(c.negate) };
-  return { field: "fromDomain", op: "equals", value: domain, negate: Boolean(c.negate) };
+  return { field: "recipients", op: c.op, value: domain, negate: Boolean(c.negate) };
 }
 
 /** Two rules say the same thing (filters are compared by their canonical form). */

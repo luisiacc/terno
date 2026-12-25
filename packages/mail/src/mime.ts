@@ -1,6 +1,6 @@
 import PostalMime, { type PostalMimeOptions } from "postal-mime";
 import { messageText } from "./visible-mail-text";
-import { JOIN_HEADER, MAX_INCOMING_MIME_BYTES, attachmentFilename, attachmentMime, bulkHeaders, parseAddressHeader, repairAddresses, parseListUnsubscribe, type Address, type Unsubscribe } from "@terno/core";
+import { JOIN_HEADER, MAX_INCOMING_MIME_BYTES, attachmentFilename, attachmentMime, bulkHeaders, canonicalEmail, parseAddressHeader, repairAddresses, parseListUnsubscribe, type Address, type Unsubscribe } from "@terno/core";
 import type { IncomingAttachment } from "@terno/store";
 
 export interface ParsedMessage {
@@ -47,7 +47,7 @@ export interface MessageAddresses {
   replyTo: Address[];
 }
 
-const lower = (list: Address[]) => list.map((a) => ({ name: a.name, email: a.email.toLowerCase() }));
+const lower = (list: Address[]) => list.map((a) => ({ name: a.name, email: canonicalEmail(a.email) }));
 
 /**
  * A message's addresses (plan 34): read by our own parser from the raw header

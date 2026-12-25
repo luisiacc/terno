@@ -1,3 +1,4 @@
+import { canonicalEmail } from "./address";
 import { findCode } from "./codes";
 import { suspiciousSender } from "./sender-site";
 
@@ -20,9 +21,9 @@ export function waitingCutoff(now: number): number {
   return now - WAITING_WINDOW_MS;
 }
 
-/** An address as compared for "yours" and "written to": lowercased, trimmed, a `+tag` dropped. */
+/** An address as compared for "yours" and "written to": NFC-lowercased, trimmed, a `+tag` dropped. */
 export function addressKey(email: string): string {
-  const e = email.trim().toLowerCase();
+  const e = canonicalEmail(email);
   const at = e.lastIndexOf("@");
   if (at <= 0) return e;
   const plus = e.indexOf("+");
