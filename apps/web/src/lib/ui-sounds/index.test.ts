@@ -14,7 +14,6 @@ import { installUiSounds, useUiSounds } from "./index";
 import { REST_MS, VOLUME } from "./player";
 import { useSendTap } from "../sounds";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 // a Mac, where Control-press is a right-click (read once, as the app loads)
 vi.hoisted(() => {
   Object.defineProperty(navigator, "platform", { value: "MacIntel", configurable: true });

@@ -20,7 +20,6 @@ const { BUZZ_AT, LockScreen, pictureSize } = await import("./lock-screen");
 
 it("plan 540: the phone is felt as the notification lands, once, and not by who closed it first (Codex's review)", async () => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const root = createRoot(document.createElement("div"));
   let here = true;
   const draw = (key: number) => act(async () => root.render(createElement(LockScreen, { key, size: "sheet", here: () => here })));

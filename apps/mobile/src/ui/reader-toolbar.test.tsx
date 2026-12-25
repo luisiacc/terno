@@ -55,7 +55,6 @@ const buttons = [
 const render = (b: (() => void) | null, disabled = false) => act(async () => root.render(createElement(ReaderToolbar, { id: 1, buttons, disabled, back: b })));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   root = createRoot(document.createElement("div"));
   h.items.length = 0;
   back.mockClear();

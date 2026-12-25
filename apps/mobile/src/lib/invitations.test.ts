@@ -46,7 +46,6 @@ let root: Root;
 const render = (props: Parameters<typeof Reader>[0]) => act(async () => root.render(createElement(Reader, props)));
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   stopInvitations();
   said.length = 0;
   shown = NO_INVITATIONS;

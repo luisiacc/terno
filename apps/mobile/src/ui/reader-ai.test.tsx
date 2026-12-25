@@ -49,7 +49,6 @@ function Reader({ c, grows }: { c: ReturnType<typeof card>; grows: () => boolean
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   frames = [];
   vi.stubGlobal("requestAnimationFrame", (f: () => void) => frames.push(f));
   vi.stubGlobal("cancelAnimationFrame", () => {});

@@ -6,7 +6,6 @@ import { afterEach, expect, it } from "vitest";
 import { setApp } from "~/state/app";
 import { FirstSyncPill, firstSyncing } from "./first-sync-pill";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const account = (id: number, sync: Partial<AccountSyncState>, window: number | null = null): Account => ({
   id, kind: "imap", email: `a${id}@example.test`, displayName: `A${id}`, color: "brown", senderName: "A", signatureNew: null, signatureReply: null, syncWindowDays: window,

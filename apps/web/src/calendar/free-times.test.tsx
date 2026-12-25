@@ -28,7 +28,6 @@ vi.mock("~/rpc/connection", () => ({
 const { useFreeTimes } = await import("./free-times");
 const { useApp } = await import("~/state/app");
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const host = document.createElement("div");
 document.body.append(host);
 const root = createRoot(host);

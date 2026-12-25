@@ -13,7 +13,6 @@ vi.mock("~/lib/sign-in", async (importActual) => ({
   signInAgain: vi.fn(() => new Promise<boolean>((resolve) => { pending.finish = resolve; })),
 }));
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 // focus settles a frame after a sign-in: a frame is a turn here
 vi.stubGlobal("requestAnimationFrame", (run: FrameRequestCallback) => setTimeout(() => run(0), 0));
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });

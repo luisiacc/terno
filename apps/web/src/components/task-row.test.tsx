@@ -7,7 +7,6 @@ import { installInputWay } from "~/lib/input-way";
 import { useApp } from "~/state/app";
 import { TaskBody, TaskControls, TaskDone, TaskMenu, TaskRow, TaskText, TaskTick, type TaskRowState } from "./task-row";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 
 let root: ReturnType<typeof createRoot> | null = null;

@@ -7,7 +7,6 @@ import es from "@terno/i18n/locales/es";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { create } from "zustand";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 // what's shown, without the backend behind it
 const useReplies = create<{ shown: unknown; all: number | null }>(() => ({ shown: null, all: null }));

@@ -11,7 +11,6 @@ import { ForwardSyncNotices } from "./forward-sync-notices";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn() } }));
 vi.mock("~/lib/snack", () => ({ snack: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), withdrawSnack: vi.fn() }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const SINCE = new Date(2026, 10, 3, 16, 0).getTime();
 const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: false, device: "Studio" }, holding: false, away: null, unsure: null, devices: [], notHere: false, ...o });

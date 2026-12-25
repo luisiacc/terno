@@ -84,7 +84,6 @@ const shown = () => menuSheet.current();
 const settle = () => act(async () => await new Promise((r) => setTimeout(r, 0)));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.pressables.clear();

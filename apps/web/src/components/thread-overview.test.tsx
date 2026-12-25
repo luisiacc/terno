@@ -16,7 +16,6 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 const { ReaderAttachments, ThreadAttachments } = await import("./attachments");
 const { ThreadPeople } = await import("./thread-people");
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 let cleanup: (() => void) | null = null;
 afterEach(() => { cleanup?.(); cleanup = null; calls.retry.mockClear(); calls.download.mockClear(); calls.open.mockClear(); });
 

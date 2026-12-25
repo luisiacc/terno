@@ -14,7 +14,6 @@ const row = (id: number): ThreadSummary => ({ id, accountId: 1, subject: "Synthe
 
 const probe = vi.hoisted(() => ({ estimates: 0, scroll: undefined as undefined | ((offset: number, scrolling: boolean) => void) }));
 vi.hoisted(() => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 });

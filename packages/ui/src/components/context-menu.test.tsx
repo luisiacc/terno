@@ -6,7 +6,6 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { quietly, setUiFeedback } from "../lib/ui-feedback";
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuSub, ContextMenuSubContent, ContextMenuSubTrigger, ContextMenuTrigger } from "./context-menu";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const heard = vi.fn();
 const onOpenChange = vi.fn();

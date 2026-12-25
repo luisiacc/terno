@@ -23,7 +23,6 @@ vi.mock("~/lib/pro-account", () => ({
   },
 }));
 vi.mock("~/lib/pro-offer", () => ({ checkout: async () => null }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const { ProConfirm, ProStarting } = await import("./pro-confirm");
 const { getApp, setApp } = await import("~/state/app");

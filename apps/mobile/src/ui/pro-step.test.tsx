@@ -171,7 +171,6 @@ const held = <T,>() => {
 };
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.boot = { plan: free, counts: { inboxUnread: 0 } };

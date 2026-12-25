@@ -15,7 +15,6 @@ it("plan 392: Send is ready with anyone in To, Cc or Bcc, Bcc alone too, and nev
 });
 
 it("plan 392 after landing (Codex review #5): Send without the attachments? asked once a wait ended puts focus on Cancel; asked by a press, on Send", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { SendOrAsk } = await import("./send-button");
@@ -49,7 +48,6 @@ it("plan 392 after landing (Codex review #5): Send without the attachments? aske
 });
 
 it("plan 505: AI hidden since a note for it was typed: Send still asks, with Cancel in Generate's place, focused", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const { act, createElement } = await import("react");
   const { createRoot } = await import("react-dom/client");
   const { SendOrAsk } = await import("./send-button");

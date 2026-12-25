@@ -5,7 +5,6 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { Accordion, AccordionItem, AccordionPanel, AccordionTrigger } from "./accordion";
 import { Collapsible, CollapsiblePanel, CollapsibleTrigger } from "./collapsible";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 let cleanup: (() => void) | null = null;
 afterEach(() => cleanup?.());

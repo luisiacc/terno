@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { SendLaterPicker } = await import("./send-later-picker");
 
 afterEach(() => vi.useRealTimers());

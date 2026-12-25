@@ -26,7 +26,6 @@ vi.mock("../ui/snack-store", () => ({ snack: { error: vi.fn() } }));
 vi.mock("../ui/type", () => ({ type: {} }));
 
 it("sounds once for sent and held only, checking the latest preference even for a pending send", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(uiSounds.sent).mockClear();
   const root = createRoot(document.createElement("div"));
   let sound!: ReturnType<typeof useSendSound>;
@@ -55,7 +54,6 @@ it("sounds once for sent and held only, checking the latest preference even for 
 });
 
 it("sounds only for a successful Send now and observes mute after leaving Drafts", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.mocked(uiSounds.sent).mockClear();
   const root = createRoot(document.createElement("div"));
   let sendNow!: ReturnType<typeof useScheduledMenu>["sendNow"];

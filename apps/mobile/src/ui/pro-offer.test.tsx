@@ -65,7 +65,6 @@ const render = async (dock: ReactNode = createElement("span", null, "dock")) => 
 const screen = (height: number) => act(async () => h.scroll.onLayout!({ nativeEvent: { layout: { height } } }));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.layouts = {};

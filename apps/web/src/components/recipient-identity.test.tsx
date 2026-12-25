@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { beforeAll, expect, it, vi } from "vitest";
 const rpc = vi.hoisted(() => ({ call: vi.fn().mockResolvedValue([]) }));
 vi.mock("~/rpc/connection", () => ({ client: { call: rpc.call, on: () => () => {} } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 const { DraftFieldsForm } = await import("./inline-draft");

@@ -10,7 +10,6 @@ import { expect, it, vi } from "vitest";
 vi.hoisted(() => {
   (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
 });
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.mock("~/rpc/connection", () => ({ client: { call: () => Promise.resolve({}), on: () => () => {} } }));
 const answerReview = vi.hoisted(() => vi.fn(() => Promise.resolve()));
 vi.mock("~/lib/categorize", () => ({ answerReview, fileAlways: vi.fn(), filterNameOf: vi.fn() }));

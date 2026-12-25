@@ -8,7 +8,6 @@ vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn().mockResolvedValue({
 const { markRead, live } = vi.hoisted(() => ({ markRead: vi.fn(), live: new Map<number, { id: number; unread: boolean }>() }));
 // the list as it is when the copy lands
 vi.mock("~/lib/actions", () => ({ act: markRead, targetRows: (ids: number[]) => ids.flatMap((id) => (live.has(id) ? [live.get(id)!] : [])) }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const NOW = Date.UTC(2026, 9, 29, 12);
 const HOURS_2 = 2 * 3_600_000;

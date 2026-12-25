@@ -9,7 +9,6 @@ import { Input } from "./input";
 import { Progress } from "./progress";
 import { Shortcut } from "./shortcut";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 let cleanup: (() => void) | null = null;
 afterEach(() => cleanup?.());

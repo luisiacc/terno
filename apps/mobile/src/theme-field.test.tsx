@@ -7,7 +7,6 @@ vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => 
 const { OffField, OnField, onField, palettes, usePalette } = await import("./theme");
 
 it("plan 530: a page on the field reads the field's palette; a conversation's preview or a menu inside it, the plain one", () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const seen: unknown[] = [];
   const Probe = () => (seen.push(usePalette()), null);
   const root = createRoot(document.createElement("div"));

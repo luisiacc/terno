@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import CaptureRecovery from "./capture-recovery";
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const { call } = vi.hoisted(() => ({ call: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call } }));
 let root: Root, container: HTMLDivElement;

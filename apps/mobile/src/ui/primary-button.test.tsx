@@ -18,7 +18,6 @@ vi.mock("./reduce-motion", () => ({ useReduceMotion: () => h.reduced }));
 const { PrimaryButton } = await import("./primary-button");
 
 it("the filled key sinks under the finger, springs back and acts once, felt as it acts; busy it does nothing; with Reduce Motion it stays put", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   const page = document.createElement("div");
   const root = createRoot(page);
   const onPress = vi.fn();

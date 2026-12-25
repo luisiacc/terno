@@ -68,7 +68,6 @@ const render = (el: ReactNode) => act(async () => root.render(el));
 const at = (d: number, h: number, m = 0) => new Date(2026, 11, d, h, m).getTime();
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers({ toFake: ["Date"] });
   // a Sunday morning
   vi.setSystemTime(new Date(2026, 11, 13, 9, 0));

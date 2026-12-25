@@ -2,10 +2,9 @@
 /** Plan 460: a popover its trigger opens from the keyboard is there at once; the pointer's still moves in. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { Popover, PopoverContent, PopoverTrigger } from "./popover";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 let cleanup: (() => void) | null = null;
 afterEach(() => cleanup?.());

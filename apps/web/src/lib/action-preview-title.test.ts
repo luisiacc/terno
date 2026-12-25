@@ -32,7 +32,6 @@ describe("Split's header says only the count, on one line; List's the outcome (p
   });
 
   it("Apply waits as a quiet button with a spinner and its verb, then is the primary with its count", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const { act, createElement } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { useActionPreview } = await import("./action-preview");
@@ -75,7 +74,6 @@ describe("Apply sits with the rule, destructive where it takes mail away, and sa
   });
 
   it("in Split the rule holds Apply and Cancel, the header none (plan 162, after ai162-r05); Trash is the destructive button", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const { act, createElement, Fragment } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { useActionPreview } = await import("./action-preview");

@@ -22,7 +22,6 @@ function Page() {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement("div"));
   act(() => root.render(createElement(Page)));
   h.felt = 0;

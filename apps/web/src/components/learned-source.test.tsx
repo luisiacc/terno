@@ -24,7 +24,6 @@ const rpc = vi.hoisted(() => {
   };
 });
 vi.mock("~/rpc/connection", () => ({ client: rpc }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 it("plan 234: the offer is asked for when counts really change, when the backend says so, and after a reconnect, not for the same numbers", async () => {
   const { LearnedSource } = await import("./learned-banner");

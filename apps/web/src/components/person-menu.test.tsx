@@ -7,7 +7,6 @@ import type { ThreadDetail } from "@terno/core";
 import { quietly, setUiFeedback } from "@terno/ui/lib/ui-feedback";
 import { PersonMenu } from "./person-menu";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 // (read as the app's modules load)
 vi.hoisted(() => {
   (globalThis as Record<string, unknown>).matchMedia = (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} });

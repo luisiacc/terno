@@ -2,7 +2,7 @@
 /** Plan 444: every kind of button says it taps as a button (Codex critique #3, code review #5), and a caller can say otherwise. */
 import { act } from "react";
 import { createRoot } from "react-dom/client";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, expect, it } from "vitest";
 import { Button } from "./button";
 import { ButtonGroup, ButtonGroupItem } from "./button-group";
 import { CloseButton } from "./close-button";
@@ -11,7 +11,6 @@ import { IconButton } from "./icon-button";
 import { Toggle } from "./toggle";
 import { Toolbar, ToolbarButton } from "./toolbar";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 let cleanup: (() => void) | null = null;
 afterEach(() => cleanup?.());

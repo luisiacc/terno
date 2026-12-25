@@ -11,7 +11,6 @@ import { uncertainStoreFailure } from "./worker/storage-error";
 vi.mock("./connect", () => ({ requestTakeover: vi.fn(), takeBack: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn() } }));
 vi.mock("./reload", () => ({ whenDraftsSaved: vi.fn().mockResolvedValue(false) }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 it.each(["en", "es"] as const)("keeps uncertain storage closed with explicit localized guidance (%s)", async (locale) => {
   await loadLocale(locale);

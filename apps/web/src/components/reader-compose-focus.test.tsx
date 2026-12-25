@@ -16,7 +16,6 @@ vi.mock("~/lib/attachments", async (original) => {
     return result;
   } };
 });
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 HTMLElement.prototype.scrollIntoView = () => {};
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });

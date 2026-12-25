@@ -9,7 +9,6 @@ import { CategoryAiNoteDialog } from "./category-ai-note-dialog";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn() } }));
 vi.mock("~/lib/settings-place", () => ({ openSettings: vi.fn() }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 
 const bills = (aiNote?: string): Category => ({ id: 7, name: "Bills", color: "amber", position: 0, autoApply: true, showInInbox: true, ...(aiNote && { aiNote }) });

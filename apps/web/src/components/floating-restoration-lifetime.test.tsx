@@ -13,7 +13,6 @@ const esmManager = await import(pathToFileURL(requireBase.resolve("../floating-u
 const esmFrames = await import(pathToFileURL(requireBase.resolve("@base-ui/utils/useAnimationFrame").replace(/\.js$/, ".mjs")).href);
 const cjsManager = requireBase("../floating-ui-react/index.js");
 const cjsFrames = requireBase("@base-ui/utils/useAnimationFrame");
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 function trackRestoreObservers() {
   const live = new Map<EventListenerOrEventListenerObject, string>();

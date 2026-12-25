@@ -4,7 +4,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 const listeners = vi.hoisted(() => new Map<string, () => void>());
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: vi.fn((name: string, fn: () => void) => (listeners.set(name, fn), () => listeners.delete(name))), connectionVersion: 1 } }));

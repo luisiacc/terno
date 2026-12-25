@@ -218,7 +218,6 @@ it("revoking an in-flight raw CID resolution publishes no bytes and starts no su
 
 // plan 351 (the owner): a message's own pictures show on their own (attachments.spec); spam's still wait for the click, the consent these hold
 async function readerFixture(remoteImages: "ask" | "always" = "ask") {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const { HtmlBody } = await import("../components/mail-body");
@@ -296,7 +295,6 @@ it.each([
   ['<img src="c&#105;d:logo@x">', true],
   ['<img src="https://e.test/a.png">', false],
 ])("HtmlBody in spam offers inline images for %s: %s", async (html, offered) => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
   vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
   const { HtmlBody } = await import("../components/mail-body");

@@ -8,7 +8,6 @@ import { join } from "node:path";
 import { contract } from "@terno/core/rpc";
 import { openDatabase, SqlMailStore } from "@terno/db";
 import { withAccounts } from "@terno/store/conformance";
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => [] as unknown as DOMRectList;

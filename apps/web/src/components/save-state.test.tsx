@@ -5,7 +5,6 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { LocalDraft } from "~/lib/drafts";
 vi.hoisted(() => { (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} }); });
 vi.mock("~/rpc/connection", () => ({ client: { call: () => new Promise(() => {}), on: () => () => {} } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { SaveState } = await import("./inline-draft");
 
 afterEach(() => vi.useRealTimers());

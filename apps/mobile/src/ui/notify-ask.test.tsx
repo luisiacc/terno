@@ -81,7 +81,6 @@ const again = async () => {
 
 beforeEach(() => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   page = document.createElement("div");
   root = createRoot(page);
   menuSheet.clear();

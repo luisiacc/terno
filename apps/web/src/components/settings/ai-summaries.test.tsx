@@ -7,7 +7,6 @@ import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
 import { AiUseGroup, AskGroup, FollowupsGroup, SummariesGroup } from "./ai-summaries";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: vi.fn(() => () => {}) } }));
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 

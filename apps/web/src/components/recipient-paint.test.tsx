@@ -18,7 +18,6 @@ vi.mock("react/jsx-dev-runtime", async (original) => {
   } };
 });
 vi.mock("~/lib/autocomplete", () => ({ warmAutocomplete() {}, prefetchRecipientInitials() {}, recipientInitials: () => ({}), suggestRecipients: async () => ({ ready: true, items: [] }) }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { RecipientInput } = await import("./recipient-input");
 
 it("typing reuses all chip elements while selection, edits and Undo still update them", async () => {

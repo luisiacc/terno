@@ -11,7 +11,6 @@ import { ForwardHome } from "./forward-home";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn() } }));
 vi.mock("~/lib/snack", () => ({ snack: Object.assign(vi.fn(), { success: vi.fn(), error: vi.fn() }), withdrawSnack: vi.fn() }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const home = (o: Partial<ForwardHomeState> = {}): ForwardHomeState => ({ accountId: 1, home: { self: true, device: null }, holding: false, away: null, unsure: null, devices: [], notHere: false, ...o });
 const synced = (o: Partial<ForwardSyncState> = {}): ForwardSyncState => ({ accounts: [home()], rules: [], localOnly: false, ...o });

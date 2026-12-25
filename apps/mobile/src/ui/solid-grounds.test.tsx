@@ -17,7 +17,6 @@ vi.mock("react-native", () => ({
 vi.mock("react-native-reanimated", () => ({ useReducedMotion: () => false }));
 
 it.each([["ios", "darkerSystemColorsChanged", "darker"], ["android", "highTextContrastChanged", "text"]] as const)("on %s either setting asks for solid grounds, at the start and as it changes", async (os, contrast, start) => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   Object.assign(h, { os, now: { [start]: true } });
   h.listeners.clear();
   vi.resetModules();

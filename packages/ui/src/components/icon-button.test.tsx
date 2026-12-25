@@ -6,7 +6,6 @@ import { Archive } from "../icons";
 import { IconButton } from "./icon-button";
 import { TooltipProvider } from "./tooltip";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 let cleanup: (() => void) | null = null;
 afterEach(() => cleanup?.());

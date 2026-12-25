@@ -44,7 +44,6 @@ const view = (over: Partial<InvitationView> = {}): InvitationView => ({
   organizer: { name: "Ana", email: "ana@example.com" }, you: "sam@example.com", status: "open", route: "email", canAnswer: true, answer: null, earlierAnswer: null, delivery: null, opId: null, ...over,
 });
 const tick = () => new Promise((r) => setTimeout(r, 0));
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const root = createRoot(document.createElement("div"));
 /** a conversation with a calendar part on screen */
 function Reader() {

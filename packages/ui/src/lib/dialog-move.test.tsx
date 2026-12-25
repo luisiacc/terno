@@ -5,7 +5,6 @@ import { expect, it, vi } from "vitest"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@terno/ui/components/dialog"
 import { clampSpot, focusNudge, overlayHeight } from "@terno/ui/lib/dialog-move"
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true)
 
 const sheet = { width: 820, height: 640 }
 

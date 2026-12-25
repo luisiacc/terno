@@ -16,7 +16,6 @@ const DAY = new Date(2027, 2, 4).getTime();
 
 let root: Root;
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   root = createRoot(document.createElement("div"));
   h.shown = true;

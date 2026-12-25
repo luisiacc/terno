@@ -8,7 +8,6 @@ import { designById } from "@terno/ui/designs/index";
 
 const call = vi.fn();
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {} } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 const { MattersPane } = await import("./first-run-matters");
 const { useFeedRow, useToday } = await import("~/state/today");

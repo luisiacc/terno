@@ -78,7 +78,6 @@ describe("riseSun (plan 480)", () => {
   });
 
   it("the drawing's drop puts the sun one disc under the horizon line, wherever the clock has it (Codex's critique, 5)", async () => {
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     for (const hour of [7, 9, 12, 17.5]) {
       const host = document.createElement("div");
       const root = createRoot(host);

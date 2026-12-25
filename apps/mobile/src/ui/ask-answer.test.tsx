@@ -41,7 +41,6 @@ const faint = () => [...host.querySelectorAll("span")].filter((s) => /^#[0-9a-f]
 
 beforeEach(() => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

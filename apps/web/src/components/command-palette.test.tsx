@@ -38,7 +38,6 @@ vi.mock("~/lib/pins", async (original) => ({
   unpinThreads: () => (pinCalls.push("unpin"), Promise.resolve(true)),
   togglePin: () => void pinCalls.push("toggle"),
 }));
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 // cmdk measures and scrolls the selected item
 Element.prototype.scrollIntoView = () => {};
 globalThis.ResizeObserver ??= class { observe() {} unobserve() {} disconnect() {} } as unknown as typeof ResizeObserver;

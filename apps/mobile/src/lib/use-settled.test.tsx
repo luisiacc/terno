@@ -13,7 +13,6 @@ function Words({ value }: { value: string }) {
 }
 beforeEach(() => {
   vi.useFakeTimers();
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement("div"));
   seen.length = 0;
 });

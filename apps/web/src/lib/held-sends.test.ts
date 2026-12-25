@@ -4,7 +4,6 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: () => () => {}, onAttach: () => () => {} } }));
 
 const { heldBodyId, heldWent, holdSend, copyShown, heldById, resetHeldSends, settleOverdue, setHeldThreadOpener, undoHeld, useHeldCard, useHeldSends } = await import("./held-sends");

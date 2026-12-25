@@ -6,7 +6,6 @@ import { createRoot } from "react-dom/client";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 window.matchMedia = (() => ({ matches: false, addEventListener() {}, removeEventListener() {} })) as unknown as typeof window.matchMedia;
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 const saved = { turns: [{ id: 1, question: "q", answer: "a", status: "answered", sources: [], kind: "question", checks: { unlinked: false, unsupported: [] }, model: "m", createdAt: 0 }], sources: {}, older: { kind: "none" } };
 const call = vi.fn(async (method: string) => (method === "ai.askConversation" ? saved : {}));
 vi.mock("~/rpc/connection", () => ({ client: { call, on: () => () => {}, connectionVersion: 1 } }));

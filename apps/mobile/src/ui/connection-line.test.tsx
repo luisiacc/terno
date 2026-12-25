@@ -65,7 +65,6 @@ const { listSight, SightContext } = await import("./list-sight");
 afterEach(() => vi.useRealTimers());
 
 it("ticks while its list is shown and its screen in front; a pill not chosen, or a screen behind, stops it", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.useFakeTimers();
   const sight = listSight();
   const root = createRoot(document.createElement("div"));
@@ -85,7 +84,6 @@ it("ticks while its list is shown and its screen in front; a pill not chosen, or
 });
 
 it("plan 451: Retry Now works while it reconnects; a long press, or VoiceOver's action, copies what the line shows and the backend's details", async () => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   h.shown = true;
   // a stored connection may carry more than the line reads (Codex code review 3): only known facts are copied
   h.connection = { state: "reconnecting", retryAt: null, host: "imap.secret.example" };

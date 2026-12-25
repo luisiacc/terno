@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { beforeAll, describe, expect, it, vi } from "vitest";
 import { installInputWay, markKeyed, openedByKey, useOpenedByKey } from "./input-way";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const key = (key: string) => window.dispatchEvent(new KeyboardEvent("keydown", { key, bubbles: true }));
 const press = () => window.dispatchEvent(new Event("pointerdown", { bubbles: true }));

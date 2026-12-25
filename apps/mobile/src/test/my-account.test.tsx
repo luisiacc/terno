@@ -132,7 +132,6 @@ const button = (name: string) => [...host.querySelectorAll("button")].find((b) =
 const text = () => host.textContent ?? "";
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.boot = boot;

@@ -8,7 +8,6 @@ import { CategoriesTab } from "./categories-tab";
 
 /** Plan 168 (Codex code review): the categorize switch names where its mail really goes, by the backend's routing. */
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => []), on: vi.fn(() => () => {}) } }));
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 

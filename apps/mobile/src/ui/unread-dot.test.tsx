@@ -22,7 +22,6 @@ const { noteReadAct } = await import("./read-acts");
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   root = createRoot(host);
   h.reduced = false;

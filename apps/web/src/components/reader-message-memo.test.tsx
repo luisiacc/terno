@@ -15,7 +15,6 @@ vi.mock("~/lib/render-probe", () => ({
   exposeForTests: () => {},
 }));
 vi.mock("~/rpc/connection", () => ({ client: { call: rpcCall, on: () => () => {}, connectionVersion: 1 } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 HTMLElement.prototype.scrollIntoView = () => {};
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });

@@ -3,7 +3,6 @@ import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, expect, it, vi } from "vitest";
 import { AccountRoutes } from "./account-routes";
-Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
 const { call, success, error } = vi.hoisted(() => ({ call: vi.fn(), success: vi.fn(), error: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call } }));
 vi.mock("~/lib/snack", () => ({ snack: { success, error }, registerUndo: (run: () => unknown) => run }));

@@ -7,7 +7,6 @@ const mocks = vi.hoisted(() => ({ call: vi.fn(), load: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call: mocks.call } }));
 vi.mock("~/state/threads", () => ({ loadThread: mocks.load }));
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 const { registerReaderFocusDestination, supersedeCompose } = await import("~/lib/compose");
 const { DraftsStrip } = await import("./drafts-strip");
 const { createDraft, editDraft, forgetDraft, useDrafts } = await import("~/lib/drafts");

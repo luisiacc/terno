@@ -37,7 +37,6 @@ const settle = () => act(async () => await new Promise((r) => setTimeout(r, 0)))
 const CHANGED = { threadIds: [], views: true };
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   root = createRoot(document.createElement("div"));
   h.asked.length = 0;
   h.shown = true;

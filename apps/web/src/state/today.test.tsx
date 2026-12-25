@@ -572,7 +572,6 @@ describe("plan 210 (iteration 2, Codex code review): whose task the menu's and t
     const { act } = await import("react");
     const { createRoot } = await import("react-dom/client");
     const { useTodayTask } = await import("./today");
-    (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
     const task = (id: number) => ({ kind: "dated" as const, item: { id, revision: 0, kind: "pay" as const, dueDay: "2026-11-12", timed: false, dated: true }, when: null, due: null, dueAt: 0 });
     setApp({ today: true, selectedId: 2 });
     useToday.setState({ rows: [{ id: "dated:10", threadId: 2, task: task(10) }, { id: "dated:11", threadId: 2, task: task(11) }], menuRow: "dated:10" });

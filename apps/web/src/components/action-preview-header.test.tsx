@@ -7,7 +7,6 @@ import { useApp } from "~/state/app";
 import { ActionRule } from "./action-preview-header";
 
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(() => new Promise(() => {})), on: vi.fn(() => () => {}), onAttach: vi.fn(() => () => {}) } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 
 let root: Root | null = null;

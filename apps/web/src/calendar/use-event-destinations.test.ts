@@ -7,7 +7,6 @@ import { calendarGroups, type DisplayCalendar } from "./calendar-groups";
 import { useEventDestinations } from "./use-event-destinations";
 
 it("keeps the grouped menu stable while typing and updates it when scheduling limits change", async () => {
-  vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   const accounts = [{ id: 1, kind: "imap" }, { id: 2, kind: "imap" }] as Account[];
   const calendars = Array.from({ length: 100 }, (_, id): DisplayCalendar => ({
     id, accountId: id % 10, name: String(id), label: String(id), rowName: String(id),

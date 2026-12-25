@@ -36,7 +36,6 @@ let host: HTMLElement;
 const render = (subject: string, inert = false, serif = false) => act(async () => root.render(createElement(Subject, { subject, inert, lead: true, serif })));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.outer = null;

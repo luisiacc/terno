@@ -70,7 +70,6 @@ const render = (m = message(), inert = false) => {
 };
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.held = 0;

@@ -16,7 +16,6 @@ const baseRequire = createRequire(popoverEntry);
 const frameModule = await import(pathToFileURL(baseRequire.resolve("@base-ui/utils/useAnimationFrame").replace(/\.js$/, ".mjs")).href);
 const { Popover: Primitive } = await import(pathToFileURL(popoverEntry.replace(/\.js$/, ".mjs")).href);
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 

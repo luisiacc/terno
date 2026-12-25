@@ -4,7 +4,6 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import { Time, TimeField } from "./time-field";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 it("says whether the time is whole once, whatever function it's given at each render (plan 531)", async () => {
   const said = vi.fn();

@@ -62,7 +62,6 @@ const draw = (phase: "starting" | "listening" | "finishing") =>
   act(() => root.render(<ComposerTools mode={{ kind: "listening", phase, subscribe }} disabled={false} acts={acts} />));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers();
   setLocale("es", es);
   h.reduced = false;

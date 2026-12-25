@@ -52,7 +52,6 @@ const answer = async (label: string) => {
 };
 
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   page = document.createElement("div");
   root = createRoot(page);
   Object.assign(h, { answer: "granted", preview: false, focused: true, params: {}, measured: [] });

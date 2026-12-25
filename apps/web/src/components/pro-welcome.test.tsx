@@ -15,7 +15,6 @@ vi.mock("~/rpc/connection", () => ({
 }));
 const land = vi.hoisted(() => vi.fn(async () => {}));
 vi.mock("~/lib/first-run", async (real) => ({ ...(await real<typeof import("~/lib/first-run")>()), landAfterPurchase: land }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 
 const { ProWelcome } = await import("./pro-welcome");

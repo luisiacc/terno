@@ -406,7 +406,6 @@ async function draftOfView(e: CalendarEventView) {
 
 describe("plan 475 stage 2: the open event follows the calendars", () => {
   it("read again when the calendars change (a provider's copy came in, an edit met a conflict); what was typed stays, and Calendar says it's showing", async () => {
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
     const listeners = new Map<string, (v: unknown) => void>();
     fake.on = (name: string, fn: (v: unknown) => void) => (listeners.set(name, fn), () => listeners.delete(name));
     const showing: boolean[] = [];
@@ -427,7 +426,6 @@ describe("plan 475 stage 2: the open event follows the calendars", () => {
   });
 
   it("the surface shown again with the inspector open (Mail, then Calendar): what changed meanwhile is read at once, before any change is heard (Astra's verification of the phone tab's fixes, #2)", async () => {
-    (globalThis as Record<string, unknown>).IS_REACT_ACT_ENVIRONMENT = true;
     fake.on = () => () => {};
     fake.handlers["calendar.event"] = async () => ({ ...view(7, "A"), location: "Room 2" }) as CalendarEventView;
     useEditing.setState({ editing: { event: view(7, "A"), occurrenceKey: null, recurring: false, draft: { ...(await draftOfView(view(7, "A"))), title: "typed" }, fresh: false, session: 1 }, scopeAsk: null });

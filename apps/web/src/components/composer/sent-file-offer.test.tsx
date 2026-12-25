@@ -13,7 +13,6 @@ import type { AppSettings } from "@terno/core/rpc";
 const { call, snackError } = vi.hoisted(() => ({ call: vi.fn(), snackError: vi.fn() }));
 vi.mock("~/rpc/connection", () => ({ client: { call } }));
 vi.mock("~/lib/snack", async (importOriginal) => ({ ...await importOriginal<typeof import("~/lib/snack")>(), snack: Object.assign(vi.fn(), { error: snackError }) }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { SentFileOfferRow } = await import("./sent-file-offer");

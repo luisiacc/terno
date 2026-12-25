@@ -4,7 +4,6 @@ import { act } from "react";
 import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 const rpc = vi.hoisted(() => ({ calls: [] as string[] }));
 vi.mock("~/rpc/connection", () => ({ client: { call: (method: string) => (rpc.calls.push(method), Promise.resolve({})), on: () => () => {} } }));

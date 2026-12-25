@@ -19,7 +19,6 @@ vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} discon
 const { SettingsDialog } = await import("../settings-dialog");
 const { useApp } = await import("~/state/app");
 const { DEFAULT_SETTINGS } = await import("../../../../../packages/backend/src/settings");
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 let mounted: Root | undefined;
 afterEach(async () => {
   await act(async () => mounted?.unmount()); mounted = undefined;

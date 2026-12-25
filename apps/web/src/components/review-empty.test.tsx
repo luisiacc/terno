@@ -11,7 +11,6 @@ vi.hoisted(() => {
   (globalThis as Record<string, unknown>).matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} });
   (globalThis as Record<string, unknown>).ResizeObserver = class { observe() {} disconnect() {} };
 });
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.mock("~/rpc/connection", () => ({ client: { connectionVersion: 1, call: () => new Promise(() => {}), on: () => () => {} } }));
 vi.mock("~/lib/categorize", async () => {
   const { create } = await import("zustand");

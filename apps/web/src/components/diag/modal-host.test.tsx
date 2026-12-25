@@ -1,12 +1,11 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { Dialog, DialogContent, DialogTitle } from "@terno/ui/components/dialog";
 import { AlertDialog, AlertDialogContent, AlertDialogTitle } from "@terno/ui/components/alert-dialog";
 import { ModalHostProvider, useModalHost } from "@terno/ui/components/modal-host";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 function CurrentHost() {
   const host = useModalHost();

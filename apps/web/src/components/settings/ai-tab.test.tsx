@@ -10,7 +10,6 @@ import { AiTab } from "./ai-tab";
 
 /** Plan 168: Terno picks the model on Claude, OpenAI, Pro and Dev mode; only a local server or a service of the user's keeps a model field. */
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(), on: vi.fn(() => () => {}) } }));
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 

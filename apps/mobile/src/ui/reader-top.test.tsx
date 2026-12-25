@@ -39,7 +39,6 @@ const render = (o: { lead?: unknown; article?: boolean; placed?: (y: number) => 
 const order = () => [...host.querySelectorAll("header, address, div[data-role='header']")].map((e) => (e.tagName === "HEADER" ? "header" : e.tagName === "ADDRESS" ? "byline" : e.querySelector("[data-serif]") ? "serif" : "subject"));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.words = null;

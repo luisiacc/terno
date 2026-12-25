@@ -7,7 +7,6 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { AgentAppId, AgentAppState, AgentAppsResult, AgentAppStatus } from "~/desktop";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.hoisted(() => Object.assign(globalThis, { matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }) }));
 const snacks = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), warning: vi.fn() }));
 const rpc = vi.hoisted(() => ({ call: vi.fn(async (_m: string, _p: unknown): Promise<unknown> => ({ running: true })) }));

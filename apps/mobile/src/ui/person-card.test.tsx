@@ -66,7 +66,6 @@ const buttons = () => [...host.querySelectorAll("button")].map((b) => b.getAttri
 const press = (name: string) => act(async () => [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!.click());
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   root = createRoot(host);
   h.answer = { data: undefined, error: null };

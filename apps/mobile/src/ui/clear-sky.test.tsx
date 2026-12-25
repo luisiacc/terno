@@ -51,7 +51,6 @@ const THREE = new Date(2026, 11, 12, 15, 0).getTime();
 beforeEach(() => {
   vi.useFakeTimers();
   vi.setSystemTime(NOON);
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

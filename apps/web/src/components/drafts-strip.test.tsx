@@ -8,7 +8,6 @@ import type { ScheduledElsewhere, ScheduledInfo } from "@terno/core/rpc";
 const mocks = vi.hoisted(() => ({ open: vi.fn(async (_key: string) => {}), call: vi.fn(async (_method: string, _params: unknown): Promise<unknown> => ({ ok: true })) }));
 vi.mock("~/lib/compose", () => ({ openStoredDraft: mocks.open, composeIntent: () => 0, focusDraftOnScreen: () => false }));
 vi.mock("~/rpc/connection", () => ({ client: { call: mocks.call, on: () => () => {} } }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 
 const { DraftsStrip } = await import("./drafts-strip");

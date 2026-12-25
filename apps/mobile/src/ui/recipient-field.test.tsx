@@ -34,7 +34,6 @@ const render = (problem: string | null, ref?: Ref<Handle>) =>
   act(async () => root.render(createElement(RecipientField, { label: "Cc", value: "ana@example.com, not an address", others: [], accountId: 1, editable: true, problem, onChange: () => {}, ...(ref ? { ref } : {}) })));
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   host = document.createElement("div");
   document.body.append(host);
   root = createRoot(host);

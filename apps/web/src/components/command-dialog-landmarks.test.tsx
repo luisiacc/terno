@@ -1,10 +1,9 @@
 // @vitest-environment jsdom
 import { act, StrictMode } from "react";
 import { createRoot } from "react-dom/client";
-import { expect, it, vi } from "vitest";
+import { expect, it } from "vitest";
 import { CommandDialog } from "@terno/ui/components/command";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 it("keeps command metadata inside the reopened popup and removes it while closed", async () => {
   const host = document.createElement("div"); document.body.append(host);

@@ -74,7 +74,6 @@ const render = (el: ReactNode) => act(async () => root.render(el));
 const TOMORROW = "Tomorrow at 8:00 AM";
 
 beforeEach(() => {
-  Object.assign(globalThis, { IS_REACT_ACT_ENVIRONMENT: true });
   vi.useFakeTimers({ toFake: ["Date"] });
   vi.setSystemTime(new Date(2026, 11, 13, 9, 0));
   h.os = "ios";

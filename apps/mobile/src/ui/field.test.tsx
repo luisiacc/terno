@@ -48,7 +48,6 @@ const { OffField, OnField } = await import("../theme");
 let root: Root;
 let host: HTMLDivElement;
 beforeEach(() => {
-  (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement("div");
   root = createRoot(host);
   Object.assign(h, { fun: undefined, solid: false, stuck: false, eases: [], cells: [] });

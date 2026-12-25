@@ -19,7 +19,6 @@ vi.mock("~/lib/sender-icons", () => ({
 vi.mock("~/state/app", () => ({ useApp: (select: (s: unknown) => unknown) => select({}) }));
 const { SenderAvatar } = await import("./sender-avatar");
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 let cleanup: (() => void) | null = null;
 afterEach(() => {
   cleanup?.();

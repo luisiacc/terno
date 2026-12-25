@@ -10,7 +10,6 @@ import { expect, it, vi } from "vitest";
 
 vi.mock("~/state/app", () => ({ getApp: () => ({}), navigate: () => {} }));
 const { useFolderRows } = await import("./account-folders");
-(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
 const f = (key: string, path: string[]): Folder => ({ accountId: 2, key, path, selectable: true });
 

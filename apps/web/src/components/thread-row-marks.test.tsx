@@ -12,7 +12,6 @@ import type { DesignVariants } from "@terno/ui/designs/index";
 import type { FiledPill } from "~/lib/filed-pill";
 import { ThreadRowView } from "./thread-row";
 
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 
 const thread: ThreadSummary = {
   id: 1, accountId: 1, subject: "Homepage concepts", snippet: "We looked at the revised C", lastDate: Date.UTC(2026, 10, 9, 9, 6), fromName: "Priya Natarajan", fromEmail: "priya@example.com",
