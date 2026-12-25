@@ -120,4 +120,37 @@ describe("the service", () => {
     expect(removed).toContain("/mail.phrases");
     await ac.close();
   });
+
+  it("reset() queued while the fourth failing build is in flight resolves when the loop disables", async () => {
+    let attempts = 0;
+    let rejectFourth!: (err: Error) => void;
+    let fourthStarted!: () => void;
+    const fourthReady = new Promise<void>((r) => (fourthStarted = r));
+    const removed: string[] = [];
+    const files = {
+      read: async () => null,
+      replace: async () => {},
+      remove: async (path: string) => void removed.push(path),
+    };
+    const failing: AutocompleteSource = {
+      ...source(() => []),
+      snapshotBase: "/mail",
+      beginBuild: async () => {
+        attempts++;
+        if (attempts < 4) throw new Error(`boom ${attempts}`);
+        fourthStarted();
+        return await new Promise<never>((_res, rej) => (rejectFourth = rej));
+      },
+    };
+    const ac = new Autocomplete({ source: failing, settleMs: 0, platform: { yield: async () => new Promise((r) => setTimeout(r, 0)), files } });
+    const warming = ac.warm();
+    await fourthReady;
+    const resetting = ac.reset();
+    rejectFourth(new Error("boom 4"));
+    await Promise.all([warming, resetting]);
+    expect(ac.gaveUp).toBe(true);
+    expect(removed).toContain("/mail.contacts");
+    expect(removed).toContain("/mail.phrases");
+    await ac.close();
+  });
 });

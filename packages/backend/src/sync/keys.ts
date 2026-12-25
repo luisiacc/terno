@@ -95,13 +95,11 @@ export class ShareKeyring {
     if (!blob) return null;
     const root = fromBase64Url(await this.secrets.open(name, blob, "other"));
     if (!root || root.length !== ROOT_BYTES) return null;
+    // deriveShareKeys reads `root` synchronously before its first await, so wiping immediately never retains `root` on worker failure
     const keys = this.derive(root);
+    root.fill(0);
     this.remember(name, keys);
-    try {
-      return await keys;
-    } finally {
-      root.fill(0);
-    }
+    return keys;
   }
 
   /** whether this Mac holds the epoch's `R` (no secret opened) */

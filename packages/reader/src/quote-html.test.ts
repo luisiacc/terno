@@ -177,4 +177,9 @@ describe("HTML mail's trailing history, the same rule as plain text's", () => {
     expect(gmailWrappingOutlook).not.toContain("Earlier");
     expect(gmailWrappingOutlook).not.toContain("gmail_quote");
   });
+
+  it("consults keep() before stripping a trailing quote that wraps an Outlook marker", () => {
+    const html = '<p>Done.</p><blockquote type="cite"><div id="divRplyFwdMsg">From: Ana</div>Can you deploy?<div>Yes.</div><p>Can you test?</p></blockquote>';
+    expect(withoutTrailingQuote(html, (lines) => lines.some((l) => l.trim() === "Yes."))).toBeNull();
+  });
 });

@@ -51,7 +51,6 @@ vi.mock("../../components/composer/controller", async (original) => {
     catch (error) { try { off(); } catch (cleanupError) { construction.cleanupErrors.push(cleanupError); } throw error; }
   } };
 });
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 if (!Range.prototype.getClientRects) Range.prototype.getClientRects = () => [] as unknown as DOMRectList;

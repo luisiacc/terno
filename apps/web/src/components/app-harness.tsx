@@ -22,7 +22,6 @@ vi.mock("./category-picker", () => ({ CategoryPicker: () => null }));
 vi.mock("./diag/report-preview", () => ({ ReportPreview: () => null }));
 vi.mock("./diag/engine-stopped", () => ({ EngineStopped: () => null }));
 vi.mock("./drag-ghost", () => ({ DragGhost: () => null }));
-vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
 vi.stubGlobal("ResizeObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("IntersectionObserver", class { observe() {} unobserve() {} disconnect() {} });
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));

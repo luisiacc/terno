@@ -99,11 +99,23 @@ export function removeFrom(node: Node, root: Node) {
  * The reader folds by it, printing and copying as text leave out by it (plan 318).
  */
 export function stripTrailingQuote(root: Element | DocumentFragment, keep?: (history: readonly string[]) => boolean): boolean {
-  const insideQuote = (el: Element) => {
-    for (let p = el.parentElement; p && p !== root; p = p.parentElement) if (p.matches(QUOTES)) return true;
-    return false;
-  };
-  const outlook = [...root.querySelectorAll("#appendonsend, #divRplyFwdMsg")].find((el) => !insideQuote(el));
+  // O(N) walk skipping QUOTES subtrees so markers nested inside quoted blocks are ignored without repeated ancestor walks
+  let outlook: Element | null = null;
+  for (let node: Node | null = root.firstChild; node; ) {
+    if (node.nodeType === 1) {
+      const el = node as Element;
+      if (el.id === "appendonsend" || el.id === "divRplyFwdMsg") {
+        outlook = el;
+        break;
+      }
+      if (!el.matches(QUOTES) && el.firstChild) {
+        node = el.firstChild;
+        continue;
+      }
+    }
+    while (node && node !== root && !node.nextSibling) node = node.parentNode;
+    node = node && node !== root ? node.nextSibling : null;
+  }
   if (outlook) {
     const walker = root.ownerDocument!.createTreeWalker(root, 0x5 /* elements and text */);
     let said = false;
@@ -177,6 +189,8 @@ export function stripTrailingQuote(root: Element | DocumentFragment, keep?: (his
   const start = attributed ? lineFrom : i;
   // nothing but its introduction: the history is all this mail has
   if (i < 0 || (lead && start === 0)) return false;
+  const firstTrailing = trailing.values().next().value;
+  if (firstTrailing && keep?.(linesFrom(firstTrailing, root))) return false;
   if (lead) {
     const line = leaves.slice(start, i + 1).map((l) => l.node);
     const words = line.map((n) => n.textContent).join("").trim();
