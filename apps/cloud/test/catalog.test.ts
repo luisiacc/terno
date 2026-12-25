@@ -338,4 +338,78 @@ describe("plan 308: moving a subscriber up", () => {
     const canceledRes = await ask(canceled);
     expect([canceledRes.status, ((await canceledRes.json()) as { error: string }).error]).toEqual([429, "ai_guard"]);
   });
+
+  it("plan 550 (Codex re-review): reservation-level too_large refreshes a stale Pro row upgraded to Pro+ and retries once; non-upgraded, canceled, over-upgraded, and validation too_large do not", async () => {
+    answer();
+    // Valid Opus request reserving ~$1.09: exceeds a $1 Pro allowance at reservation time, within Pro+'s $120 allowance
+    const largeBody = { model: "claude-opus-5-5", max_tokens: 16_000, messages: [{ role: "user", content: "x".repeat(150_000) }] };
+    const askLarge = (token: string, body: Record<string, unknown> = largeBody) =>
+      h.post("/v1/ai/anthropic/v1/messages", body, undefined, { "x-api-key": token, "anthropic-version": "2023-06-01" });
+
+    await done(ai("pro", "1"));
+    try {
+      // Stale Pro row upgraded to Pro+ in Creem (same period): reservation too_large refreshes once and succeeds at Pro+'s limit
+      const upgraded = await proAccount(h, "creem-upgraded-large@example.com");
+      const before = h.creem.subscriptions.get(upgraded.subscriptionId)!;
+      const periodStart = before.current_period_start_date;
+      const periodEnd = before.current_period_end_date;
+      h.creem.update(upgraded.subscriptionId, { product: { id: PLUS_MONTH } });
+      expect([before.current_period_start_date, before.current_period_end_date]).toEqual([periodStart, periodEnd]);
+      await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(upgraded.subscriptionId).run();
+
+      const cred = await h.post("/v1/ai/credential", {}, `Session ${upgraded.session}`);
+      expect(cred.status).toBe(200);
+      const { token } = (await cred.json()) as { token: string };
+      const creemBefore = h.creem.calls.length;
+      const res = await askLarge(token);
+      await res.text();
+      expect(res.status).toBe(200);
+      expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(upgraded.subscriptionId).first("tier")).toBe("pro_plus");
+      expect(h.creem.calls.length - creemBefore).toBe(1);
+
+      // Stale Pro row NOT upgraded in Creem: returns original too_large without retrying upstream
+      const unchanged = await proAccount(h, "creem-unchanged-large@example.com");
+      await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(unchanged.subscriptionId).run();
+      const unchangedCreem = h.creem.calls.length;
+      const unchangedUpstream = h.upstreamCalls.length;
+      const unchangedRes = await askLarge(unchanged.credential);
+      expect([unchangedRes.status, ((await unchangedRes.json()) as { error: string }).error]).toEqual([400, "too_large"]);
+      expect(h.creem.calls.length - unchangedCreem).toBe(1);
+      expect(h.upstreamCalls.length).toBe(unchangedUpstream);
+
+      // Stale Pro row canceled in Creem: returns original too_large without retrying upstream
+      const canceled = await proAccount(h, "creem-canceled-large@example.com");
+      h.creem.update(canceled.subscriptionId, { status: "canceled" });
+      await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(canceled.subscriptionId).run();
+      const canceledUpstream = h.upstreamCalls.length;
+      const canceledRes = await askLarge(canceled.credential);
+      expect([canceledRes.status, ((await canceledRes.json()) as { error: string }).error]).toEqual([400, "too_large"]);
+      expect(h.upstreamCalls.length).toBe(canceledUpstream);
+
+      // Validation-level too_large (before reservation) never triggers a Creem refresh even on a stale upgraded row
+      const invalid = await proAccount(h, "creem-validation-large@example.com");
+      h.creem.update(invalid.subscriptionId, { product: { id: PLUS_MONTH } });
+      await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(invalid.subscriptionId).run();
+      const invalidCreem = h.creem.calls.length;
+      const invalidRes = await askLarge(invalid.credential, { model: "claude-opus-5-5", max_tokens: 16_001, messages: [{ role: "user", content: "hi" }] });
+      expect([invalidRes.status, ((await invalidRes.json()) as { error: string }).error]).toEqual([400, "too_large"]);
+      expect(h.creem.calls.length - invalidCreem).toBe(0);
+      expect(await h.db.prepare("SELECT tier FROM subscriptions WHERE id = ?").bind(invalid.subscriptionId).first("tier")).toBe("pro");
+
+      // Upgraded in Creem, but reservation still exceeds Pro+'s limit too: single refresh and retry only, returns too_large
+      await done(ai("pro_plus", "1.05"));
+      const overPlus = await proAccount(h, "creem-over-plus-large@example.com");
+      h.creem.update(overPlus.subscriptionId, { product: { id: PLUS_MONTH } });
+      await h.db.prepare("UPDATE subscriptions SET synced_at = 0 WHERE id = ?").bind(overPlus.subscriptionId).run();
+      const overCreem = h.creem.calls.length;
+      const overUpstream = h.upstreamCalls.length;
+      const overRes = await askLarge(overPlus.credential);
+      expect([overRes.status, ((await overRes.json()) as { error: string }).error]).toEqual([400, "too_large"]);
+      expect(h.creem.calls.length - overCreem).toBe(1);
+      expect(h.upstreamCalls.length).toBe(overUpstream);
+    } finally {
+      await done(ai("pro", String(AI_GUARD_MICROS / 1_000_000)));
+      await done(ai("pro_plus", "120"));
+    }
+  });
 });

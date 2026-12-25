@@ -130,11 +130,13 @@ export async function relay(c: Ctx, upstream: RelayUpstream): Promise<Response> 
     try {
       slot = await reserveIn(pro);
     } catch (error) {
-      // review 2026-11-28 (Astra #5, Fable #7): the guard refused in a period that's over, or on a row Creem may have moved
-      // on (a renewal not heard of yet, or a paid tier upgrade raising the guard: plan 550, Codex's review). Creem is asked
-      // (bounded), and the request tries once more when the period rolled over or the effective guard increased.
+      // review 2026-11-28 (Astra #5, Fable #7): the guard refused (`ai_guard` or reservation-level `too_large`) in a period
+      // that's over, or on a row Creem may have moved on (a renewal not heard of yet, or a paid tier upgrade raising the
+      // guard: plan 550, Codex's review). Creem is asked (bounded), and the request tries once more when the period rolled
+      // over or the effective guard increased.
       const ended = budgetOf(pro, c.now).end <= c.now;
-      if (!(error instanceof Refusal && error.error === "ai_guard") || !(ended || now.resync)) throw error;
+      const limitRefusal = error instanceof Refusal && (error.error === "ai_guard" || error.error === "too_large");
+      if (!limitRefusal || !(ended || now.resync)) throw error;
       const renewed = await proFor(c, accountId);
       if (!renewed || (budgetOf(renewed, c.now).period === budgetOf(pro, c.now).period && guardOf(renewed) <= guardOf(pro))) throw error;
       slot = await reserveIn(renewed);

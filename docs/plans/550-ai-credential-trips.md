@@ -63,7 +63,7 @@ It found no account, session or install that gets AI access beyond the argument 
 
 Follow-up Codex review fixes:
 
-- **Paid tier upgrade on a stale row at the old limit (`apps/cloud/src/relay/index.ts`, `apps/cloud/test/catalog.test.ts`):** When a stale Pro row hits `ai_guard` and `proFor` discovers a Creem upgrade in the same billing period with a strictly higher effective guard (`guardOf(renewed) > guardOf(pro)`), the relay now allows its existing one-time reservation retry instead of refusing and pausing AI until the period ends (and skips the redundant post-response `resyncStale` when `proFor` already ran).
+- **Paid tier upgrade on a stale row at the old limit (`apps/cloud/src/relay/index.ts`, `apps/cloud/test/catalog.test.ts`):** When a stale Pro row hits `ai_guard` or reservation-level `too_large` and `proFor` discovers a Creem upgrade in the same billing period with a strictly higher effective guard (`guardOf(renewed) > guardOf(pro)`), the relay now allows its existing one-time reservation retry instead of refusing and pausing AI until the period ends (and skips the redundant post-response `resyncStale` when `proFor` already ran). Validation-level `too_large` before reservation still refuses immediately without contacting Creem.
 - **Direct expired/revoked session coverage (`apps/cloud/test/ai-credential.test.ts`):** Added direct `/v1/ai/credential` tests for already-expired and already-revoked sessions verifying `401 unauthorized` and unchanged credential counts.
 
 Left, as rare:
