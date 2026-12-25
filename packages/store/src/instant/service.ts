@@ -19,6 +19,9 @@ export const WEB_SEARCH_MEMORY = { steadyBytes: 192 * MiB, peakBytes: 256 * MiB 
  */
 export const PHONE_SEARCH_MEMORY = { steadyBytes: 96 * MiB, peakBytes: 128 * MiB };
 
+/** A snapshot that couldn't be written (disk full, permissions) is tried again after this, whatever `snapshotEvery` says. */
+const SNAPSHOT_RETRY_MS = 5 * 60_000;
+
 export interface InstantSearchOptions {
   feed: SearchFeed;
   platform: Pick<Platform, "yield" | "files">;
@@ -224,7 +227,7 @@ export class InstantSearch {
             await this.persist();
           } catch (error) {
             // a cache that can't be written (disk full, permissions) is retried later; the index stays
-            this.retrySnapshotAt = this.now() + this.snapshotEvery().ms;
+            this.retrySnapshotAt = this.now() + SNAPSHOT_RETRY_MS;
             this.o.log?.("warn", "could not write the search snapshot", error instanceof Error ? error.message : error);
           }
           continue;
@@ -232,7 +235,7 @@ export class InstantSearch {
         // a commit that arrived while this pass awaited (after it read the head) must not wait for the next one
         if (this.pending) continue;
         // a deadline only where a snapshot can be written: otherwise an overdue one would poll forever
-        const until = this.unsaved > 0 && this.canSnapshot() ? Math.max(this.unsavedSince + this.snapshotEvery().ms, this.retrySnapshotAt) - this.now() : null;
+        const until = this.unsaved > 0 && this.canSnapshot() ? this.snapshotDueAt() - this.now() : null;
         this.resting = true;
         await this.sleep(until);
         this.resting = false;
@@ -400,10 +403,14 @@ export class InstantSearch {
     return !!this.o.snapshotPath && !!this.o.platform.files;
   }
 
-  private snapshotDue(): boolean {
-    if (!this.canSnapshot() || this.unsaved === 0 || this.now() < this.retrySnapshotAt) return false;
+  /** When unsaved changes are due: at once past the count, else by the clock; never before a failed write's retry. */
+  private snapshotDueAt(): number {
     const every = this.snapshotEvery();
-    return this.unsaved >= every.changes || this.now() - this.unsavedSince >= every.ms;
+    return Math.max(this.unsaved >= every.changes ? 0 : this.unsavedSince + every.ms, this.retrySnapshotAt);
+  }
+
+  private snapshotDue(): boolean {
+    return this.canSnapshot() && this.unsaved > 0 && this.now() >= this.snapshotDueAt();
   }
 
   private async persist(): Promise<void> {
