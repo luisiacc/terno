@@ -509,19 +509,26 @@ export class Joiner {
   private async done(s: JoinScope, t: ShareTransport, k: Kept, signal: AbortSignal): Promise<void> {
     const staged = k.staged!;
     const keys = await this.host.keys(s, staged.epoch);
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     if (!keys) return this.end(s, k, "gone");
     const res = await t.call("join/done", { epoch: staged.epoch, joinId: k.joinId }, shareMeta, { sign: { keys, epoch: staged.epoch, route: "join/done" }, signal });
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     if (!res.ok) {
       if (res.failure.kind === "unreachable") throw new Error("unreachable");
       return this.end(s, k, "gone");
     }
-    if (!this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     // A15, G13: the membership is kept before the staged join goes, so a quit between them finishes it again
     await this.host.admitted(s, staged.epoch, keys);
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
+    // Drop any staged join secret left behind if a previous shutdown interrupted open() after apply(), before clearing state
+    await this.host.secret.drop(secretName(s.accountId, k.joinId));
+    if (signal.aborted || !this.host.live(s) || this.kept?.joinId !== k.joinId) throw new Stale();
     this.failure = null;
     await this.write(s, null);
+    if (signal.aborted || !this.host.live(s)) return;
     // as a member, N removes both messages (Gmail's stay in Trash)
     const box = await this.host.mailbox(s);
+    if (signal.aborted || !this.host.live(s)) return;
     for (const ptr of [k.ptr, staged.answerPtr]) if (box && ptr && ptr.kind === box.kind) await box.remove(ptr, signal).catch(() => {});
   }
 
@@ -876,9 +883,10 @@ export class Responder {
       // the server's clock may run ahead of this one: a day's slack is plenty
       if (until + JOIN_DAY_MS > now) continue;
       if (signal.aborted || !this.host.live(s)) throw new Stale();
-      await this.host.state.set(s, key, null);
-      if (signal.aborted || !this.host.live(s)) throw new Stale();
+      // Drop the secret before removing the cleanup marker so an interruption never orphans the secret
       await this.host.secret.drop(answerSecretName(s.accountId, key.slice(ANSWER_PREFIX.length)));
+      if (signal.aborted || !this.host.live(s)) throw new Stale();
+      await this.host.state.set(s, key, null);
     }
   }
 

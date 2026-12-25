@@ -489,7 +489,7 @@ describe("plan 551: launch does not wait on Terno's server", () => {
       mac.devices.stop();
       expect(listSignal?.aborted).toBe(true);
       listGate.resolve();
-      expect(await catching).toBe(false);
+      expect(await catching).toBe("interrupted");
       await flushMicrotasks();
 
       expect(share.calls.filter((c) => c.route === "devices/list")).toHaveLength(1);
@@ -545,7 +545,7 @@ describe("plan 551: launch does not wait on Terno's server", () => {
       mac.devices.stop();
       expect(commitSignal?.aborted).toBe(true);
       commitGate.resolve();
-      expect(await catching).toBe(false);
+      expect(await catching).toBe("interrupted");
       await flushMicrotasks();
 
       expect(share.calls.filter((c) => c.route === "devices/list")).toEqual([]);
@@ -1225,5 +1225,145 @@ describe("plan 551: launch does not wait on Terno's server", () => {
     list2Gate.resolve();
     await vi.waitFor(() => expect(startedSpy).toHaveBeenCalledTimes(1));
     await vi.waitFor(() => expect(share.calls.filter((c) => c.route === "sends/claim")).toHaveLength(1));
+  });
+
+  it("round 3 finding 1: persistent missing or mismatched access while locally paired terminates catchUp after bounded attempts without spinning or releasing readiness", async () => {
+    for (const mode of ["missing", "mismatched"] as const) {
+      const share = new FakeShare();
+      const { backend, acc, clock, stop } = await pairedBackend(share, "inst_aaaaaaaa", { syncSettings: false });
+      await seedDuePeerSend(backend, share, clock.now);
+      const startedSpy = vi.spyOn(backend.scheduledSync, "started");
+      let inCatchUp = false;
+      const origCatchUp = backend.devices.catchUp.bind(backend.devices);
+      const catchUpSpy = vi.spyOn(backend.devices, "catchUp").mockImplementation(() => {
+        inCatchUp = true;
+        return origCatchUp();
+      });
+
+      // open() succeeds with valid paired access; once catchUp() begins, shareAccess() persistently returns null or mismatched account
+      let catchUpAccessCalls = 0;
+      vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => {
+        if (!inCatchUp) return acc;
+        catchUpAccessCalls++;
+        if (catchUpAccessCalls >= 20) void stop(); // break an unbounded loop cleanly so the test fails by assertion instead of OOM
+        return mode === "missing" ? null : { ...acc, accountId: "acct_mismatch" };
+      });
+
+      await backend.start();
+      await flushMicrotasks(40);
+      await stop();
+
+      // Bounded to a single catchUp() run (no endless restart loop in core.ts) and readiness was never released
+      expect(catchUpSpy).toHaveBeenCalledTimes(1);
+      expect(catchUpAccessCalls).toBe(5);
+      expect(startedSpy).not.toHaveBeenCalled();
+      expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+    }
+  });
+
+  it("round 3 finding 2: stale engine pull 401 from a replaced session on the same account does not sign out or stop the replacement session", async () => {
+    const share = new FakeShare();
+    const pullGate = deferred<void>();
+    const pullHit = deferred<void>();
+    let pullCalls = 0;
+    const origFetch = share.fetch;
+    const delayedFetch: typeof fetch = async (input, init) => {
+      const route = new URL(String(input)).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+      if (route === "records/pull") {
+        pullCalls++;
+        if (pullCalls === 1) {
+          pullHit.resolve();
+          await pullGate.promise;
+        }
+      }
+      return origFetch(input, init);
+    };
+    const { backend, acc } = await pairedBackend(share, "inst_aaaaaaaa");
+    acc.client = new CloudClient("https://share.test", delayedFetch);
+    let currentAccess = acc;
+    const refusedSessions: string[] = [];
+    vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => currentAccess);
+    vi.spyOn(backend.pro, "shareSessionRefused").mockImplementation(async (session) => {
+      refusedSessions.push(session);
+      if (session === currentAccess.session) currentAccess = null as never;
+    });
+
+    await backend.start();
+    await pullHit.promise;
+    const retainedEngine = backend.devices.records();
+    expect(retainedEngine).not.toBeNull();
+
+    // Replace session A with session B on the same account (engine is retained)
+    const accB = { ...acc, session: "sess_replacement" };
+    share.session("sess_replacement", acc.installId, true);
+    currentAccess = accB;
+    await backend.devices.refresh();
+    expect(backend.devices.records()).toBe(retainedEngine);
+    expect(backend.devices.standing()).toBe("paired");
+
+    // Revoke ONLY old session A, then let session A's in-flight records/pull reach FakeShare and return 401
+    share.sessions.delete(acc.session);
+    pullGate.resolve();
+    await flushMicrotasks(25);
+
+    // Session B must NOT be signed out, stopped, or lose aiShare
+    expect(refusedSessions).not.toContain("sess_replacement");
+    expect(backend.devices.standing()).toBe("paired");
+    expect(backend.devices.records()).toBe(retainedEngine);
+    expect(retainedEngine!.stopped).toBe(false);
+    expect(await backend.devices.aiShare()).not.toBeNull();
+  });
+
+  it("round 3 finding 3: foreground interruption (away true -> false) preserves terminal refusals (401 and removed) when the foreground retry is offline", async () => {
+    for (const kind of ["signedOut", "removed"] as const) {
+      const share = new FakeShare();
+      const list1Gate = deferred<void>();
+      const list1Hit = deferred<void>();
+      let listCalls = 0;
+      const origFetch = share.fetch;
+      const offlineOnRetry: typeof fetch = async (input, init) => {
+        const route = new URL(String(input)).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+        if (route === "devices/list") {
+          listCalls++;
+          if (listCalls === 1) {
+            list1Hit.resolve();
+            await list1Gate.promise;
+            return origFetch(input, init);
+          }
+          // Subsequent foreground retry is offline
+          throw new TypeError("offline");
+        }
+        return origFetch(input, init);
+      };
+      const { backend, acc, clock } = await pairedBackend(share, "inst_aaaaaaaa", { syncSettings: false });
+      acc.client = new CloudClient("https://share.test", offlineOnRetry);
+      await seedDuePeerSend(backend, share, clock.now);
+
+      await backend.start();
+      await list1Hit.promise;
+
+      // Foreground interruption while the first devices/list is still in flight
+      backend.away(true);
+      backend.away(false);
+
+      // Apply terminal server state before releasing the first devices/list
+      if (kind === "signedOut") {
+        share.sessions.delete(acc.session);
+      } else {
+        share.devices.delete("inst_aaaaaaaa");
+        share.devices.set("inst_other", { addedAt: clock.now - 10_000, seenAt: null });
+      }
+      list1Gate.resolve();
+
+      await vi.waitFor(() => expect(backend.devices.standing()).toBe(kind));
+      await flushMicrotasks(25);
+      await backend.scheduledSync.wake();
+
+      expect(backend.devices.standing()).toBe(kind);
+      expect(await backend.devices.aiShare()).toBeNull();
+      expect(backend.devices.records()).toBeNull();
+      expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+      expect((await backend.store.ops.recent(20)).filter((op) => op.kind === "send")).toEqual([]);
+    }
   });
 });

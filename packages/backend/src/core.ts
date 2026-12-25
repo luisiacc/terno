@@ -1822,17 +1822,18 @@ export class BackendCore {
     const gen = this.frontGen;
     const run = this.devices
       .catchUp()
-      .catch((error: unknown) => {
+      .catch((error: unknown): "settled" | "interrupted" | "exhausted" => {
         this.log("warn", "Devices couldn't catch up", error instanceof Error ? error.name : error);
-        return !this.stopped && !this.front.away && this.frontGen === gen;
+        return this.stopped || this.front.away || this.frontGen !== gen ? "interrupted" : "settled";
       })
-      .then((done) => {
+      .then((result) => {
         if (this.devicesCatchUp === run) this.devicesCatchUp = null;
         if (this.stopped) return;
-        if (!done || this.front.away || this.frontGen !== gen) {
+        if (result === "interrupted" || this.front.away || this.frontGen !== gen) {
           if (!this.front.away && this.pendingCatchUp) this.startDevicesCatchUp();
           return;
         }
+        if (result === "exhausted") return;
         this.pendingCatchUp = false;
         this.scheduledSync.started();
       });

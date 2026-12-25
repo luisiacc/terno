@@ -448,4 +448,98 @@ describe("plan 320 §4.7, the code review: what a transport hears", () => {
     expect(dropSpy).not.toHaveBeenCalled();
     expect(r.secrets.has(secretKey)).toBe(true);
   });
+
+  it("plan 551: resumed done() drops a lingering staged join secret before clearing state, and keeps state intact if interrupted again", async () => {
+    const r = rig();
+    const keys = await deriveShareKeys(r.root);
+    r.setKeys(keys);
+    const joinId = nonce();
+    const secretKey = `share:join:${ACCT}:${joinId}`;
+    r.secrets.set(secretKey, JSON.stringify({ seed: b64(bytes(32, 9)), cN: b64(bytes(32, 8)) }));
+    r.seed({ joinId, mode: "mailbox", phase: "staged", ptr: PTR, staged: { epoch: 1, answerPtr: PTR } });
+    r.replies["join/done"] = () => r.ok();
+
+    // First resume: shutdown interrupts during admitted() before secret.drop() — neither secret nor join marker may be lost
+    const j1 = joinerOf(r);
+    const origAdmitted = r.host.admitted;
+    let admittedHit!: () => void;
+    const admittedSeen = new Promise<void>((res) => (admittedHit = res));
+    r.host.admitted = async (s, epoch, k) => {
+      await origAdmitted(s, epoch, k);
+      j1.stop();
+      r.switchTo(null);
+      admittedHit();
+    };
+    const dropSpy = vi.spyOn(r.host.secret, "drop");
+
+    await j1.wake();
+    await admittedSeen;
+    await new Promise<void>((res) => setImmediate(res));
+
+    expect(dropSpy).not.toHaveBeenCalled();
+    expect(r.secrets.has(secretKey)).toBe(true);
+    expect(r.kept()?.phase).toBe("staged");
+
+    // Second resume: completes cleanly, dropping the lingering secret and clearing the join state
+    r.host.admitted = origAdmitted;
+    r.switchTo({ accountId: ACCT, email: EMAIL, installId: "inst_nnnnnnnn", session: "s1" });
+    const j2 = joinerOf(r);
+    await j2.wake();
+    await vi.waitFor(() => expect(r.kept()).toBeNull());
+    expect(r.secrets.has(secretKey)).toBe(false);
+  });
+
+  it("plan 551: Responder.prune() drops the answer secret before clearing the cleanup marker so shutdown never orphans the secret", async () => {
+    const r = rig({ member: true });
+    r.setKeys(await deriveShareKeys(r.root));
+    const markerKey = `${ACCT}/answer:old`;
+    const secretKey = `share:answer:${ACCT}:old`;
+    r.state.set(markerKey, JSON.stringify({ answerId: "x", until: r.clock.now - 3 * 86_400_000, over: true }));
+    r.secrets.set(secretKey, JSON.stringify({ m: "secret", proof: "proof" }));
+    r.replies["join/pending"] = () => r.ok(joinPendingResponse.parse({ ...meta(r.clock.now), pending: [] }));
+
+    // Interrupt prune() right after whichever deletion runs first (marker removal or secret drop):
+    // if marker removal runs before secret drop, shutdown orphans the secret forever;
+    // if secret drop runs first, shutdown preserves the marker and the next startup finishes cleanup cleanly.
+    const o1 = new Responder(r.responderHost);
+    stops.push(() => o1.stop());
+    const origSet = r.responderHost.state.set;
+    const origDrop = r.responderHost.secret.drop;
+    let interrupted = false;
+    r.responderHost.state.set = async (s, k, v) => {
+      await origSet(s, k, v);
+      if (!interrupted && k === "answer:old" && v === null) {
+        interrupted = true;
+        o1.stop();
+        r.switchTo(null);
+      }
+    };
+    r.responderHost.secret.drop = async (name) => {
+      if (!interrupted && name === secretKey) {
+        // Simulate shutdown interrupting prune() right before secret deletion completes
+        interrupted = true;
+        o1.stop();
+        r.switchTo(null);
+        return;
+      }
+      await origDrop(name);
+    };
+
+    await o1.check();
+
+    // After interruption before secret deletion, the marker MUST still exist so the next startup retries prune()
+    expect(r.secrets.has(secretKey)).toBe(true);
+    expect(r.state.has(markerKey)).toBe(true);
+
+    // Next startup restores live scope and completes cleanup
+    r.responderHost.state.set = origSet;
+    r.responderHost.secret.drop = origDrop;
+    r.switchTo({ accountId: ACCT, email: EMAIL, installId: "inst_nnnnnnnn", session: "s1" });
+    const o2 = new Responder(r.responderHost);
+    stops.push(() => o2.stop());
+    await o2.check();
+
+    expect(r.secrets.has(secretKey)).toBe(false);
+    expect(r.state.has(markerKey)).toBe(false);
+  });
 });

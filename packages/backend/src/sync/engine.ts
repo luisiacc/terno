@@ -25,6 +25,7 @@ import { RpcError } from "@terno/core/rpc";
 import { newerClock, type SyncChange, type SyncMirrorWrite, type SyncOutboxEntry, type SyncOutboxWrite, type SyncRecord, type SyncRecordsStore, type SyncStateWrite } from "@terno/store";
 import { addressToken, holdsToken, noticeId, openRecord, recordId, sealNotice, sealRecord, SealTooLarge, type ShareKeys } from "@terno/sync";
 import { BULK_SLICE, SliceSizer, type SliceBudget } from "../slicer";
+import type { ShareAccess } from "../cloud/pro";
 import { CLOCK_KEY, readClock, SyncClock } from "./clock";
 import { accountKey, accountOfKey, DEVICE_KIND, InvalidRecord, SEED_KIND, type ApplyResult, type FirstJoinContext, type KindAdapter, type KindRegistry, type LocalValue, type MailAccountRef, type PastRecords, type RemoteChange } from "./kinds";
 import { callSends, openOutcome, sealOutcome, type SendsLink, type SendsRoute } from "./sends-link";
@@ -214,7 +215,9 @@ export interface EngineHost {
   /** the mail accounts this Mac holds (their `holds` and address tokens) */
   heldAccounts(): Promise<MailAccountRef[]>;
   /** a refusal the engine can't get past (another epoch, removed, Pro ended, signed out, sharing deleted): it has stopped */
-  stopped(failure: ShareFailure): void;
+  stopped(failure: ShareFailure, access?: ShareAccess): void;
+  /** whether the access a request ran under still matches the host's current origin */
+  stillCurrent?(access: ShareAccess): boolean;
   /** plan 321: the forward homes of this Mac's addresses, from each pull */
   homes?(homes: HomeView[]): void;
   /** a `device` record arrived (the opener's "Added") */
@@ -383,10 +386,11 @@ export class RecordsEngine implements SendsLink {
     return this.host.acct;
   }
 
-  private halt(failure: ShareFailure): void {
+  private halt(failure: ShareFailure, access?: ShareAccess): void {
     if (this.halted) return;
+    if (access && this.host.stillCurrent && !this.host.stillCurrent(access)) return;
     this.stop();
-    this.host.stopped(failure);
+    this.host.stopped(failure, access);
   }
 
   /** what every pull last said about this Mac's addresses' forward homes (plan 321) */
@@ -425,7 +429,7 @@ export class RecordsEngine implements SendsLink {
       this.homesSetAt.set(home.token, ++this.homesSets);
       this.lastHomes = [...this.lastHomes.filter((h) => h.token !== home.token), home];
       this.host.homes?.(this.lastHomes);
-    } else if (isTerminal(res.failure)) this.halt(res.failure);
+    } else if (isTerminal(res.failure)) this.halt(res.failure, t.access);
     return res;
   }
 
@@ -441,7 +445,7 @@ export class RecordsEngine implements SendsLink {
       // stopped meanwhile
       return null;
     }
-    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure);
+    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure, t.access);
     return res;
   }
 
@@ -505,9 +509,11 @@ export class RecordsEngine implements SendsLink {
     const adapter = this.host.registry.get(kind);
     if (!adapter) throw new Error(`${kind} isn't a registered record kind`);
     await this.load();
+    if (this.halted) return null;
     // a family not seeded or joined here yet: this Mac's value is its own until the first join decides (plan 348 §3)
     if (adapter.family && !this.joined(adapter.family) && !this.joining.has(adapter.family)) return null;
     const current = await this.host.store.get(this.host.acct, kind, key);
+    if (this.halted) return null;
     // the change outranks the mirror's row it's written over, whatever clock that row came with (A9)
     if (current) this.clock.observe(current.hlc);
     const deleted = "deleted" in next;
@@ -566,8 +572,9 @@ export class RecordsEngine implements SendsLink {
 
   /** A change to a kind with no table of its own (`device`): the mirror and the outbox in one transaction, then pushed. */
   async writeLocal(kind: string, key: string, next: { value: unknown } | { deleted: true }, o: { holds?: MailAccountRef | ""; anchors?: string[] | null } = {}): Promise<void> {
+    if (this.halted) return;
     const change = await this.change(kind, key, next, o);
-    if (!change) return;
+    if (!change || this.halted) return;
     await this.commit(change);
     this.kick();
   }
@@ -611,7 +618,7 @@ export class RecordsEngine implements SendsLink {
         return true;
       }
       if (res.failure.kind !== "clock") {
-        if (isTerminal(res.failure)) this.halt(res.failure);
+        if (isTerminal(res.failure)) this.halt(res.failure, t.access);
         break;
       }
       hlc = this.clock.restampAt(res.failure.time, [hlc])[0]!;
@@ -659,6 +666,7 @@ export class RecordsEngine implements SendsLink {
    * value never goes up over the newer one, and a newer unsent edit's push is never taken out (A9; the code review's G1).
    */
   private async commit(change: SyncChange): Promise<{ applied: boolean[] }> {
+    if (this.halted) return { applied: [] };
     return this.host.store.writeLocal(change);
   }
 
@@ -869,7 +877,7 @@ export class RecordsEngine implements SendsLink {
     if (!t || this.halted) return null;
     const res = await t.call("alert", { epoch, to: install, holds, id, ct }, alertResponse, { sign: { keys, epoch, route: "alert" }, signal: this.abort.signal }).catch(() => null);
     if (!res) return null;
-    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure);
+    if (!res.ok && isTerminal(res.failure)) this.halt(res.failure, t.access);
     return res.ok ? res.value.state : null;
   }
 
@@ -938,7 +946,7 @@ export class RecordsEngine implements SendsLink {
       const generation = this.pushGeneration;
       const res = await t.call("records/pull", { kinds, cursors, ...(addrs.length ? { addrs } : {}) }, recordsPullResponse, { signal: this.abort.signal });
       if (!res.ok) {
-        if (isTerminal(res.failure)) this.halt(res.failure);
+        if (isTerminal(res.failure)) this.halt(res.failure, t.access);
         return null;
       }
       const page = res.value;
@@ -1063,6 +1071,7 @@ export class RecordsEngine implements SendsLink {
 
   /** a slice's mirror rows and state in one transaction (the state kept here too) */
   private async writePage(mirror: SyncMirrorWrite[], state: SyncStateWrite[]): Promise<void> {
+    if (this.halted) return;
     await this.host.store.applyPage(this.host.acct, { mirror, state }, this.host.now());
     for (const s of state) {
       if (s.v === null) this.state.delete(s.k);
@@ -1294,6 +1303,7 @@ export class RecordsEngine implements SendsLink {
       // a row this epoch wrote since (a newer record, a change made here) stays
       for (const w of kept) if ((now.get(recKey(w.kind, w.key))?.updatedAt ?? 0) < rejoinAt) writes.push({ ...mirrorWrite(w), replace: true });
     }
+    if (this.halted) return;
     await this.writePage(writes, keys.map((k) => ({ k, v: null })));
   }
 
@@ -1363,9 +1373,11 @@ export class RecordsEngine implements SendsLink {
       }
       const res = await t.call("records/push", { epoch: this.host.epoch, records: wire, seedFamily: family }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
       if (res.ok) {
+        if (this.halted) return "failed";
         const mark: SyncStateWrite = { k: K.seedMark(family), v: JSON.stringify({ hlc: markHlc, fresh: source === "local" }) };
         const queued: SyncOutboxWrite[] = later.map((r) => ({ kind: r.kind, key: r.key, hlc: r.hlc, payload: payloadOf(r.adapter, { value: r.deleted ? null : r.value, deleted: r.deleted, holds: r.holds, anchors: r.anchors ?? null }) }));
         await this.commit({ acct: this.host.acct, mirror: source === "local" ? records.map(mirrorWrite) : [], outbox: queued, state: [{ k: K.joined(family), v: "1" }, mark, this.clock.write()], now: this.host.now() });
+        if (this.halted) return "failed";
         this.state.set(K.joined(family), "1");
         this.state.set(mark.k, mark.v!);
         this.noteSeq(res.value.seq, writtenOf(res.value));
@@ -1375,6 +1387,7 @@ export class RecordsEngine implements SendsLink {
       const f = res.failure;
       if (f.kind === "alreadySeeded") return "taken";
       if (f.kind === "clock" && attempt < RESTAMPS_MAX) {
+        if (this.halted) return "failed";
         if (source === "local") {
           // nothing of these is kept yet: restamped in memory, kept with the clocks sent
           const fresh = this.clock.restampAt(f.time, [...records.map((r) => r.hlc), markHlc]);
@@ -1389,7 +1402,7 @@ export class RecordsEngine implements SendsLink {
         await this.writeState([this.clock.write({ restamp: true })]);
         continue;
       }
-      if (isTerminal(f)) this.halt(f);
+      if (isTerminal(f)) this.halt(f, t.access);
       return "failed";
     }
   }
@@ -1532,6 +1545,7 @@ export class RecordsEngine implements SendsLink {
     const changes: SyncChange[] = [];
     const locals = new Map<KindAdapter, Map<string, LocalValue>>();
     for (const e of edits) {
+      if (this.halted) return;
       const adapter = this.host.registry.get(e.kind);
       if (!adapter) continue;
       if (adapter.family && this.state.has(K.deferred(adapter.family))) {
@@ -1545,10 +1559,12 @@ export class RecordsEngine implements SendsLink {
         for await (const v of this.localValues(adapter)) local.set(v.key, v);
         locals.set(adapter, local);
       }
+      if (this.halted) return;
       const v = local.get(e.key);
       const next = v ? { value: parseJson(v.value) } : e.deleted ? ({ deleted: true } as const) : "value" in e ? { value: e.value } : null;
       if (!next) continue;
       const current = await this.host.store.get(this.host.acct, e.kind, e.key);
+      if (this.halted) return;
       const hlc = formatHlc({ wall: Math.max(0, Math.floor(e.at)), counter: 0, installId: this.host.installId });
       if (current && !newerClock(hlc, current.hlc)) continue;
       const change = await this.changeOf(e.kind, e.key, next, v?.holds ? accountKey(v.holds) : undefined, undefined, { hlc });
@@ -1557,6 +1573,7 @@ export class RecordsEngine implements SendsLink {
       changes.push(change);
       await this.host.yieldTurn();
     }
+    if (this.halted) return;
     await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [{ k: K.unrecorded, v: waiting.length ? JSON.stringify(waiting) : null }, this.clock.write()], now: this.host.now() });
     if (waiting.length) this.state.set(K.unrecorded, JSON.stringify(waiting));
     else this.state.delete(K.unrecorded);
@@ -1577,7 +1594,9 @@ export class RecordsEngine implements SendsLink {
 
   /** a mirrored record applied as a pull would */
   private async applyMirrored(adapter: KindAdapter, r: SyncRecord): Promise<void> {
+    if (this.halted) return;
     const applied = await this.applyOne(adapter, { kind: r.kind, key: r.key, value: r.value, deleted: r.deleted, hlc: r.hlc, holds: r.holds, anchors: r.anchors });
+    if (this.halted) return;
     if (applied && "threadId" in applied) await this.host.store.bindThread(this.host.acct, r.kind, r.key, applied.threadId ?? null);
     await this.host.yieldTurn();
   }
@@ -1638,7 +1657,9 @@ export class RecordsEngine implements SendsLink {
       await restore(adapter, v.key, { value: parseJson(v.value) }, v.h ?? current?.holds ?? "", current?.anchors ?? null);
     }
     await this.flush(adapters);
+    if (this.halted) return false;
     await this.settle(adapters, changes.flatMap((c) => c.mirror ?? []));
+    if (this.halted) return false;
     await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [...(missed ? [] : [{ k: K.snapshot, v: null }]), this.clock.write()], now: this.host.now() });
     if (!missed) this.state.delete(K.snapshot);
     this.kick();
@@ -1667,6 +1688,7 @@ export class RecordsEngine implements SendsLink {
           if (change) changes.push(v.threadId === undefined ? change : { ...change, mirror: (change.mirror ?? []).map((m) => ({ ...m, threadId: v.threadId })) });
         }
         after = page.at(-1)!.key;
+        if (this.halted) return;
         const mark = { k: K.uploadAfter(adapter.kind), v: after };
         if (changes.length) {
           await this.commit({ acct: this.host.acct, mirror: changes.flatMap((c) => c.mirror ?? []), outbox: changes.flatMap((c) => c.outbox ?? []), state: [this.clock.write(), mark], now: this.host.now() });
@@ -1786,7 +1808,9 @@ export class RecordsEngine implements SendsLink {
 
   /** mirror rows queued again, only while the mirror still holds what was read (a change made meanwhile queued its own, A9) */
   private async requeue(adapter: KindAdapter | null, rows: SyncRecord[]): Promise<void> {
+    if (this.halted) return;
     const now = await this.mirrored(rows);
+    if (this.halted) return;
     const still = rows.filter((r) => now.get(recKey(r.kind, r.key))?.hlc === r.hlc);
     if (!still.length) return;
     await this.host.store.outbox.enqueue(this.host.acct, still.map((r) => ({ kind: r.kind, key: r.key, hlc: r.hlc, payload: payloadOf(adapter, { value: r.deleted ? null : r.value, deleted: r.deleted, holds: r.holds, anchors: r.anchors }) })), this.host.now());
@@ -1959,10 +1983,12 @@ export class RecordsEngine implements SendsLink {
       if (!t || this.halted) return;
       for (;;) {
         const { wire, sent, dropped, tooLarge } = await this.sealEntries(entries);
+        if (this.halted) return;
         if (dropped.length) {
           this.host.log("warn", "records sync: records too large or unreadable to push were dropped");
           await this.host.store.outbox.ack(this.host.acct, dropped);
         }
+        if (this.halted) return;
         if (tooLarge.length) await this.hold(tooLarge, "too_large");
         if (!wire.length) break;
         const finish = [];
@@ -1979,8 +2005,7 @@ export class RecordsEngine implements SendsLink {
         const res = await t.call("records/push", { epoch: this.host.epoch, records: wire }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
         if (res.ok) {
           for (const done of finish) await done(res.value.seq);
-          // Calendar may have stopped before it could record supersession. Replay the same version.
-          if (finish.length && this.halted) return;
+          if (this.halted) return;
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           this.noteSeq(res.value.seq, writtenOf(res.value));
           this.retryMs = PUSH_RETRY_MS;
@@ -1990,6 +2015,7 @@ export class RecordsEngine implements SendsLink {
         }
         const f = res.failure;
         if (f.kind === "clock" || f.kind === "refused") for (const done of finish) await done(null);
+        if (this.halted) return;
         if (f.kind === "clock" && restamps++ < RESTAMPS_MAX) {
           // §5.2: restamped at the server's time, in order, with the mirror's copies and the clock; sent again at once. Plan
           // 420 (Astra's review, 7): only the ones too far ahead, when the server's check names some; the others keep their
@@ -2000,7 +2026,7 @@ export class RecordsEngine implements SendsLink {
           entries = sent.map((e) => fresh.get(`${recKey(e.kind, e.key)}\u0000${e.version}`) ?? e);
           continue;
         }
-        if (isTerminal(f)) return this.halt(f);
+        if (isTerminal(f)) return this.halt(f, t.access);
         if (f.kind === "refused") {
           // plan 475 stage 5: the calendar's room is full: everything this push carried is held, none of it dropped
           if (f.code === "calendar_full" && sent.every((e) => this.holds(e.kind))) {
@@ -2017,6 +2043,7 @@ export class RecordsEngine implements SendsLink {
           }
           // the server will never take this one as it is (malformed, too large): dropped rather than retried forever
           this.host.log("warn", `records sync: a record was refused (${f.code}) and dropped`);
+          if (this.halted) return;
           await this.host.store.outbox.ack(this.host.acct, sent.map((e) => ({ kind: e.kind, key: e.key, version: e.version })));
           break;
         }

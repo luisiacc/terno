@@ -562,7 +562,7 @@ export class DevicesService {
       transport: new ShareTransport(access, this.time, (meta, route) => this.checkEpoch(meta, route, { access, epoch }), () => this.host.now()),
       time: this.time,
       now: () => this.host.now(),
-      refused: (failure) => this.shareRefused(failure),
+      refused: (failure) => this.shareRefused(failure, { access, epoch }),
     });
     return this.link;
   }
@@ -706,7 +706,7 @@ export class DevicesService {
    */
   private rejoin(): Promise<void> {
     const session = this.access?.session;
-    if (this.stopped || !session || !this.rejoins()) return Promise.resolve();
+    if (this.stopped || this.behind() || !session || !this.rejoins()) return Promise.resolve();
     if (this.rejoinChecked === session) return this.joiner.wake({ fresh: true });
     this.rejoinCheck ??= (async () => {
       try {
@@ -761,27 +761,28 @@ export class DevicesService {
 
   /**
    * Server half of start (plan 551): finishes an epoch or commit cut short, resumes any join, and reads the device
-   * list (publishing it to any window already open). Returns false if cut short by `stop()` or `away()`, so callers
-   * know standing was not yet checked in the foreground.
+   * list (publishing it to any window already open). Distinguishes foreground/shutdown interruption ("interrupted")
+   * from exhausting bounded stale-origin retries ("exhausted") so callers only loop on interruption and never spin
+   * or release readiness on exhaustion.
    */
-  async catchUp(): Promise<boolean> {
+  async catchUp(): Promise<"settled" | "interrupted" | "exhausted"> {
     const startGen = this.awayGen;
     const halted = () => this.stopped || this.behind() || this.awayGen !== startGen;
     for (let attempt = 0; attempt < 5; attempt++) {
-      if (halted()) return false;
+      if (halted()) return "interrupted";
       await this.serial(() => (halted() ? Promise.resolve() : this.resumeStarting())).catch(() => {});
-      if (halted()) return false;
+      if (halted()) return "interrupted";
       await this.recoverCommit().catch(() => {});
-      if (halted()) return false;
+      if (halted()) return "interrupted";
       // §4.7: a join kept from before goes on; an update signed in before this release joins only if another device is (A12)
       await this.maybeJoin().catch(() => {});
-      if (halted()) return false;
-      if (!this.isMember()) return !halted();
+      if (halted()) return "interrupted";
+      if (!this.isMember()) return halted() ? "interrupted" : "settled";
       const outcome = await this.fetchList().catch(() => (halted() ? "aborted" : "settled"));
-      if (outcome === "aborted" || halted()) return false;
-      if (outcome === "settled") return true;
+      if (outcome === "aborted" || halted()) return "interrupted";
+      if (outcome === "settled") return "settled";
     }
-    return false;
+    return halted() ? "interrupted" : "exhausted";
   }
 
   /** Start: an account left before a quit is cleared, then where this Mac stands; an epoch or a commit cut short is finished. */
@@ -1010,8 +1011,9 @@ export class DevicesService {
       transport: () => this.transport((meta, route, trAccess) => this.checkEpoch(meta, route, { access: trAccess, epoch })),
       away: () => this.behind(),
       heldAccounts: () => (lane ? Promise.resolve([]) : this.host.heldAccounts()),
-      stopped: (failure) =>
-        void this.engineStopped(engine, failure).catch((error: unknown) => {
+      stillCurrent: (trAccess) => this.stillUnder({ access: trAccess, epoch }),
+      stopped: (failure, trAccess) =>
+        void this.engineStopped(engine, failure, trAccess).catch((error: unknown) => {
           if (!this.stopped) this.host.log("warn", "Devices couldn't handle sync refusal", error instanceof Error ? error.name : error);
         }),
       ...(lane
@@ -1200,19 +1202,22 @@ export class DevicesService {
     }
   }
 
-  private async engineStopped(engine: RecordsEngine, failure: ShareFailure): Promise<void> {
+  private async engineStopped(engine: RecordsEngine, failure: ShareFailure, access?: ShareAccess): Promise<void> {
+    const origin = access ? { access, epoch: engine.epoch } : undefined;
+    if (origin && !this.stillUnder(origin)) return;
     // the calendar's engine hears the same refusals about this Mac's standing as the mail engine
     if (engine === this.calEngine) this.stopCalendar();
     else if (engine !== this.engine) return;
     // latch and revoke call-cache access immediately, before waiting for serial()
-    this.latchRefusal(isMemberTerminal(failure) ? "member" : "share");
+    this.latchRefusal(isMemberTerminal(failure) ? "member" : "share", origin);
     this.host.log("info", `records sync stopped (${failure.kind})`);
-    return this.refusedWith(failure);
+    return this.refusedWith(failure, origin);
   }
 
   /** a refusal about this Mac's standing, from the engine or the call cache (`origin`: what it was asked under, checked again in turn) */
   private async refusedWith(failure: ShareFailure, origin?: { access: ShareAccess; epoch: number }): Promise<void> {
     const stale = () => !!origin && !this.stillUnder(origin);
+    if (stale()) return;
     switch (failure.kind) {
       case "gone":
         return this.serial(async () => (stale() ? undefined : this.stopWith("gone")));
@@ -1227,16 +1232,22 @@ export class DevicesService {
         return this.serial(async () => (stale() ? undefined : this.stopWith("setUpElsewhere")));
       case "signedOut": {
         // the session the request went under, never one signed in since
-        const session = origin?.access.session ?? this.access?.session;
-        if (session) await this.host.pro.shareSessionRefused(session).catch(() => {});
+        const session = origin ? origin.access.session : this.access?.session;
+        if (!session || stale()) return;
+        await this.host.pro.shareSessionRefused(session).catch(() => {});
         return this.refresh();
       }
       default:
         // A10: Pro ended on the server: syncing waits, Pro is asked for once, and only a change to it starts syncing again
-        this.stopEngine();
-        this.notProHeard = true;
-        await this.host.pro.refresh?.().catch(() => {});
-        return this.refresh();
+        return this.serial(async () => {
+          if (stale()) return;
+          this.stopEngine();
+          this.notProHeard = true;
+        }).then(async () => {
+          if (stale()) return;
+          await this.host.pro.refresh?.().catch(() => {});
+          return this.refresh();
+        });
     }
   }
 
@@ -1255,7 +1266,10 @@ export class DevicesService {
     // G4: the surviving devices of a lost-or-stolen removal (or of any newer epoch) rejoin by themselves, under Pro. Pro
     // is asked first: the removed Mac's session ended with its removal, and it learns so here rather than after writing
     // a request into the mailbox (the staging run); one request, only at this change
-    if (this.rejoins()) void this.rejoin();
+    if (this.rejoins()) {
+      if (this.behind()) this.deferred.wake = true;
+      else void this.rejoin();
+    }
   }
 
   private deviceSeen(installId: string, value: string): void {
@@ -1348,22 +1362,62 @@ export class DevicesService {
       if (this.stopped) return "aborted";
       throw error;
     }
-    if (interrupted()) return "aborted";
-    if (this.matchesOrigin(origin) && origin.epoch !== null) {
-      const terminal =
-        (!res.ok && (res.failure.kind === "signedOut" || res.failure.kind === "gone" || res.failure.kind === "badSignature" || (res.failure.kind === "notMember" && res.failure.epoch !== this.local.starting))) ||
-        (res.ok && (!res.value.initialized || !res.value.member));
-      if (terminal) this.latchRefusal("member", { access: origin.access, epoch: origin.epoch });
-    }
-    if (!res.ok && res.failure.kind === "signedOut") {
-      if (this.access?.accountId === origin.access.accountId && this.access.session === origin.access.session) {
-        await this.host.pro.shareSessionRefused(origin.access.session).catch(() => {});
-        if (!this.stopped) await this.refresh();
-        if (interrupted()) return "aborted";
-        return this.isMember() ? "stale" : "settled";
+    if (this.stopped) return "aborted";
+    const terminalEpoch =
+      origin.epoch !== null &&
+      res.ok &&
+      res.value.epoch > origin.epoch &&
+      res.value.epoch !== this.local.starting;
+    const terminalMember =
+      (!res.ok &&
+        (res.failure.kind === "signedOut" ||
+          res.failure.kind === "gone" ||
+          res.failure.kind === "badSignature" ||
+          (res.failure.kind === "notMember" && res.failure.epoch !== this.local.starting))) ||
+      (res.ok && (!res.value.initialized || !res.value.member || terminalEpoch));
+    // Always latch and apply origin-matched terminal refusals even if awayGen changed while the request was in flight,
+    // so a subsequent offline foreground retry never settles with cached paired standing.
+    if (terminalMember) {
+      if (this.matchesOrigin(origin) && origin.epoch !== null) {
+        this.latchRefusal("member", { access: origin.access, epoch: origin.epoch });
       }
-      return interrupted() ? "aborted" : "stale";
+      if (!res.ok && res.failure.kind === "signedOut") {
+        if (this.access?.accountId === origin.access.accountId && this.access.session === origin.access.session) {
+          await this.host.pro.shareSessionRefused(origin.access.session).catch(() => {});
+          if (!this.stopped) await this.refresh();
+          if (interrupted()) return "aborted";
+          return this.isMember() ? "stale" : "settled";
+        }
+        return interrupted() ? "aborted" : "stale";
+      }
+      let outcome: "settled" | "stale" | "aborted" = "settled";
+      await this.serial(async () => {
+        if (this.stopped) {
+          outcome = "aborted";
+          return;
+        }
+        if (!this.matchesOrigin(origin)) {
+          outcome = "stale";
+          return;
+        }
+        if (!this.isMember()) {
+          outcome = "settled";
+          return;
+        }
+        if (!res.ok) {
+          await this.applyList(res, {}, seq);
+        } else if (!res.value.initialized) {
+          await this.stopWith("gone");
+        } else if (!res.value.member) {
+          await this.stopWith(this.notMemberWhy(res.value.epoch));
+        } else if (this.local.epoch !== null && res.value.epoch > this.local.epoch && res.value.epoch !== this.local.starting) {
+          await this.stopWith("setUpElsewhere");
+        }
+      });
+      if (interrupted()) return "aborted";
+      return outcome;
     }
+    if (interrupted()) return "aborted";
     let outcome: "settled" | "stale" | "aborted" = "settled";
     await this.serial(async () => {
       if (interrupted()) {
@@ -1418,6 +1472,7 @@ export class DevicesService {
     if (!res.ok) {
       if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) await this.resumeStarting();
       else if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
+      else if (res.failure.kind === "badSignature" && this.local.paired && !this.local.stopped) await this.stopWith("setUpElsewhere");
       else if (res.failure.kind === "gone") await this.stopWith("gone");
       // a Mac that isn't a member reads the list only once its code checks out: refused as not one, it's asked for the code
       if (o.strict) throw shareError(res.failure.kind === "notMember" && !this.local.paired ? { kind: "stepUp" } : res.failure);
@@ -2179,9 +2234,11 @@ export class DevicesService {
       if (this.engine !== engine) engine.stop();
     }
     await engine.writeLocal(DEVICE_KIND, access.installId, { value: { name: this.host.deviceName(), addedAt: this.host.now() } });
+    if (this.stopped || engine.stopped) return;
     await engine.start();
-    if (engine.stopped) return;
+    if (this.stopped || engine.stopped) return;
     await this.startCalendar();
+    if (this.stopped || engine.stopped) return;
     this.become("paired");
   }
 
