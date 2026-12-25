@@ -95,19 +95,34 @@ function gh(args) {
 }
 
 const RUN_URL = /https:\/\/github\.com\/[^\s]+\/actions\/runs\/\d+/;
-const listRuns = (run) => {
-  const r = run(["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--event", "workflow_dispatch", "--limit", "10", "--json", "databaseId,url"]);
+const hasActiveRun = (runs) => runs.some((x) => x.status !== "completed");
+const listRuns = (run, { strict = false } = {}) => {
+  const args = ["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "databaseId,url,status"];
+  if (strict) return JSON.parse(ghRead(run, args, "the release runs"));
+  const r = run(args);
   return r.status === 0 ? JSON.parse(r.stdout) : null;
 };
+
+/** Thrown by `dispatch({ ..., abortIfBusy: true })` when its pre-dispatch snapshot shows an active release run. */
+export class ReleaseBusyError extends Error {
+  constructor() {
+    super("a release run is queued or running");
+    this.name = "ReleaseBusyError";
+  }
+}
 
 /**
  * Starts the workflow for `sha` and returns its run's URL (or null when GitHub hasn't
  * listed it yet). gh prints the URL when GitHub returns it; otherwise it is the first
  * run that wasn't listed before the dispatch (never a timestamp guess, which an earlier
- * run inside the clock-skew window could match).
+ * run inside the clock-skew window could match). With `abortIfBusy`, aborts with
+ * `ReleaseBusyError` if the pre-dispatch snapshot shows an active release run (best
+ * effort: GitHub has no atomic check-and-dispatch).
  */
-export function dispatch({ sha, version }, run = gh, wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
-  const before = new Set((listRuns(run) ?? []).map((x) => x.databaseId));
+export function dispatch({ sha, version, abortIfBusy = false }, run = gh, wait = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms)) {
+  const snapshot = listRuns(run, { strict: abortIfBusy });
+  if (abortIfBusy && hasActiveRun(snapshot)) throw new ReleaseBusyError();
+  const before = new Set((snapshot ?? []).map((x) => x.databaseId));
   const started = run(dispatchArgs({ sha, version }));
   if (started.status !== 0) throw new Error(`gh workflow run failed: ${(started.stderr ?? "").trim()}`);
   const printed = RUN_URL.exec(`${started.stdout ?? ""}\n${started.stderr ?? ""}`);
@@ -141,8 +156,9 @@ export function deleteFailedDraft(version, run = gh) {
 export const KEEP_NIGHTLIES = 10;
 
 /**
- * Minimum gap between scheduled nightly builds (plan 553): lets a second cron retry a failed or dropped first run
- * without ever publishing two scheduled nightlies in one day. Manual runs bypass this.
+ * Rolling minimum gap between scheduled nightly publications (plan 553): lets a second cron retry a failed or dropped
+ * first run (or build after a quiet one) while skipping scheduled runs within 12 hours of the newest published nightly.
+ * Manual runs bypass this.
  */
 export const NIGHTLY_SCHEDULE_GAP_MS = 12 * 60 * 60_000;
 
@@ -246,7 +262,7 @@ export function listReleases(run = gh) {
 /** Whether any release.yml run hasn't finished (queued, waiting, pending or in progress). */
 export function releaseBusy(run = gh) {
   const runs = JSON.parse(ghRead(run, ["run", "list", "--repo", REPO, "--workflow", WORKFLOW, "--limit", "20", "--json", "status"], "the release runs"));
-  return runs.some((x) => x.status !== "completed");
+  return hasActiveRun(runs);
 }
 
 /** The scheduler: reads GitHub, decides, and starts release.yml for main's tip (`expect`: the tip it must be, by hand). */
@@ -264,9 +280,21 @@ export function startNightly({ run = gh, now = new Date(), start = dispatch, exp
   const newest = nightlyVersions(releases)[0];
   const newestSha = newest ? ghRead(run, ["api", `repos/${REPO}/commits/v${newest}`, "--jq", ".sha"], `v${newest}'s commit`).trim() : null;
   let plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: false, now, scheduled });
-  // re-check right before dispatching so a competing release started during the reads is never displaced
-  if (plan.build && releaseBusy(run)) plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: true, now, scheduled });
-  if (plan.build) plan.url = start({ sha: mainSha, version: plan.version }, run);
+  if (plan.build) {
+    if (start === dispatch) {
+      // re-check active runs inside dispatch()'s pre-dispatch snapshot (best effort: GitHub has no atomic check-and-dispatch)
+      try {
+        plan.url = dispatch({ sha: mainSha, version: plan.version, abortIfBusy: true }, run);
+      } catch (e) {
+        if (e instanceof ReleaseBusyError) plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: true, now, scheduled });
+        else throw e;
+      }
+    } else if (releaseBusy(run)) {
+      plan = nightlyPlan({ pkgVersion, releases, newestSha, mainSha, busy: true, now, scheduled });
+    } else {
+      plan.url = start({ sha: mainSha, version: plan.version }, run);
+    }
+  }
   return { ...plan, mainSha };
 }
 

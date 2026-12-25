@@ -19,7 +19,7 @@ Adding a second cron without a minimum gap would waste CI runners by dispatching
    - `listReleases` adds `publishedAt: .published_at` to its existing `--jq` projection (zero extra GitHub API calls).
    - `nightlyPublishedAt(release)` reads GitHub's `published_at` first (reflecting when the release actually became available and handling any non-timestamp nightly tag) and falls back to parsing a valid 12-digit UTC `YYYYMMDDHHmm` stamp from the tag name when `publishedAt` is absent.
    - `nightlyPlan({ ..., scheduled = false })` checks `publishedNightlies(releases)[0]` (ignoring drafts and non-prereleases): when `scheduled` is true and `now - publishedAt < NIGHTLY_SCHEDULE_GAP_MS`, it skips even if `mainSha !== newestSha`.
-   - `startNightly({ ..., scheduled = false })` checks `releaseBusy(run)` before reading releases (so a finishing morning build cannot look idle against a stale release snapshot) and re-checks `releaseBusy(run)` right before dispatching (so a competing release started during the reads is never displaced). The `nightly` CLI entry passes `scheduled: isScheduledNightly(process.env)`.
+   - `startNightly({ ..., scheduled = false })` checks `releaseBusy(run)` before reading releases (so a finishing morning build cannot look idle against a stale release snapshot) and passes `abortIfBusy: true` into `dispatch()`, which checks `status` in its pre-dispatch `gh run list` snapshot (`databaseId,url,status`) before invoking `gh workflow run` (avoiding a separate intermediate `gh run list` call while narrowing the race window as far as GitHub's non-atomic API allows). The `nightly` CLI entry passes `scheduled: isScheduledNightly(process.env)`.
 3. **Failed or dropped first attempt vs still-queued morning run.**
    - `releaseBusy()` ignores `completed` (failed/cancelled) runs, and `publishedNightlies()` ignores drafts (`!r.draft`).
    - If the 08:17 run was dropped or failed before 12:17 (even leaving a stale nightly draft `v…-nightly.YYYYMMDD0817`), the 12:17 run sees yesterday's published nightly (>= 12 hours old), dispatches a fresh tag (`YYYYMMDD1217`), and once published `pruneNightlies()` cleans up the older nightly draft.
@@ -42,7 +42,7 @@ Zero extra builds when the first cron succeeds, automatic same-day recovery when
 
 ## Tests
 
-`apps/desktop/src/release-ci.test.ts` (89 tests):
+`apps/desktop/src/release-ci.test.ts` (90 tests):
 - Scheduled run skips when newest published nightly is `< 12 h` old even when `mainSha !== newestSha` (including 1 ms before the boundary).
 - Scheduled run builds when newest published nightly is `>= 12 h` old (yesterday's nightly and exact 12-hour boundary) and `mainSha !== newestSha`.
 - Scheduled run skips when `mainSha === newestSha` regardless of age.
@@ -50,7 +50,7 @@ Zero extra builds when the first cron succeeds, automatic same-day recovery when
 - Draft nightly from a failed first attempt does not satisfy the 12-hour skip rule (both with a prior published nightly and with none).
 - `nightlyPublishedAt` prefers `publishedAt`, falls back to valid 12-digit UTC tag stamps, and returns `null` on invalid calendar dates or non-timestamp tags.
 - `isScheduledNightly`, `startNightly` (scheduled vs manual vs failed draft vs queued morning run), active-run-before-releases ordering and competing-start guard, and the CLI `nightly` entrypoint with isolated `PATH`/`HOME` for `GITHUB_EVENT_NAME=schedule` vs `workflow_dispatch`.
-- `.github/workflows/nightly.yml` defines two off-the-hour daily crons at least 2 hours apart and less than 12 hours apart.
+- `.github/workflows/nightly.yml` defines the exact two daily crons (`17 8 * * *` and `17 12 * * *`), off the hour, at least 2 hours apart and less than 12 hours apart.
 
 ## Left out
 
@@ -69,3 +69,9 @@ One round (7 findings). Fixed all 7:
 5. **Quiet-08:17 + mid-morning commit phrasing (`.github/workflows/nightly.yml`, `RELEASING.md`, `docs/plans/553-nightly-second-cron.md`)**: updated comments and docs to describe 12:17 UTC as a second daily build opportunity (also building after a quiet 08:17 run) and added that scenario to the before/after table.
 6. **Accurate `dispatch()` visibility note (`docs/plans/553-nightly-second-cron.md`)**: documented that `dispatch()` returns immediately when `gh` prints a URL and otherwise polls for at most 20 seconds.
 7. **Plan review record**: added this section to `docs/plans/553-nightly-second-cron.md`.
+
+Second round (PR #20 review, 3 Low findings). Fixed all 3:
+
+1. **Competing release in `dispatch()` pre-dispatch snapshot (`apps/desktop/scripts/release-ci.mjs`, `apps/desktop/src/release-ci.test.ts`)**: included `status` in `dispatch()`'s pre-dispatch `gh run list` snapshot (`databaseId,url,status`), added `{ abortIfBusy: true }` (throwing `ReleaseBusyError` on an active run and failing loudly on a read error, best effort since GitHub has no atomic check-and-dispatch), and wired `startNightly()` to rely on that snapshot when using `dispatch` (eliminating the redundant `releaseBusy()` call right before `dispatch()`). Added a regression test where the initial `releaseBusy()` sees idle and a competing active release appears in `dispatch()`'s pre-dispatch snapshot.
+2. **Rolling 12-hour minimum gap wording (`.github/workflows/nightly.yml`, `apps/desktop/scripts/release-ci.mjs`)**: updated comments to describe the rolling 12-hour minimum gap between scheduled nightly publications rather than promising at most one per calendar day.
+3. **Exact cron assertions (`apps/desktop/src/release-ci.test.ts`)**: asserted the exact cron expressions (`17 8 * * *` and `17 12 * * *`) alongside the off-the-hour and gap constraints.

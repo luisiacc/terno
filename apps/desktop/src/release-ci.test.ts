@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { compareVersions } from "@terno/core/updates";
 import { describe, expect, it } from "vitest";
 // @ts-expect-error a build script (plain JS)
-import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, isScheduledNightly, KEEP_NIGHTLIES, localNightlyProblems, NIGHTLY_SCHEDULE_GAP_MS, nightliesToPrune, nightlyBase, nightlyPlan, nightlyPublishedAt, nightlyStamp, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storePackagesRun, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
+import { assertNightlyVersion, deleteFailedDraft, dispatch, dispatchArgs, isMainTip, isScheduledNightly, KEEP_NIGHTLIES, localNightlyProblems, NIGHTLY_SCHEDULE_GAP_MS, nightliesToPrune, nightlyBase, nightlyPlan, nightlyPublishedAt, nightlyStamp, PHASE_SECRETS, preflight, publishNightly, pruneNightlies, ReleaseBusyError, REQUIRED_SECRETS, resolveStoreRelease, startNightly, storeCommandArgs, storeDispatchArgs, storePackagesRun, storeReleaseProblems, storeTreeProblems, storeVersionArg, tagExists, VERSION } from "../scripts/release-ci.mjs";
 // @ts-expect-error a build script (plain JS)
 import { armFirst, channelOf, channelZips, compareRelease, LINUX_ARCHES, linuxPackages, MAC_ARCHES, macArch, macPackages, packageVersion, publishConfig, releaseAssets, releasePlatforms, WIN_ARCHES, winChannelFile, winPackages } from "../scripts/release-assets.mjs";
 // @ts-expect-error a build script (plain JS)
@@ -741,6 +741,53 @@ describe("plan 553: second scheduled cron with 12-hour skip", () => {
     expect(dispatched).toBe(0);
   });
 
+  it("aborts in dispatch()'s pre-dispatch snapshot when a competing release appears after the initial busy check (Codex review)", () => {
+    const calls: string[][] = [];
+    const run = (args: string[]): Reply => {
+      calls.push(args);
+      if (args[0] === "run" && args[1] === "list") {
+        // initial releaseBusy() sees idle; dispatch()'s pre-dispatch snapshot (requesting databaseId) sees a competing active run
+        const jsonFields = args[args.indexOf("--json") + 1] ?? "";
+        if (jsonFields.includes("databaseId")) {
+          return {
+            status: 0,
+            stdout: JSON.stringify([
+              { databaseId: 2, url: "https://github.com/luisiacc/terno/actions/runs/2", status: "in_progress" },
+              { databaseId: 1, url: "https://github.com/luisiacc/terno/actions/runs/1", status: "completed" },
+            ]),
+          };
+        }
+        return { status: 0, stdout: JSON.stringify([{ status: "completed" }]) };
+      }
+      if (args[0] === "workflow" && args[1] === "run") return { status: 0, stdout: "https://github.com/luisiacc/terno/actions/runs/3\n" };
+      return fakeGh({ main: later, pkg: "0.1.5", releases: [rel("v0.1.5"), n24], shas: { "v0.1.6-nightly.202611240817": sha } }).run(args);
+    };
+    const result = startNightly({ run, now: retry, scheduled: true });
+    expect(result).toMatchObject({ build: false, reason: expect.stringContaining("queued or running"), mainSha: later });
+    // must not call `gh workflow run`, and must not waste an extra `gh run list` right before dispatch()
+    expect(calls.some((a) => a[0] === "workflow" && a[1] === "run")).toBe(false);
+    const runListCalls = calls.filter((a) => a[0] === "run" && a[1] === "list");
+    expect(runListCalls).toHaveLength(2);
+    expect(runListCalls[1]![runListCalls[1]!.indexOf("--json") + 1]).toBe("databaseId,url,status");
+
+    // dispatch({ abortIfBusy: true }) also fails loudly if reading the pre-dispatch snapshot fails, and never dispatches
+    let dispatchedOnErr = false;
+    const failedSnapshot = (args: string[]): Reply => {
+      if (args[0] === "workflow") dispatchedOnErr = true;
+      return { status: 1, stderr: "HTTP 502" };
+    };
+    expect(() => dispatch({ sha: later, version: "0.1.6-nightly.202611251217", abortIfBusy: true }, failedSnapshot, () => {})).toThrow(/couldn't read the release runs/);
+    expect(dispatchedOnErr).toBe(false);
+
+    // direct dispatch({ abortIfBusy: true }) throws ReleaseBusyError on an active run, whereas default dispatch still proceeds
+    const activeRun = (args: string[]): Reply =>
+      args[0] === "run"
+        ? { status: 0, stdout: JSON.stringify([{ databaseId: 2, url: "https://github.com/luisiacc/terno/actions/runs/2", status: "queued" }]) }
+        : { status: 0, stdout: "https://github.com/luisiacc/terno/actions/runs/3\n" };
+    expect(() => dispatch({ sha: later, version: "0.1.6-nightly.202611251217", abortIfBusy: true }, activeRun, () => {})).toThrow(ReleaseBusyError);
+    expect(dispatch({ sha: later }, activeRun, () => {})).toBe("https://github.com/luisiacc/terno/actions/runs/3");
+  });
+
   it("CLI nightly entrypoint wires GITHUB_EVENT_NAME=schedule into the 12-hour rule, not workflow_dispatch", () => {
     const dir = mkdtempSync(join(tmpdir(), "terno-nightly-cli-"));
     try {
@@ -902,10 +949,14 @@ describe("plan 257: the nightly workflow", () => {
     expect(on).not.toMatch(/pull_request|push:|workflow_run|issue|release:/);
   });
 
-  it("plan 553: schedules two daily crons at least 2 hours apart and less than 12 hours apart", () => {
+  it("plan 553: schedules the two daily crons (08:17 and 12:17 UTC), at least 2 hours and less than 12 hours apart", () => {
     const on = nightly.slice(nightly.indexOf("\non:"), nightly.indexOf("\npermissions:"));
-    const crons = [...on.matchAll(/^\s*-\s*cron:\s*"(\d+)\s+(\d+)\s+\*\s+\*\s+\*"/gm)].map(([, min, hour]) => ({ min: Number(min), hour: Number(hour), totalMin: Number(hour) * 60 + Number(min) }));
-    expect(crons).toHaveLength(2);
+    const exprs = [...on.matchAll(/^\s*-\s*cron:\s*"([^"]+)"/gm)].map(([, expr]) => expr!);
+    expect(exprs).toEqual(["17 8 * * *", "17 12 * * *"]);
+    const crons = exprs.map((expr) => {
+      const [min, hour] = expr.split(/\s+/).map(Number);
+      return { min: min!, hour: hour!, totalMin: hour! * 60 + min! };
+    });
     const [first, second] = crons.sort((a, b) => a.totalMin - b.totalMin);
     expect(first!.min).not.toBe(0);
     expect(second!.min).not.toBe(0);
