@@ -1,6 +1,7 @@
 // Plan 475: a family's rows (a series' master and its changed occurrences, or one event) written with their instances,
 // as every writer of the calendar does it: the user's edits, files, invitations and a provider's sync.
 
+import { RpcError } from "@terno/core/rpc";
 import type { CalendarStore, EventInput, EventRecord, EventSave } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import { EXPANDED_ALL, expand, firstHorizon } from "./expand";
@@ -79,19 +80,53 @@ export function withInstances(input: EventInput, overrides: readonly EventRecord
   return { input, instances: r.byEvent.get(me.id) ?? [], expandedTo: lone ? null : r.expandedTo };
 }
 
-/**
- * A series read from a file, an invitation or a provider, written over what's stored of it (by calendar, UID and
- * RECURRENCE-ID): the master expanded around the slots of every change it has, stored ones as well as read ones (a stored
- * one stays); a lone change re-expands the stored master.
- */
-export async function writeSeries(store: CalendarStore, master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
+/** The rows and instances `writeSeries` writes for one family, without committing yet so a sync can batch them. */
+export function seriesSaves(master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number): EventSave[] {
   const storedMaster = stored.find((e) => e.recurrenceId === "") ?? null;
   const read = new Set(overrides.map((o) => o.recurrenceId));
   const slots = [...overrides.map((o, i) => asRecord(o, -1 - i)), ...stored.filter((e) => e.recurrenceId !== "" && !read.has(e.recurrenceId))];
   const series = master ?? (storedMaster?.rrule ? inputOf(storedMaster, now) : null);
   const saves = series ? [withInstances(series, slots, now)] : [];
   saves.push(...overrides.map((o) => withInstances(o, [], now, true)));
-  await store.writeEvents(saves, dropped);
+  return saves;
+}
+
+export interface ChunkOp {
+  saves: EventSave[];
+  removes: number[];
+}
+
+const isDeterministicWriteError = (error: unknown): boolean =>
+  error instanceof RpcError || /UNIQUE constraint|ConstraintError/i.test(error instanceof Error ? error.message : String(error));
+
+/**
+ * Commits a chunk's writes in one store transaction. If a multi-op batch fails with a deterministic validation or
+ * uniqueness error, replays each op individually in order so valid preceding ops commit and the offending op throws,
+ * matching unbatched sync while leaving transient storage failures atomic (plan 556).
+ */
+export async function commitChunk(store: CalendarStore, ops: readonly ChunkOp[], live: () => boolean): Promise<void> {
+  if (!ops.length || !live()) return;
+  const saves = ops.flatMap((o) => o.saves);
+  const removes = ops.flatMap((o) => o.removes);
+  if (!saves.length && !removes.length) return;
+  try {
+    await store.writeEvents(saves, removes);
+  } catch (error) {
+    if (ops.length <= 1 || !isDeterministicWriteError(error)) throw error;
+    for (const op of ops) {
+      if (!live()) return;
+      if (op.saves.length || op.removes.length) await store.writeEvents(op.saves, op.removes);
+    }
+  }
+}
+
+/**
+ * A series read from a file, an invitation or a provider, written over what's stored of it (by calendar, UID and
+ * RECURRENCE-ID): the master expanded around the slots of every change it has, stored ones as well as read ones (a stored
+ * one stays); a lone change re-expands the stored master.
+ */
+export async function writeSeries(store: CalendarStore, master: EventInput | null, overrides: readonly EventInput[], stored: readonly EventRecord[], now: number, dropped: readonly number[] = []): Promise<void> {
+  await store.writeEvents(seriesSaves(master, overrides, stored, now), dropped);
 }
 
 /** Stage 5: a Terno calendar's id, the same on every device: one per IMAP account address, and the one of no account. */

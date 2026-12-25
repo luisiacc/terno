@@ -201,4 +201,305 @@ describe("Google Calendar, mirrored (plan 475 stage 2)", () => {
     reason = "insufficientPermissions";
     await expect(sync()).rejects.toMatchObject({ failure: "refused" });
   });
+
+  it("plan 556: batches 120 events into ~3 write transactions and host.write locks", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    const [cal] = await t.calendars();
+    const items: GoogleEvent[] = Array.from({ length: 120 }, (_, i) => {
+      const day = new Date(Date.UTC(2027, 0, 1 + (i % 60))).toISOString().slice(0, 10);
+      const h = String(9 + (i % 8)).padStart(2, "0");
+      const h2 = String(10 + (i % 8)).padStart(2, "0");
+      return { id: `ev-${i}`, iCalUID: `ev-${i}@google.com`, etag: `"e${i}"`, status: "confirmed", summary: `Event ${i}`, start: madrid(`${day}T${h}:00`), end: madrid(`${day}T${h2}:00`) };
+    });
+    await t.backend.ready;
+    let writeEvents = 0;
+    let hostWrites = 0;
+    let sqliteTx = 0;
+    let yields = 0;
+    sqlDb(t.backend.store).onCommit(() => { sqliteTx++; });
+    const calStore = t.backend.store.calendar;
+    const origWrite = calStore.writeEvents.bind(calStore);
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    const host: GoogleSyncHost = {
+      ...t.host,
+      write: async (fn) => { hostWrites++; return fn(); },
+      yieldTurn: async () => { yields++; },
+    };
+    const g = google({ pages: [{ items, nextSyncToken: "s1" }] });
+    const res = await syncEvents(host, cal!, g.api);
+    expect(res).toEqual({ changed: 120, full: true, more: false });
+    expect(writeEvents).toBe(3);
+    expect(hostWrites).toBe(4); // 3 chunks + 1 final sweep/syncToken write
+    expect(sqliteTx).toBe(4); // 3 writeEvents + 1 updateCalendar
+    expect(yields).toBe(3);
+    expect(await calStore.eventKeys(cal!.id)).toHaveLength(120);
+    expect((await calStore.calendar(cal!.id))!.sync).toMatchObject({ syncToken: "s1" });
+  });
+
+  it("plan 556: same-UID collisions within a page (cancel+recreate, create+cancel, duplicate master, master+exception) match unbatched semantics", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    // Seed an existing event that will be cancelled and recreated in the same page
+    await syncEvents(t.host, cal!, google({ pages: [{ items: [lunch], nextSyncToken: "s0" }] }).api);
+    [cal] = await t.calendars();
+    const recreated: GoogleEvent = { ...lunch, id: "l1-new", summary: "Lunch recreated" };
+    const createThenCancel: GoogleEvent = { id: "tmp1", iCalUID: "tmp1@google.com", etag: '"1"', status: "confirmed", summary: "Temp", start: madrid("2027-01-06T09:00"), end: madrid("2027-01-06T10:00") };
+    const dupMaster1: GoogleEvent = { id: "dup", iCalUID: "dup@google.com", etag: '"1"', status: "confirmed", summary: "First", start: madrid("2027-01-07T09:00"), end: madrid("2027-01-07T10:00") };
+    const dupMaster2: GoogleEvent = { ...dupMaster1, etag: '"2"', summary: "Second" };
+    const g = google({
+      pages: [{
+        items: [
+          { id: "l1", status: "cancelled" },
+          recreated,
+          createThenCancel,
+          { id: "tmp1", status: "cancelled" },
+          dupMaster1,
+          dupMaster2,
+          series,
+          moved,
+          skipped,
+        ],
+        nextSyncToken: "s1",
+      }],
+    });
+    await syncEvents(t.host, cal!, g.api);
+    expect(await t.range(cal!.id)).toEqual([
+      ["Standup", "2027-01-04T08:00:00.000Z"],
+      ["Lunch recreated", "2027-01-05T12:00:00.000Z"],
+      ["Second", "2027-01-07T08:00:00.000Z"],
+      ["Standup, later", "2027-01-11T10:00:00.000Z"],
+      ["Standup", "2027-01-25T08:00:00.000Z"],
+    ]);
+    expect(await t.backend.store.calendar.eventByRemote(cal!.id, "l1")).toBeNull();
+    expect(await t.backend.store.calendar.eventByRemote(cal!.id, "l1-new")).toMatchObject({ title: "Lunch recreated" });
+    expect(await t.backend.store.calendar.eventByRemote(cal!.id, "tmp1")).toBeNull();
+    expect(await t.backend.store.calendar.eventByRemote(cal!.id, "dup")).toMatchObject({ title: "Second", etag: '"2"' });
+  });
+
+  it("plan 556: large recurring series flushes early when instance cap is reached", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    const [cal] = await t.calendars();
+    const single = (i: number): GoogleEvent => ({
+      id: `s-${i}`, iCalUID: `s-${i}@google.com`, etag: `"s${i}"`, status: "confirmed",
+      summary: `Single ${i}`, start: madrid(`2027-01-0${1 + i}T09:00`), end: madrid(`2027-01-0${1 + i}T10:00`),
+    });
+    const bigDaily = (id: string): GoogleEvent => ({
+      id, iCalUID: `${id}@google.com`, etag: '"1"', status: "confirmed", summary: `Daily ${id}`,
+      start: madrid("2027-01-01T08:00"), end: madrid("2027-01-01T08:30"), recurrence: ["RRULE:FREQ=DAILY;COUNT=600"],
+    });
+    let writeEvents = 0;
+    let yields = 0;
+    const calStore = t.backend.store.calendar;
+    const origWrite = calStore.writeEvents.bind(calStore);
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    const host: GoogleSyncHost = { ...t.host, yieldTurn: async () => { yields++; } };
+    // 13 items total (< 40), but two 600-instance daily series must each trigger an early flush
+    const items = [single(0), single(1), bigDaily("d1"), bigDaily("d2"), single(2), single(3), single(4)];
+    await syncEvents(host, cal!, google({ pages: [{ items, nextSyncToken: "s1" }] }).api);
+    expect(writeEvents).toBe(3); // [s0, s1, d1] -> flush; [d2] -> flush; [s2, s3, s4] -> flush
+    expect(yields).toBe(3);
+    expect(await calStore.eventKeys(cal!.id)).toHaveLength(7);
+  });
+
+  it("plan 556: held events are skipped without dropping neighbors, and host.live() false stops cleanly without advancing syncToken", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    const ev = (i: number, title = `Ev ${i}`): GoogleEvent => ({
+      id: `h-${i}`, iCalUID: `h-${i}@google.com`, etag: `"e${i}"`, status: "confirmed",
+      summary: title, start: madrid(`2027-01-${String(1 + (i % 25)).padStart(2, "0")}T09:00`), end: madrid(`2027-01-${String(1 + (i % 25)).padStart(2, "0")}T10:00`),
+    });
+    await syncEvents(t.host, cal!, google({ pages: [{ items: [ev(2, "Local edit 2"), ev(5, "Local edit 5")], nextSyncToken: "s0" }] }).api);
+    [cal] = await t.calendars();
+    const heldRemotes = new Set(["h-2", "h-5"]);
+    let writeEvents = 0;
+    const calStore = t.backend.store.calendar;
+    const origWrite = calStore.writeEvents.bind(calStore);
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    const page10 = Array.from({ length: 10 }, (_, i) => ev(i, `Remote ${i}`));
+    await syncEvents(
+      { ...t.host, held: async (_rows, _calId, remoteId) => remoteId !== null && heldRemotes.has(remoteId) },
+      cal!,
+      google({ pages: [{ items: page10, nextSyncToken: "s1" }] }).api,
+    );
+    expect(writeEvents).toBe(1);
+    expect((await calStore.eventByRemote(cal!.id, "h-2"))!.title).toBe("Local edit 2");
+    expect((await calStore.eventByRemote(cal!.id, "h-5"))!.title).toBe("Local edit 5");
+    expect((await calStore.eventByRemote(cal!.id, "h-0"))!.title).toBe("Remote 0");
+    expect((await calStore.eventByRemote(cal!.id, "h-9"))!.title).toBe("Remote 9");
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s0");
+
+    // Now test host.live() turning false after the first chunk of an 80-event page: stops cleanly without advancing syncToken
+    [cal] = await t.calendars();
+    let live = true;
+    let chunks = 0;
+    writeEvents = 0;
+    const page80 = Array.from({ length: 80 }, (_, i) => ev(100 + i, `Batch ${i}`));
+    const res = await syncEvents(
+      {
+        ...t.host,
+        live: () => live,
+        yieldTurn: async () => { if (++chunks === 1) live = false; },
+      },
+      cal!,
+      google({ pages: [{ items: page80, nextSyncToken: "s2" }] }).api,
+    );
+    expect(res).toMatchObject({ changed: 40, more: true });
+    expect(writeEvents).toBe(1);
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s0");
+    expect(await calStore.eventByRemote(cal!.id, "h-100")).not.toBeNull();
+    expect(await calStore.eventByRemote(cal!.id, "h-140")).toBeNull();
+  });
+
+  it("plan 556 (Codex): indirect child remote-ID collision on family deletion breaks chunk instead of deleting before save", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    await syncEvents(t.host, cal!, google({ pages: [{ items: [series, moved], nextSyncToken: "s0" }] }).api);
+    [cal] = await t.calendars();
+    // Event A claims moved's existing remoteId while master B (series) is cancelled on the same page.
+    // Must flush A before deleting B so A hits SQLite's unique remote_id constraint rather than B+moved deleting first.
+    const hijack: GoogleEvent = {
+      id: moved.id!, iCalUID: "other-uid@google.com", etag: '"1"', status: "confirmed",
+      summary: "Hijack", start: madrid("2027-01-06T09:00"), end: madrid("2027-01-06T10:00"),
+    };
+    await expect(syncEvents(t.host, cal!, google({ pages: [{ items: [hijack, { id: "wk", status: "cancelled" }], nextSyncToken: "s1" }] }).api)).rejects.toThrow(/UNIQUE/);
+    expect(await t.backend.store.calendar.eventByRemote(cal!.id, "wk")).not.toBeNull();
+    expect((await t.backend.store.calendar.calendar(cal!.id))!.sync.syncToken).toBe("s0");
+  });
+
+  it("plan 556 (Codex): orphan pass batches writes and guards remote-ID collisions", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    const orphans: GoogleEvent[] = Array.from({ length: 85 }, (_, i) => {
+      const day = new Date(Date.UTC(2027, 0, 1 + (i % 50))).toISOString().slice(0, 10);
+      return {
+        id: `orph-${i}`, iCalUID: `orph-${i}@google.com`, recurringEventId: `missing-master-${i}`,
+        originalStartTime: madrid(`${day}T09:00`), status: "confirmed", summary: `Orphan ${i}`,
+        start: madrid(`${day}T10:00`), end: madrid(`${day}T11:00`),
+      };
+    });
+    let writeEvents = 0;
+    const calStore = t.backend.store.calendar;
+    const origWrite = calStore.writeEvents.bind(calStore);
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    await syncEvents(t.host, cal!, google({ pages: [{ items: orphans, nextSyncToken: "s1" }] }).api);
+    expect(writeEvents).toBe(3); // 40 + 40 + 5
+    expect(await calStore.eventKeys(cal!.id)).toHaveLength(85);
+
+    // Two orphans with distinct UIDs claiming the same remoteId must flush between them (first commits, second rejects)
+    [cal] = await t.calendars();
+    const dupA: GoogleEvent = { id: "shared-r", iCalUID: "uid-a@g", recurringEventId: "m-a", originalStartTime: madrid("2027-01-05T09:00"), status: "confirmed", summary: "A", start: madrid("2027-01-05T09:00"), end: madrid("2027-01-05T10:00") };
+    const dupB: GoogleEvent = { id: "shared-r", iCalUID: "uid-b@g", recurringEventId: "m-b", originalStartTime: madrid("2027-01-06T09:00"), status: "confirmed", summary: "B", start: madrid("2027-01-06T09:00"), end: madrid("2027-01-06T10:00") };
+    await expect(syncEvents(t.host, cal!, google({ pages: [{ items: [dupA, dupB], nextSyncToken: "s2" }] }).api)).rejects.toThrow(/UNIQUE/);
+    expect(await calStore.eventByRemote(cal!.id, "shared-r")).toMatchObject({ uid: "uid-a@g", title: "A" });
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s1");
+  });
+
+  it("plan 556 (Codex): sparse RRULEs cap per chunk and 499+2000 recurring series flush before combining", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    let writeEvents = 0;
+    const calStore = t.backend.store.calendar;
+    const origWrite = calStore.writeEvents.bind(calStore);
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    // 7 sparse rules (each produces <=1 instance but spends expansion budget) must cap at CHUNK_RRULES = 3
+    const sparse: GoogleEvent[] = Array.from({ length: 7 }, (_, i) => ({
+      id: `sp-${i}`, iCalUID: `sp-${i}@g`, etag: '"1"', status: "confirmed", summary: `Sparse ${i}`,
+      start: madrid("2027-01-01T08:00"), end: madrid("2027-01-01T08:30"),
+      recurrence: ["RRULE:FREQ=MINUTELY;BYMONTH=2;BYMONTHDAY=29;BYHOUR=0;BYMINUTE=0"],
+    }));
+    await syncEvents(t.host, cal!, google({ pages: [{ items: sparse, nextSyncToken: "s1" }] }).api);
+    expect(writeEvents).toBe(3); // 3 + 3 + 1
+
+    // 499-instance series followed by 2000-instance series must flush before expanding the second (never 2499 in one tx)
+    [cal] = await t.calendars();
+    const txInstances: number[] = [];
+    calStore.writeEvents = (saves, remove) => {
+      txInstances.push(saves.reduce((n, s) => n + s.instances.length, 0));
+      return origWrite(saves, remove);
+    };
+    const r499: GoogleEvent = { id: "r499", iCalUID: "r499@g", etag: '"1"', status: "confirmed", summary: "R499", start: madrid("2027-01-01T08:00"), end: madrid("2027-01-01T08:30"), recurrence: ["RRULE:FREQ=DAILY;COUNT=499"] };
+    const r2000: GoogleEvent = { id: "r2000", iCalUID: "r2000@g", etag: '"1"', status: "confirmed", summary: "R2000", start: madrid("2027-01-01T09:00"), end: madrid("2027-01-01T09:30"), recurrence: ["RRULE:FREQ=DAILY;COUNT=2000"] };
+    await syncEvents(t.host, cal!, google({ pages: [{ items: [r499, r2000], nextSyncToken: "s2" }] }).api);
+    expect(txInstances).toEqual([499, 2000]);
+
+    // Recurring-to-single transitions on stored recurring masters cap at CHUNK_RRULES = 3
+    [cal] = await t.calendars();
+    const tenRecurring: GoogleEvent[] = Array.from({ length: 10 }, (_, i) => ({
+      id: `rs-${i}`, iCalUID: `rs-${i}@g`, etag: '"1"', status: "confirmed", summary: `RS ${i}`,
+      start: madrid("2027-01-01T10:00"), end: madrid("2027-01-01T10:30"), recurrence: ["RRULE:FREQ=WEEKLY;COUNT=20"],
+    }));
+    await syncEvents(t.host, cal!, google({ pages: [{ items: tenRecurring, nextSyncToken: "s3" }] }).api);
+    [cal] = await t.calendars();
+    writeEvents = 0;
+    calStore.writeEvents = (...args) => { writeEvents++; return origWrite(...args); };
+    const tenSingle = tenRecurring.map(({ recurrence: _r, ...rest }) => ({ ...rest, etag: '"2"' }));
+    await syncEvents(t.host, cal!, google({ pages: [{ items: tenSingle, nextSyncToken: "s4" }] }).api);
+    expect(writeEvents).toBe(4); // 3 + 3 + 3 + 1
+  });
+
+  it("plan 556 (Codex): isolates deterministic validation failure, keeps transient failure atomic, and guards final lock cancellation", async () => {
+    const t = await setup();
+    await syncCalendarList(t.host, t.account, google({ list: [[PRIMARY]] }).api);
+    let [cal] = await t.calendars();
+    const calStore = t.backend.store.calendar;
+    await syncEvents(t.host, cal!, google({ pages: [{ items: [lunch], nextSyncToken: "s0" }] }).api);
+    [cal] = await t.calendars();
+
+    // Deterministic validation failure (>64 KiB detail_json) after a delete and valid event: preceding ops commit, token stays s0
+    const validEv: GoogleEvent = { id: "ok1", iCalUID: "ok1@g", etag: '"1"', status: "confirmed", summary: "Valid", start: madrid("2027-01-06T09:00"), end: madrid("2027-01-06T10:00") };
+    const oversized: GoogleEvent = { id: "bad1", iCalUID: "bad1@g", etag: '"1"', status: "confirmed", summary: "Huge", description: "x".repeat(70_000), start: madrid("2027-01-07T09:00"), end: madrid("2027-01-07T10:00") };
+    await expect(syncEvents(t.host, cal!, google({ pages: [{ items: [{ id: "l1", status: "cancelled" }, validEv, oversized], nextSyncToken: "s1" }] }).api)).rejects.toThrow();
+    expect(await calStore.eventByRemote(cal!.id, "l1")).toBeNull();
+    expect(await calStore.eventByRemote(cal!.id, "ok1")).not.toBeNull();
+    expect(await calStore.eventByRemote(cal!.id, "bad1")).toBeNull();
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s0");
+
+    // Transient failure on 2nd writeEvents stays atomic (no per-item replay) and retry completes cleanly
+    const origWrite = calStore.writeEvents.bind(calStore);
+    let calls = 0;
+    let failSecond = true;
+    calStore.writeEvents = (saves, remove) => {
+      calls++;
+      if (failSecond && calls === 2) return Promise.reject(new Error("transient io"));
+      return origWrite(saves, remove);
+    };
+    const page80: GoogleEvent[] = Array.from({ length: 80 }, (_, i) => ({
+      id: `tr-${i}`, iCalUID: `tr-${i}@g`, etag: '"1"', status: "confirmed", summary: `T ${i}`,
+      start: madrid(`2027-01-${String(1 + (i % 25)).padStart(2, "0")}T09:00`), end: madrid(`2027-01-${String(1 + (i % 25)).padStart(2, "0")}T10:00`),
+    }));
+    await expect(syncEvents(t.host, cal!, google({ pages: [{ items: page80, nextSyncToken: "s2" }] }).api)).rejects.toThrow("transient io");
+    expect(calls).toBe(2); // did NOT replay item by item
+    expect(await calStore.eventByRemote(cal!.id, "tr-0")).not.toBeNull();
+    expect(await calStore.eventByRemote(cal!.id, "tr-40")).toBeNull();
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s0");
+    failSecond = false;
+    await syncEvents(t.host, cal!, google({ pages: [{ items: page80, nextSyncToken: "s2" }] }).api);
+    expect(await calStore.eventByRemote(cal!.id, "tr-79")).not.toBeNull();
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s2");
+
+    // Cancellation while awaiting the final sweep host.write lock must not sweep or advance syncToken
+    [cal] = await t.calendars();
+    let live = true;
+    let writes = 0;
+    const cancelHost: GoogleSyncHost = {
+      ...t.host,
+      live: () => live,
+      write: async (fn) => {
+        // 1st write is the chunk (tr-0), 2nd write is the final sweep+token commit
+        if (++writes === 2) live = false;
+        return fn();
+      },
+    };
+    const r = await syncEvents(cancelHost, { ...cal!, sync: { ...cal!.sync, syncToken: null } }, google({ pages: [{ items: [page80[0]!], nextSyncToken: "s3" }] }).api);
+    expect(r.more).toBe(true);
+    expect(await calStore.eventByRemote(cal!.id, "tr-79")).not.toBeNull(); // not swept
+    expect((await calStore.calendar(cal!.id))!.sync.syncToken).toBe("s2"); // not advanced
+  });
 });

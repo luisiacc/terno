@@ -17,6 +17,7 @@
 import { calendarDescription } from "@terno/core";
 import { calendarFromGraph, eventFromGraph, graphMyAnswer, type GraphCalendarEntry, type GraphEvent } from "@terno/calendar/graph";
 import type { CalendarEvent } from "@terno/calendar/model";
+import { occurrenceKey } from "@terno/calendar/recurrence";
 import { MICROSOFT_CALENDAR_SCOPES } from "@terno/mail/portable";
 import type { CalendarRecord, EventInput, EventRecord } from "@terno/store";
 import { GraphCalendarError, graphCalendarApi, type GraphCalendarApi, type GraphPage, type GraphWindow } from "./graph-api";
@@ -24,7 +25,7 @@ import type { GoogleSyncHost as CalendarSyncHost } from "./google-sync";
 import { PROVIDER_ORDER } from "./order";
 import type { RemoteAdapter } from "./remote";
 import { answerOnGraph, pushGraph } from "./graph-push";
-import { writeSeries } from "./family";
+import { commitChunk, seriesSaves, writeSeries, type ChunkOp } from "./family";
 import { markUnreadable } from "./mirror";
 import { importInput } from "./transfer";
 import { instantOf } from "./times";
@@ -33,6 +34,14 @@ import { instantOf } from "./times";
 const LIST_PAGES_MAX = 20;
 /** Event pages read per calendar per sync (200 or 500 each); a window bigger than that is read on at the next pass. */
 const EVENT_PAGES_MAX = 100;
+/** Events/occurrences batched into one `host.write` + `store.writeEvents` transaction (plan 556). */
+const CHUNK_ITEMS = 40;
+/** Generated instances at which a chunk flushes early so RRULE expansion stays within the slicer budget (plan 556). */
+const CHUNK_INSTANCES = 500;
+/** RRULE expansions per chunk: caps sparse rules that spend full step budgets while emitting few instances (plan 556). */
+const CHUNK_RRULES = 3;
+/** Newly decoded family rows (`eventsByUid`) per chunk so updates across many distinct series still yield within budget (plan 556). */
+const CHUNK_DECODED_ROWS = 1000;
 /** A calendar other than the default one is read whole at most this often (each read is the whole window). */
 export const VIEW_EVERY_MS = 10 * 60_000;
 /** The fields of Graph's own an event keeps in its row (`detail.graph`): not the body, which is the notes already. */
@@ -241,52 +250,145 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   let pages = 0;
   let deltaLink: string | null = null;
 
-  /** A row gone by its Graph id (deleted, left the window, or no longer one Terno can read). */
-  const drop = (id: string) =>
-    host.write(async () => {
-      const row = await store.eventByRemote(cal.id, id);
-      if (!row || (await held([row], id))) return 0;
-      await store.writeEvents([], [row.id]);
-      return 1;
-    });
-
-  const write = (g: GraphEvent, e: CalendarEvent) =>
-    host.write(async () => {
-      if (!host.live()) return 0;
-      const before = await store.eventByRemote(cal.id, e.remoteId!);
-      // unchanged since it was written (its changeKey is the same): nothing to write
-      if (before && e.etag !== null && before.etag === e.etag) return 0;
-      const stored = await store.eventsByUid(cal.id, e.uid);
-      // a change of the user's to this event (or its series) waits to be sent: it stays as it is
-      if (await held(stored, e.remoteId)) return 0;
-      const input = inputOf(e, g, cal, stored, host);
-      if (!input || instantOf(input.start) === null) return 0;
-      // the same Graph event stored under another key before (never expected with immutable ids): that row goes
-      const dropped = before && !stored.some((s) => s.id === before.id) ? [before.id] : [];
-      if (e.recurrenceId) await writeSeries(host.store.calendar, null, [input], stored, host.now(), dropped);
-      else await writeSeries(host.store.calendar, input, [], stored.filter((s) => s.recurrenceId === ""), host.now(), dropped);
-      return 1 + dropped.length;
-    });
-
   const apply = async (items: readonly GraphEvent[]) => {
     // a page may name an event twice: the later entry is the event as it is now
     const last = new Map<string, GraphEvent>();
     for (const g of items) if (typeof g.id === "string" && g.id) { last.delete(g.id); last.set(g.id, g); }
-    for (const [id, g] of last) {
+    const entries = [...last];
+
+    // Plan 556: chunk writes so each page commits a handful of transactions instead of one per occurrence. Event
+    // conversion runs lazily per chunk, family snapshots are cached within a chunk for distinct-slot occurrence
+    // batching, and any collision (drop, stored rrule master, same slot, single/master write, or rekey) breaks the
+    // chunk early so reads never see stale pre-commit rows and deletes/saves never conflict inside writeEvents.
+    let idx = 0;
+    while (idx < entries.length) {
       if (!host.live()) return;
-      if (g["@removed"] !== undefined) {
-        seen.delete(id);
-        changed += await drop(id);
-        continue;
-      }
-      const e = eventFromGraph(g, { calendarId: String(cal.id) });
-      if (!e) {
-        // changed into one Terno can't hold: what's stored of it is no longer what Graph has
-        if (!full) changed += await drop(id);
-        continue;
-      }
-      seen.add(id);
-      changed += await write(g, e);
+      const wrote = await host.write(async () => {
+        if (!host.live()) return 0;
+        const ops: ChunkOp[] = [];
+        const touchedUids = new Set<string>();
+        const exclusiveUids = new Set<string>();
+        const touchedKeys = new Set<string>();
+        const touchedIds = new Set<number>();
+        const familyCache = new Map<string, { rows: EventRecord[]; byId: Set<number>; hasRruleMaster: boolean }>();
+        let decodedRows = 0;
+        const loadFamily = async (uid: string) => {
+          let cached = familyCache.get(uid);
+          if (!cached) {
+            const rows = await store.eventsByUid(cal.id, uid);
+            decodedRows += rows.length;
+            cached = { rows, byId: new Set(rows.map((r) => r.id)), hasRruleMaster: rows.some((s) => s.recurrenceId === "" && s.rrule !== null) };
+            familyCache.set(uid, cached);
+          }
+          return cached;
+        };
+        let itemsInChunk = 0;
+        let instancesInChunk = 0;
+        let rrulesInChunk = 0;
+        let chunkChanged = 0;
+
+        while (idx < entries.length && itemsInChunk < CHUNK_ITEMS && instancesInChunk < CHUNK_INSTANCES && decodedRows < CHUNK_DECODED_ROWS) {
+          if (!host.live()) return 0;
+          const [id, g] = entries[idx]!;
+          const removed = g["@removed"] !== undefined;
+          const e = removed ? null : eventFromGraph(g, { calendarId: String(cal.id) });
+          if (removed || !e) {
+            // removed in delta, or changed into one Terno can't hold: drop stored row (full read sweeps unreadable ones)
+            if (removed || !full) {
+              const row = await store.eventByRemote(cal.id, id);
+              if (!row) {
+                if (removed) seen.delete(id);
+                idx++;
+                itemsInChunk++;
+                continue;
+              }
+              if (touchedIds.has(row.id) || touchedUids.has(row.uid)) break;
+              if (await held([row], id)) {
+                if (removed) seen.delete(id);
+                idx++;
+                itemsInChunk++;
+                continue;
+              }
+              if (!host.live()) return 0;
+              if (removed) seen.delete(id);
+              ops.push({ saves: [], removes: [row.id] });
+              touchedIds.add(row.id);
+              touchedUids.add(row.uid);
+              exclusiveUids.add(row.uid);
+              chunkChanged += 1;
+            }
+            idx++;
+            itemsInChunk++;
+            continue;
+          }
+          if (exclusiveUids.has(e.uid)) break;
+          const before = await store.eventByRemote(cal.id, e.remoteId!);
+          if (before && touchedIds.has(before.id)) break;
+          // unchanged since it was written (its changeKey is the same): nothing to write
+          if (before && e.etag !== null && before.etag === e.etag) {
+            seen.add(id);
+            idx++;
+            itemsInChunk++;
+            continue;
+          }
+          const targetRecId = e.recurrenceId ? (occurrenceKey(e.recurrenceId) ?? "") : "";
+          const key = JSON.stringify([e.uid, targetRecId]);
+          if (touchedKeys.has(key)) break;
+          const fam = await loadFamily(e.uid);
+          const stored = fam.rows;
+          // the same Graph event stored under another UID or slot before: that row goes
+          const rekeyed = before !== null && (before.uid !== e.uid || before.recurrenceId !== targetRecId);
+          if ((fam.hasRruleMaster || !e.recurrenceId || rekeyed) && touchedUids.has(e.uid)) break;
+          if (rekeyed && touchedUids.has(before.uid)) break;
+          const expandsRrule = fam.hasRruleMaster || (!e.recurrenceId && e.recurrence !== null);
+          if (ops.length > 0 && expandsRrule && (instancesInChunk >= CHUNK_INSTANCES / 2 || rrulesInChunk >= CHUNK_RRULES)) break;
+          // a change of the user's to this event (or its series, or the row being rekeyed) waits to be sent: it stays as it is
+          const holdRows = before && !fam.byId.has(before.id) ? [...stored, before] : stored;
+          if (await held(holdRows, e.remoteId)) {
+            seen.add(id);
+            idx++;
+            itemsInChunk++;
+            continue;
+          }
+          if (!host.live()) return 0;
+          const targetStored = rekeyed ? stored.filter((s) => s.id !== before.id) : stored;
+          const input = inputOf(e, g, cal, targetStored, host);
+          if (!input || instantOf(input.start) === null) {
+            seen.add(id);
+            idx++;
+            itemsInChunk++;
+            continue;
+          }
+          seen.add(id);
+          const dropped = rekeyed ? [before.id] : [];
+          const itemSaves = e.recurrenceId
+            ? seriesSaves(null, [input], targetStored, host.now())
+            : seriesSaves(input, [], targetStored.filter((s) => s.recurrenceId === ""), host.now());
+          touchedUids.add(e.uid);
+          touchedKeys.add(key);
+          if (fam.hasRruleMaster || !e.recurrenceId || rekeyed) exclusiveUids.add(e.uid);
+          if (before) {
+            touchedIds.add(before.id);
+            if (before.uid !== e.uid) {
+              touchedUids.add(before.uid);
+              exclusiveUids.add(before.uid);
+            }
+          }
+          for (const s of itemSaves) if (s.input.id !== undefined) touchedIds.add(s.input.id);
+          ops.push({ saves: itemSaves, removes: dropped });
+          for (const s of itemSaves) instancesInChunk += s.instances.length;
+          if (expandsRrule) rrulesInChunk++;
+          chunkChanged += 1 + dropped.length;
+          idx++;
+          itemsInChunk += Math.max(1, itemSaves.length);
+        }
+
+        if (!host.live()) return 0;
+        await commitChunk(store, ops, () => host.live());
+        return host.live() ? chunkChanged : 0;
+      });
+      changed += wrote;
+      if (!host.live()) return;
       await host.yieldTurn();
     }
   };
@@ -325,17 +427,21 @@ export async function syncGraphEvents(host: CalendarSyncHost, cal: CalendarRecor
   // read whole: what Graph no longer has in the window goes (a row Terno made that Graph hasn't had yet has no Graph id, and stays)
   const swept = seen;
   changed += await host.write(async () => {
+    if (!host.live()) return 0;
     let gone: number[] = [];
     if (full) {
       for (const k of await store.eventKeys(cal.id)) if (k.remoteId !== null && !swept.has(k.remoteId) && !(await held([k], null))) gone.push(k.id);
+      if (!host.live()) return 0;
       if (gone.length) await store.writeEvents([], gone);
     }
+    if (!host.live()) return 0;
     const fresh = await store.calendar(cal.id);
     // a family skipped keeps the delta link where it was: what it skipped is read again next time
     const next: GraphSyncState = o.isDefault ? { anchor, deltaLink: skipped && sameWindow ? (state.deltaLink ?? null) : skipped ? null : deltaLink } : { anchor, readAt: skipped ? null : host.now() };
-    if (fresh) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, ...next, mirrorReady: fresh.visible && !skipped }, now: host.now() });
+    if (fresh && host.live()) await store.updateCalendar(cal.id, { sync: { ...fresh.sync, ...next, mirrorReady: fresh.visible && !skipped }, now: host.now() });
     return gone.length;
   });
+  if (!host.live()) return { changed, full, more: true };
   return { changed, full, more: false };
 }
 
