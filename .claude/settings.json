@@ -1,0 +1,13 @@
+{
+  "hooks": {
+    "PreToolUse": [
+      {
+        "matcher": "Bash",
+        "hooks": [
+          { "type": "command", "if": "Bash(cat *)", "command": "/bin/sh \"$CLAUDE_PROJECT_DIR\"/scripts/agent-hooks/no-hang.sh", "timeout": 5 },
+          { "type": "command", "if": "Bash(*pgrep*)", "command": "/bin/sh \"$CLAUDE_PROJECT_DIR\"/scripts/agent-hooks/no-hang.sh", "timeout": 5 }
+        ]
+      }
+    ]
+  }
+}
