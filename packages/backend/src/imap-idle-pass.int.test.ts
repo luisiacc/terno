@@ -43,7 +43,7 @@ interface RecordedCommand {
   data: string;
 }
 
-async function setup(opts: { condstore?: boolean; withCustom?: boolean; clock?: () => number } = {}) {
+async function setup(opts: { condstore?: boolean; withCustom?: boolean; clock?: () => number; seed?: (ctl: ReturnType<typeof imapkit>["control"]) => void } = {}) {
   const condstore = opts.condstore ?? true;
   const plugins = ["IDLE", "MOVE", "UIDPLUS", "SPECIAL-USE", "ENABLE", ...(condstore ? ["CONDSTORE"] : [])];
   const folders: Record<string, unknown> = {
@@ -87,6 +87,7 @@ async function setup(opts: { condstore?: boolean; withCustom?: boolean; clock?: 
   if (opts.withCustom) {
     ctl.addMessage("Projects", { raw: raw("Projects-seed", { id: "projects-seed@idle.example.test" }), internaldate: new Date(START - 86_400_000), flags: [] });
   }
+  opts.seed?.(ctl);
 
   const dir = mkdtempSync(join(tmpdir(), "terno-imap-idle-pass-"));
   cleanups.push(async () => { rmSync(dir, { recursive: true, force: true }); });
@@ -549,5 +550,181 @@ describe("plan 552: IMAP idle pass skips unchanged role-folder sweeps and reads"
     expect(opCommands.filter((c) => /^(?:UID )?STORE$/i.test(c.command))).toEqual([]);
     const [op] = await t.client.call("ops.list", {});
     expect(op).toMatchObject({ state: "queued", lastErrorI18n: { key: "errors.imap.identityUnavailable" } });
+  });
+
+  it("catches an equal-count INBOX swap (expunge + arrival) during a role-folder STATUS probe in the same pass", async () => {
+    const t = await setup();
+    const idle = await t.capturePass();
+    expect(idle.commands.filter((c) => c.command === "UID FETCH")).toEqual([]);
+
+    const oldRow = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE subject = 'INBOX-seed'")!;
+    const [oldMsg] = t.ctl.listMessages("INBOX");
+    const beforeCount = t.ctl.listMessages("INBOX").length;
+    let swapped = false;
+    let replacementUid = 0;
+
+    // While probing STATUS Sent, expunge the existing INBOX message and deliver a replacement so EXISTS returns to its original count.
+    t.server.script.add({
+      on: "command",
+      command: "STATUS",
+      match: /Sent/i,
+      times: 1,
+      run: true,
+      when: () => {
+        if (!swapped) {
+          swapped = true;
+          t.ctl.expungeMessages("INBOX", [oldMsg!.uid]);
+          replacementUid = t.ctl.addMessage("INBOX", {
+            raw: raw("INBOX-swap-during-STATUS", { id: "inbox-swap-during-status@idle.example.test" }),
+            internaldate: new Date(START),
+            flags: [],
+          }).uid;
+        }
+        return false;
+      },
+    });
+
+    const pass = await t.capturePass();
+    expect(swapped).toBe(true);
+    expect(t.ctl.listMessages("INBOX")).toHaveLength(beforeCount);
+    expect(pass.commands.some((c) => c.command === "UID FETCH")).toBe(true);
+
+    const locs = t.backend.store.providerStore(t.account.id).locations;
+    expect(await locs.of([oldRow.id])).toEqual([]);
+    const replacement = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE subject = 'INBOX-swap-during-STATUS'");
+    expect(replacement).toBeDefined();
+    expect(await locs.of([replacement!.id])).toEqual([expect.objectContaining({ mailbox: "INBOX", uid: replacementUid })]);
+  });
+
+  it("search() re-SELECTs a retained INBOX session so a UIDVALIDITY reset cannot suppress a reused UID", async () => {
+    const olderDate = START - 400 * 86_400_000;
+    let olderUid = 0;
+    const t = await setup({
+      seed: (ctl) => {
+        olderUid = ctl.addMessage("INBOX", {
+          raw: raw("Older-reused-UID-search", { id: "older-reused-search@idle.example.test", date: olderDate }),
+          internaldate: new Date(olderDate),
+          flags: [],
+        }).uid;
+      },
+    });
+    // Leave INBOX selected on the command session (older message is outside the 30-day window and not stored locally).
+    const idle = await t.capturePass();
+    expect(idle.commands.filter((c) => c.command === "UID FETCH")).toEqual([]);
+    expect(sqlDb(t.backend.store).get("SELECT id FROM messages WHERE subject = 'Older-reused-UID-search'")).toBeUndefined();
+
+    // Simulate a previously stored location at the same UID under the old UIDVALIDITY before the reset.
+    const oldUidValidity = t.ctl.getMailbox("INBOX").uidvalidity;
+    const sentSeed = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE subject = 'Sent-seed'")!;
+    await t.backend.store.providerStore(t.account.id).locations.upsert(sentSeed.id, "INBOX", oldUidValidity, olderUid, []);
+
+    // Without disconnecting the retained session, make a fresh SELECT INBOX report the new UIDVALIDITY.
+    const fakeValidity = t.server.script.add({
+      on: "response",
+      command: "SELECT",
+      mailbox: "INBOX",
+      match: /UIDVALIDITY/i,
+      times: 1,
+      send: "* OK [UIDVALIDITY 999999] UIDs valid\r\n",
+    });
+
+    const provider = (await t.backend.provider(t.account.id))!;
+    const result = await provider.search!({
+      queries: [{ terms: ["Older-reused-UID-search"] }],
+      before: START - 30 * 86_400_000,
+      limit: 10,
+      signal: new AbortController().signal,
+    });
+
+    expect(result.hits).toEqual([
+      expect.objectContaining({
+        id: "older-reused-search@idle.example.test",
+        place: { mailbox: "INBOX", uidvalidity: 999999, uid: olderUid },
+      }),
+    ]);
+    expect(fakeValidity.hits).toBe(1);
+  });
+
+  it("fetchHits() re-SELECTs a retained INBOX session so a UIDVALIDITY reset cannot store a reused UID under the old generation", async () => {
+    const olderDate = START - 400 * 86_400_000;
+    let olderUid = 0;
+    const t = await setup({
+      seed: (ctl) => {
+        olderUid = ctl.addMessage("INBOX", {
+          raw: raw("Wrong-reused-UID-fetch", { id: "wrong-reused-fetch@idle.example.test", date: olderDate }),
+          internaldate: new Date(olderDate),
+          flags: [],
+        }).uid;
+      },
+    });
+    // Leave INBOX selected on the command session (older message is outside the 30-day window and not stored locally).
+    const idle = await t.capturePass();
+    expect(idle.commands.filter((c) => c.command === "UID FETCH")).toEqual([]);
+    expect(sqlDb(t.backend.store).get("SELECT id FROM messages WHERE subject = 'Wrong-reused-UID-fetch'")).toBeUndefined();
+
+    const oldUidValidity = t.ctl.getMailbox("INBOX").uidvalidity;
+    // Without disconnecting the retained session, make a fresh SELECT INBOX report the new UIDVALIDITY.
+    const fakeValidity = t.server.script.add({
+      on: "response",
+      command: "SELECT",
+      mailbox: "INBOX",
+      match: /UIDVALIDITY/i,
+      times: 1,
+      send: "* OK [UIDVALIDITY 999999] UIDs valid\r\n",
+    });
+
+    const inserted: number[] = [];
+    await t.backend.fetchHitsForAccount(
+      t.account.id,
+      [{ id: "original-old-hit@idle.example.test", date: olderDate, place: { mailbox: "INBOX", uidvalidity: oldUidValidity, uid: olderUid } }],
+      new AbortController().signal,
+      (ids) => inserted.push(...ids),
+    );
+
+    expect(inserted).toEqual([]);
+    const wrong = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE subject = 'Wrong-reused-UID-fetch'");
+    expect(wrong).toBeUndefined();
+    expect(fakeValidity.hits).toBe(1);
+  });
+
+  it("holds the INBOX lock across role-folder STATUS probes so an overlapping Archive operation cannot trigger CLIENTBUG", async () => {
+    const t = await setup();
+    const idle = await t.capturePass();
+    expect(idle.commands.filter((c) => c.command === "UID FETCH")).toEqual([]);
+
+    const archiveSeed = sqlDb(t.backend.store).get<{ id: number; thread_id: number }>("SELECT id, thread_id FROM messages WHERE subject = 'Archive-seed'")!;
+    await t.client.call("threads.act", { threadIds: [archiveSeed.thread_id], action: "markRead" });
+
+    // Delay STATUS Sent while starting the worker so execute() attempts SELECT Archive mid-probe.
+    let workerPromise: Promise<unknown> | null = null;
+    const held = t.server.script.add({
+      on: "command",
+      command: "STATUS",
+      match: /Sent/i,
+      times: 1,
+      run: true,
+      delay: 80,
+      when: () => {
+        if (!workerPromise) workerPromise = t.backend.runWorker();
+        return true;
+      },
+    });
+
+    const cmdStart = t.commands.length;
+    const respStart = t.responses.length;
+    await t.backend.syncAccount(t.account.id);
+    expect(held.hits).toBe(1);
+    expect(workerPromise).not.toBeNull();
+    await workerPromise;
+
+    const passCommands = t.commands.slice(cmdStart);
+    const passResponses = t.responses.slice(respStart);
+    expect(passCommands.some((c) => c.command === "STATUS" && c.mailbox !== null && c.data.includes(c.mailbox))).toBe(false);
+    expect(passResponses.some((r) => /CLIENTBUG/i.test(r))).toBe(false);
+    expect(t.ctl.listMessages("Archive")[0]?.flags).toContain("\\Seen");
+
+    // Next pass runs full because execute() overlapped the pass.
+    const nextPass = await t.capturePass();
+    expect(nextPass.commands.some((c) => c.command === "UID FETCH")).toBe(true);
   });
 });

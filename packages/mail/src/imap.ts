@@ -588,6 +588,7 @@ interface ArrivalsReport {
   found: number;
   opened: MailboxProbe;
   after: MailboxProbe | null;
+  events: number;
 }
 
 /** Plan 552: a role folder matches its cursor only with CONDSTORE active (HIGHESTMODSEQ > 0) and all four counters equal. */
@@ -995,6 +996,9 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
   /** plan 552 (Codex review #1): tracks overlapping execute() calls so a sync finishing mid-action cannot overwrite invalidation */
   let execEpoch = 0;
   let activeExecs = 0;
+  /** plan 552 (Codex review round 2): monotonic counter of unsolicited mailbox events per command session */
+  const sessionEvents = new WeakMap<ImapFlow, number>();
+  const mailboxEventSeq = (c: ImapFlow) => sessionEvents.get(c) ?? 0;
 
   const makeClient = async (forIdle = false) => {
     const password = await ctx.getSecret("password");
@@ -1046,6 +1050,14 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
     attempt.promise = (async () => {
       const c = await makeClient();
       attempt.session = c;
+      sessionEvents.set(c, 0);
+      const onMailboxEvent = () => {
+        sessionEvents.set(c, (sessionEvents.get(c) ?? 0) + 1);
+      };
+      c.on("exists", onMailboxEvent);
+      c.on("expunge", onMailboxEvent);
+      c.on("flags", onMailboxEvent);
+      c.on("mailboxClose", onMailboxEvent);
       c.on("error", () => {});
       // the server may BYE us (e.g. UIDVALIDITY reset, idle timeout): never reuse a dead session
       c.on("close", () => {
@@ -1425,6 +1437,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       const opened = snapshotOf(mb);
       const openedUidNext = Number(mb.uidNext);
       const openedProbe = mailboxProbe(mb);
+      const openedEvents = mailboxEventSeq(c);
       let state = cursor.mailboxes[path];
       const hadState = state !== undefined;
       // plan 79: a preview is a first read's newest messages only, before that read (nothing to preview after it)
@@ -1581,7 +1594,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
       if (opts.arrivals) {
         if (opts.arrivalsCheck) {
           const after = c.mailbox && c.mailbox.path === mb.path ? mailboxProbe(c.mailbox) : null;
-          opts.arrivalsCheck.report = { found: found.length, opened: openedProbe, after };
+          opts.arrivalsCheck.report = { found: found.length, opened: openedProbe, after, events: openedEvents };
         }
         return uidvalidity;
       }
@@ -2368,6 +2381,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         const earlyReport = earlyCheck.report;
         const canSkipRoles =
           cleanBefore &&
+          activeExecs === 0 &&
+          execEpoch === startExecEpoch &&
           lastFullPassAt !== null &&
           now >= lastFullPassAt &&
           now - lastFullPassAt < FULL_PASS_EVERY_MS &&
@@ -2398,51 +2413,64 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           seen.size === 0 &&
           touched.size === 0;
         let rolesSkipped = false;
-        if (canSkipRoles) {
-          let allUnchanged = true;
-          for (const path of boxes) {
-            if (sink.signal.aborted) return;
-            const state = cursor.mailboxes[path];
-            if (path === r.inbox) {
-              if (!probeMatches(earlyReport.opened, state) || !earlyReport.after || !probeMatches(earlyReport.after, state)) {
+        if (canSkipRoles && r.inbox) {
+          // plan 552 (Codex review round 2): hold the INBOX lock across role-folder STATUS probes and the final live
+          // check so concurrent ops cannot SELECT another role folder mid-probe and trigger CLIENTBUG.
+          const lock = await c.getMailboxLock(r.inbox);
+          try {
+            let allUnchanged = mailboxEventSeq(c) === earlyReport.events;
+            for (const path of boxes) {
+              if (!allUnchanged) break;
+              if (sink.signal.aborted) return;
+              const state = cursor.mailboxes[path];
+              if (path === r.inbox) {
+                if (!probeMatches(earlyReport.opened, state) || !earlyReport.after || !probeMatches(earlyReport.after, state)) {
+                  allUnchanged = false;
+                  break;
+                }
+                continue;
+              }
+              // Never STATUS the selected mailbox (RFC 3501 §6.3.10): fall back to a full pass if somehow selected.
+              if (c.mailbox && c.mailbox.path === path) {
                 allUnchanged = false;
                 break;
               }
-              continue;
-            }
-            // Never STATUS the selected mailbox (RFC 3501 §6.3.10): fall back to a full pass if somehow selected.
-            if (c.mailbox && c.mailbox.path === path) {
-              allUnchanged = false;
-              break;
-            }
-            try {
-              clearRefusal(c);
-              const s = await c.status(path, { uidValidity: true, uidNext: true, messages: true, highestModseq: true });
-              if (!s) {
-                // plan 552 (Codex review #10): respect temporary refusals instead of hammering a throttled server with full sweeps
-                if (refusal(c) === "temporary") throw ProviderError.deferred(L("errors.imap.listRefused"));
+              try {
+                clearRefusal(c);
+                const s = await c.status(path, { uidValidity: true, uidNext: true, messages: true, highestModseq: true });
+                if (!s) {
+                  // plan 552 (Codex review #10): respect temporary refusals instead of hammering a throttled server with full sweeps
+                  if (refusal(c) === "temporary") throw ProviderError.deferred(L("errors.imap.listRefused"));
+                  allUnchanged = false;
+                  break;
+                }
+                if (!probeMatches(statusProbe(s), state)) {
+                  allUnchanged = false;
+                  break;
+                }
+              } catch (error) {
+                const e = toProviderError(error);
+                if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
                 allUnchanged = false;
                 break;
               }
-              if (!probeMatches(statusProbe(s), state)) {
-                allUnchanged = false;
-                break;
-              }
-            } catch (error) {
-              const e = toProviderError(error);
-              if (sink.signal.aborted || e.retryable || e instanceof ProviderAuthError) throw e;
-              allUnchanged = false;
-              break;
             }
+            // plan 552 (Codex review #5 + round 2): recheck live selected INBOX and the session event counter
+            // after STATUS calls so any untagged EXISTS / EXPUNGE / FLAGS (including equal-count swaps) is acted on now.
+            if (allUnchanged) {
+              if (
+                !c.mailbox ||
+                c.mailbox.path !== r.inbox ||
+                mailboxEventSeq(c) !== earlyReport.events ||
+                !probeMatches(mailboxProbe(c.mailbox), cursor.mailboxes[r.inbox])
+              ) {
+                allUnchanged = false;
+              }
+            }
+            rolesSkipped = allUnchanged;
+          } finally {
+            lock.release();
           }
-          // plan 552 (Codex review #5): recheck the live selected INBOX after STATUS calls so any
-          // untagged EXISTS / EXPUNGE / HIGHESTMODSEQ delivered during STATUS is acted on now.
-          if (allUnchanged && r.inbox) {
-            if (!c.mailbox || c.mailbox.path !== r.inbox || !probeMatches(mailboxProbe(c.mailbox), cursor.mailboxes[r.inbox])) {
-              allUnchanged = false;
-            }
-          }
-          rolesSkipped = allUnchanged;
         }
         // first what the server expunged everywhere, then new mail anywhere: a message moved between folders keeps its identity (Codex R5)
         const swept = new Map<string, Snapshot | null>();
@@ -2701,7 +2729,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         for (const path of paths) {
           if (deadline.aborted) { partial = true; break; }
           try {
-            const lock = await c.getMailboxLock(path);
+            const lock = await lockFresh(c, path);
             try {
               const mb = c.mailbox;
               if (!mb) continue;
@@ -2762,7 +2790,7 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
         for (const hit of hits) if (hit.place && cursor.mailboxes[hit.place.mailbox]?.uidvalidity === hit.place.uidvalidity) byMailbox.set(hit.place.mailbox, [...(byMailbox.get(hit.place.mailbox) ?? []), hit.place.uid]);
         for (const [path, uids] of byMailbox) {
           check();
-          await syncMailbox(c, path, cursor, sink, touched, { introduced, uids });
+          await syncMailbox(c, path, cursor, sink, touched, { introduced, uids, fresh: true });
         }
         if (touched.size) await reconcile(touched, sink, true, c, false, check);
         await syncBodies(c, sink);
