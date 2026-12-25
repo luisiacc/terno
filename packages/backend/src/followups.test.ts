@@ -6,11 +6,12 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AiError, createAi, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
-import { THEIRS_ITEM, type FollowupRow } from "@terno/core";
+import { refKey, THEIRS_ITEM, type FollowupRow } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
-import type { IncomingMessage } from "@terno/store";
+import { AWAITING_ITEM, FOLLOWUPS_ACTIVE_MAX, OWED_RETIRE_MS, type IncomingMessage } from "@terno/store";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { checkSentMail, scanKeeps } from "./followups";
@@ -698,5 +699,317 @@ describe("plan 211: an account's AI and What matters switches", () => {
     await expect.poll(() => backend.store.followups.marks.count()).toBe(0);
     expect(model.requests).toHaveLength(1);
     expect(await backend.store.followups.active()).toEqual([]);
+  });
+});
+
+describe("plan 568: followups.look() trims idle scans and write transactions", () => {
+  async function seedFollowup(
+    backend: Backend,
+    accountId: number,
+    index: number,
+    row: { kind: "promise" | "awaiting" | "theirs"; dueAt: number; firm?: boolean; dated?: boolean; deferredUntil?: number | null },
+    now: number,
+  ) {
+    const m = msg({
+      accountId,
+      from: me,
+      to: [tom],
+      isSent: true,
+      inInbox: false,
+      gmailLabels: ["SENT"],
+      date: now - 60_000 - index * 1000,
+      subject: `P568 ${index}`,
+      bodyText: "Follow-up message",
+      providerMsgId: `p568-${index}`,
+      rfcMessageId: `p568-${index}@test`,
+    });
+    const { inserted } = await backend.store.sync.ingest([m], { applyFilters: false, now, classifier: null, liveSent: { wanted: true } });
+    const src = (await backend.store.followups.source(inserted[0]!))!;
+    await backend.store.followups.finish({
+      messageId: src.id,
+      threadId: src.threadId,
+      fromScan: false,
+      rows: [{
+        kind: row.kind,
+        item: row.kind === "theirs" ? THEIRS_ITEM : row.kind === "awaiting" ? AWAITING_ITEM : 0,
+        text: row.kind === "awaiting" ? "" : `item ${index}`,
+        quote: row.kind === "awaiting" ? null : "Follow-up message",
+        personName: tom.name,
+        personEmail: tom.email,
+        dueAt: row.dueAt,
+        dated: row.dated ?? true,
+        ...(row.kind === "theirs" ? { dueDay: "2026-11-10", firm: row.firm ?? true } : {}),
+      }],
+      kept: [],
+      now,
+      model: "m",
+      provider: "p",
+      promptVersion: 1,
+      clearGeneration: backend.store.followups.clearGeneration(),
+    });
+    if (row.deferredUntil != null) {
+      const [added] = await backend.store.followups.ofThread(src.threadId);
+      await backend.store.followups.update(added!.id, added!.revision, { deferredUntil: row.deferredUntil });
+    }
+    return src.threadId;
+  }
+
+  it("steady-state look() and 10 touched() looks with 10 open non-due owed promises run 1 active(), 0 makeDue, 0 nextDue, 0 BEGIN IMMEDIATE", async () => {
+    const { backend, account, clock } = await setup();
+    await backend.followups.start();
+    for (let i = 0; i < 10; i++) {
+      await seedFollowup(backend, account.id, i, { kind: "theirs", dueAt: clock.now + (2 + i) * DAY, firm: true }, clock.now);
+    }
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    try {
+      // Warm up steady state and deterministically drain any trailing debounced counts refresh (200 ms)
+      const warm = await backend.followups.look();
+      expect(warm.rows).toHaveLength(10);
+      expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+      await vi.advanceTimersByTimeAsync(500);
+
+      const db = sqlDb(backend.store);
+      const activeSpy = vi.spyOn(backend.store.followups, "active");
+      const makeDueSpy = vi.spyOn(backend.store.followups, "makeDue");
+      const nextDueSpy = vi.spyOn(backend.store.followups, "nextDue");
+      const txSpy = vi.spyOn(db, "tx");
+
+      // 1 steady-state look()
+      const lookPromise = backend.followups.look();
+      await vi.advanceTimersByTimeAsync(10);
+      const snap = await lookPromise;
+      expect(snap.rows).toHaveLength(10);
+      expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+      expect(activeSpy).toHaveBeenCalledTimes(1);
+      expect(makeDueSpy).toHaveBeenCalledTimes(0);
+      expect(nextDueSpy).toHaveBeenCalledTimes(0);
+      expect(txSpy).toHaveBeenCalledTimes(0);
+
+      // 10 consecutive touched() looks
+      activeSpy.mockClear(); makeDueSpy.mockClear(); nextDueSpy.mockClear(); txSpy.mockClear();
+      const origLook = backend.followups.look.bind(backend.followups);
+      let pendingLook: Promise<unknown> = Promise.resolve();
+      const lookSpy = vi.spyOn(backend.followups, "look").mockImplementation(() => (pendingLook = origLook()));
+      for (let i = 0; i < 10; i++) {
+        backend.followups.touched();
+        await vi.advanceTimersByTimeAsync(1000);
+        await vi.advanceTimersByTimeAsync(10);
+        await pendingLook;
+      }
+      expect(lookSpy).toHaveBeenCalledTimes(10);
+      expect(activeSpy).toHaveBeenCalledTimes(10);
+      expect(makeDueSpy).toHaveBeenCalledTimes(0);
+      expect(nextDueSpy).toHaveBeenCalledTimes(0);
+      expect(txSpy).toHaveBeenCalledTimes(0);
+      expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+      lookSpy.mockRestore();
+      activeSpy.mockRestore(); makeDueSpy.mockRestore(); nextDueSpy.mockRestore(); txSpy.mockRestore();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("fast-path arm() matches nextDue() for snoozed promises and tentative theirs rows (which retire, never come due)", async () => {
+    const { backend, account, clock } = await setup();
+    await backend.followups.start();
+    // Tentative theirs past dueAt (never comes due, retires at dueAt + OWED_RETIRE_MS)
+    const tentativeDue = clock.now - DAY;
+    await seedFollowup(backend, account.id, 0, { kind: "theirs", dueAt: tentativeDue, firm: false }, clock.now);
+    // Snoozed promise: dueAt in the past, deferredUntil beyond tentative retirement
+    const snoozeUntil = tentativeDue + OWED_RETIRE_MS + 5 * DAY;
+    await seedFollowup(backend, account.id, 1, { kind: "promise", dueAt: clock.now - 1000, deferredUntil: snoozeUntil }, clock.now);
+
+    const activeSpy = vi.spyOn(backend.store.followups, "active");
+    const makeDueSpy = vi.spyOn(backend.store.followups, "makeDue");
+    const nextDueSpy = vi.spyOn(backend.store.followups, "nextDue");
+
+    const snap = await backend.followups.look();
+    expect(snap.rows).toHaveLength(2);
+    expect(snap.rows.every((r) => r.state === "open")).toBe(true);
+    expect(activeSpy).toHaveBeenCalledTimes(1);
+    expect(makeDueSpy).toHaveBeenCalledTimes(0);
+    expect(nextDueSpy).toHaveBeenCalledTimes(0);
+    expect(backend.followups.nextAt).toBe(tentativeDue + OWED_RETIRE_MS);
+
+    // Advance past tentative retirement while snoozed promise is still not due:
+    // retireOwed awaits, lookNow() calls makeDue + re-reads openRows and sees a concurrent write mid-flight
+    makeDueSpy.mockClear(); nextDueSpy.mockClear();
+    const origUpdate = backend.store.followups.update.bind(backend.store.followups);
+    let injected = false;
+    const updateSpy = vi.spyOn(backend.store.followups, "update").mockImplementation(async (...args) => {
+      const res = await origUpdate(...args);
+      if (!injected) {
+        injected = true;
+        await seedFollowup(backend, account.id, 2, { kind: "promise", dueAt: clock.now + 2 * DAY }, clock.now);
+      }
+      return res;
+    });
+    clock.now = tentativeDue + OWED_RETIRE_MS + 1;
+    const after = await backend.followups.look();
+    expect(after.rows).toHaveLength(2);
+    expect(after.rows.every((r) => r.kind === "promise")).toBe(true);
+    expect(makeDueSpy).toHaveBeenCalledTimes(1);
+    expect(nextDueSpy).toHaveBeenCalledTimes(0);
+    expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+    updateSpy.mockRestore();
+    activeSpy.mockRestore(); makeDueSpy.mockRestore(); nextDueSpy.mockRestore();
+  });
+
+  it("when waits exist (closeAnswered awaits), lookNow() re-reads openRows() and sees a concurrent followup written mid-flight", async () => {
+    const { backend, account, clock } = await setup();
+    await backend.followups.start();
+    await seedFollowup(backend, account.id, 0, { kind: "awaiting", dueAt: clock.now + 5 * DAY, dated: false }, clock.now);
+
+    const origClose = backend.store.followups.closeAnswered.bind(backend.store.followups);
+    let injected = false;
+    const closeSpy = vi.spyOn(backend.store.followups, "closeAnswered").mockImplementation(async (ids, now) => {
+      const res = await origClose(ids, now);
+      if (!injected) {
+        injected = true;
+        // Concurrent writer adds a new promise while closeAnswered is awaiting
+        await seedFollowup(backend, account.id, 1, { kind: "promise", dueAt: clock.now + 2 * DAY }, clock.now);
+      }
+      return res;
+    });
+    const activeSpy = vi.spyOn(backend.store.followups, "active");
+
+    const snap = await backend.followups.look();
+    expect(snap.rows).toHaveLength(2);
+    expect(snap.rows.some((r) => r.kind === "promise")).toBe(true);
+    expect(activeSpy).toHaveBeenCalledTimes(2);
+    expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+    closeSpy.mockRestore();
+    activeSpy.mockRestore();
+  });
+
+  it("when a row is due, or at FOLLOWUPS_ACTIVE_MAX, makeDue() and nextDue() run and arm the timer accurately", async () => {
+    const { backend, account, clock } = await setup();
+    await backend.followups.start();
+    // 1) A row IS due: makeDue runs, transitions it, re-reads openRows, arms timer for next open row
+    await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    await seedFollowup(backend, account.id, 1, { kind: "promise", dueAt: clock.now + 4 * DAY }, clock.now);
+
+    const makeDueSpy = vi.spyOn(backend.store.followups, "makeDue");
+    const nextDueSpy = vi.spyOn(backend.store.followups, "nextDue");
+    const dueSnap = await backend.followups.look();
+    expect(makeDueSpy).toHaveBeenCalledTimes(1);
+    expect(dueSnap.rows.filter((r) => r.state === "due")).toHaveLength(1);
+    expect(backend.followups.nextAt).toBe(clock.now + 4 * DAY);
+    expect(nextDueSpy).toHaveBeenCalledTimes(0);
+
+    // 2) At FOLLOWUPS_ACTIVE_MAX rows, lookNow() cannot skip makeDue() or nextDue(), and arm() uses nextDue()'s earlier wake
+    await seedFollowup(backend, account.id, 2, { kind: "promise", dueAt: clock.now + 2 * DAY }, clock.now);
+    makeDueSpy.mockClear(); nextDueSpy.mockClear();
+    const origActive = backend.store.followups.active.bind(backend.store.followups);
+    const activeSpy = vi.spyOn(backend.store.followups, "active").mockImplementation(async () => {
+      const real = await origActive();
+      const base = real.find((r) => r.state === "open")!;
+      // Mocked active list starts at +4 days while the store's earliest open row is +2 days
+      return Array.from({ length: FOLLOWUPS_ACTIVE_MAX }, (_, i) => ({ ...base, id: base.id + i, dueAt: clock.now + (4 + i) * DAY }));
+    });
+    await backend.followups.look();
+    expect(makeDueSpy).toHaveBeenCalledTimes(1);
+    expect(nextDueSpy).toHaveBeenCalledTimes(1);
+    expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+    activeSpy.mockRestore();
+    makeDueSpy.mockRestore();
+    nextDueSpy.mockRestore();
+  });
+
+  it("Codex review #1: a concurrent Later while look() resolves openRows() neither notifies nor consumes notifiedAt", async () => {
+    const { backend, account, clock, notices } = await setup();
+    await backend.followups.start();
+    const threadId = await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    // Make the promise due without announcing it (as on restart between makeDue and announce)
+    await backend.store.followups.makeDue(clock.now);
+    const [dueRow] = await backend.store.followups.ofThread(threadId);
+    expect(dueRow).toMatchObject({ state: "due", inboxState: "onTop", notifiedAt: null });
+
+    // Interleave Later right after store.followups.active() materializes the due snapshot, before lookNow() continues
+    const origActive = backend.store.followups.active.bind(backend.store.followups);
+    let snoozed: Promise<unknown> | null = null;
+    const activeSpy = vi.spyOn(backend.store.followups, "active").mockImplementationOnce(async () => {
+      const rows = await origActive();
+      snoozed = backend.followups.act(dueRow!.id, dueRow!.revision, "later", clock.now + 2 * DAY);
+      return rows;
+    });
+
+    await backend.followups.look();
+    await snoozed;
+    activeSpy.mockRestore();
+    expect(notices).toEqual([]);
+    const after = await backend.store.followups.get(dueRow!.id);
+    expect(after).toMatchObject({ state: "open", inboxState: "none", deferredUntil: clock.now + 2 * DAY, notifiedAt: null });
+    expect(backend.followups.nextAt).toBe(clock.now + 2 * DAY);
+  });
+
+  it("Codex review #2: a synced Later on a linked dated item while look() awaits shown() queues a look and arms nextAt", async () => {
+    const { backend, account, clock } = await setup();
+    await backend.followups.start();
+    const threadId = await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    await backend.store.followups.makeDue(clock.now);
+    const [duePromise] = await backend.store.followups.ofThread(threadId);
+    // Mark as already notified so lookNow() has no pending open wakes in its snapshot
+    await backend.store.followups.claimNotice([duePromise!.id], clock.now);
+
+    // Seed a dated item linked to the promise via sameAs
+    const incoming = msg({ accountId: account.id, from: tom, to: [me], inInbox: true, date: clock.now - 50_000, subject: "Contract", bodyText: "Please send it.", providerMsgId: "p568-d0", rfcMessageId: "p568-d0@test" });
+    const { inserted } = await backend.store.sync.ingest([incoming], { applyFilters: false, now: clock.now, classifier: null });
+    const dThread = (await backend.store.debug.snapshot()).messages.find((x) => x.id === inserted[0])!.threadId;
+    await backend.store.dated.marks.queueScan([inserted[0]!], clock.now);
+    await backend.store.dated.finish({
+      messageId: inserted[0]!,
+      threadId: dThread,
+      fromScan: false,
+      rows: [{ item: 0, kind: "ask", text: "send the contract", quote: "Please send it.", dueDay: "2026-11-05", dueAt: clock.now + 3 * DAY, actAt: clock.now, timed: false, dated: true }],
+      settled: [],
+      now: clock.now,
+      model: "m",
+      provider: "p",
+      promptVersion: 1,
+      clearGeneration: backend.store.dated.clearGeneration(),
+    });
+    const [datedRow] = await backend.store.dated.active();
+    await backend.store.today.link({ same: [{ item: { source: "promise", id: duePromise!.id }, sameAs: refKey({ source: "dated", id: datedRow!.id }) }], details: [] });
+
+    // During shown()'s inTrashOrSpam await, a synced Later arrives on the dated item, reopening the linked promise
+    const wakeAt = clock.now + 3_600_000;
+    const origAway = backend.store.followups.inTrashOrSpam.bind(backend.store.followups);
+    let synced: Promise<boolean> | null = null;
+    const awaySpy = vi.spyOn(backend.store.followups, "inTrashOrSpam").mockImplementationOnce(async (ids) => {
+      const res = await origAway(ids);
+      synced = backend.today.applySyncedAct(async () => ({
+        item: { source: "dated", id: datedRow!.id, threadId: datedRow!.threadId, messageId: datedRow!.messageId, item: datedRow!.item, kind: datedRow!.kind, text: datedRow!.text, day: datedRow!.dueDay },
+        value: { src: "dated", kind: "ask", day: "2026-11-05", at: clock.now, state: "open", until: wakeAt, sched: null },
+      }));
+      await synced;
+      return res;
+    });
+
+    await backend.followups.look();
+    await synced;
+    awaySpy.mockRestore();
+    // Wait for the follow-up look queued by applySyncedAct to finish arming the timer
+    await expect.poll(() => backend.followups.nextAt).toBe(wakeAt);
+  });
+
+  it("Codex review #3: stopping while announce() awaits summaries() neither notifies nor claims notifiedAt", async () => {
+    const { backend, account, clock, notices } = await setup();
+    await backend.followups.start();
+    const threadId = await seedFollowup(backend, account.id, 0, { kind: "promise", dueAt: clock.now - 1000 }, clock.now);
+    await backend.store.followups.makeDue(clock.now);
+    const [dueRow] = await backend.store.followups.ofThread(threadId);
+
+    const origSummaries = backend.store.threads.summaries.bind(backend.store.threads);
+    const sumSpy = vi.spyOn(backend.store.threads, "summaries").mockImplementationOnce(async (ids) => {
+      const res = await origSummaries(ids);
+      backend.followups.stop();
+      return res;
+    });
+
+    await backend.followups.look();
+    sumSpy.mockRestore();
+    expect(notices).toEqual([]);
+    expect((await backend.store.followups.get(dueRow!.id))!.notifiedAt).toBeNull();
   });
 });

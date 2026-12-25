@@ -19,6 +19,16 @@ import { bare, checkTheirPromises, claimsFile, deliveredIn, owedWorth, relayOf }
 
 /** Plan 280 §4: a late promise of theirs, or a hedged one past its moment (it never comes due, the QA panel), retires */
 const retires = (r: FollowupRow): boolean => r.kind === "theirs" && (r.state === "due" || (r.state === "open" && !comesDue(r)));
+/** Plan 568: `store.followups.nextDue()` over an already-complete active list (open, comesDue, min wakeup). */
+const nextDueIn = (rows: readonly FollowupRow[]): number | null => {
+  let at: number | null = null;
+  for (const r of rows) {
+    if (r.state !== "open" || !comesDue(r)) continue;
+    const wake = followupWakeAt(r);
+    if (at === null || wake < at) at = wake;
+  }
+  return at;
+};
 
 const MAX_DELAY = 2 ** 31 - 1;
 const PAGE = 50;
@@ -1203,12 +1213,22 @@ export class FollowupWorker {
     // (the Fable review: one read for both the waits and what's over; read again once those have changed)
     const before = await this.openRows();
     const waits = before.filter((r) => r.kind === "awaiting");
-    await this.host.runBudgeted(waits.map((r) => r.id), async (chunk) => {
-      await store.followups.closeAnswered(chunk, now);
-    });
-    await this.retireOwed(before, now);
-    await store.followups.makeDue(now);
-    const all = await this.openRows();
+    const retiring = before.filter((x) => retires(x) && now >= followupWakeAt(x) + OWED_RETIRE_MS);
+    let all: FollowupRow[];
+    // plan 568: reuse `before` only when zero awaits run (no concurrent writer can interleave), every active known row
+    // is in hand (< FOLLOWUPS_ACTIVE_MAX), and none is due at `now`
+    if (!waits.length && !retiring.length && before.length < FOLLOWUPS_ACTIVE_MAX && !before.some((r) => r.state === "open" && comesDue(r) && followupWakeAt(r) <= now)) {
+      all = before;
+    } else {
+      if (waits.length) {
+        await this.host.runBudgeted(waits.map((r) => r.id), async (chunk) => {
+          await store.followups.closeAnswered(chunk, now);
+        });
+      }
+      if (retiring.length) await this.retireOwed(retiring, now);
+      await store.followups.makeDue(now);
+      all = await this.openRows();
+    }
     this.owedRows = all.filter((r) => r.kind === "theirs");
     // (every row's conversation: one put away still looks again when it's back)
     this.ids = new Set(all.map((r) => r.threadId));
@@ -1276,8 +1296,8 @@ export class FollowupWorker {
       const t = threads.get(r.threadId);
       return !away.has(r.threadId) && (!t || this.host.inFeed(t.accountId));
     });
-    // plan 505 (Codex's code review, 6): turned off or hidden since this look began, nothing is said, nor claimed
-    if (!fresh.length || !this.active) return;
+    // plan 505 (Codex's code review, 6), plan 568 (Codex review): turned off, hidden or stopped since this look began, nothing is said, nor claimed
+    if (!fresh.length || !this.isActive) return;
     const claimed = new Set(await this.host.store.followups.claimNotice(fresh.map((r) => r.id), now));
     const rows = fresh.filter((r) => claimed.has(r.id));
     if (!rows.length) return;
@@ -1300,20 +1320,21 @@ export class FollowupWorker {
    * Plan 280 §4 (revision 9): a promise of theirs late for `OWED_RETIRE_MS` is over: retired quietly (dismissed, expired),
    * so the bound holds only what can still matter. Read from the active rows, on every look (the timer wakes for it).
    */
-  private async retireOwed(active: readonly FollowupRow[], now: number): Promise<void> {
+  private async retireOwed(rows: readonly FollowupRow[], now: number): Promise<void> {
     const { store } = this.host;
-    for (const r of active.filter((x) => retires(x) && now >= followupWakeAt(x) + OWED_RETIRE_MS)) {
+    for (const r of rows) {
       await store.followups.update(r.id, r.revision, { state: "dismissed", inboxState: "none", closedReason: "expired", closedAt: now });
     }
   }
 
-  private async arm(now: number, active: readonly FollowupRow[] = []): Promise<void> {
+  private async arm(now: number, active: readonly FollowupRow[]): Promise<void> {
     if (this.timer) clearTimeout(this.timer);
     this.timer = null;
     this.armedAt = null;
     // plan 280: and the soonest moment a late promise of theirs is over
     const retire = active.filter(retires).map((r) => followupWakeAt(r) + OWED_RETIRE_MS);
-    const due = await this.host.store.followups.nextDue();
+    // plan 568: `active` holds every active known row when strictly below the cap, matching `store.followups.nextDue()`
+    const due = active.length < FOLLOWUPS_ACTIVE_MAX ? nextDueIn(active) : await this.host.store.followups.nextDue();
     const next = [due, ...retire].reduce<number | null>((a, b) => (b === null ? a : a === null ? b : Math.min(a, b)), null);
     if (next === null || this.stopped) return;
     this.armedAt = next;
