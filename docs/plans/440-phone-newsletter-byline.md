@@ -21,7 +21,7 @@ Byline as drawn: the title first in New York (the system serif) at 28 pt, then t
 
 ### 1. The fact reaches the reader
 
-`ThreadDetail.newsletter?: boolean` (optional: absent from an older backend reads as not a newsletter). The backend's `threads.get` sets it from `store.threads.newsletterSenders([threadId])` (true when the thread's fact holds). No store or schema change; one indexed read per open.
+`ThreadDetail.newsletter?: boolean` (optional: absent from an older backend reads as not a newsletter). The backend's `threads.get` sets it from `store.threads.newsletterSenders([threadId])` (true when the thread's fact holds). No store or schema change; one indexed read per open. *(Updated by plan 561: `store.threads.get` now returns `newsletterFrom` directly from the thread row it already reads, eliminating the extra `newsletterSenders` call and SQL queries.)*
 
 ### 2. When the reader uses Byline
 
