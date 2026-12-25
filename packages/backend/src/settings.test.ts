@@ -439,64 +439,77 @@ describe("reading the settings", () => {
     expect(openai.secretNames).toHaveLength(3);
   });
 
-  it("plan 559: readFeatureFlags reads one settings row, zero secrets, and honors hideAi", async () => {
+  it("plan 559: readFeatureFlags reads one settings row, zero secrets, and matches readSettings across defaults, metadata, legacy offers, hideAi, and malformed values", async () => {
     const { backend } = await setup();
-    setSetting(sqlDb(backend.store), "app", {
+    const pickFlags = (s: Awaited<ReturnType<typeof readSettings>>) => ({
+      hideAi: s.hideAi,
+      aiCategorize: s.aiCategorize,
+      summaries: s.summaries,
+      ask: s.ask,
+      replies: s.replies,
+      followups: s.followups,
+      dated: s.dated,
+      today: s.today,
+    });
+    const checkParity = async (raw: Record<string, unknown>) => {
+      setSetting(sqlDb(backend.store), "app", raw);
+      const settingsKeys: string[] = [];
+      const secretNames: string[] = [];
+      const origGet = backend.store.settings.get.bind(backend.store.settings);
+      const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+      const sGet = vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => {
+        settingsKeys.push(k);
+        return origGet(k, fb);
+      });
+      const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
+        secretNames.push(n);
+        return origHas(n);
+      });
+      const flags = await readFeatureFlags(backend.store);
+      sGet.mockRestore();
+      sHas.mockRestore();
+      expect(settingsKeys).toEqual(["app"]);
+      expect(secretNames).toEqual([]);
+      expect(flags).toEqual(pickFlags(await readSettings(backend.store)));
+      return flags;
+    };
+
+    // Fresh defaults
+    await checkParity({});
+    await checkParity({ hideAi: true });
+
+    // Mixed saved switches, metadata, and legacy offer fields stripped by withoutOffers
+    const mixed = {
       localMailVersion: 1,
       aiCategorize: true,
-      summaries: { enabled: true, enabledAt: 1 },
+      summaries: { enabled: false, enabledAt: 10 },
       ask: { enabled: true },
       replies: { enabled: true },
-      followups: { enabled: true, enabledAt: 1, nudgeAfterDays: 3 },
-      dated: { enabled: true, enabledAt: 1 },
-      today: { show: true, notify: true, digest: true, prepareAt: "08:00" },
+      followups: { enabled: true, enabledAt: 20, nudgeAfterDays: 5, scanAnswered: true },
+      dated: { enabled: false, enabledAt: 30, scanAnswered: true, offerDismissed: true },
+      today: { show: true, notify: true, digest: false, prepareAt: "07:30", finished: false },
       hideAi: false,
-    });
-    const settingsKeys: string[] = [];
-    const secretNames: string[] = [];
-    const origGet = backend.store.settings.get.bind(backend.store.settings);
-    const origHas = backend.store.secrets.has.bind(backend.store.secrets);
-    const sGet = vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => {
-      settingsKeys.push(k);
-      return origGet(k, fb);
-    });
-    const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
-      secretNames.push(n);
-      return origHas(n);
-    });
-    const shown = await readFeatureFlags(backend.store);
-    expect(settingsKeys).toEqual(["app"]);
-    expect(secretNames).toEqual([]);
-    expect(shown).toMatchObject({
-      hideAi: false,
-      aiCategorize: true,
-      summaries: { enabled: true },
-      ask: { enabled: true },
-      replies: { enabled: true },
-      followups: { enabled: true },
-      dated: { enabled: true },
-      today: { show: true, notify: true, digest: true },
-    });
-
-    setSetting(sqlDb(backend.store), "app", {
-      ...getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {}),
-      hideAi: true,
-    });
-    settingsKeys.length = 0;
-    const hidden = await readFeatureFlags(backend.store);
-    expect(settingsKeys).toEqual(["app"]);
-    expect(secretNames).toEqual([]);
+    };
+    const shown = await checkParity(mixed);
+    expect(shown.followups).toEqual({ enabled: true, enabledAt: 20, nudgeAfterDays: 5 });
+    expect(shown.dated).toEqual({ enabled: false, enabledAt: 30 });
+    const hidden = await checkParity({ ...mixed, hideAi: true });
     expect(hidden).toMatchObject({
       hideAi: true,
       aiCategorize: false,
-      summaries: { enabled: false },
+      summaries: { enabled: false, enabledAt: 10 },
       ask: { enabled: false },
       replies: { enabled: false },
-      followups: { enabled: false },
-      dated: { enabled: false },
-      today: { show: false, notify: false, digest: false },
+      followups: { enabled: false, enabledAt: 20, nudgeAfterDays: 5 },
+      dated: { enabled: false, enabledAt: 30 },
+      today: { show: false, notify: false, digest: false, prepareAt: "07:30", finished: false },
     });
-    sGet.mockRestore();
-    sHas.mockRestore();
+
+    // Malformed persisted values keep exact readSettings parity (strict boolean checks stay false)
+    const nullFollowups = await checkParity({ localMailVersion: 1, followups: null, replies: null });
+    expect(nullFollowups.followups?.enabled === true).toBe(false);
+    expect(!nullFollowups.replies?.enabled).toBe(true);
+    const stringEnabled = await checkParity({ localMailVersion: 1, followups: { enabled: "false" } });
+    expect(stringEnabled.followups?.enabled === true).toBe(false);
   });
 });

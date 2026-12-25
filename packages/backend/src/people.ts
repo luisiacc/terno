@@ -329,7 +329,7 @@ export class PeopleService {
     const today = this.b.today.revision;
     // the index answering, or catching up, changes who a dated item's sender is (someone you've written to) and names
     const index = this.b.autocomplete.peopleIndex()?.scoreVersion ?? -1;
-    const owed = (await readFeatureFlags(this.b.store)).followups.enabled;
+    const owed = (await readFeatureFlags(this.b.store)).followups?.enabled === true;
     const rules = this.rulesAt;
     if (this.cache?.today !== today || this.cache.index !== index || this.cache.owed !== owed || this.cache.rules !== rules) {
       const open = this.group(owed);

@@ -15,7 +15,7 @@ export async function agentNeeds(b: BackendCore): Promise<AgentNeeds> {
   const items = await b.today.agentItems();
   const out: AgentNeed[] = (items ?? []).map(fromToday);
   // the follow-ups are offered as What matters is: with the AI on (the renderer's `followupsOffered`)
-  const followups = items !== null && (await readFeatureFlags(b.store)).followups.enabled;
+  const followups = items !== null && (await readFeatureFlags(b.store)).followups?.enabled === true;
   if (followups) out.push(...(await owed(b)));
   return { whatMatters: items !== null, followups, items: out };
 }

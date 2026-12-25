@@ -3,6 +3,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -76,11 +77,16 @@ describe("plan 299: what needs the user, for an agent", () => {
     expect(await agent.call("agents.needsYou", {})).toEqual({ whatMatters: false, followups: false, items: [] });
   });
 
-  it("plan 559: hides followups when hideAi is true and checks followups without extra secret lookups", async () => {
-    const { backend, client, agent, from, followup } = await setup({ followups: true });
+  it("plan 559: checks followups without extra secret lookups, honors hideAi after agentItems(), and preserves strict boolean semantics", async () => {
+    const { backend, agent, from, followup } = await setup({ provider: "none" });
+    const db = sqlDb(backend.store);
+    setSetting(db, "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      followups: { enabled: true, enabledAt: null, nudgeAfterDays: 3 },
+    });
     const cara = await from("Cara", "cara@needs.test", false);
     followup(cara, "awaiting", "the signed contract", "Cara", { due: NOW + DAY });
-    await new Promise((r) => setTimeout(r, 80));
 
     const secretNames: string[] = [];
     const origHas = backend.store.secrets.has.bind(backend.store.secrets);
@@ -89,14 +95,38 @@ describe("plan 299: what needs the user, for an agent", () => {
       return origHas(n);
     });
     const shown = await agent.call("agents.needsYou", {});
-    expect(shown).toMatchObject({ whatMatters: true, followups: true });
-    // only today.agentItems() reads provider secrets (4 distinct names); agentNeeds' followups flag reads none
-    expect(new Set(secretNames).size).toBe(secretNames.length);
-    expect(secretNames).toHaveLength(4);
     sHas.mockRestore();
+    expect(shown).toMatchObject({ whatMatters: true, followups: true });
+    expect(shown.items.some((i) => i.threadId === cara)).toBe(true);
+    // only today.agentItems() reads provider secrets (4 distinct names); agentNeeds' followups flag reads none
+    expect(secretNames).toEqual(["ai:fake:apiKey", "ai:anthropic:apiKey", "ai:openai:apiKey", "ai:jev:apiKey"]);
 
-    await client.call("settings.update", { hideAi: true });
-    await new Promise((r) => setTimeout(r, 80));
-    expect(await agent.call("agents.needsYou", {})).toEqual({ whatMatters: false, followups: false, items: [] });
+    // Codex review #6: exercise agent-needs.ts's own readFeatureFlags with hideAi: true after today.agentItems() returns non-null
+    const origAgentItems = backend.today.agentItems.bind(backend.today);
+    const spyItems = vi.spyOn(backend.today, "agentItems").mockImplementationOnce(async () => {
+      const items = await origAgentItems();
+      setSetting(db, "app", {
+        localMailVersion: 1,
+        ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+        followups: { enabled: true, enabledAt: null, nudgeAfterDays: 3 },
+        hideAi: true,
+      });
+      return items;
+    });
+    const hiddenMidCall = await agent.call("agents.needsYou", {});
+    spyItems.mockRestore();
+    expect(hiddenMidCall).toEqual({ whatMatters: true, followups: false, items: [] });
+
+    // Codex review #4: malformed followups values stay strictly boolean false
+    for (const malformed of [null, { enabled: "false" }, {}]) {
+      setSetting(db, "app", {
+        localMailVersion: 1,
+        ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+        followups: malformed,
+      });
+      const res = await agent.call("agents.needsYou", {});
+      expect(res.followups).toBe(false);
+      expect(res.items).toEqual([]);
+    }
   });
 });

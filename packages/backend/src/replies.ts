@@ -74,7 +74,7 @@ export class ReplyService {
   /** Before every request, and at the start: the renderer's word isn't enough, and things move during a check (revision 3). */
   private async eligible(threadId: number, stamp?: string): Promise<{ stamp: string } | null> {
     const { store } = this.b;
-    if (!(await readFeatureFlags(store)).replies.enabled || !(await this.notMuted(threadId))) return null;
+    if (!(await readFeatureFlags(store)).replies?.enabled || !(await this.notMuted(threadId))) return null;
     const [summary] = await store.threads.summaries([threadId]);
     if (!summary || summary.waitingSince === null || summary.waitingSince === undefined) return null;
     if (this.b.now() - summary.waitingSince > WAITING_WINDOW_MS) return null;

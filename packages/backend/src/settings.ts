@@ -728,11 +728,14 @@ function withDevAi(ai: AiSettings, keys: DevAiKeys): AiSettings {
   };
 }
 
+/** Plan 559: AI feature switches gated by `hideAi` (plan 505). */
+export type FeatureFlags = Pick<AppSettings, "hideAi" | "aiCategorize" | "summaries" | "ask" | "replies" | "followups" | "dated" | "today">;
+
 /**
  * Plan 505: hidden, each AI feature reads as switched off, so every worker takes its own switch's way: it stops, queues
  * nothing, says nothing, and keeps what it has. What's saved stays as it is, for when AI is shown again.
  */
-function withAiHidden(s: AppSettings): AppSettings {
+function hiddenFeatureFlags<T extends Pick<FeatureFlags, "aiCategorize" | "summaries" | "ask" | "replies" | "followups" | "dated" | "today">>(s: T): T {
   return {
     ...s,
     aiCategorize: false,
@@ -742,8 +745,11 @@ function withAiHidden(s: AppSettings): AppSettings {
     followups: { ...s.followups, enabled: false },
     dated: { ...s.dated, enabled: false },
     today: { ...s.today, show: false, notify: false, digest: false },
-    ai: { ...s.ai, hidden: true },
   };
+}
+
+function withAiHidden(s: AppSettings): AppSettings {
+  return { ...hiddenFeatureFlags(s), ai: { ...s.ai, hidden: true } };
 }
 
 /**
@@ -844,29 +850,19 @@ export async function readGeneral(store: SettingsStore): Promise<General> {
  * Plan 559: AI feature switches with their defaults and `hideAi` (plan 505) applied, read light (one settings row, no
  * provider or secret lookups). Use this instead of `readGeneral` for any switch gated by `withAiHidden`.
  */
-export async function readFeatureFlags(
-  store: Pick<SettingsStore, "settings">,
-): Promise<Pick<AppSettings, "hideAi" | "aiCategorize" | "summaries" | "ask" | "replies" | "followups" | "dated" | "today">> {
+export async function readFeatureFlags(store: Pick<SettingsStore, "settings">): Promise<FeatureFlags> {
   const s = withoutOffers(await stored(store));
-  const hideAi = s.hideAi ?? DEFAULT_SETTINGS.hideAi;
-  const summaries = s.summaries ?? DEFAULT_SETTINGS.summaries;
-  const ask = s.ask ?? DEFAULT_SETTINGS.ask;
-  const replies = s.replies ?? DEFAULT_SETTINGS.replies;
-  const followups = s.followups ?? DEFAULT_SETTINGS.followups;
-  const dated = s.dated ?? DEFAULT_SETTINGS.dated;
-  const today = s.today ?? DEFAULT_SETTINGS.today;
-  const aiCategorize = s.aiCategorize ?? DEFAULT_SETTINGS.aiCategorize;
-  if (!hideAi) return { hideAi, aiCategorize, summaries, ask, replies, followups, dated, today };
-  return {
-    hideAi,
-    aiCategorize: false,
-    summaries: { ...summaries, enabled: false },
-    ask: { ...ask, enabled: false },
-    replies: { ...replies, enabled: false },
-    followups: { ...followups, enabled: false },
-    dated: { ...dated, enabled: false },
-    today: { ...today, show: false, notify: false, digest: false },
+  const flags: FeatureFlags = {
+    hideAi: s.hideAi !== undefined ? s.hideAi : DEFAULT_SETTINGS.hideAi,
+    aiCategorize: s.aiCategorize !== undefined ? s.aiCategorize : DEFAULT_SETTINGS.aiCategorize,
+    summaries: s.summaries !== undefined ? s.summaries : DEFAULT_SETTINGS.summaries,
+    ask: s.ask !== undefined ? s.ask : DEFAULT_SETTINGS.ask,
+    replies: s.replies !== undefined ? s.replies : DEFAULT_SETTINGS.replies,
+    followups: s.followups !== undefined ? s.followups : DEFAULT_SETTINGS.followups,
+    dated: s.dated !== undefined ? s.dated : DEFAULT_SETTINGS.dated,
+    today: s.today !== undefined ? s.today : DEFAULT_SETTINGS.today,
   };
+  return flags.hideAi ? hiddenFeatureFlags(flags) : flags;
 }
 
 /**

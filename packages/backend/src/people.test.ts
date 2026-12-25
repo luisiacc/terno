@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PEOPLE_PINNED_MAX } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
@@ -650,37 +651,59 @@ describe("plan 456 (Codex critique #5): an export carries the pins, and its impo
 });
 
 describe("plan 559: people followups check reads feature flags without secrets", () => {
-  it("reads one settings row and zero secrets on warm open(), and omits owed items when hideAi is true", async () => {
-    const t = await setup({ followups: true });
+  it("reads one settings row and zero secrets on warm open(), omits owed items when hideAi is true, and requires strict boolean enabled", async () => {
+    const t = await setup({ provider: "none" });
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      followups: { enabled: true, enabledAt: null, nudgeAfterDays: 3 },
+    });
     const cara = await t.from("Cara", "cara@people.test", { waiting: false });
     t.owed(cara, "Cara", "cara@people.test");
-    await new Promise((r) => setTimeout(r, 80));
 
     const open = (t.backend.people as unknown as { open(): Promise<{ email: string }[]> }).open.bind(t.backend.people);
     expect((await open()).map((p) => p.email)).toContain("cara@people.test");
 
+    const db = sqlDb(t.backend.store);
     const settingsKeys: string[] = [];
     const secretNames: string[] = [];
+    let totalSql = 0;
     const origGet = t.backend.store.settings.get.bind(t.backend.store.settings);
     const origHas = t.backend.store.secrets.has.bind(t.backend.store.secrets);
-    const sGet = vi.spyOn(t.backend.store.settings, "get").mockImplementation((k, fb) => {
-      settingsKeys.push(k);
-      return origGet(k, fb);
-    });
-    const sHas = vi.spyOn(t.backend.store.secrets, "has").mockImplementation((n) => {
-      secretNames.push(n);
-      return origHas(n);
-    });
+    const origDbGet = db.get.bind(db);
+    const origDbAll = db.all.bind(db);
+    const origDbRun = db.run.bind(db);
+    const spies = [
+      vi.spyOn(t.backend.store.settings, "get").mockImplementation((k, fb) => { settingsKeys.push(k); return origGet(k, fb); }),
+      vi.spyOn(t.backend.store.secrets, "has").mockImplementation((n) => { secretNames.push(n); return origHas(n); }),
+      vi.spyOn(db, "get").mockImplementation((sql, ...p) => { totalSql++; return origDbGet(sql, ...p); }),
+      vi.spyOn(db, "all").mockImplementation((sql, ...p) => { totalSql++; return origDbAll(sql, ...p); }),
+      vi.spyOn(db, "run").mockImplementation((sql, ...p) => { totalSql++; return origDbRun(sql, ...p); }),
+    ];
 
     await open();
+    for (const s of spies) s.mockRestore();
     expect(settingsKeys).toEqual(["app"]);
     expect(secretNames).toEqual([]);
+    expect(totalSql).toBe(1);
 
-    sGet.mockRestore();
-    sHas.mockRestore();
-
-    await t.client.call("settings.update", { hideAi: true });
-    await new Promise((r) => setTimeout(r, 80));
+    // hideAi hides owed items
+    setSetting(db, "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      followups: { enabled: true, enabledAt: null, nudgeAfterDays: 3 },
+      hideAi: true,
+    });
     expect(await open()).toEqual([]);
+
+    // malformed persisted followups (string "false" or null) must not enable owed rows
+    for (const malformed of [null, { enabled: "false" }, {}]) {
+      setSetting(db, "app", {
+        localMailVersion: 1,
+        ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+        followups: malformed,
+      });
+      expect(await open()).toEqual([]);
+    }
   });
 });
