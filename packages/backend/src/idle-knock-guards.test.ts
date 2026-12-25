@@ -7,7 +7,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
-import { claimOwner, createAccount, sqlDb } from "@terno/db";
+import { changeOwner, claimOwner, createAccount, sqlDb } from "@terno/db";
 import type { JoinMailbox, MailProvider, ProviderRegistry, SyncSink } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -744,5 +744,284 @@ describe("plan 567: idle sync knock guards", () => {
     expect(counts.latestCode).toBe(1);
     // After the fallthrough loaded & verified the record, cachedShareEmail is now populated
     expect(cold.backend.pro.cachedShareEmail()).toBe("o@example.test");
+  });
+
+  it("Codex review round 2 #1: others() receiving no entitlement clears verified Pro state, cachedShareEmail, and notifies listeners", async () => {
+    const fake = await startFakeCloud({ now: () => NOW });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const outlook = t.addAccount("outlook", "o@example.test");
+    t.setOwner("o@example.test", outlook);
+    await t.backend.pro.ownerChanged();
+    await activatePro(t.client, fake);
+    await settle();
+    expect(t.backend.pro.isPro()).toBe(true);
+    expect(t.backend.pro.cachedShareEmail()).toBe("o@example.test");
+
+    // Simulate an older installation whose stored cloud record has others: null
+    const stored = await t.backend.store.settings.get<Record<string, unknown>>("cloud", {});
+    await t.backend.store.settings.set("cloud", { ...stored, others: null });
+    expect((await t.backend.pro.state()).plan.tier).toBe("pro");
+    expect(t.backend.pro.isPro()).toBe(true);
+
+    // Server removes Pro entitlement; others() fetches /v1/entitlement without calling publish()
+    fake.subscription("o@example.test", null);
+    const changes: boolean[] = [];
+    const off = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      await t.backend.pro.others();
+      expect(t.backend.pro.isPro()).toBe(false);
+      expect(t.backend.pro.cachedShareEmail()).toBeNull();
+      expect(changes).toEqual([false]);
+      const tail = await t.measureKnockTail([outlook]);
+      expect(tail).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+    } finally {
+      off();
+    }
+  });
+
+  it("Codex review round 2 #2a: revoked session retaining offline entitlement still notifies listeners once when grace expires", async () => {
+    let clock = NOW;
+    const fake = await startFakeCloud({ now: () => clock });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const outlook = t.addAccount("outlook", "o@example.test");
+    t.setOwner("o@example.test", outlook);
+    await t.backend.pro.ownerChanged();
+    await activatePro(t.client, fake);
+
+    // Revoke session: signedIn becomes false while offline Pro entitlement stays active during grace
+    fake.revokeSessions();
+    const refreshed = await t.client.call("plan.refresh", {});
+    expect(refreshed.plan.tier).toBe("pro");
+    expect(refreshed.purchase?.signInAgain).toBe(true);
+    expect(t.backend.pro.isPro()).toBe(true);
+
+    // Steady state while still in grace: 0 DB/Keychain/SQL
+    t.advance(40_000);
+    clock = t.now();
+    expect(await t.measureKnockTail([outlook])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+
+    const changes: boolean[] = [];
+    const off = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      // Cross grace expiry: listeners must be notified once (knock itself does 0 session/account/code work)
+      t.advance(60 * DAY);
+      clock = t.now();
+      const transitionTail = await t.measureKnockTail([outlook]);
+      await settle();
+      expect(transitionTail).toMatchObject({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0 });
+      expect(t.backend.pro.isPro()).toBe(false);
+      expect(changes).toEqual([false]);
+
+      // Subsequent passes past grace stay 0 cost with no duplicate notification
+      t.advance(40_000);
+      clock = t.now();
+      expect(await t.measureKnockTail([outlook])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+      expect(changes).toEqual([false]);
+    } finally {
+      off();
+    }
+  });
+
+  it("Codex review round 2 #2b: expired verification recovers on clock rollback even when the linked Pro email has no connected mailbox", async () => {
+    let clock = NOW;
+    const fake = await startFakeCloud({ now: () => clock });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const work = t.addAccount("imap", "work@example.test");
+    t.setOwner("work@example.test", work, "imap");
+    await t.backend.pro.ownerChanged();
+
+    // Link a Pro Terno account whose mailbox (pro@other.test) is NOT connected on this device
+    fake.subscription("pro@other.test", { status: "active", periodEnd: NOW + 30 * DAY, interval: "month" });
+    await t.client.call("plan.sendCode", { email: "pro@other.test" });
+    const signed = await t.client.call("plan.verifyCode", { code: fake.lastCode("pro@other.test")!, email: "pro@other.test" });
+    expect(signed.plan.tier).toBe("pro");
+    expect(t.backend.pro.isPro()).toBe(true);
+    expect(t.backend.pro.cachedShareEmail()).toBe("pro@other.test");
+
+    // Advance past grace and verify() so verifiedExpired is recorded
+    t.advance(60 * DAY);
+    clock = t.now();
+    expect((await t.backend.pro.state()).plan.tier).toBe("free");
+    expect(t.backend.pro.isPro()).toBe(false);
+
+    // Steady-state expired forward pass on work@example.test stays at 0 DB/Keychain/SQL
+    t.advance(40_000);
+    clock = t.now();
+    expect(await t.measureKnockTail([work])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+
+    // Roll clock back inside grace: next idle pass on work@example.test must re-verify and notify listeners
+    const changes: boolean[] = [];
+    const off = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      t.advance(-60 * DAY - 40_000);
+      clock = t.now();
+      await t.measureKnockTail([work]);
+      expect(t.backend.pro.isPro()).toBe(true);
+      expect(changes).toEqual([true]);
+
+      // Subsequent steady-state passes on work@example.test return to 0 DB/Keychain/SQL
+      t.advance(40_000);
+      clock = t.now();
+      expect(await t.measureKnockTail([work])).toEqual({ proSessionGets: 0, accountsGet: 0, accountsList: 0, latestCode: 0, sqlStatements: 0 });
+    } finally {
+      off();
+    }
+  });
+
+  it("Codex review round 2 #3: removing an Outlook account while accounts.list() is suspended leaves no stale cooldown reservation for a reused account ID", async () => {
+    const fake = await startFakeCloud({ now: () => NOW });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const outlook = t.addAccount("outlook", "o@example.test");
+    t.setOwner("o@example.test", outlook);
+    await t.backend.pro.ownerChanged();
+    await activatePro(t.client, fake);
+
+    // Suspend accounts.list() inside mailboxOf() after capturing the old account list
+    let listEntered!: () => void;
+    const listStarted = new Promise<void>((resolve) => { listEntered = resolve; });
+    let releaseList!: () => void;
+    const listGate = new Promise<void>((resolve) => { releaseList = resolve; });
+    let intercepted = false;
+    const origList = t.backend.store.accounts.list.bind(t.backend.store.accounts);
+    const listSpy = vi.spyOn(t.backend.store.accounts, "list").mockImplementation(async () => {
+      const rows = await origList();
+      if (!intercepted) {
+        intercepted = true;
+        listEntered();
+        await listGate;
+      }
+      return rows;
+    });
+
+    const inside = t.backend as unknown as {
+      hiddenJoinKnock(accountId: number, account?: { kind: "outlook"; email: string } | null): Promise<void>;
+      hiddenLooks: Map<number, { at: number; newest: number | null }>;
+    };
+    const staleCall = inside.hiddenJoinKnock(outlook, { kind: "outlook", email: "o@example.test" });
+    await listStarted;
+    listSpy.mockRestore();
+
+    // Remove account while mailboxOf()'s accounts.list() is still suspended
+    await t.backend.dropAccount(outlook, { remove: true });
+    t.backend.accountRemoved(outlook);
+    expect(inside.hiddenLooks.has(outlook)).toBe(false);
+
+    // Resume the suspended accounts.list() — must NOT recreate a cooldown entry
+    releaseList();
+    await staleCall;
+    expect(inside.hiddenLooks.has(outlook)).toBe(false);
+    expect(t.newestCalls).toEqual([]);
+
+    // A fresh lifetime reusing the same account ID must proceed without being throttled
+    await inside.hiddenJoinKnock(outlook, { kind: "outlook", email: "o@example.test" });
+    expect(t.newestCalls).toEqual([outlook]);
+  });
+
+  it("Codex review round 2 #4: delayed owner lookup completing across an owner change does not overwrite ownerEmail or flip isPro to false", async () => {
+    const fake = await startFakeCloud({ now: () => NOW });
+    cleanups.push(() => fake.close());
+    const t = createHarness({ cloud: fake });
+    await t.backend.start();
+    const oldAcc = t.addAccount("outlook", "old@example.test");
+    const newAcc = t.addAccount("outlook", "new@example.test");
+    t.setOwner("old@example.test", oldAcc);
+    await t.backend.pro.ownerChanged();
+
+    // Suspend one store.owner.get() read inside verify() after capturing old@example.test
+    let ownerEntered!: () => void;
+    const ownerStarted = new Promise<void>((resolve) => { ownerEntered = resolve; });
+    let releaseOwner!: () => void;
+    const ownerGate = new Promise<void>((resolve) => { releaseOwner = resolve; });
+    let intercepted = false;
+    const origOwnerGet = t.backend.store.owner.get.bind(t.backend.store.owner);
+    const ownerSpy = vi.spyOn(t.backend.store.owner, "get").mockImplementation(async () => {
+      const value = await origOwnerGet();
+      if (!intercepted) {
+        intercepted = true;
+        ownerEntered();
+        await ownerGate;
+      }
+      return value;
+    });
+
+    const staleState = t.backend.pro.state();
+    await ownerStarted;
+    ownerSpy.mockRestore();
+
+    // Change owner to new@example.test and activate Pro under the new owner
+    changeOwner(
+      sqlDb(t.backend.store),
+      {
+        email: "new@example.test",
+        displayName: "new@example.test",
+        provider: "outlook",
+        verifiedBy: "microsoft_oauth",
+        evidence: {},
+        accountId: newAcc,
+      },
+      "test",
+      t.now(),
+    );
+    await t.backend.pro.ownerChanged();
+    await activatePro(t.client, fake);
+    expect(t.backend.pro.isPro()).toBe(true);
+    expect(t.backend.pro.cachedShareEmail()).toBe("new@example.test");
+
+    const changes: boolean[] = [];
+    const off = t.backend.pro.onChange(() => changes.push(t.backend.pro.isPro()));
+    try {
+      // Release the delayed owner lookup from before the owner change
+      releaseOwner();
+      await staleState;
+      expect(t.backend.pro.isPro()).toBe(true);
+      expect(t.backend.pro.cachedShareEmail()).toBe("new@example.test");
+      expect(changes).toEqual([]);
+    } finally {
+      off();
+    }
+  });
+
+  it("Codex review round 2 #5: backward clock jump after an Outlook cooldown reservation does not suppress hidden-folder pairing", async () => {
+    let clock = NOW;
+    const fake = await startFakeCloud({ now: () => clock });
+    cleanups.push(() => fake.close());
+    const newestByAccount = new Map<number, () => number | null>();
+    const t = createHarness({ cloud: fake, newestByAccount });
+    await t.backend.start();
+    const outlook = t.addAccount("outlook", "o@example.test");
+    t.setOwner("o@example.test", outlook);
+    await t.backend.pro.ownerChanged();
+    await activatePro(t.client, fake);
+
+    // Initial pass installs a cooldown reservation at NOW
+    newestByAccount.set(outlook, () => null);
+    await t.backend.syncAccount(outlook);
+    await settle();
+    expect(t.newestCalls).toEqual([outlook]);
+    t.newestCalls.length = 0;
+
+    // Roll the clock backward by 5 minutes: hiddenJoinKnock must NOT be locked out
+    t.advance(-5 * 60_000);
+    clock = t.now();
+    const knockSpy = vi.spyOn(t.backend.devices, "knock");
+    newestByAccount.set(outlook, () => t.now() - 1_000);
+    await t.measureKnockTail([outlook]);
+    expect(t.newestCalls).toEqual([outlook]);
+    expect(knockSpy).toHaveBeenCalled();
+
+    // Forward pass within 60 s from the rolled-back timestamp respects cooldown again
+    t.newestCalls.length = 0;
+    t.advance(30_000);
+    clock = t.now();
+    await t.measureKnockTail([outlook]);
+    expect(t.newestCalls).toEqual([]);
   });
 });

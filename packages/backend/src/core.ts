@@ -2098,6 +2098,13 @@ export class BackendCore {
   /** per Outlook account: when its hidden folder was last looked at, and the newest join seen there */
   private readonly hiddenLooks = new Map<number, { at: number; newest: number | null }>();
 
+  /** True while `seen` is within the 60 s Outlook hidden-folder cooldown (a backward clock jump never locks it out). */
+  private hiddenLookCooling(seen: { at: number } | undefined): boolean {
+    if (!seen) return false;
+    const elapsed = this.now() - seen.at;
+    return elapsed >= 0 && elapsed < 60_000;
+  }
+
   /**
    * Plan 320, the real-mailbox run: Gmail's and IMAP's join messages sit in Trash, which a pass stores (and drops),
    * knocking; Outlook's sit in a hidden folder no pass lists, so a device signed in with the account's own proof (no
@@ -2107,32 +2114,48 @@ export class BackendCore {
   private async hiddenJoinKnock(accountId: number, account?: Pick<Account, "kind" | "email"> | null): Promise<void> {
     if (this.front.away) return;
     // plan 567: syncAccount already read `before` (account.kind is immutable); avoid accounts.get on Gmail/IMAP
+    if (account !== undefined && account?.kind !== "outlook") return;
+    const life = this.lifetime(accountId);
+    if (!this.current(life)) return;
     const target = account === undefined ? await this.store.accounts.get(accountId) : account;
-    if (target?.kind !== "outlook") return;
+    if (!this.current(life) || target?.kind !== "outlook") return;
     // plan 567: check the 60 s cooldown and cached Pro mailbox before touching shareAccess/Keychain/accounts.list
-    const early = this.hiddenLooks.get(accountId);
-    if (early && this.now() - early.at < 60_000) return;
+    if (this.hiddenLookCooling(this.hiddenLooks.get(accountId))) return;
     const proEmail = this.pro.cachedShareEmail();
     if (proEmail === null) return;
     if (proEmail !== undefined && target.email.trim().toLowerCase() !== proEmail.trim().toLowerCase()) return;
     const access = await this.pro.shareAccess();
-    if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    if (!this.current(life) || !access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    if (!this.current(life)) return;
     // re-check after awaits so overlapping passes still reserve the minute once
     const seen = this.hiddenLooks.get(accountId);
-    if (seen && this.now() - seen.at < 60_000) return;
+    if (this.hiddenLookCooling(seen)) return;
     // the minute reserved before the look (the Codex review: overlapping passes, and a failing look, each looked again)
     const reservation = { at: this.now(), newest: seen?.newest ?? null };
     this.hiddenLooks.set(accountId, reservation);
     const box = (await this.provider(accountId))?.joinMailbox;
+    if (!this.current(life)) {
+      if (this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      return;
+    }
     if (!box?.newest) return;
-    const newest = await box.newest(AbortSignal.timeout(30_000));
+    let newest: number | null;
+    try {
+      newest = await box.newest(AbortSignal.timeout(30_000));
+    } catch (error) {
+      if (!this.current(life) && this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      throw error;
+    }
     // plan 567 (Codex review #3): don't repopulate hiddenLooks or knock if the account was removed while newest() ran
-    if (this.hiddenLooks.get(accountId) !== reservation) return;
+    if (!this.current(life) || this.hiddenLooks.get(accountId) !== reservation) {
+      if (this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      return;
+    }
     this.hiddenLooks.set(accountId, { at: this.now(), newest: newest ?? seen?.newest ?? null });
     if (newest === null || !(seen ? newest > (seen.newest ?? 0) : newest > this.now() - 24 * 60 * 60_000)) return;
     // the joiner writes its message before it asks the server: knocked now, and twice more while that ask arrives
     this.devices.knock();
-    for (const wait of [15_000, 45_000]) setTimeout(() => this.devices.knock(), wait).unref?.();
+    for (const wait of [15_000, 45_000]) setTimeout(() => { if (this.current(life)) this.devices.knock(); }, wait).unref?.();
   }
 
   /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */

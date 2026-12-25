@@ -195,6 +195,10 @@ export class ProService implements ProAccess {
   private verifiedExpired: { token: string; at: number } | null = null;
   /** plan 567: bumped on every `save()`, so an older concurrent `load()` never overwrites a newer record in memory */
   private recordRev = 0;
+  /** plan 567 (Codex review round 2 #4): monotonic verification sequence guarding cached `ownerEmail` and verification results */
+  private verifySeq = 0;
+  private ownerAppliedSeq = 0;
+  private verifiedAppliedSeq = 0;
   private ownerEmail: string | null = null;
   /** every change to the record, one at a time (two clicks never make two purchases) */
   private chain: Promise<unknown> = Promise.resolve();
@@ -257,10 +261,32 @@ export class ProService implements ProAccess {
     return record;
   }
 
-  private async save(record: CloudRecord): Promise<void> {
+  private async save(record: CloudRecord, verified?: EntitlementPayload | null): Promise<void> {
     await saveRecord(this.host.store, record, this.recordKey);
+    const prev = this.record;
+    const wasPro = this.isPro();
     this.recordRev++;
     this.record = record;
+    const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
+    if (verified !== undefined) {
+      this.verifiedAppliedSeq = ++this.verifySeq;
+      if (verified && record.entitlement && verified.accountId === record.accountId) {
+        this.verified = verified;
+        this.verifiedToken = record.entitlement;
+        this.verifiedExpired = null;
+        if (tierBefore !== null && (verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
+      } else {
+        this.verified = null;
+        this.verifiedToken = null;
+        this.verifiedExpired = null;
+      }
+    } else if (!record.entitlement || record.entitlement !== prev?.entitlement || record.accountId !== prev?.accountId) {
+      this.verifiedAppliedSeq = ++this.verifySeq;
+      this.verified = null;
+      this.verifiedToken = null;
+      this.verifiedExpired = null;
+    }
+    if (wasPro && !this.isPro()) this.changed();
   }
 
   private serial<T>(work: () => Promise<T>): Promise<T> {
@@ -272,22 +298,32 @@ export class ProService implements ProAccess {
   /** Verifies the stored entitlement now (signature, key, clock, grace) and reads the owner: on start and every use. */
   private async verify(): Promise<CloudRecord> {
     const rev = this.recordRev;
+    const seq = ++this.verifySeq;
     const record = await this.load();
-    this.ownerEmail = this.origin ? ((await this.ownerNow())?.email ?? null) : null;
+    const ownerEmail = this.origin ? ((await this.ownerNow())?.email ?? null) : null;
     const now = this.host.now();
     const check = record.entitlement ? await verifyEntitlement(record.entitlement, this.keys, now) : null;
-    if (this.recordRev === rev || this.record?.entitlement === record.entitlement) {
+    let updated = false;
+    // plan 567 (Codex review round 2 #4): guard ownerEmail against stale revisions/lookups independently of entitlement matching
+    if (this.recordRev === rev && seq > this.ownerAppliedSeq) {
+      this.ownerEmail = ownerEmail;
+      this.ownerAppliedSeq = seq;
+      updated = true;
+    }
+    if (seq > this.verifiedAppliedSeq && (this.recordRev === rev || this.record?.entitlement === record.entitlement)) {
       const tierBefore = this.verified ? (this.verified.tierId ?? PRO_TIER_ID) : null;
       this.verified = check?.ok ? check.payload : null;
       // plan 567 (Codex review #1): cache permanent refusals in verifiedToken; track expired with its timestamp so
       // forward passes stay 0-cost while a backward clock correction immediately re-verifies
       this.verifiedToken = check && (check.ok || (check.reason !== "fromTheFuture" && check.reason !== "expired")) ? record.entitlement : null;
       this.verifiedExpired = check && !check.ok && check.reason === "expired" && record.entitlement ? { token: record.entitlement, at: now } : null;
+      this.verifiedAppliedSeq = seq;
       // plan 308 (Codex code review #7): the pause was the old plan's limit; another plan (an upgrade here, or one made on
       // another Mac and read in a refresh) starts unpaused, and the relay says again if this one's limit is reached too
       if (tierBefore !== null && this.verified && (this.verified.tierId ?? PRO_TIER_ID) !== tierBefore) this.paused = null;
-      this.changed();
+      updated = true;
     }
+    if (updated) this.changed();
     return record;
   }
 
@@ -306,7 +342,7 @@ export class ProService implements ProAccess {
 
   private pro(record: CloudRecord): EntitlementPayload | null {
     const v = this.verified;
-    if (!v || !this.linked(record) || v.accountId !== record.accountId) return null;
+    if (!v || !record.entitlement || this.verifiedToken !== record.entitlement || !this.linked(record) || v.accountId !== record.accountId) return null;
     return this.host.now() < v.graceUntil ? v : null;
   }
 
@@ -543,7 +579,8 @@ export class ProService implements ProAccess {
       }
       const now = this.host.now();
       const check = started.token ? await verifyEntitlement(started.token, this.keys, now) : null;
-      const entitlement = check?.ok && check.payload.accountId === started.accountId ? started.token : null;
+      const payload = check?.ok && check.payload.accountId === started.accountId ? check.payload : null;
+      const entitlement = payload ? started.token : null;
       // plan 320: an account held here before (its session ended elsewhere) is left for the one the purchase made
       if (record.accountId && record.accountId !== started.accountId) record = await this.leave(record);
       // the session before the record that uses it: a crash between leaves the purchase, whose start is retried
@@ -567,7 +604,7 @@ export class ProService implements ProAccess {
         // the account's first install (none other signed in), so no entitlement is asked to learn that
         ...joinHintsOf({ others: 0, ...started }, record),
       };
-      await this.save(record);
+      await this.save(record, payload);
       await this.host.secrets.delete(this.claimName(claim.id), "other");
       this.changed();
       this.tellSignedIn(started.accountId);
@@ -601,6 +638,7 @@ export class ProService implements ProAccess {
     const c = this.challenge;
     if (c && (await this.host.mailboxOf?.(c.email)) !== c.accountId) this.endChallenge();
     if (!this.client) return;
+    this.ownerAppliedSeq = ++this.verifySeq;
     await this.serial(async () => {
       const record = await this.verify();
       // a device join asked under another owner goes (the critique of A, 12)
@@ -654,9 +692,6 @@ export class ProService implements ProAccess {
     // the sync engine notes it's leaving the account before the account is forgotten here (A5)
     if (left) await this.host.onSigningOut?.(left).catch((error: unknown) => this.host.log("warn", "a Pro sign-out hook failed", error instanceof Error ? error.name : error));
     await this.save(next);
-    this.verified = null;
-    this.verifiedToken = null;
-    this.verifiedExpired = null;
     this.changed();
     if (left) this.tellSignedOut(left);
     return next;
@@ -1014,7 +1049,7 @@ export class ProService implements ProAccess {
         const check = await verifyEntitlement(token, this.keys, this.host.now());
         // what doesn't verify isn't kept: the change is the server's, and the next refresh reads it
         if (!check.ok || check.payload.accountId !== record.accountId) throw new RpcError("UNAVAILABLE", L("errors.cloud.refused"));
-        await this.save({ ...record, entitlement: token, refreshedAt: this.host.now(), stale: false });
+        await this.save({ ...record, entitlement: token, refreshedAt: this.host.now(), stale: false }, check.payload);
         this.paused = null;
         this.changed();
       } catch (error) {
@@ -1245,10 +1280,11 @@ export class ProService implements ProAccess {
         throw error;
       }
       const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
-      const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
+      const payload = check?.ok && check.payload.accountId === record.accountId ? check.payload : null;
+      const entitlement = payload ? token : null;
       // plan 344: a purchase made Pro here: Terno AI on with it (unless turned off), and its welcome due
       record = { ...record, claims: record.claims.filter((c) => c.id !== claim.id), ...(entitlement ? { entitlement, refreshedAt: this.host.now(), stale: false, aiConsent: record.aiConsent || !record.aiOff, welcomeAt: this.host.now() } : {}) };
-      await this.save(record);
+      await this.save(record, entitlement ? payload : undefined);
       await this.host.secrets.delete(this.claimName(claim.id), "other");
       return { record, unpaid: false, entitled: entitlement !== null };
     }
@@ -1269,8 +1305,9 @@ export class ProService implements ProAccess {
     }
     // what doesn't verify isn't kept: Pro comes only from a token this build trusts
     const check = token ? await verifyEntitlement(token, this.keys, this.host.now()) : null;
-    const entitlement = check?.ok && check.payload.accountId === record.accountId ? token : null;
-    await this.save({ ...record, entitlement, refreshedAt: this.host.now(), stale: false, ...joinHintsOf(hints, record) });
+    const payload = check?.ok && check.payload.accountId === record.accountId ? check.payload : null;
+    const entitlement = payload ? token : null;
+    await this.save({ ...record, entitlement, refreshedAt: this.host.now(), stale: false, ...joinHintsOf(hints, record) }, payload);
   }
 
   /** The linked account's Pro, asked for again (and a pending purchase's state). */
@@ -1375,18 +1412,22 @@ export class ProService implements ProAccess {
     if (!this.client) return null;
     const record = this.record;
     if (!record) return undefined;
-    if (!record.signedIn || !record.installId || !record.accountId || !record.email || !record.owner || !record.entitlement) return null;
     const now = this.host.now();
-    if (this.verifiedToken === record.entitlement) {
-      if (!this.verified || this.verified.accountId !== record.accountId) return null;
-      if (now >= this.verified.graceUntil) {
-        // plan 567 (Codex review #2): crossing graceUntil still notifies listeners (e.g. Devices -> lapsed) once
-        this.changed();
-        return null;
+    // plan 567 (Codex review round 2 #2): handle time-dependent entitlement state (grace expiry and clock rollback)
+    // before session (!signedIn) and mailbox-email filtering so listeners never stay stale
+    if (record.entitlement) {
+      if (this.verifiedToken === record.entitlement) {
+        if (this.verified) {
+          this.changed();
+          if (now >= this.verified.graceUntil) return null;
+        }
+        if (!this.verified || this.verified.accountId !== record.accountId) return null;
+      } else if (this.verifiedExpired?.token === record.entitlement) {
+        // forward passes stay 0-cost; a backward clock correction forces one re-verification before any session/email filter
+        return now >= this.verifiedExpired.at ? null : undefined;
       }
-    } else if (this.verifiedExpired?.token === record.entitlement && now >= this.verifiedExpired.at) {
-      return null;
     }
+    if (!record.signedIn || !record.installId || !record.accountId || !record.email || !record.owner || !record.entitlement) return null;
     return record.email;
   }
 
@@ -1428,7 +1469,10 @@ export class ProService implements ProAccess {
       await this.serial(async () => {
         const now = await this.verify();
         const session = await this.secret(this.names.session);
-        if (session && now.signedIn) await this.fetchEntitlement(now, session).catch(() => {});
+        if (session && now.signedIn) {
+          await this.fetchEntitlement(now, session).catch(() => {});
+          this.changed();
+        }
       });
     }
     return (await this.load()).others;
