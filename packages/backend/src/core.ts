@@ -840,6 +840,7 @@ export class BackendCore {
       promptIdentity: () => this.promptIdentity(),
       begin: (requestId, clientId) => this.aiService.begin(requestId, clientId),
       changed: () => this.today.changed(),
+      waitingChanged: () => this.today.waitingChanged(),
       promisesMoved: () => void this.followups.look().catch(() => {}),
       replies: () => (this.followups.isActive ? { since: this.followups.since } : undefined),
       // plan 249: what the words' second reader waited on (v16's reading of the same message) is done
