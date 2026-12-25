@@ -325,7 +325,7 @@ const wakeAt = (r: R): number => Math.max(r.due_at, r.deferred_until ?? r.due_at
 
 export function activeFollowups(c: Ctx): FollowupRow[] {
   const rows = T(c, "followups");
-  return [...rows.by("state", "open"), ...rows.by("state", "due")].sort(byDue).slice(0, FOLLOWUPS_ACTIVE_MAX).filter(known).map(toRow);
+  return [...rows.by("state", "open"), ...rows.by("state", "due")].filter(known).sort(byDue).slice(0, FOLLOWUPS_ACTIVE_MAX).map(toRow);
 }
 /** Plan 210: your closed promises newest first by `(closed_at, id)`, strictly after `after` (SQLite's `followups_closed`). */
 export function closedFollowupPage(c: Ctx, o: { since: number; after: ClosedAt | null; limit: number }): FollowupRow[] {
@@ -363,8 +363,8 @@ export function claimFollowupNotice(c: Ctx, ids: readonly number[], now: number)
   const rows = T(c, "followups");
   return ids.filter((id) => {
     const r = rows.get(id);
-    // (plan 218: never a closed one: Done or Dismiss may have closed it since the look that's saying it)
-    if (!r || r.notified_at != null || !live(r)) return false;
+    // (plan 218, plan 568: only still due and on top: Done, Dismiss, Later or opening the thread may have ended it)
+    if (!r || r.notified_at != null || r.state !== "due" || r.inbox_state !== "onTop") return false;
     rows.update(r, { notified_at: now });
     return true;
   });

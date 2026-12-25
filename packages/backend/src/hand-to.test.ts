@@ -200,4 +200,21 @@ describe("Hand to…", () => {
     const d = (await agent.call("drafts.save", { accountId: account.id, mode: "forward", threadId: source.thread, forwardOfMessageId: source.id, to: [], cc: [], subject: "Fwd", bodyText: "x", handoff: { items: [{ source: "dated", id: form.id, revision: form.revision, named: true }] } }).catch(() => null));
     if (d) expect(d.handoff ?? null).toBeNull();
   });
+
+  it("plan 568 (Codex round 2 #2): when the handed item changed before confirmation (done.handed=false), the created handoff wait still arms followups.nextAt", async () => {
+    const { backend, client, account, form, forward } = await setup();
+    await backend.followups.start();
+    const { params } = await forward();
+    // Mutate the original dated item before send confirmation so done.handed will be false, and disable account followups so AI declines the sent message
+    await backend.today.act([{ source: "dated", id: form.id, revision: form.revision }], "done");
+    await client.call("accounts.update", { id: account.id, followups: false });
+    expect(backend.followups.nextAt).toBeNull();
+
+    const sent = await client.call("compose.send", params);
+    await backend.runWorker();
+    const waits = await backend.store.followups.ofThread(sent.threadId);
+    expect(waits).toHaveLength(1);
+    expect(waits[0]).toMatchObject({ kind: "awaiting", item: AWAITING_ITEM, state: "open" });
+    await expect.poll(() => backend.followups.nextAt).toBe(waits[0]!.dueAt);
+  });
 });

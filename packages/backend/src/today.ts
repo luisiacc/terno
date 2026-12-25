@@ -1583,7 +1583,8 @@ export class TodayService {
     if (changed) {
       this.changed();
       // The coalesced look may itself be waiting for this act's publication to finish.
-      if (act?.item.source === "promise") void this.b.followups.look().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
+      // Plan 568 (Codex review): a synced act on a dated item can also reopen, reschedule or close linked promises.
+      if (act?.item.source === "promise" || act?.item.source === "dated") void this.b.followups.look().catch((error: unknown) => captureError(error, { code: "ai.failed" }));
     }
     return act !== null;
   }
