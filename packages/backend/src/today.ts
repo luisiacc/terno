@@ -141,6 +141,17 @@ export function summaryLead(text: string): string {
   return lead.trim().slice(0, SUMMARY_LINE_CHARS);
 }
 
+/** First sentence of a stored summary's JSON body; absent on missing or malformed JSON. */
+function leadOfBodyJson(bodyJson: string): string | undefined {
+  try {
+    const body = JSON.parse(bodyJson) as { summary?: unknown } | null;
+    if (typeof body?.summary !== "string" || !body.summary) return undefined;
+    return summaryLead(body.summary) || undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Plan 161: the page in time order, newest first, as its dates read: not the order the model's batches came back in. */
 const newestFirst = (items: readonly DigestItem[]): DigestItem[] => [...items].sort((a, b) => b.lastDate - a.lastDate || b.threadId - a.threadId);
 
@@ -1026,14 +1037,27 @@ export class TodayService {
     if (!(await this.availableFresh(settings, version))) return { sections: [], digest: null, now, counts: none };
     // Trash and Spam hide a row, and it comes back with its thread (the projection read it from these summaries)
     const { rows: shown, counts, threads, hidden } = await this.project(now, settings, { scope });
-    // a waiting row's line is its current summary, read together, for the first rows only
+    // a waiting row's line is its current summary, read in one batch, for the first rows only (plan 563)
     const lined = shown.filter((r) => r.waiting).slice(0, SUMMARY_LINES_MAX).map((r) => r.threadId);
-    const lines = new Map(await Promise.all(lined.map(async (id) => [id, await this.summaryLine(id)] as const)));
+    // plan 211: a summary isn't shown for an account with AI off
+    const allowed = [...new Set(lined.filter((id) => {
+      const t = threads.get(id);
+      return !!t && this.b.gate.ai(t.accountId);
+    }))];
+    const ready = allowed.length ? await store.aiSummaries.readyBodies(allowed) : null;
+    const lines = new Map<number, string>();
+    if (ready) {
+      for (const [id, entry] of ready) {
+        if (!this.b.gate.ai(entry.accountId)) continue;
+        const summary = leadOfBodyJson(entry.bodyJson);
+        if (summary !== undefined) lines.set(id, summary);
+      }
+    }
     const items = await this.itemsOf(shown, threads);
     const sections: TodaySection[] = [];
     for (const [i, r] of shown.entries()) {
       const item = items[i]!;
-      const summary = r.waiting ? lines.get(r.threadId)?.summary : undefined;
+      const summary = r.waiting ? lines.get(r.threadId) : undefined;
       if (summary !== undefined) item.summary = summary;
       const last = sections.at(-1);
       const day = r.day ?? undefined;
@@ -1108,14 +1132,11 @@ export class TodayService {
 
   /** A conversation's current stored summary, its first sentence (plan 281: People's "Last time" too); never a new request. */
   async summaryLine(threadId: number): Promise<{ summary?: string }> {
-    const { store } = this.b;
-    const row = await store.aiSummaries.get(threadId);
-    if (!row || row.state !== "ready" || !row.bodyJson) return {};
-    const sources = await store.aiSummaries.sources(threadId);
+    const entry = (await this.b.store.aiSummaries.readyBodies([threadId])).get(threadId);
     // plan 211: a summary isn't shown for an account with AI off
-    if (!sources || sources.stamp !== row.sourceStamp || !this.b.gate.ai(sources.accountId)) return {};
-    const body = JSON.parse(row.bodyJson) as { summary?: string };
-    return body.summary ? { summary: summaryLead(body.summary) } : {};
+    if (!entry || !this.b.gate.ai(entry.accountId)) return {};
+    const summary = leadOfBodyJson(entry.bodyJson);
+    return summary !== undefined ? { summary } : {};
   }
 
   /** What the row and the page show. Without the digest: what's automated, kept fresh behind the list, which never waits for it. */

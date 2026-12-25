@@ -119,7 +119,7 @@ import { endPlacements, hiddenCategorySet, inboxVisible, keepSender, listKeptSen
 import { ruleCanPlace, ruleNote } from "@terno/store";
 import { keptThreads, resolveSimilarPage, similarOffers, similarScopesOf } from "./similar";
 import { clearJudgments, clearWriting, commitGeneration, commitProfiles, corpusHeaders, corpusUsable, editProfile, generationForDraft, generationForMessage, generationPairs, judgeProfile, listProfiles, readProfiles, resetProfile, restoreProfiles, sentHeadersTo as writingSentHeadersTo, sentTo as writingSentTo, threadRecipients, threadsWith as writingThreadsWith, transferGeneration } from "./writing";
-import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, summarySources } from "./ai-summaries";
+import { attemptSummary, clearNewMail, clearSummaries, consumeNewMail, dropPendingSummaries, dropSummary, failSummary, finishSummary, getSummary, lastSummaryFailure, markNewMail, newMailPage, pendingSummaries, pendingSummaryCount, pruneNewMail, pruneSummaries, readySummaryBodies, summarySources } from "./ai-summaries";
 import { forwardBacklog, forwardSendCancelled, lastMark, leaveHome, markedThrough, settledThrough, unfinishedSince } from "./forwards";
 import { cancelWaiting, filesReady, waitingCount, forwardRuleGone, forwardWork, approveRule, cancelForwards, claimForward, eligiblePage, failForward, forwardHolds, forwardSendOpen, forwardsActive, getForward, linkForwardSend, listForwards, markEligible, nextForwardDue, planForwards, pruneForwards, retryForward, setCategoryForward, stopRule, waitForFiles } from "./forwards";
 import { assertScheduledShare, cancelLaterScheduled, deleteScheduled, failScheduled, getScheduled, listScheduled, publishedScheduled, putScheduled, rescheduleScheduled, scheduledReplies, settleScheduled, shareScheduled, stillScheduled } from "./scheduled";
@@ -1734,6 +1734,7 @@ export class SqlMailStore implements MailStore {
   readonly aiSummaries: MailStore["aiSummaries"] = {
     get: async (threadId) => getSummary(this.db, threadId),
     sources: async (threadId) => summarySources(this.db, threadId),
+    readyBodies: async (threadIds) => readySummaryBodies(this.db, threadIds),
     text: async (requests) => this.bodyCommand(async () => {
       const out = new Map<number, string | null>();
       for (const { messageId, limit } of requests) {

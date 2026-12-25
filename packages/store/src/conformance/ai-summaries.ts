@@ -442,5 +442,132 @@ export function defineAiSummariesConformance(fresh: () => Promise<MailStore>, re
         expect(await store.aiSummaries.pendingCount()).toBe(0);
       });
     });
+
+    describe("plan 563: readyBodies", () => {
+      it("returns matching ready bodies, deduplicates ids, and excludes non-ready, stale, or missing threads", async () => {
+        const { store, accountId, arrive, write } = await setup();
+        const secondAccount = (await store.accounts.create({ kind: "imap", email: "second@example.com", displayName: "Second", color: "blue", now: NOW })).account.id;
+
+        expect(await store.aiSummaries.readyBodies([])).toEqual(new Map());
+
+        // Ready thread on account 1
+        const ready1 = await arrive({ providerThreadId: "rb-ready-1", bodyText: "Hello from one", bodyState: "full" });
+        const body1 = JSON.stringify({ summary: "One summary.", items: [] });
+        expect(await store.aiSummaries.finish(await write(ready1.thread, { bodyJson: body1 }))).toBe("written");
+
+        // Ready thread on account 2
+        const m2 = msg({ accountId: secondAccount, providerMsgId: "rb-ready-2-m", providerThreadId: "rb-ready-2", date: NOW - 60_000, bodyText: "Hello from two", bodyState: "full" });
+        await store.sync.ingest([m2], { applyFilters: false, now: NOW, classifier: null });
+        const ready2Thread = await threadOf(store, "rb-ready-2-m");
+        const body2 = JSON.stringify({ summary: "Two summary.", items: [] });
+        expect(await store.aiSummaries.finish(await write(ready2Thread, { bodyJson: body2 }))).toBe("written");
+
+        // Pending thread (no body_json)
+        const pending = await arrive({ providerThreadId: "rb-pending" });
+
+        // Failed thread
+        const failed = await arrive({ providerThreadId: "rb-failed" });
+        await store.aiSummaries.fail(failed.thread, "refused", NOW);
+
+        // Stale due to new message (ingested without newMail so state stays 'ready')
+        const staleNewMsg = await arrive({ providerThreadId: "rb-stale-msg", bodyText: "Initial", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(staleNewMsg.thread))).toBe("written");
+        await arrive({ providerThreadId: "rb-stale-msg", bodyText: "Follow up", bodyState: "full" }, { wants: null });
+
+        // Stale due to bodyState transition (none -> full)
+        const staleState = await arrive({ providerThreadId: "rb-stale-state", bodyText: null, bodyState: "none" });
+        expect(await store.aiSummaries.finish(await write(staleState.thread))).toBe("written");
+        await store.sync.setBody(staleState.id, "Body arrived later", null, { now: NOW + 1, classifier: null });
+
+        // Stale due to replaced body (capture_id / body_tail_norm change)
+        const staleBody = await arrive({ providerThreadId: "rb-stale-body", bodyText: "First body text", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(staleBody.thread))).toBe("written");
+        await store.sync.setBody(staleBody.id, "Completely replaced body text with new tail", null, { now: NOW + 2, classifier: null });
+
+        // Draft message added after summary does NOT invalidate the stamp
+        const withDraft = await arrive({ providerThreadId: "rb-draft", bodyText: "Clean", bodyState: "full" });
+        const draftBody = JSON.stringify({ summary: "Draft safe.", items: [] });
+        expect(await store.aiSummaries.finish(await write(withDraft.thread, { bodyJson: draftBody }))).toBe("written");
+        await store.sync.ingest([msg({ accountId, providerThreadId: "rb-draft", isDraft: true, date: NOW - 1000, bodyText: "WIP" })], { applyFilters: false, now: NOW, classifier: null });
+
+        // Trashed message added after summary does NOT invalidate the stamp
+        const withTrashedExtra = await arrive({ providerThreadId: "rb-trashed-extra", bodyText: "Kept", bodyState: "full" });
+        const trashedExtraBody = JSON.stringify({ summary: "Trashed extra safe.", items: [] });
+        expect(await store.aiSummaries.finish(await write(withTrashedExtra.thread, { bodyJson: trashedExtraBody }))).toBe("written");
+        await store.sync.ingest([msg({ accountId, providerThreadId: "rb-trashed-extra", isTrash: true, inInbox: false, date: NOW - 500, bodyText: "Binned" })], { applyFilters: false, now: NOW, classifier: null });
+
+        // Thread whose only live message is moved to Trash becomes stale (0 live messages -> stamp changes)
+        const allTrashed = await arrive({ providerThreadId: "rb-all-trashed", bodyText: "Soon binned", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(allTrashed.thread))).toBe("written");
+        await store.threads.act({ threadIds: [allTrashed.thread], action: "trash", signal: null, now: NOW + 3 });
+
+        // Pending and failed threads WITH stored body_json AND matching source_stamp (proves state === "ready" check)
+        const pendingWithBody = await arrive({ providerThreadId: "rb-pending-body", bodyText: "Kept body", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(pendingWithBody.thread))).toBe("written");
+        const pendingExtra = await arrive({ providerThreadId: "rb-pending-body", bodyText: "Queued arrival", bodyState: "full" });
+        await store.sync.remove([pendingExtra.id]);
+        expect(await store.aiSummaries.get(pendingWithBody.thread)).toMatchObject({ state: "pending", bodyJson: expect.any(String) });
+
+        const failedWithBody = await arrive({ providerThreadId: "rb-failed-body", bodyText: "Kept body", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(failedWithBody.thread))).toBe("written");
+        const failedExtra = await arrive({ providerThreadId: "rb-failed-body", bodyText: "Failed arrival", bodyState: "full" });
+        await store.sync.remove([failedExtra.id]);
+        await store.aiSummaries.fail(failedWithBody.thread, "refused", NOW + 1);
+        expect(await store.aiSummaries.get(failedWithBody.thread)).toMatchObject({ state: "failed", bodyJson: expect.any(String) });
+
+        // Positive zero-live-message case (draft-only thread whose matching stamp is sourceStamp([]))
+        const draftOnlyMsg = msg({ accountId, providerMsgId: "rb-draft-only-m", providerThreadId: "rb-draft-only", isDraft: true, date: NOW - 1000, bodyText: "Draft only" });
+        await store.sync.ingest([draftOnlyMsg], { applyFilters: false, now: NOW, classifier: null });
+        const draftOnlyThread = await threadOf(store, "rb-draft-only-m");
+        const draftOnlyBody = JSON.stringify({ summary: "Draft only thread.", items: [] });
+        expect(await store.aiSummaries.finish(await write(draftOnlyThread, { bodyJson: draftOnlyBody }))).toBe("written");
+
+        // Multi-message thread where date order differs from ID order (earlier date inserted after later date)
+        const multiLater = await arrive({ providerThreadId: "rb-multi-order", date: NOW - 1000, bodyText: "Later date, lower id", bodyState: "full" }, { wants: null });
+        await arrive({ providerThreadId: "rb-multi-order", date: NOW - 5000, bodyText: "Earlier date, higher id", bodyState: "full" }, { wants: null });
+        const multiBody = JSON.stringify({ summary: "Multi-message order.", items: [] });
+        expect(await store.aiSummaries.finish(await write(multiLater.thread, { bodyJson: multiBody }))).toBe("written");
+
+        // Deleted thread
+        const deleted = await arrive({ providerThreadId: "rb-deleted", bodyText: "Gone", bodyState: "full" });
+        expect(await store.aiSummaries.finish(await write(deleted.thread))).toBe("written");
+        await store.sync.remove([deleted.id]);
+
+        const res = await store.aiSummaries.readyBodies([
+          ready1.thread,
+          ready1.thread, // duplicate id
+          String(ready1.thread) as unknown as number, // non-integer runtime input ignored consistently across stores
+          true as unknown as number,
+          NaN,
+          1.5,
+          ready2Thread,
+          pending.thread,
+          failed.thread,
+          pendingWithBody.thread,
+          failedWithBody.thread,
+          staleNewMsg.thread,
+          staleState.thread,
+          staleBody.thread,
+          withDraft.thread,
+          withTrashedExtra.thread,
+          allTrashed.thread,
+          draftOnlyThread,
+          multiLater.thread,
+          deleted.thread,
+          999_999,
+        ]);
+
+        expect([...res.entries()].sort((a, b) => a[0] - b[0])).toEqual(
+          [
+            [ready1.thread, { accountId, bodyJson: body1 }],
+            [ready2Thread, { accountId: secondAccount, bodyJson: body2 }],
+            [withDraft.thread, { accountId, bodyJson: draftBody }],
+            [withTrashedExtra.thread, { accountId, bodyJson: trashedExtraBody }],
+            [draftOnlyThread, { accountId, bodyJson: draftOnlyBody }],
+            [multiLater.thread, { accountId, bodyJson: multiBody }],
+          ].sort((a, b) => (a[0] as number) - (b[0] as number)),
+        );
+      });
+    });
   });
 }

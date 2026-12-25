@@ -730,6 +730,8 @@ export interface MailStore {
     get(threadId: number): Promise<import("./ai-summaries").AiSummaryRow | null>;
     /** the thread and its messages as summaries see them, no bodies: an indexed read of one thread */
     sources(threadId: number): Promise<import("./ai-summaries").SummarySources | null>;
+    /** plan 563: ready summaries whose stored stamp still matches their live sources, in one batch */
+    readyBodies(threadIds: readonly number[]): Promise<Map<number, import("./ai-summaries").ReadySummaryBody>>;
     /** the start of these messages' text (null: none here), read in one go */
     text(requests: readonly { messageId: number; limit: number }[]): Promise<Map<number, string | null>>;
     /** `pending` rows, oldest first, after a keyset */

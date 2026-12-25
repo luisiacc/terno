@@ -135,6 +135,12 @@ export type SummaryWrite = {
 /** `moved`: the sources or the queue changed meanwhile, go again; `blocked`: spam or trash, nothing written; `gone`: no such thread, or everything was cleared since. */
 export type SummaryWriteOutcome = "written" | "moved" | "blocked" | "gone";
 
+/** Plan 563: a ready summary whose stored stamp still matches its thread's live sources. */
+export interface ReadySummaryBody {
+  accountId: number;
+  bodyJson: string;
+}
+
 /** The threads summaries never touch, by hand or not: Spam and Trash (revision 1: any spam message in the thread counts). */
 export const summaryBlocked = (s: Pick<SummarySources, "hasSpam" | "inSpam" | "inTrash">): boolean => s.hasSpam || s.inSpam || s.inTrash;
 
