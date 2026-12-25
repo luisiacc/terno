@@ -363,8 +363,8 @@ class IdbImapLocations implements ImapLocationStore {
 
   async resumeResolved() {
     await this.command(() => {
-      for (const op of T(this.c, "ops").by("fk_account_id", this.accountId)) {
-        if (op.state !== "queued" || op.next_attempt_at !== AWAITING_IDENTITY) continue;
+      for (const op of T(this.c, "ops").by("state", "queued")) {
+        if (op.account_id !== this.accountId || op.next_attempt_at !== AWAITING_IDENTITY) continue;
         const ids = (JSON.parse(op.target_json) as { messageIds?: number[] }).messageIds ?? [];
         if (ids.length && ids.every((id) => !T(this.c, "imap_identity_holds").has(id) && this.t.count("fk_message_id", id))) T(this.c, "ops").update(op, { next_attempt_at: 0 });
       }
