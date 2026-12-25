@@ -1721,7 +1721,7 @@ export const contract = {
   ),
   /** the best few people per first letter and digit, so a first keystroke shows suggestions at once (a recipient field focused) */
   "compose.recipientInitials": m<Record<string, { name: string; email: string }[]>>()(z.object({ accountId: id.optional() }), { timeoutMs: 5000 }),
-  "drafts.list": m<Draft[]>()(empty),
+  "drafts.list": m<Draft[]>()(z.object({ threadId: id.optional() }).strict()),
   "drafts.sourceContext": m<{ threadId: number; accountId: number } | null>()(z.object({ messageId: id }).strict()),
   /** plan 299: `revision`, only while the draft is at it (an agent's delete) */
   "drafts.delete": m<{ ok: true }>()(z.object({ id, generation: z.string().max(64).optional(), revision: z.number().int().positive().optional() })),

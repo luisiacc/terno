@@ -945,6 +945,11 @@ export function listDrafts(db: Db): DraftRow[] {
   return projectDrafts(db);
 }
 
+/** Plan 562: drafts on `threadId` after orphan normalization, newest first (uses `drafts_thread`). */
+export function listDraftsForThread(db: Db, threadId: number): DraftRow[] {
+  return projectDrafts(db, "WHERE d.thread_id = ?", threadId).filter((d) => d.thread_id === threadId);
+}
+
 /** Message-IDs are stored as ingestion normalizes them: no <>, lower case. */
 export const normalizeRfcId = (id: string): string => canonicalMessageId(id) ?? "";
 

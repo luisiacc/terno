@@ -2462,6 +2462,16 @@ export function listDrafts(c: Ctx): DraftRow[] {
     .map((d) => projectDraft(c, d));
 }
 
+/** Plan 562: drafts on `threadId` after orphan normalization, newest first (uses `fk_thread_id`). */
+export function listDraftsForThread(c: Ctx, threadId: number): DraftRow[] {
+  return T(c, "drafts")
+    .by("fk_thread_id", threadId)
+    .sort((x, y) => y.updated_at - x.updated_at || y.id - x.id)
+    .map(draftRow)
+    .map((d) => projectDraft(c, d))
+    .filter((d) => d.thread_id === threadId);
+}
+
 // ───────────────────────────── owner ─────────────────────────────
 
 export function getOwner(c: Ctx): OwnerIdentity | null {

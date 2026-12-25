@@ -171,6 +171,7 @@ import {
   listAccounts,
   listCategories,
   listDrafts,
+  listDraftsForThread,
   listFilters,
   listRecentOps,
   listThreads,
@@ -3149,6 +3150,7 @@ export class IdbMailStore implements MailStore {
     save: (d, now) => this.command(() => saveDraft(this.c, d, now)),
     // waits for the messages: an orphan (its original gone) is told apart from a draft whose original is loading
     list: () => this.read(() => listDrafts(this.c)),
+    listForThread: (threadId) => this.read(() => listDraftsForThread(this.c, threadId)),
     sourceContext: (id) => this.read(() => {
       const message = T(this.c, "messages").get(id);
       const thread = message ? T(this.c, "threads").get(message.thread_id) : undefined;

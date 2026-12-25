@@ -1182,6 +1182,8 @@ export interface MailStore {
     /** null: `id` no longer exists (sent or deleted); a stale baseRevision inserts a new draft instead of overwriting */
     save(d: DraftInput, now: number): Promise<DraftRow | null>;
     list(): Promise<DraftRow[]>;
+    /** Drafts belonging to `threadId` after orphan normalization, newest first (plan 562). */
+    listForThread(threadId: number): Promise<DraftRow[]>;
     sourceContext(messageId: number): Promise<{ threadId: number; accountId: number } | null>;
     /**
      * The RPC boundary always supplies its immutable generation; internal maintenance may delete by numeric id. Plan 299:

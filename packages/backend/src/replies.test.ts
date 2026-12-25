@@ -556,3 +556,82 @@ describe("plan 559: replies eligibility reads feature flags without secrets", ()
     expect(totalSql).toBe(1);
   });
 });
+
+describe("plan 562: replies.eligible uses one summary read and thread-scoped draft lookup", () => {
+  it("reads thread summaries once and uses drafts.listForThread instead of drafts.list", async () => {
+    const { backend, account, put, prepare, ANA } = await setup();
+    const db = sqlDb(backend.store);
+    const body10k = "x".repeat(10 * 1024);
+    const tids: number[] = [];
+    for (let i = 0; i < 50; i++) {
+      const tid = await put({ subject: `Thread ${i}` });
+      const msgId = db.get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ?", tid)!.id;
+      tids.push(tid);
+      await backend.store.drafts.save({
+        accountId: account.id,
+        mode: "reply",
+        threadId: tid,
+        inReplyToMessageId: msgId,
+        to: [ANA],
+        cc: [],
+        subject: `Re: Thread ${i}`,
+        bodyText: body10k,
+      }, NOW + i);
+    }
+
+    const target = tids[0]!;
+    const summariesSpy = vi.spyOn(backend.store.threads, "summaries");
+    const listSpy = vi.spyOn(backend.store.drafts, "list");
+    const listForThreadSpy = vi.spyOn(backend.store.drafts, "listForThread");
+    let sqlDraftRows = 0;
+    let sqlDraftBodyBytes = 0;
+    const origAll = db.all.bind(db);
+    const allSpy = vi.spyOn(db, "all").mockImplementation((sql, ...p) => {
+      const rows = origAll(sql, ...p);
+      if (sql.includes("FROM drafts d")) {
+        sqlDraftRows += rows.length;
+        for (const r of rows as { body_text?: string; body_html?: string }[]) {
+          sqlDraftBodyBytes += (r.body_text?.length ?? 0) + (r.body_html?.length ?? 0);
+        }
+      }
+      return rows;
+    });
+
+    expect(await prepare(target)).toEqual({ status: "none" });
+    expect(summariesSpy).toHaveBeenCalledTimes(1);
+    expect(listSpy).toHaveBeenCalledTimes(0);
+    expect(listForThreadSpy).toHaveBeenCalledWith(target);
+    expect(sqlDraftRows).toBe(1);
+    expect(sqlDraftBodyBytes).toBe(10 * 1024);
+
+    allSpy.mockRestore();
+    summariesSpy.mockRestore();
+    listSpy.mockRestore();
+    listForThreadSpy.mockRestore();
+  });
+
+  it("an orphaned reply draft whose source message was deleted does not block Reply Ready", async () => {
+    const { backend, account, put, prepare, settled, ANA } = await setup();
+    const db = sqlDb(backend.store);
+    const t = await put({ providerThreadId: "orphan-thread", subject: "Question" });
+    await put({ providerThreadId: "orphan-thread", subject: "Re: Question" });
+    const msgs = db.all<{ id: number }>("SELECT id FROM messages WHERE thread_id = ? ORDER BY id", t);
+    expect(msgs).toHaveLength(2);
+    await backend.store.drafts.save({
+      accountId: account.id,
+      mode: "reply",
+      threadId: t,
+      inReplyToMessageId: msgs[1]!.id,
+      to: [ANA],
+      cc: [],
+      subject: "Re: Question",
+      bodyText: "orphaned draft",
+    }, NOW);
+    await backend.store.sync.remove([msgs[1]!.id]);
+    // Thread still exists (msgs[0] remains), so drafts.thread_id is still t in SQLite,
+    // but listForThread normalizes the orphaned reply to thread_id = null and excludes it.
+    expect(db.get<{ thread_id: number | null }>("SELECT thread_id FROM drafts")?.thread_id).toBe(t);
+    expect(await prepare(t)).toEqual({ status: "started" });
+    await settled(t, "ready");
+  });
+});
