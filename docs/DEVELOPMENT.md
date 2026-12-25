@@ -37,7 +37,7 @@ pnpm build:web           # → apps/web/dist-web, a static site (any static host
 
 ## Tests
 
-`pnpm typecheck` is incremental: each project keeps a `*.tsbuildinfo` beside its tsconfig (ignored by git), so a second run checks only what changed since. A new checkout's first run is a full one. A damaged or missing file only costs that full check; deleting them is always safe.
+`pnpm typecheck` is incremental: each project keeps a `*.tsbuildinfo` beside its tsconfig (ignored by git), so a second run checks only what changed since. A new checkout's first run is a full one. A damaged or missing file only costs that full check; deleting them is always safe. Where nothing may be written (a reviewer's read-only sandbox) tsc adds a TS5033 about that file: pass `--incremental false`.
 
 ```bash
 pnpm test               # correctness: unit + integration (project unit) and the db suite on SQLite-WASM (db-wasm);
