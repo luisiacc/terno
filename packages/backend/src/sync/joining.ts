@@ -281,13 +281,13 @@ export class Joiner {
       if (error instanceof Stale) return;
       throw error;
     }
-    if (!this.kept) return;
+    if (!this.kept || !this.host.live(s)) return;
     this.armGrace(this.kept);
     this.burstUntil = this.host.now() + WAIT_BURST_MS;
     this.running ??= this.run(s, this.runCtl.signal).finally(() => {
       this.running = null;
       // the burst's end changes what's offered ("Use a code instead" after 2 minutes, G14)
-      this.host.changed();
+      if (this.host.live(s)) this.host.changed();
     });
   }
 
@@ -386,7 +386,7 @@ export class Joiner {
       const k = this.kept;
       try {
         // this Mac became a member another way (it started an epoch, a code's commit): its own join has nothing left to do
-        if (this.host.memberEpoch() !== null && k.phase !== "staged") return await this.cancelOwn(s, k);
+        if (this.host.memberEpoch() !== null && k.phase !== "staged") return await this.cancelOwn(s, k, signal);
         // a share_busy's time not reached: waited for within the burst, else the next wake (A7)
         if (k.retryAt !== undefined && this.host.now() < k.retryAt) {
           if (k.retryAt > this.burstUntil) return;
@@ -566,10 +566,12 @@ export class Joiner {
     await this.begin(s, "code", k.failures, { keepFailure: true });
   }
 
-  private async cancelOwn(s: JoinScope, k: Kept): Promise<void> {
+  private async cancelOwn(s: JoinScope, k: Kept, signal?: AbortSignal): Promise<void> {
     const t = await this.host.transport(s);
-    await t?.call("join/cancel", { joinId: k.joinId }, shareMeta).catch(() => {});
-    await this.clear(s, k);
+    if (signal?.aborted || !this.host.live(s)) return;
+    await t?.call("join/cancel", { joinId: k.joinId }, shareMeta, signal ? { signal } : undefined).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
+    await this.clear(s, k, signal);
   }
 
   /**
@@ -598,10 +600,14 @@ export class Joiner {
   }
 
   /** the join's secrets and its own message go */
-  private async clear(s: JoinScope, k: Kept): Promise<void> {
+  private async clear(s: JoinScope, k: Kept, signal?: AbortSignal): Promise<void> {
+    if (signal?.aborted || !this.host.live(s)) return;
     await this.host.secret.drop(secretName(s.accountId, k.joinId));
+    if (signal?.aborted || !this.host.live(s)) return;
     const box = k.ptr ? await this.host.mailbox(s) : null;
-    if (box && k.ptr?.kind === box.kind) await box.remove(k.ptr, this.runCtl.signal).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
+    if (box && k.ptr?.kind === box.kind) await box.remove(k.ptr, signal ?? this.runCtl.signal).catch(() => {});
+    if (signal?.aborted || !this.host.live(s)) return;
     this.codeShowing = false;
     if (this.kept?.joinId === k.joinId) await this.write(s, null);
   }

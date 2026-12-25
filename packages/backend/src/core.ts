@@ -1560,11 +1560,14 @@ export class BackendCore {
     // plan 381: away (a background launch), Pro's entitlement is read but Terno's server isn't asked: the front asks (windowFocus)
     await this.pro.start({ wake: !this.front.away }).catch((error: unknown) => this.log("warn", "Pro couldn't start", error instanceof Error ? error.name : error));
     // plan 320: a paired Mac's records engine pulls once; an unpaired one does nothing
+    // plan 551: open() builds local state and the engine (needed by beforeIngest); catchUp() talks to Terno's server
+    // unawaited so launch doesn't block on it; scheduledSync waits until catchUp() settles in front (plan 371 revision 3)
     const devices = async () => {
-      await this.devices.start().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
-      // plan 371 (revision 3): shared scheduled sends are claimed only once Devices knows where this device stands; a
-      // background launch (plan 381) leaves them to the front, with Devices
-      this.scheduledSync.started();
+      if (this.stopped) return;
+      await this.devices.open().catch((error: unknown) => this.log("warn", "Devices couldn't start", error instanceof Error ? error.name : error));
+      if (this.stopped) return;
+      this.pendingCatchUp = true;
+      this.startDevicesCatchUp();
     };
     // plan 381: Devices pulls records and may join, Pro asks Terno's server: away, they wait for the front
     if (this.front.away) {
@@ -1722,6 +1725,7 @@ export class BackendCore {
     // what a start away left (Devices' start), then what Devices was asked while away (Astra's review, 5)
     const ready = (async () => {
       await start?.();
+      if (!start && this.pendingCatchUp) this.startDevicesCatchUp();
       await this.devices.front();
     })().catch(() => {});
     // Plan 488: after a background launch the reader can resume before Devices has even made its engine.
@@ -1806,6 +1810,30 @@ export class BackendCore {
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
   private startingDevices: Promise<void> | null = null;
   private atFront: (() => Promise<void>) | null = null;
+  /** plan 551: catchUp() hasn't completed in the foreground yet; if away(true) cuts it short, the next front retries it before scheduledSync.started() */
+  private pendingCatchUp = false;
+  private devicesCatchUp: Promise<void> | null = null;
+
+  private startDevicesCatchUp(): void {
+    if (this.stopped || this.front.away || this.devicesCatchUp) return;
+    const run = this.devices
+      .catchUp()
+      .catch((error: unknown) => {
+        this.log("warn", "Devices couldn't catch up", error instanceof Error ? error.name : error);
+        return !this.stopped && !this.front.away;
+      })
+      .then((done) => {
+        if (this.devicesCatchUp === run) this.devicesCatchUp = null;
+        if (this.stopped) return;
+        if (!done || this.front.away) {
+          if (!this.front.away && this.pendingCatchUp) this.startDevicesCatchUp();
+          return;
+        }
+        this.pendingCatchUp = false;
+        this.scheduledSync.started();
+      });
+    this.devicesCatchUp = run;
+  }
 
   /** A decision wake only refreshes the local projection and its notifications. */
   async decisionWake(signal: AbortSignal): Promise<"idle" | "updated" | "failed"> {

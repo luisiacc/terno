@@ -592,8 +592,15 @@ export class RecordsEngine implements SendsLink {
     const t = await this.host.transport();
     for (let attempt = 0; t && !this.halted && attempt <= RESTAMPS_MAX; attempt++) {
       const w = await this.seal(kind, key, hlc, payload);
-      if (!w) break;
-      const res = await t.call("records/push", { epoch: this.host.epoch, records: [w] }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
+      if (!w || this.halted) break;
+      let res: Awaited<ReturnType<typeof t.call>>;
+      try {
+        res = await t.call("records/push", { epoch: this.host.epoch, records: [w] }, recordsPushResponse, { sign: { keys: this.host.keys, epoch: this.host.epoch, route: "records/push" }, signal: this.abort.signal });
+      } catch (error) {
+        if (this.halted) return false;
+        throw error;
+      }
+      if (this.halted) return false;
       if (res.ok) {
         await this.commit({ ...change, mirror: [{ ...mirror, hlc }], outbox: [], state: [this.clock.write()] });
         return true;
@@ -605,6 +612,7 @@ export class RecordsEngine implements SendsLink {
       hlc = this.clock.restampAt(res.failure.time, [hlc])[0]!;
       await this.writeState([this.clock.write({ restamp: true })]);
     }
+    if (this.halted) return false;
     await this.commit({ ...change, mirror: [{ ...mirror, hlc }], outbox: [{ ...entry, hlc }], state: [this.clock.write()] });
     return false;
   }
