@@ -1,16 +1,22 @@
 import { describe, expect, it } from "vitest";
-import { platformFiles, type FileEntry, type FileSystem } from "./files";
+import { platformFiles, type DirectoryEntry, type FileEntry, type FileSystem } from "./files";
 
-/** A file system in a map, whose writes or moves can be made to fail. */
-function fakeFs(fail: { write?: boolean; move?: boolean } = {}, expoMove = false) {
+/** A file system in a map, whose writes or moves can be made to fail or pause. */
+function fakeFs(fail: { write?: boolean; move?: boolean; list?: boolean } = {}, expoMove = false) {
   const files = new Map<string, Uint8Array>();
   const dirs = new Set<string>();
+  const nonFiles = new Set<string>();
+  const lookedUp: string[] = [];
+  const deleted: string[] = [];
+  let listed = 0;
+  let beforeMove: (() => Promise<void>) | null = null;
   let n = 0;
   const fs: FileSystem = {
     file(path): FileEntry {
+      lookedUp.push(path);
       return {
         get exists() {
-          return files.has(path);
+          return files.has(path) || nonFiles.has(path);
         },
         bytes: async () => files.get(path)!,
         async write(bytes) {
@@ -18,25 +24,51 @@ function fakeFs(fail: { write?: boolean; move?: boolean } = {}, expoMove = false
           files.set(path, bytes.slice());
         },
         async move(to, { overwrite }) {
+          if (beforeMove) await beforeMove();
           if (fail.move) throw new Error("move failed");
           const target = to.path;
           if (!overwrite && files.has(target)) throw new Error("exists");
+          const src = files.get(path);
+          if (!src) throw new Error("missing source temp");
           // Expo's: the old file goes first, and the new one is moved in a moment later
           if (expoMove) {
             files.delete(target);
             await new Promise((resolve) => setTimeout(resolve, 5));
           }
-          files.set(target, files.get(path)!);
+          files.set(target, src);
           files.delete(path);
         },
-        delete: () => void files.delete(path),
+        delete: () => {
+          deleted.push(path);
+          files.delete(path);
+          nonFiles.delete(path);
+        },
         path,
       };
     },
     makeDirectory: (path) => void dirs.add(path),
+    listDirectory(dir): DirectoryEntry[] {
+      listed++;
+      if (fail.list) throw new Error("cannot list");
+      const prefix = dir === "/" ? "/" : `${dir}/`;
+      const out: DirectoryEntry[] = [];
+      for (const path of files.keys()) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length);
+        if (!rest || rest.includes("/")) continue;
+        out.push({ name: rest, isFile: true });
+      }
+      for (const path of nonFiles) {
+        if (!path.startsWith(prefix)) continue;
+        const rest = path.slice(prefix.length);
+        if (!rest || rest.includes("/")) continue;
+        out.push({ name: rest, isFile: false });
+      }
+      return out;
+    },
     uuid: () => `0000000${++n}-uuid`,
   };
-  return { fs, files, dirs };
+  return { fs, files, dirs, nonFiles, lookedUp, deleted, get listed() { return listed; }, setBeforeMove: (fn: (() => Promise<void>) | null) => { beforeMove = fn; } };
 }
 
 describe("plan 376: the phone's cache files", () => {
@@ -84,5 +116,79 @@ describe("plan 376: the phone's cache files", () => {
     const reading = p.read("/d/f");
     await expect(failing).rejects.toThrow("disk full");
     expect(await reading).toBeNull();
+  });
+
+  it("plan 557: clean removes orphaned temp files matching the writer pattern and ignores unrelated or non-file entries", async () => {
+    const { fs, files, nonFiles, lookedUp, deleted } = fakeFs();
+    const target = "/data/terno.db.search";
+    const nonFileMatch = `${target}.aabbccdd.tmp`;
+    files.set(target, Uint8Array.from([1, 2, 3]));
+    files.set(`${target}.deadbeef.tmp`, Uint8Array.from([9]));
+    files.set(`${target}.01234567.tmp`, Uint8Array.from([9]));
+    files.set(`${target}.CAFEBABE.tmp`, Uint8Array.from([9]));
+    files.set("/data/other.tmp", Uint8Array.from([4]));
+    files.set(`${target}.tmp`, Uint8Array.from([5]));
+    files.set(`${target}.deadbeef.bak`, Uint8Array.from([6]));
+    files.set(`${target}.nothex88.tmp`, Uint8Array.from([7]));
+    files.set(`${target}.1234.deadbeef.tmp`, Uint8Array.from([8]));
+    files.set("/data/sub/terno.db.search.deadbeef.tmp", Uint8Array.from([10]));
+    nonFiles.add(nonFileMatch);
+
+    const p = platformFiles(fs);
+    await p.clean!(target);
+
+    expect([...files.keys()].sort()).toEqual([
+      "/data/other.tmp",
+      "/data/sub/terno.db.search.deadbeef.tmp",
+      target,
+      `${target}.1234.deadbeef.tmp`,
+      `${target}.deadbeef.bak`,
+      `${target}.nothex88.tmp`,
+      `${target}.tmp`,
+    ]);
+    expect(nonFiles.has(nonFileMatch)).toBe(true);
+    expect(lookedUp).not.toContain(nonFileMatch);
+    expect(deleted).not.toContain(nonFileMatch);
+  });
+
+  it("plan 557: clean serializes with replace on the same path and swallows listing errors", async () => {
+    const f = fakeFs({}, true);
+    let moveReached!: () => void;
+    let releaseMove!: () => void;
+    const atMove = new Promise<void>((r) => {
+      moveReached = r;
+    });
+    f.setBeforeMove(
+      () =>
+        new Promise<void>((r) => {
+          releaseMove = r;
+          moveReached();
+        }),
+    );
+    const p = platformFiles(f.fs);
+    const replacing = p.replace("/data/terno.db.search", Uint8Array.from([4, 5]));
+    // wait until replace has written its .tmp file and is paused before move()
+    await atMove;
+    const inFlightTmp = "/data/terno.db.search.00000001.tmp";
+    expect(f.files.has(inFlightTmp)).toBe(true);
+
+    const cleaning = p.clean!("/data/terno.db.search");
+    await Promise.resolve();
+    await new Promise((r) => setTimeout(r, 0));
+    // clean must wait behind replace: it must neither list nor delete the in-flight temp file
+    expect(f.listed).toBe(0);
+    expect(f.files.has(inFlightTmp)).toBe(true);
+
+    releaseMove();
+    await Promise.all([replacing, cleaning]);
+    expect(f.listed).toBe(1);
+    expect([...(await p.read("/data/terno.db.search"))!]).toEqual([4, 5]);
+    expect([...f.files.keys()]).toEqual(["/data/terno.db.search"]);
+
+    const broken = fakeFs({ list: true });
+    const pb = platformFiles(broken.fs);
+    await expect(pb.clean!("/data/terno.db.search")).resolves.toBeUndefined();
+    await pb.replace("/data/terno.db.search", Uint8Array.from([7]));
+    expect([...(await pb.read("/data/terno.db.search"))!]).toEqual([7]);
   });
 });

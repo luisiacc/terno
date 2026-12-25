@@ -6,11 +6,12 @@
  */
 import { generateDataset } from "@terno/mock-data";
 import { defineSearchConformance, ingest, msg, type SearchCorpus } from "@terno/store/conformance";
-import { copyFileSync, existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, utimesSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { basename, dirname, join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { nodePlatform, openDatabase } from "./index";
+import { cleanNodeTempFiles } from "./node-driver";
 import { SqlMailStore, type SqlMailStoreOptions } from "./sql-store";
 
 const NOW = Date.UTC(2026, 9, 22, 15, 30);
@@ -232,5 +233,160 @@ describe("snapshots", () => {
     expect(store.instant!.report.build).toBeDefined();
     expect((await ids(store, "podado")).ids).toHaveLength(20);
     await store.close();
+  });
+
+  it("plan 557: removes dead-PID orphaned temp files left by crashed snapshot writes after restore", async () => {
+    const path = freshPath();
+    let store = await seeded(path);
+    await store.instant!.settled();
+    await store.close();
+
+    const dir = dirname(path);
+    const snap = `${path}.search`;
+    const base = basename(snap);
+    const chunk = Buffer.alloc(1024 * 1024, 0x5a);
+    const deadPids = [999997, 999998, 999999].map((p) => (p === process.pid ? p + 10 : p));
+    const deadSet = new Set(deadPids);
+    const orphans = [
+      `${base}.${deadPids[0]}.deadbeef.tmp`,
+      `${base}.${deadPids[1]}.cafebabe.tmp`,
+      `${base}.${deadPids[2]}.01234567.tmp`,
+    ];
+    for (const name of orphans) writeFileSync(join(dir, name), chunk);
+
+    const realKill = process.kill.bind(process);
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 0 && deadSet.has(pid)) throw Object.assign(new Error("ESRCH"), { code: "ESRCH" });
+      return realKill(pid, signal as never);
+    }) as typeof process.kill);
+    try {
+      store = open(path);
+      expect(await store.instant!.settled()).toBe(true);
+      await store.instant!.idle();
+      expect(store.instant!.report.restore).toBeDefined();
+      expect(store.instant!.report.build).toBeUndefined();
+
+      const remaining = readdirSync(dir).filter((f) => f.endsWith(".tmp"));
+      const remainingBytes = remaining.reduce((sum, f) => sum + statSync(join(dir, f)).size, 0);
+      await store.close();
+      expect({ count: remaining.length, bytes: remainingBytes }).toEqual({ count: 0, bytes: 0 });
+    } finally {
+      killSpy.mockRestore();
+    }
+  });
+
+  it("plan 557: keeps live-PID fresh temps (including EPERM) and own-PID temps even when stale, while removing stale other-PID temps", async () => {
+    const dir = mkdtempSync(join(root, "clean-liveness-"));
+    const snap = join(dir, "terno.db.search");
+    const base = basename(snap);
+    const now = Date.now();
+    const twoHoursAgo = new Date(now - 2 * 60 * 60_000);
+    const fiveMinAgo = new Date(now - 5 * 60_000);
+
+    const ownFresh = join(dir, `${base}.${process.pid}.11111111.tmp`);
+    const ownStale = join(dir, `${base}.${process.pid}.22222222.tmp`);
+    const otherLivePid = process.ppid > 0 && process.ppid !== process.pid ? process.ppid : process.pid + 1;
+    const otherFresh = join(dir, `${base}.${otherLivePid}.33333333.tmp`);
+    const otherStale = join(dir, `${base}.${otherLivePid}.44444444.tmp`);
+    const epermPid = [777777, 777778, 777779].find((p) => p !== process.pid && p !== otherLivePid)!;
+    const epermFresh = join(dir, `${base}.${epermPid}.55555555.tmp`);
+    const epermStale = join(dir, `${base}.${epermPid}.66666666.tmp`);
+
+    for (const f of [ownFresh, ownStale, otherFresh, otherStale, epermFresh, epermStale]) writeFileSync(f, "tmp");
+    utimesSync(ownFresh, fiveMinAgo, fiveMinAgo);
+    utimesSync(ownStale, twoHoursAgo, twoHoursAgo);
+    utimesSync(otherFresh, fiveMinAgo, fiveMinAgo);
+    utimesSync(otherStale, twoHoursAgo, twoHoursAgo);
+    utimesSync(epermFresh, fiveMinAgo, fiveMinAgo);
+    utimesSync(epermStale, twoHoursAgo, twoHoursAgo);
+
+    const realKill = process.kill.bind(process);
+    const killSpy = vi.spyOn(process, "kill").mockImplementation(((pid: number, signal?: string | number) => {
+      if (signal === 0 && pid === epermPid) throw Object.assign(new Error("EPERM"), { code: "EPERM" });
+      if (signal === 0 && pid === otherLivePid) return true;
+      return realKill(pid, signal as never);
+    }) as typeof process.kill);
+    try {
+      await nodePlatform.files!.clean!(snap);
+    } finally {
+      killSpy.mockRestore();
+    }
+
+    expect(existsSync(ownFresh)).toBe(true);
+    expect(existsSync(ownStale)).toBe(true);
+    expect(existsSync(otherFresh)).toBe(true);
+    expect(existsSync(otherStale)).toBe(false);
+    expect(existsSync(epermFresh)).toBe(true);
+    expect(existsSync(epermStale)).toBe(false);
+  });
+
+  it("plan 557: never deletes directories or unrelated files, handles missing dirs and special basenames, and preserves symlinked parents", async () => {
+    const dir = mkdtempSync(join(root, "clean-safety-"));
+    const snap = join(dir, "my (mail)+[1].db.search");
+    const base = basename(snap);
+
+    const fakeDir = join(dir, `${base}.999998.cafebabe.tmp`);
+    mkdirSync(fakeDir);
+
+    const keepFiles = [
+      snap,
+      join(dir, "other.tmp"),
+      join(dir, `${base}.tmp`),
+      join(dir, `${base}.bak`),
+      join(dir, `${base}.0.deadbeef.tmp`),
+      join(dir, `${base}.999999.nothex88.tmp`),
+      join(dir, `${base}.999999.deadbee.tmp`),
+      join(dir, `${base}.999999.deadbeef0.tmp`),
+      join(dir, `${base}.999999.deadbeef.tmp.keep`),
+      join(dir, `my XmailX+X1X.db.search.999999.deadbeef.tmp`),
+    ];
+    for (const f of keepFiles) writeFileSync(f, "keep");
+
+    const deadFile = join(dir, `${base}.999997.abcd1234.tmp`);
+    writeFileSync(deadFile, "orphan");
+
+    let link: string | null = null;
+    const target = join(dir, "keep-target.txt");
+    writeFileSync(target, "important");
+    try {
+      link = join(dir, `${base}.999999.deadbeef.tmp`);
+      symlinkSync(target, link);
+    } catch (error) {
+      if (process.platform !== "win32" || (error as NodeJS.ErrnoException).code !== "EPERM") throw error;
+      link = null;
+    }
+
+    await cleanNodeTempFiles(snap, { isPidAlive: () => false });
+
+    expect(existsSync(deadFile)).toBe(false);
+    expect(existsSync(fakeDir)).toBe(true);
+    for (const f of keepFiles) expect(existsSync(f), basename(f)).toBe(true);
+    if (link) {
+      expect(existsSync(link)).toBe(true);
+      expect(readFileSync(target, "utf8")).toBe("important");
+    }
+
+    // symlinked ".." parent: cleanup must target the writer's resolved directory, never the lexically collapsed parent
+    if (process.platform !== "win32") {
+      const parentCase = mkdtempSync(join(root, "clean-symlink-parent-"));
+      const realParent = join(parentCase, "real");
+      const realNested = join(realParent, "nested");
+      const container = join(parentCase, "container");
+      mkdirSync(realNested, { recursive: true });
+      mkdirSync(container, { recursive: true });
+      symlinkSync(realNested, join(container, "link"));
+
+      const realOrphan = join(realParent, "terno.db.search.999997.deadbeef.tmp");
+      const lexicalTwin = join(container, "terno.db.search.999997.deadbeef.tmp");
+      writeFileSync(realOrphan, "real-orphan");
+      writeFileSync(lexicalTwin, "wrong-dir");
+
+      await cleanNodeTempFiles(`${container}/link/../terno.db.search`, { isPidAlive: () => false });
+      expect(existsSync(realOrphan)).toBe(false);
+      expect(existsSync(lexicalTwin)).toBe(true);
+    }
+
+    // missing directory returns cleanly
+    await expect(cleanNodeTempFiles(join(dir, "missing-subdir", "terno.db.search"))).resolves.toBeUndefined();
   });
 });

@@ -16,4 +16,6 @@ export interface PlatformFiles {
   /** replaces the file atomically (readers see the old or the new bytes, never a mix); a crash may lose it, so readers verify */
   replace(path: string, bytes: Uint8Array): Promise<void>;
   remove(path: string): Promise<void>;
+  /** removes orphaned temporary files left by a crashed replace() for `path` (plan 557) */
+  clean?(path: string): Promise<void>;
 }

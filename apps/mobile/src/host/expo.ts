@@ -5,7 +5,7 @@ import { AFTER_FIRST_UNLOCK_THIS_DEVICE_ONLY, getItemAsync, setItemAsync } from 
 import { dismissAuthSession, openAuthSessionAsync } from "expo-web-browser";
 import { Platform as System } from "react-native";
 import type { KeyStore } from "./cipher";
-import { platformFiles, type FileEntry, type FileSystem } from "./files";
+import { platformFiles, type DirectoryEntry, type FileEntry, type FileSystem } from "./files";
 import type { AuthBrowser } from "./sign-in-sheet";
 import { nextTask } from "./yield";
 
@@ -38,6 +38,19 @@ export function expoFileSystem(): FileSystem {
     },
     makeDirectory(path) {
       new Directory(fileUrl(path)).create({ intermediates: true, idempotent: true });
+    },
+    listDirectory(path) {
+      const d = new Directory(fileUrl(path));
+      if (!d.exists) return [];
+      const entries: DirectoryEntry[] = [];
+      // expo-file-system's Directory.list() distinguishes directories from files (no lstat API)
+      for (const item of d.list()) {
+        if (!(item instanceof File)) continue;
+        const p = pathOf(item.uri);
+        const slash = p.lastIndexOf("/");
+        entries.push({ name: slash >= 0 ? p.slice(slash + 1) : p, isFile: true });
+      }
+      return entries;
     },
     uuid: () => crypto.randomUUID(),
   };

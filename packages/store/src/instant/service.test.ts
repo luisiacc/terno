@@ -180,4 +180,71 @@ describe("InstantSearch", () => {
       vi.useRealTimers();
     }
   });
+
+  it("plan 557: runs files.clean once after startup is ready, preserves receiver, swallows failures, and concurrent close() calls await in-flight clean", async () => {
+    const feed = new MemoryFeed();
+    let releaseClean!: () => void;
+    let cleanStarted = false;
+    let readyWhenCleanStarted = false;
+    let preservedReceiver = false;
+    let cleanCalls = 0;
+    const events: string[] = [];
+    const files = {
+      read: async () => null,
+      replace: async () => {},
+      remove: async () => {},
+      async clean() {
+        cleanCalls++;
+        cleanStarted = true;
+        preservedReceiver = this === files;
+        readyWhenCleanStarted = s.at(feed.rev) !== null;
+        events.push("clean:start");
+        await new Promise<void>((r) => {
+          releaseClean = r;
+        });
+        events.push("clean:end");
+      },
+    };
+    const s = service(feed, { platform: { yield: yieldTo, files }, snapshotPath: "/nowhere/terno.db.search" });
+    // startup settled() does not wait for clean(), and engine is already ready when clean() begins
+    expect(await s.settled()).toBe(true);
+    await until(() => cleanStarted);
+    expect(readyWhenCleanStarted).toBe(true);
+    expect(preservedReceiver).toBe(true);
+    expect(cleanCalls).toBe(1);
+
+    const close1 = s.close().then(() => events.push("close1"));
+    const close2 = s.close().then(() => events.push("close2"));
+    await yieldTo();
+    await yieldTo();
+    expect(events).toEqual(["clean:start"]);
+    releaseClean();
+    await Promise.all([close1, close2]);
+    expect(events.slice(0, 2)).toEqual(["clean:start", "clean:end"]);
+    expect(events.slice(2).sort()).toEqual(["close1", "close2"]);
+    expect(s.report.state).toBe("closed");
+
+    // a failing clean() logs a warning and leaves the index serving without rebuilding
+    const warnings: string[] = [];
+    const failing = service(feed, {
+      platform: {
+        yield: yieldTo,
+        files: {
+          read: async () => null,
+          replace: async () => {},
+          remove: async () => {},
+          clean: async () => {
+            throw new Error("permission denied");
+          },
+        },
+      },
+      snapshotPath: "/nowhere/terno.db.search",
+      log: (level, message) => void (level === "warn" && warnings.push(message)),
+    });
+    expect(await failing.settled()).toBe(true);
+    await failing.idle();
+    expect(warnings).toContain("could not clean temporary search snapshots");
+    expect(failing.report).toMatchObject({ state: "ready", rebuilds: 0 });
+    await failing.close();
+  });
 });

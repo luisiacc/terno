@@ -12,15 +12,28 @@ export interface FileEntry {
   delete(): void;
 }
 
+export interface DirectoryEntry {
+  readonly name: string;
+  /** true for a non-directory file entry (on hosts with lstat, regular files only) */
+  readonly isFile: boolean;
+}
+
 export interface FileSystem {
   /** the entry at an absolute path */
   file(path: string): FileEntry;
   /** makes a directory and its parents; nothing if it's there */
   makeDirectory(path: string): void;
+  /** direct entries in a directory (empty if it doesn't exist) */
+  listDirectory?(path: string): readonly DirectoryEntry[];
   uuid(): string;
 }
 
 const parent = (path: string) => path.slice(0, path.lastIndexOf("/")) || "/";
+const base = (path: string) => {
+  const i = path.lastIndexOf("/");
+  return i >= 0 ? path.slice(i + 1) : path;
+};
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
 /**
  * Plan 376 §4: `Platform.files` on the phone, for caches beside the database (the instant search's snapshot). A replace
@@ -65,6 +78,30 @@ export function platformFiles(fs: FileSystem): PlatformFiles {
       serially(path, async () => {
         const f = fs.file(path);
         if (f.exists) f.delete();
+      }),
+    // plan 557: mobile is single-process and serially(path) prevents any concurrent replace(path)
+    clean: (path) =>
+      serially(path, async () => {
+        if (!fs.listDirectory || !path || path.endsWith("/")) return;
+        const name = base(path);
+        if (!name) return;
+        const dir = parent(path);
+        const pattern = new RegExp(`^${escapeRegExp(name)}\\.[0-9a-fA-F]{8}\\.tmp$`);
+        let entries: readonly DirectoryEntry[];
+        try {
+          entries = fs.listDirectory(dir);
+        } catch {
+          return;
+        }
+        for (const entry of entries) {
+          if (!entry.isFile || !pattern.test(entry.name)) continue;
+          try {
+            const f = fs.file(`${path}${entry.name.slice(name.length)}`);
+            if (f.exists) f.delete();
+          } catch {
+            // ignore vanished or unreadable temp files
+          }
+        }
       }),
   };
 }

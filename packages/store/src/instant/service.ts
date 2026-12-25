@@ -76,6 +76,7 @@ export function instantCovers(search: { query: { bulk?: boolean } }): boolean {
 export class InstantSearch {
   private engine: InstantSearchEngine | null = null;
   private loop: Promise<void> | null = null;
+  private closing: Promise<void> | null = null;
   private stopped = false;
   private wakeUp: (() => void) | null = null;
   private timer: ReturnType<typeof setTimeout> | null = null;
@@ -86,6 +87,7 @@ export class InstantSearch {
   private firstDirtyAt = 0;
   private unsaved = 0;
   private unsavedSince = 0;
+  private cleaned = false;
   private noCompaction = false;
   private retrySnapshotAt = 0;
   private failures = 0;
@@ -146,18 +148,21 @@ export class InstantSearch {
   }
 
   /** Stops background work and persists what changed since the last snapshot. */
-  async close(): Promise<void> {
-    if (this.stopped) return;
+  close(): Promise<void> {
+    if (this.closing) return this.closing;
     this.stopped = true;
     this.wake();
-    await this.loop;
-    try {
-      if (this.engine && this.unsaved > 0 && this.engine.status().state === "ready") await this.persist();
-    } catch (error) {
-      this.o.log?.("warn", "could not write the search snapshot", error instanceof Error ? error.message : error);
-    }
-    this.engine = null;
-    this.update("closed");
+    this.closing = (async () => {
+      await this.loop;
+      try {
+        if (this.engine && this.unsaved > 0 && this.engine.status().state === "ready") await this.persist();
+      } catch (error) {
+        this.o.log?.("warn", "could not write the search snapshot", error instanceof Error ? error.message : error);
+      }
+      this.engine = null;
+      this.update("closed");
+    })();
+    return this.closing;
   }
 
   private update(state: InstantSearchReport["state"]): void {
@@ -218,6 +223,14 @@ export class InstantSearch {
           continue;
         }
         this.failures = 0;
+        // plan 557: once ready and caught up, remove orphaned .tmp files from crashed snapshot writes before saving a new one
+        if (!this.cleaned) {
+          this.cleaned = true;
+          if (this.o.snapshotPath && this.o.platform.files?.clean) {
+            await this.cleanOrphans();
+            continue;
+          }
+        }
         if (e.needsCompaction() && !this.noCompaction) {
           await this.compact(e);
           continue;
@@ -411,6 +424,17 @@ export class InstantSearch {
 
   private snapshotDue(): boolean {
     return this.canSnapshot() && this.unsaved > 0 && this.now() >= this.snapshotDueAt();
+  }
+
+  private async cleanOrphans(): Promise<void> {
+    const files = this.o.platform.files;
+    const path = this.o.snapshotPath;
+    if (!files?.clean || !path) return;
+    try {
+      await files.clean(path);
+    } catch (error) {
+      this.o.log?.("warn", "could not clean temporary search snapshots", error instanceof Error ? error.message : error);
+    }
   }
 
   private async persist(): Promise<void> {

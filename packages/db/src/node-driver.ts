@@ -1,9 +1,9 @@
 import { bodyPreparationWorkerMain, type BodyPreparationFactory } from "@terno/store";
 import { randomUUID } from "node:crypto";
 import { closeSync, openSync, readSync } from "node:fs";
-import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { lstat, mkdir, readdir, readFile, rename, rm, unlink, writeFile } from "node:fs/promises";
 import { endianness } from "node:os";
-import { dirname } from "node:path";
+import { basename, dirname } from "node:path";
 import { DatabaseSync, type StatementSync } from "node:sqlite";
 import { setImmediate as yieldToLoop } from "node:timers/promises";
 import { Worker } from "node:worker_threads";
@@ -285,6 +285,67 @@ export const nodeSqliteDriver: SqliteDriver = {
   startCheckpointWorker: startNodeCheckpointWorker,
 };
 
+/** A snapshot temp file older than this is removed even if its PID was reused after a reboot (plan 557). */
+const STALE_TMP_MS = 60 * 60_000;
+
+const escapeRegExp = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+function defaultPidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    // EPERM means the process is alive under another user; only ESRCH proves it is gone
+    return (error as NodeJS.ErrnoException).code !== "ESRCH";
+  }
+}
+
+/**
+ * Plan 557: removes orphaned temp files left by a crashed `nodeFiles.replace(path, ...)`
+ * (`<basename>.<pid>.<hex8>.tmp`). Skips our own PID, symlinks, directories, unrelated names,
+ * and live PIDs whose file is fresher than an hour.
+ */
+export async function cleanNodeTempFiles(
+  path: string,
+  options: { isPidAlive?: (pid: number) => boolean; now?: () => number; selfPid?: number } = {},
+): Promise<void> {
+  if (!path || path.endsWith("/") || path.endsWith("\\")) return;
+  const base = basename(path);
+  if (!base) return;
+  const dir = dirname(path);
+  let entries;
+  try {
+    entries = await readdir(dir, { withFileTypes: true });
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return;
+    throw error;
+  }
+  const pattern = new RegExp(`^${escapeRegExp(base)}\\.([1-9]\\d*)\\.[0-9a-fA-F]{8}\\.tmp$`);
+  const isPidAlive = options.isPidAlive ?? defaultPidAlive;
+  const now = options.now ?? Date.now;
+  const selfPid = options.selfPid ?? process.pid;
+  let firstError: unknown;
+  for (const entry of entries) {
+    if (!entry.isFile()) continue;
+    const match = pattern.exec(entry.name);
+    if (!match) continue;
+    const pid = Number(match[1]);
+    if (!Number.isSafeInteger(pid) || pid <= 0 || pid > 0x7fffffff || pid === selfPid) continue;
+    // keep the writer's exact path prefix so symlinked ".." parents and Windows drive-relative paths resolve identically
+    const full = `${path}${entry.name.slice(base.length)}`;
+    try {
+      const info = await lstat(full);
+      if (!info.isFile()) continue;
+      if (info.mtimeMs >= now() - STALE_TMP_MS && isPidAlive(pid)) continue;
+      await unlink(full);
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code === "ENOENT") continue;
+      firstError ??= error;
+    }
+  }
+  if (firstError !== undefined) throw firstError;
+}
+
 /**
  * Whole-file replace through a temp file and rename (atomic within the
  * directory). Not fsynced: these files are caches whose readers verify a
@@ -316,6 +377,7 @@ const nodeFiles: PlatformFiles = {
   async remove(path) {
     await rm(path, { force: true });
   },
+  clean: (path) => cleanNodeTempFiles(path),
 };
 
 /** What the backend can't get portably on Node: node:crypto ids, the macrotask yield and files. */
