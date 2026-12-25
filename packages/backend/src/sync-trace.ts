@@ -116,6 +116,11 @@ export class SyncTrace {
     this.records.delete(accountId);
   }
 
+  /** how the account's last ended pass ended; null before one has */
+  last(accountId: number): PassOutcome | null {
+    return this.records.get(accountId)?.done.at(-1)?.outcome ?? null;
+  }
+
   snapshot(): { network: NetWord[]; accounts: Map<number, { running: PassNow[]; passes: PassDone[] }> } {
     const accounts = new Map<number, { running: PassNow[]; passes: PassDone[] }>();
     for (const [id, record] of this.records) accounts.set(id, { running: record.now.map((p) => ({ ...p })), passes: record.done.map((p) => ({ ...p })) });
