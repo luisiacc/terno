@@ -186,7 +186,8 @@ export class Autocomplete {
   /** Drops the index and its snapshot (an account was removed); a warm session rebuilds. */
   async reset(): Promise<void> {
     await this.legacy;
-    if (!this.loop || this.stopped) {
+    if (!this.loop || this.stopped || this.report.state === "disabled") {
+      this.contacts = null;
       await this.removeFile("contacts");
       // plan 316: an earlier version's ghost text model held what that account's mail taught it
       await this.removeFile("phrases");
@@ -363,6 +364,13 @@ export class Autocomplete {
           this.report.state = "disabled";
           this.event("disabled", { model: "contacts", errorClass });
           this.settleReady();
+          if (this.resetWaiters) {
+            const waiters = this.resetWaiters;
+            this.resetWaiters = null;
+            await this.removeFile("contacts");
+            await this.removeFile("phrases");
+            for (const w of waiters) w();
+          }
           return;
         }
       }

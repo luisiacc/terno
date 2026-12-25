@@ -97,4 +97,27 @@ describe("the service", () => {
     expect(removed).toContain("/mail.phrases");
     expect(settled).toBe(2);
   });
+
+  it("reset() removes snapshots and resolves instead of hanging once the background loop enters disabled", async () => {
+    const removed: string[] = [];
+    const files = {
+      read: async () => null,
+      replace: async () => {},
+      remove: async (path: string) => void removed.push(path),
+    };
+    const failing: AutocompleteSource = {
+      ...source(() => []),
+      snapshotBase: "/mail",
+      beginBuild: async () => {
+        throw new Error("boom");
+      },
+    };
+    const ac = new Autocomplete({ source: failing, settleMs: 0, platform: { yield: async () => new Promise((r) => setTimeout(r, 0)), files } });
+    await ac.warm();
+    expect(ac.gaveUp).toBe(true);
+    await ac.reset();
+    expect(removed).toContain("/mail.contacts");
+    expect(removed).toContain("/mail.phrases");
+    await ac.close();
+  });
 });
