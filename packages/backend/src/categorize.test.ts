@@ -818,6 +818,102 @@ describe("categorizer: auto-apply at ingestion", () => {
     expect(sqlDb(backend.store).get("SELECT 1 FROM cls_examples WHERE thread_id = ?", thread)).toBeUndefined();
   });
 
+  describe("plan 546: the model is saved only when it, or the training set it is saved with, changed", () => {
+    /** `trained`, its model saved, and what every later save writes. */
+    async function saved() {
+      const t = await trained();
+      const { categorizer, store } = t.backend;
+      // opening adopts a saved model: over before there is one, or it could put this one back later
+      await t.backend.ready;
+      await categorizer.idle();
+      const writes = { saves: 0, bytes: 0 };
+      const save = store.categorize.saveSnapshot.bind(store.categorize);
+      vi.spyOn(store.categorize, "saveSnapshot").mockImplementation((s) => (writes.saves++, (writes.bytes += s.blob.byteLength), save(s)));
+      const file = async (i: number) => expect(t.inCategory((await t.arrive(receipt(SENDERS[i % SENDERS.length]!, 200 + i))).thread)).toBe("auto");
+      const uncategorized = sqlDb(store).get<{ id: number }>("SELECT thread_id AS id FROM messages WHERE from_email = 'amigo0@gmail.com' LIMIT 1")!.id;
+      expect(categorizer.model!.hasBackground(uncategorized)).toBe(true);
+      return { ...t, categorizer, store, writes, file, uncategorized };
+    }
+
+    it("20 new messages filed automatically, idle after each: nothing is written, and the saved model is still the one in RAM", async () => {
+      const { categorizer, store, writes, file } = await saved();
+      for (let i = 0; i < 20; i++) {
+        await file(i);
+        await categorizer.idle();
+      }
+      expect(writes).toEqual({ saves: 0, bytes: 0 });
+      const { snapshot, fingerprint } = await store.categorize.loadSnapshot();
+      expect(snapshot!.fingerprint).toBe(fingerprint);
+      // the next start scores as this model does (a snapshot also carries cached scores, which a load ignores)
+      const probes = [...(await store.categorize.examples()).map((e) => e.features), ...[...(await store.categorize.threadFeatures(await store.categorize.backgroundCandidates(NOW))).values()].map((f) => f.encoded)];
+      const ram = categorizer.model!;
+      const scores = probes.map((f) => ram.score(f));
+      expect(await categorizer.load()).toBe(true);
+      expect(categorizer.model).not.toBe(ram);
+      expect(categorizer.model!.backgroundSize).toBe(ram.backgroundSize);
+      expect(probes.map((f) => categorizer.model!.score(f))).toEqual(scores);
+    });
+
+    it("a thread leaving the background, or joining it, is saved once", async () => {
+      const { categorizer, store, writes, cat, uncategorized } = await saved();
+      const features = (await store.categorize.threadFeatures([uncategorized])).get(uncategorized)!.encoded;
+      const { deltas } = await store.categories.add({ categoryId: cat, threadIds: [uncategorized], addedBy: "filter", now: NOW });
+      expect(deltas).toEqual([{ op: "unbackground", threadId: uncategorized }]);
+      categorizer.apply(deltas);
+      await categorizer.idle();
+      expect(writes.saves).toBe(1);
+      categorizer.apply(deltas); // gone already
+      await categorizer.idle();
+      expect(writes.saves).toBe(1);
+      for (let i = 0; i < 2; i++) {
+        categorizer.apply([{ op: "background", threadId: uncategorized, features }]);
+        await categorizer.idle();
+        expect(writes.saves).toBe(2);
+      }
+      expect(await categorizer.load()).toBe(true);
+    });
+
+    it("training is always saved, even an example of older features the model skips", async () => {
+      const { categorizer, writes, client, cat, uncategorized } = await saved();
+      await client.call("categories.addThreads", { categoryId: cat, threadIds: [uncategorized] });
+      await categorizer.idle();
+      expect(writes.saves).toBe(1);
+      const features = Uint32Array.of(0, 0, 0, 0, 0, 0, 0, 0);
+      const example = { categoryId: cat, label: 1 as const, weight: 1, at: NOW, content: true, features };
+      for (const [i, op] of (["train", "untrain"] as const).entries()) {
+        const positives = categorizer.model!.positives(cat);
+        categorizer.apply([{ op, example, key: [uncategorized, cat] }]);
+        expect(categorizer.model!.positives(cat)).toBe(positives);
+        await categorizer.idle();
+        expect(writes.saves).toBe(2 + i);
+      }
+    });
+
+    it("mail filed automatically still renews a saved model the next start would refuse: a filed thread was deleted, or the saved one dropped", async () => {
+      const { categorizer, store, writes, file, client, cat } = await saved();
+      // its example goes with it, by the database's own cascade: no delta says so
+      sqlDb(store).run("DELETE FROM threads WHERE id = (SELECT min(thread_id) FROM cls_examples WHERE category_id = ?)", cat);
+      await file(0);
+      await categorizer.idle();
+      expect(writes.saves).toBe(1);
+      expect(await categorizer.load()).toBe(true);
+      // categorizing turned on again: a full re-check, which drops the saved model
+      await client.call("settings.update", { autoCategorize: "off" });
+      await client.call("settings.update", { autoCategorize: "auto" });
+      await categorizer.recheck([]);
+      expect((await store.categorize.loadSnapshot()).snapshot).toBeNull();
+      await file(1);
+      await categorizer.idle();
+      expect(writes.saves).toBe(2);
+      expect(await categorizer.load()).toBe(true);
+      // the question itself failed: saved, as if it no longer held
+      vi.spyOn(store.categorize, "loadSnapshot").mockRejectedValueOnce(new Error("disk busy"));
+      await file(2);
+      await categorizer.idle();
+      expect(writes.saves).toBe(3);
+    });
+  });
+
   it("only evaluates new inbound inbox mail: not archived, spam, drafts, old backfill or replies", async () => {
     const { backend, arrive, decision, inCategory } = await trained();
     const archived = await arrive({ ...receipt(SENDERS[1]!, 1), inInbox: false });
