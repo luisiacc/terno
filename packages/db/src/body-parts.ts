@@ -84,7 +84,7 @@ export async function withBodySelection<T, R>(db: Db, select: () => { value: T; 
   const errors: unknown[] = [];
   let result!: R;
   try {
-    const value = db.tx(() => {
+    const value = db.readTx(() => {
       const selected = select();
       const ids = selected.ids;
       if (ids.length === 1) {
@@ -160,11 +160,12 @@ export async function prepareBodyMatches(db: Db, tests: readonly { op: TextOp; v
 }
 
 const active = new WeakMap<Db, PreparedBodyMatches>();
+/** Pure-read callers get a DEFERRED snapshot; write callers (ingest, setBody) wrap this inside an outer db.tx(). */
 export function withBodyMatches<T>(db: Db, matches: PreparedBodyMatches, work: () => T): T {
-  return db.tx(() => {
-  checkBodyRevision(db, matches);
-  const prior = active.get(db); active.set(db, matches);
-  try { return work(); } finally { if (prior) active.set(db, prior); else active.delete(db); }
+  return db.readTx(() => {
+    checkBodyRevision(db, matches);
+    const prior = active.get(db); active.set(db, matches);
+    try { return work(); } finally { if (prior) active.set(db, prior); else active.delete(db); }
   });
 }
 export function registerBodyMatches(db: Db): void {

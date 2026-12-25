@@ -410,10 +410,10 @@ export class SqlMailStore implements MailStore {
    * disabled), with the same results.
    */
   private async prepareReadyPhrase(error: ReadyPhraseRequired, phrases: Map<string, number[]>, check: () => void): Promise<void> {
-    const ids = this.db.tx(() => { check(); return ftsIndexedTermMessages(this.db, error.term); });
+    const ids = this.db.readTx(() => { check(); return ftsIndexedTermMessages(this.db, error.term); });
     const test = { op: "contains" as const, value: error.term.value, prefix: error.term.prefix };
     for (let at = 0; at < error.candidates.length; at += 500) {
-      const captures = this.db.tx(() => {
+      const captures = this.db.readTx(() => {
         check();
         return this.db.all<{ capture_id: string }>("SELECT capture_id FROM body_heads WHERE message_id IN (SELECT value FROM json_each(?))", JSON.stringify(error.candidates.slice(at, at + 500))).map((row) => row.capture_id);
       });
@@ -433,7 +433,7 @@ export class SqlMailStore implements MailStore {
     };
     for (;;) {
       try {
-        const ready = this.db.tx(() => {
+        const ready = this.db.readTx(() => {
           check();
           if (!instantCovers(req.search) || !this.instant?.at(revision)) return null;
           const prior = this.readyPhrases; this.readyPhrases = phrases;
@@ -495,7 +495,7 @@ export class SqlMailStore implements MailStore {
     for (;;) {
       let step: { needBody: { email: string; search: ResolvedSearch }[]; more: boolean; restart: boolean };
       try {
-        step = this.db.tx(() => {
+        step = this.db.readTx(() => {
           const current = this.revision();
           if (revision && !sameRev(current, revision)) {
             if (activeEmail !== null) throw new RpcError("STALE", L("errors.mail.processingBusy"), { reason: "revision" });
@@ -927,7 +927,7 @@ export class SqlMailStore implements MailStore {
       return await publishBody(async () => {
       const tests = applyFilters ? listFilters(this.db).filter((f) => f.enabled).flatMap((f) => f.rule.conditions.flatMap((c) => c.field === "body" ? [{ op: c.op, value: c.value }] : c.field === "text" ? [{ op: "contains" as const, value: c.value }] : [])) : [];
       const matches = await prepareBodyMatches(this.db, tests, this.yieldTo, staged.flatMap((m) => m.bodyCapture ? [m.bodyCapture.id] : []), false, cache, check);
-      return withBodyMatches(this.db, matches, () => this.db.tx(() => {
+      return this.db.tx(() => withBodyMatches(this.db, matches, () => {
         check?.();
         const flagBefore = flagEpochs(sqlFlags(this.db));
         for (const m of staged) completeCapture(sqlCaptureStorage(this.db), m.accountId, m.repair);
@@ -983,7 +983,7 @@ export class SqlMailStore implements MailStore {
       try {
       return await publishBody(async () => {
       const tests = listFilters(this.db).filter((f) => f.enabled).flatMap((f) => f.rule.conditions.flatMap((c) => c.field === "body" ? [{ op: c.op, value: c.value }] : c.field === "text" ? [{ op: "contains" as const, value: c.value }] : []));
-      const matches = await prepareBodyMatches(this.db, tests, this.yieldTo, body.bodyCapture ? [body.bodyCapture.id] : [], false, cache, check); return withBodyMatches(this.db, matches, () => this.db.tx(() => {
+      const matches = await prepareBodyMatches(this.db, tests, this.yieldTo, body.bodyCapture ? [body.bodyCapture.id] : [], false, cache, check); return this.db.tx(() => withBodyMatches(this.db, matches, () => {
         check?.();
         const current = expected ? this.db.get<{ account_id: number; thread_id: number; provider_msg_id: string; body_state: string }>("SELECT account_id,thread_id,provider_msg_id,body_state FROM messages WHERE id=?", messageId) : undefined;
         if (expected && (!current || current.body_state === "full" || current.account_id !== expected.accountId || current.thread_id !== expected.threadId || current.provider_msg_id !== expected.providerMsgId)) return { touched: [], deltas: [], auto: new Map(), opIds: [] };

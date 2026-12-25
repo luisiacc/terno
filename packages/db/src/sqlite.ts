@@ -35,6 +35,7 @@ export class Db {
   private readonly cache = new Map<string, SqliteStatement>();
   private readonly cacheSize: number;
   private txDepth = 0;
+  private txMode: "none" | "write" | "read" = "none";
   private readonly closeListeners: (() => void)[] = [];
   private readonly beforeCommit: (() => void)[] = [];
   private readonly afterCommit: (() => void)[] = [];
@@ -101,12 +102,14 @@ export class Db {
   }
 
   run(sql: string, ...params: Param[]): { changes: number; lastInsertRowid: number } {
+    if (this.txMode === "read") throw new Error("Db.run is not allowed inside Db.readTx");
     const result = this.prepare(sql).run(...params);
     this.ran();
     return result;
   }
 
   exec(sql: string): void {
+    if (this.txMode === "read") throw new Error("Db.exec is not allowed inside Db.readTx");
     this.used();
     this.conn.exec(sql);
     this.ran();
@@ -114,7 +117,7 @@ export class Db {
 
   /**
    * Plan 338: runs after anything that may have committed: a statement run outside a transaction (a write may hide in a
-   * `RETURNING` read) and each top-level COMMIT. On every query's path: keep it to a flag.
+   * `RETURNING` read) and each top-level write COMMIT (`tx()`; skipped by `readTx()`). On every query's path: keep it to a flag.
    */
   onCommitted(fn: () => void): void {
     this.committed.push(fn);
@@ -153,32 +156,37 @@ export class Db {
     this.conn.function(name, options, fn);
   }
 
-  /** Runs inside every top-level transaction right before COMMIT; throwing rolls the transaction back. */
+  /** Runs inside every top-level write transaction (`tx()`) right before COMMIT; throwing rolls the transaction back. */
   onBeforeCommit(fn: () => void): void {
     this.beforeCommit.push(fn);
   }
 
-  /** Runs after every top-level COMMIT (never after a rollback); must not throw or write. */
+  /** Runs after every top-level write COMMIT (`tx()`, never after a rollback or `readTx()`); must not throw or write. */
   onCommit(fn: () => void): void {
     this.afterCommit.push(fn);
   }
 
   /** Runs fn in a transaction (IMMEDIATE at top level, savepoint when nested). */
   tx<T>(fn: () => T): T {
+    if (this.txMode === "read") throw new Error("Db.tx cannot be nested inside Db.readTx");
     const depth = this.txDepth;
     const savepoint = `sp${depth}`;
     this.conn.exec(depth === 0 ? "BEGIN IMMEDIATE" : `SAVEPOINT ${savepoint}`);
+    if (depth === 0) this.txMode = "write";
     this.txDepth++;
     let result: T;
     try {
       result = fn();
-      if (result instanceof Promise) throw new Error("Db.tx callbacks must be synchronous");
+      if (result instanceof Promise) {
+        result.catch(() => {});
+        throw new Error("Db.tx callbacks must be synchronous");
+      }
       if (depth === 0) for (const hook of this.beforeCommit) hook();
       this.conn.exec(depth === 0 ? "COMMIT" : `RELEASE ${savepoint}`);
     } catch (error) {
       // SQLite may have rolled back already (SQLITE_FULL, an I/O error): a ROLLBACK then fails, and must never
       // replace the error that explains what happened (plan 95)
-      if (this.conn.inTransaction !== false) {
+      if (this.conn.isOpen && this.conn.inTransaction !== false) {
         try {
           this.conn.exec(depth === 0 ? "ROLLBACK" : `ROLLBACK TO ${savepoint}; RELEASE ${savepoint}`);
         } catch {
@@ -188,10 +196,62 @@ export class Db {
       throw error;
     } finally {
       this.txDepth--;
+      if (depth === 0) this.txMode = "none";
     }
     if (depth === 0) {
       for (const hook of this.afterCommit) hook();
       for (const listener of this.committed) listener();
+    }
+    return result;
+  }
+
+  /**
+   * Runs fn in a read-only transaction (BEGIN DEFERRED at top level, inline when nested in an outer transaction).
+   * Skips write-lock acquisition and commit hooks (beforeCommit, afterCommit, committed);
+   * tx(), run(), and exec() throw while active, and PRAGMA query_only blocks statement-level writes (plan 569).
+   */
+  readTx<T>(fn: () => T): T {
+    if (this.txDepth > 0) {
+      const result = fn();
+      if (result instanceof Promise) {
+        result.catch(() => {});
+        throw new Error("Db.readTx callbacks must be synchronous");
+      }
+      return result;
+    }
+    this.conn.exec("BEGIN DEFERRED");
+    this.txMode = "read";
+    this.txDepth++;
+    let queryOnly = false;
+    let result: T;
+    try {
+      this.conn.exec("PRAGMA query_only = ON");
+      queryOnly = true;
+      result = fn();
+      if (result instanceof Promise) {
+        result.catch(() => {});
+        throw new Error("Db.readTx callbacks must be synchronous");
+      }
+      this.conn.exec("COMMIT");
+    } catch (error) {
+      if (this.conn.isOpen && this.conn.inTransaction !== false) {
+        try {
+          this.conn.exec("ROLLBACK");
+        } catch {
+          /* the original error is thrown below */
+        }
+      }
+      throw error;
+    } finally {
+      if (queryOnly && this.conn.isOpen) {
+        try {
+          this.conn.exec("PRAGMA query_only = OFF");
+        } catch {
+          /* connection may already be closed or broken */
+        }
+      }
+      this.txDepth--;
+      this.txMode = "none";
     }
     return result;
   }
