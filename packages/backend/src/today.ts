@@ -1634,6 +1634,16 @@ export class TodayService {
   }
 
   /**
+   * Plan 558: `dated_nothing_asked` changed on a waiting Inbox conversation: Needs you's list and count project again,
+   * while `datedCache`, `wantedCache` and the clock (none of which read `dated_nothing_asked`) stay intact.
+   */
+  waitingChanged(): void {
+    if (this.stopped) return;
+    this.emitChanged();
+    this.b.countsChanged();
+  }
+
+  /**
    * Plan 470: a send of yours confirmed in this conversation: a request it may answer leaves now, before its reading
    * (`withoutAwaiting`), and a conversation it answered isn't waiting on you; the feed lets go of its open row there (the
    * user finished it, as with Done). No item changed, so nothing is read again but the projection.

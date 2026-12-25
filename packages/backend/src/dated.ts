@@ -1,6 +1,6 @@
 import type { ItemPublication } from "./item-publication";
 import { AiError, DATED_PROMPT_VERSION, DATED_QUOTE_CHARS, DATED_SUBJECT_CHARS, DATED_TEXT_CHARS, datedBudget, fitDates, inZone, wallHolds, type AiTasks, type DatedResult } from "@terno/ai";
-import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, namesDayFrom, saysClock, saysDay, withEventEnds, lapsesUnlessRenewed, localDay, needsPresence, saysNoReplyNeeded, DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, followupDue, validFollowupDate, type FollowupRow, DATED_SCAN_DAYS, DATED_SCAN_MAX, datedOver, dayKeyOf, datedTiming, dayEnd, dueCutoff, hasTimeCue, partMoment, partOfDayIn, type PartOfDay, normalizeText, withoutQuotes, type SettledHow, type AiErrorKind, type DatedKind, type DatedRow, type DatedTiming, type DatedWall } from "@terno/core";
+import { addressKey, automatedSender, findCode, namesCode, mutedOf, canLapse, namesDayFrom, saysClock, saysDay, withEventEnds, lapsesUnlessRenewed, localDay, needsPresence, saysNoReplyNeeded, waitingCutoff, DATED_ITEMS_MAX, DATED_KINDS, DATED_OPEN_SHOWN, followupDue, validFollowupDate, type FollowupRow, DATED_SCAN_DAYS, DATED_SCAN_MAX, datedOver, dayKeyOf, datedTiming, dayEnd, dueCutoff, hasTimeCue, partMoment, partOfDayIn, type PartOfDay, normalizeText, withoutQuotes, type SettledHow, type AiErrorKind, type DatedKind, type DatedRow, type DatedTiming, type DatedWall } from "@terno/core";
 import { captureError } from "@terno/core/diag";
 import type { AppSettings, I18nRef } from "@terno/core/rpc";
 import { DEFAULT_LOCALE, isLocaleId, L, type LocaleId } from "@terno/i18n";
@@ -55,6 +55,8 @@ export interface DatedHost {
   begin(requestId: string, clientId: string): { signal: AbortSignal; release: () => void };
   /** what Today holds changed: the list and the count read again */
   changed(): void;
+  /** plan 558: only Needs you's waiting state changed (`dated_nothing_asked`); falls back to `changed` when absent */
+  waitingChanged?(): void;
   /** a promise of yours got a new day: follow-ups look again (their snapshot to the windows, their timer) */
   promisesMoved(): void;
   /**
@@ -1734,9 +1736,17 @@ export class DatedWorker {
       // a merge moved it under the request: read again on its new thread (revision 6)
       if (outcome === "moved") this.again = true;
       if (outcome === "written" && (checked.movedPromises.length || checked.replaced.length)) this.host.promisesMoved();
-      // plan 210 (iteration 2): nothing asked of the reader takes a waiting conversation out of Needs you, in the same write
-      const quiet = readNothingAsked(write);
-      if (outcome === "written" && (quiet || checked.rows.length || checked.settled.length || checked.moved.length || checked.movedPromises.length || checked.replaced.length)) this.host.changed();
+      const itemsChanged = Boolean(checked.rows.length || checked.settled.length || checked.moved.length || checked.movedPromises.length || checked.replaced.length);
+      if (outcome === "written") {
+        if (itemsChanged) {
+          this.host.changed();
+        } else if ((fromScan || readNothingAsked(write)) && (await this.affectsWaiting(src.threadId, now))) {
+          // plan 210 (iteration 2), plan 558: "nothing asked" (or a scan re-read clearing one) only changes Needs you
+          // while the conversation is waiting in the Inbox; non-waiting or truncated live mail skips the Today cascade
+          if (this.host.waitingChanged) this.host.waitingChanged();
+          else this.host.changed();
+        }
+      }
       // a second look that failed after the reading was written: its provider's hold or pause, the mark already gone
       return looked.error === undefined ? "next" : await this.failed(null, looked.error, src.senderKey);
     } catch (error) {
@@ -1756,6 +1766,16 @@ export class DatedWorker {
     } finally {
       asked.release();
       if (this.leaving?.stop === stop) this.leaving = null;
+    }
+  }
+
+  /** Plan 558: `dated_nothing_asked` only changes Needs you while the conversation is waiting in the Inbox. */
+  private async affectsWaiting(threadId: number, now: number): Promise<boolean> {
+    try {
+      const [t] = await this.host.store.threads.summaries([threadId]);
+      return Boolean(t?.inInbox && t.waitingSince != null && t.waitingSince >= waitingCutoff(now));
+    } catch {
+      return true;
     }
   }
 

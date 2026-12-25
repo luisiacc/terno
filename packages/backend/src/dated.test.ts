@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AiError, createAi, DATED_PROMPT_VERSION, DATED_TEXT_CHARS, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
-import { calendarService, DATED_SCAN_MAX, dayKeyOf, type DatedRow, type HistoryKey } from "@terno/core";
+import { calendarService, DATED_SCAN_MAX, dayKeyOf, waitingCutoff, type DatedRow, type HistoryKey } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
@@ -2468,11 +2468,11 @@ describe("Today's groups (§1)", () => {
     const unread = await receive({ from: { name: "Sam Ortega", email: "sam@people.test" }, subject: "Re: the lease", bodyText: "Thanks so much, that's perfect!", providerThreadId: "sam" }, false);
     // the Codex code review: a mail longer than the reader is shown, its question past the cut: read, but not all of it
     const long = await receive({ from: { name: "Ines Vidal", email: "ines@people.test" }, subject: "Re: the notes", bodyText: `${"The notes from Tuesday, in full. ".repeat(Math.ceil(DATED_TEXT_CHARS / 30))}\n\nCould you send me the budget by then?`, providerThreadId: "ines" });
-    await read();
-    // each reading tells Today, nothing found too (it can take a conversation out): Marisa's and Jo's
-    await expect.poll(() => changes).toBeGreaterThanOrEqual(2);
     const waiting = (...ids: number[]) => raw.run(`UPDATE threads SET waiting_since = ?, has_sent = 1 WHERE id IN (${ids.map(() => "?").join(", ")})`, clock.now - 60_000, ...ids);
     waiting(thanks, asks, unread, long);
+    await read();
+    // each reading on a waiting conversation tells Today, nothing found too (it can take a conversation out): Marisa's and Jo's
+    await expect.poll(() => changes).toBeGreaterThanOrEqual(2);
     const shown = async () => {
       const list = await client.call("today.list", { held: [] });
       return { ids: new Set(list.sections.flatMap((x) => x.items.map((i) => i.thread.id))), sidebar: (await client.call("counts.get", {})).today };
@@ -4224,5 +4224,282 @@ describe("plan 243: a one-time code's mail asks nothing about the code", () => {
     expect(await backend.store.dated.active()).toEqual([]);
     raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1 WHERE id = ?", clock.now - 60_000, thread);
     expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).not.toContain(thread);
+  });
+});
+
+describe("plan 558: quiet dated readings only notify Today when the thread is waiting in the Inbox", () => {
+  const flushChanged = async (client: RpcClient, work: () => Promise<void>) => {
+    let seen = false;
+    const off = client.on("changed", () => (seen = true));
+    try {
+      await work();
+      await expect.poll(() => seen).toBe(true);
+    } finally {
+      off();
+    }
+  };
+  const drainAll = async (backend: Backend, read: () => Promise<void>) => {
+    await read();
+    await backend.dated.settled();
+  };
+
+  it("20 non-waiting quiet readings fire 0 todayChanged/countsChanged cascades, leave datedGeneration and the clock intact, and still record dated_nothing_asked", async () => {
+    const { backend, client, model, receive, read, raw, clock } = await setup();
+    await backend.today.start();
+    model.answer = () => {
+      clock.now += 4_000;
+      return reply();
+    };
+    const rawDb = raw as unknown as { all<T>(sql: string, ...a: unknown[]): T[]; get<T>(sql: string, ...a: unknown[]): T | undefined };
+    const ids: number[] = [];
+    await flushChanged(client, async () => {
+      for (let i = 0; i < 20; i++) {
+        ids.push(await receive({ from: { name: `Person ${i}`, email: `p${i}@people.test` }, subject: `Re: note ${i}`, bodyText: "I saw the updated itinerary for Friday.", providerThreadId: `quiet-${i}` }, false));
+      }
+      // also include a waiting thread archived out of Inbox and one past the waiting cutoff: neither is in Needs you
+      const archived = await receive({ from: { name: "Archived", email: "arch@people.test" }, subject: "Re: old", bodyText: "I saw the updated itinerary for Friday.", providerThreadId: "arch" }, false);
+      const expired = await receive({ from: { name: "Expired", email: "exp@people.test" }, subject: "Re: stale", bodyText: "I saw the updated itinerary for Friday.", providerThreadId: "exp" }, false);
+      raw.run(`UPDATE threads SET waiting_since = NULL WHERE id IN (${ids.join(",")})`);
+      raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 0 WHERE id = ?", clock.now - 60_000, archived);
+      raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id = ?", waitingCutoff(clock.now) - 1, expired);
+    });
+    const msgIds = rawDb.all<{ id: number }>("SELECT id FROM messages ORDER BY id").map((r) => r.id);
+    expect(msgIds).toHaveLength(22);
+
+    await client.call("today.list", { held: [] });
+    await backend.store.dated.marks.queueScan(msgIds, clock.now);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const arm = vi.spyOn(backend.today, "armClock");
+    const looked = vi.spyOn(backend.attention, "readerLooked");
+    const genBefore = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+    const revBefore = backend.today.revision;
+
+    await drainAll(backend, read);
+
+    expect(todayChanged).toBe(0);
+    expect(counts).not.toHaveBeenCalled();
+    expect(arm).not.toHaveBeenCalled();
+    expect(looked).toHaveBeenCalledTimes(22);
+    expect((backend.today as unknown as { datedGeneration: number }).datedGeneration).toBe(genBefore);
+    expect(backend.today.revision).toBe(revBefore);
+    expect(rawDb.get<{ n: number }>("SELECT COUNT(*) AS n FROM dated_nothing_asked")!.n).toBe(22);
+  });
+
+  it("20 non-waiting + 2 waiting quiet readings trigger only 2 Today cascades, 0 datedGeneration invalidations, and 0 armClock calls (reproducible SQL measurement)", async () => {
+    const { backend, client, model, receive, read, raw, clock } = await setup();
+    await backend.today.start();
+    model.answer = () => {
+      clock.now += 4_000;
+      return reply();
+    };
+    const db = raw as unknown as {
+      all<T>(sql: string, ...a: unknown[]): T[];
+      get<T>(sql: string, ...a: unknown[]): T | undefined;
+      run(sql: string, ...a: unknown[]): unknown;
+      exec(sql: string): unknown;
+    };
+    const waitingIds: number[] = [];
+    await flushChanged(client, async () => {
+      for (let i = 0; i < 22; i++) {
+        const tid = await receive({ from: { name: `Person ${i}`, email: `mix${i}@people.test` }, subject: `Re: note ${i}`, bodyText: "Aquí tienes tu casa, cuando quieras.", providerThreadId: `mix-${i}` }, false);
+        if (i >= 20) waitingIds.push(tid);
+      }
+      raw.run(`UPDATE threads SET waiting_since = NULL WHERE id NOT IN (${waitingIds.join(",")})`);
+      raw.run(`UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id IN (${waitingIds.join(",")})`, clock.now - 60_000);
+    });
+    const msgIds = db.all<{ id: number }>("SELECT id FROM messages ORDER BY id").map((r) => r.id);
+    await client.call("today.list", { held: [] });
+    await backend.store.dated.marks.queueScan(msgIds, clock.now);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const arm = vi.spyOn(backend.today, "armClock");
+    const genBefore = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+    let sqlStatements = 0;
+    const origAll = db.all.bind(db);
+    const origGet = db.get.bind(db);
+    const origRun = db.run.bind(db);
+    const origExec = db.exec.bind(db);
+    db.all = (<T>(sql: string, ...a: unknown[]) => { sqlStatements++; return origAll<T>(sql, ...a); }) as typeof db.all;
+    db.get = (<T>(sql: string, ...a: unknown[]) => { sqlStatements++; return origGet<T>(sql, ...a); }) as typeof db.get;
+    db.run = (sql: string, ...a: unknown[]) => { sqlStatements++; return origRun(sql, ...a); };
+    db.exec = (sql: string) => { sqlStatements++; return origExec(sql); };
+    try {
+      await drainAll(backend, read);
+    } finally {
+      db.all = origAll;
+      db.get = origGet;
+      db.run = origRun;
+      db.exec = origExec;
+    }
+
+    if (process.env.PRINT_558) console.log("PLAN_558:", { todayChanged, countsChanged: counts.mock.calls.length, datedGeneration: (backend.today as unknown as { datedGeneration: number }).datedGeneration - genBefore, armClock: arm.mock.calls.length, sqlStatements });
+    expect(todayChanged).toBe(2);
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect((backend.today as unknown as { datedGeneration: number }).datedGeneration).toBe(genBefore);
+    expect(arm).not.toHaveBeenCalled();
+    expect(sqlStatements).toBeLessThan(1800);
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([]);
+  });
+
+  it("a quiet reading on a waiting Inbox thread (including at the waitingCutoff boundary) fires todayChanged/countsChanged, removes it from Needs you, and keeps datedCache, wantedCache, and the clock intact", async () => {
+    const { backend, client, receive, read, raw, clock } = await setup();
+    await backend.today.start();
+    const rawDb = raw as unknown as { all<T>(sql: string, ...a: unknown[]): T[] };
+    // enable a show rule so wantedCache is exercised alongside datedCache
+    await backend.store.whatMatters.preferences.save(
+      { text: "show sales", rules: [{ id: "r1", key: "s1", said: "Show sales", effect: "show", about: "a sale", cues: ["sale"], understood: "Show sales" }], notes: [], compiledWith: null, savedAt: clock.now, language: "en" },
+      (await backend.store.whatMatters.preferences.get()).revision,
+    );
+    let recent = 0;
+    let boundary = 0;
+    await flushChanged(client, async () => {
+      recent = await receive({ from: { name: "Marisa", email: "marisa@people.test" }, subject: "Re: dinner", bodyText: "Aquí tienes tu casa, cuando quieras.", providerThreadId: "w-recent" }, false);
+      boundary = await receive({ from: { name: "Lia", email: "lia@people.test" }, subject: "Re: notes", bodyText: "Aquí tienes tu casa, cuando quieras.", providerThreadId: "w-edge" }, false);
+      raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id = ?", clock.now - 60_000, recent);
+      raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id = ?", waitingCutoff(clock.now), boundary);
+    });
+    // both are currently in Needs you and both datedCache and wantedCache are warm
+    const beforeIds = (await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id));
+    expect(beforeIds).toEqual(expect.arrayContaining([recent, boundary]));
+
+    const msgIds = rawDb.all<{ id: number }>("SELECT id FROM messages ORDER BY id").map((r) => r.id);
+    await backend.store.dated.marks.queueScan(msgIds, clock.now);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const arm = vi.spyOn(backend.today, "armClock");
+    const active = vi.spyOn(backend.store.dated, "active");
+    const wantedActive = vi.spyOn(backend.store.whatMatters.wanted, "active");
+    const genBefore = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+    const revBefore = backend.today.revision;
+
+    await drainAll(backend, read);
+
+    await expect.poll(() => todayChanged).toBe(2);
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect(arm).not.toHaveBeenCalled();
+    expect((backend.today as unknown as { datedGeneration: number }).datedGeneration).toBe(genBefore);
+    expect(backend.today.revision).toBe(revBefore + 2);
+    // verify the refreshed list and counts both hit warm datedCache and wantedCache
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([]);
+    expect((await client.call("counts.get", {})).today).toBe(0);
+    expect(active).not.toHaveBeenCalled();
+    expect(wantedActive).not.toHaveBeenCalled();
+  });
+
+  it("Codex review: a truncated live reading on a waiting Inbox thread skips the Today cascade because live mail has no prior dated_nothing_asked row", async () => {
+    const { backend, client, receive, read, raw, clock } = await setup();
+    await backend.today.start();
+    const longBody = `${"The notes from Tuesday, in full. ".repeat(Math.ceil(DATED_TEXT_CHARS / 30))}\n\nAll set for now.`;
+    let thread = 0;
+    await flushChanged(client, async () => {
+      thread = await receive({ from: { name: "Ines", email: "ines@people.test" }, subject: "Re: notes", bodyText: longBody, providerThreadId: "trunc-live" }, true);
+      raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id = ?", clock.now - 60_000, thread);
+    });
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([thread]);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const summaries = vi.spyOn(backend.store.threads, "summaries");
+    const revBefore = backend.today.revision;
+
+    await drainAll(backend, read);
+
+    expect(todayChanged).toBe(0);
+    expect(counts).not.toHaveBeenCalled();
+    expect(summaries).not.toHaveBeenCalled();
+    expect(backend.today.revision).toBe(revBefore);
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([thread]);
+  });
+
+  it("re-reading a waiting thread where a prior dated_nothing_asked is cleared fires todayChanged so the thread returns to Needs you", async () => {
+    const { backend, client, model, receive, read, raw, clock } = await setup();
+    const thread = await receive({ from: { name: "Marisa", email: "marisa@people.test" }, subject: "Re: dinner", bodyText: "Could you send the form by November 1?", providerThreadId: "reread" }, false);
+    raw.run("UPDATE threads SET waiting_since = ?, has_sent = 1, in_inbox = 1 WHERE id = ?", clock.now - 60_000, thread);
+    const msgId = (raw as unknown as { get<T>(sql: string, ...a: unknown[]): T }).get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ?", thread).id;
+    await backend.store.dated.marks.queueScan([msgId], clock.now);
+    await drainAll(backend, read);
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([]);
+
+    // re-read as a scan where the model spots a past-due request: rows is empty (past in scan), asked is true, so
+    // nothingAsked is false and finishDated deletes the prior dated_nothing_asked row, returning the thread to Needs you
+    model.answer = () => reply([{ kind: "respond", text: "Send the form", quote: "Could you send the form by November 1?", due: "2026-11-01", time: null }]);
+    await backend.store.dated.marks.queueScan([msgId], clock.now);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const genBefore = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+
+    await drainAll(backend, read);
+
+    await expect.poll(() => todayChanged).toBe(1);
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect((backend.today as unknown as { datedGeneration: number }).datedGeneration).toBe(genBefore);
+    expect((await client.call("today.list", { held: [] })).sections.flatMap((x) => x.items.map((i) => i.thread.id))).toEqual([thread]);
+    expect((await client.call("counts.get", {})).today).toBe(1);
+  });
+
+  it("a dated item or settlement on a non-waiting thread still fires full today.changed() (bumping datedGeneration and re-arming the clock)", async () => {
+    const { backend, client, model, receive, read, raw, clock } = await setup();
+    await backend.today.start();
+    const rawDb = raw as unknown as { all<T>(sql: string, ...a: unknown[]): T[] };
+    model.answer = (req) => (promptText(req.messages[0]!.content).includes("due on November 20") ? reply([bill]) : reply([], [{ label: "o1", evidence: "Payment of $54.20 received." }]));
+    let thread = 0;
+    await flushChanged(client, async () => {
+      thread = await receive({ providerThreadId: "bill-nonwaiting" }, false);
+      raw.run("UPDATE threads SET waiting_since = NULL WHERE id = ?", thread);
+    });
+    await client.call("today.list", { held: [] });
+    const firstMsg = rawDb.all<{ id: number }>("SELECT id FROM messages WHERE thread_id = ? ORDER BY id", thread)[0]!.id;
+    await backend.store.dated.marks.queueScan([firstMsg], clock.now);
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    const counts = vi.spyOn(backend, "countsChanged");
+    const arm = vi.spyOn(backend.today, "armClock");
+    const genBefore = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+
+    await drainAll(backend, read);
+    await expect.poll(() => todayChanged).toBe(1);
+    expect(counts).toHaveBeenCalledTimes(1);
+    expect(arm).toHaveBeenCalledTimes(1);
+    const genAfterItem = (backend.today as unknown as { datedGeneration: number }).datedGeneration;
+    expect(genAfterItem).toBeGreaterThanOrEqual(genBefore + 1);
+
+    // settlement on the same non-waiting thread also fires full today.changed()
+    await flushChanged(client, async () => {
+      await receive({ subject: "Re: Your bill", bodyText: "Payment of $54.20 received. Thank you!", providerThreadId: "bill-nonwaiting" }, false);
+      raw.run("UPDATE threads SET waiting_since = NULL WHERE id = ?", thread);
+    });
+    const secondMsg = rawDb.all<{ id: number }>("SELECT id FROM messages WHERE thread_id = ? ORDER BY id", thread)[1]!.id;
+    await backend.store.dated.marks.queueScan([secondMsg], clock.now);
+    await drainAll(backend, read);
+    await expect.poll(() => todayChanged).toBe(2);
+    expect(counts).toHaveBeenCalledTimes(2);
+    expect(arm).toHaveBeenCalledTimes(2);
+    expect((backend.today as unknown as { datedGeneration: number }).datedGeneration).toBeGreaterThanOrEqual(genAfterItem + 1);
+  });
+
+  it("falls back to notifying Today if reading thread summaries fails after a quiet finish", async () => {
+    const { backend, client, receive, read, raw, clock } = await setup();
+    const thread = await receive({ from: { name: "Marisa", email: "marisa@people.test" }, subject: "Re: hi", bodyText: "Aquí tienes tu casa.", providerThreadId: "err-summary" }, false);
+    raw.run("UPDATE threads SET waiting_since = NULL WHERE id = ?", thread);
+    const msgId = (raw as unknown as { get<T>(sql: string, ...a: unknown[]): T }).get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ?", thread).id;
+    await backend.store.dated.marks.queueScan([msgId], clock.now);
+    vi.spyOn(backend.store.threads, "summaries").mockRejectedValueOnce(new Error("boom"));
+
+    let todayChanged = 0;
+    client.on("todayChanged", () => todayChanged++);
+    await drainAll(backend, read);
+    await expect.poll(() => todayChanged).toBe(1);
+    expect(await backend.store.dated.marks.count()).toBe(0);
   });
 });
