@@ -5,10 +5,9 @@ import { sha256 } from "../crypto";
 import type { Env } from "../env";
 import { credential, readCapped, Refusal } from "../http";
 import { logRequest } from "../log";
-import { needsResync, resyncStale, type SubscriptionRow } from "../billing";
-import { choosePro } from "../eligibility";
+import { resyncStale, type SubscriptionRow } from "../billing";
 import { guardFor, sandboxTaken } from "../apple/state";
-import { budgetOf, proFor, RESYNC_MS, type ProNow } from "../pro";
+import { budgetOf, proFor, proNow, RESYNC_MS, type ProNow } from "../pro";
 import { reportError, reportProviderLimit } from "../report";
 import { featureOf } from "./feature";
 import { errorCode, LIMITS, readHead } from "./provider-error";
@@ -61,18 +60,6 @@ async function access(c: Ctx, token: string): Promise<{ accountId: string; subs:
   const cat = catalogFrom(c.env, tiers!.results, products!.results, revision!.results);
   rememberCatalog(c, cat);
   return { accountId, subs: subs!.results as SubscriptionRow[], cat };
-}
-
-/**
- * Pro from the rows as stored. Creem is asked again only on the way to refusing (a renewal the rows haven't heard of yet);
- * a stale row of an account that is Pro is read again after the answer has started, never before it.
- */
-async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
-  const isStale = (row: SubscriptionRow) => needsResync(row, c.now, RESYNC_MS);
-  const best = choosePro(subs, c.now, { sandbox: sandboxTaken(c.env) });
-  if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
-  const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
-  return fresh && { pro: fresh, resync: false };
 }
 
 /** when a period is over and no renewal is known yet, the app asks again this soon (review 2026-11-28, Astra #5) */

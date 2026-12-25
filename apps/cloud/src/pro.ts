@@ -40,6 +40,19 @@ export async function proFor(c: Ctx, accountId: string): Promise<ProNow | null> 
 }
 
 /**
+ * Pro from the rows as stored, for the relay and its credential (plan 550). Creem is asked again only on the way to
+ * refusing (a renewal the rows haven't heard of yet). `resync`: Pro, on a row due to be read again; the relay does that
+ * after its answer has started, never before it. Never for the entitlement, whose token outlasts the rows (`proFor`).
+ */
+export async function proNow(c: Ctx, accountId: string, subs: SubscriptionRow[]): Promise<{ pro: ProNow; resync: boolean } | null> {
+  const isStale = (row: SubscriptionRow) => needsResync(row, c.now, RESYNC_MS);
+  const best = choosePro(subs, c.now, { sandbox: sandboxTaken(c.env) });
+  if (best) return { pro: { sub: best.row, elig: best.elig }, resync: subs.some(isStale) };
+  const fresh = subs.some(isStale) ? await proFor(c, accountId) : null;
+  return fresh && { pro: fresh, resync: false };
+}
+
+/**
  * Plan 372 (Astra's review, 5): whether the account pays for Pro now through one of `sources` ('creem': terno.app,
  * 'apple': the App Store), on the rows as stored. A grant isn't paying: it never stops a purchase.
  */
