@@ -2077,9 +2077,16 @@ export class BackendCore {
    * Plan 320 §4.7 item 1: a pass stored mail in the Pro mailbox: Terno's newest sign-in mail there (from the sender the
    * server names, a code in it, the last day, Spam and Trash included) knocks once per message. One indexed lookup.
    */
-  private async codeMailKnock(accountId: number): Promise<void> {
+  private async codeMailKnock(accountId: number, account?: Pick<Account, "email"> | null): Promise<void> {
     // plan 381: a phone behind answers no join (plan 370 §3); a pass in front looks at the last day again
     if (this.front.away) return;
+    // plan 567: skip DB, Keychain decrypt, and signature verify on non-Pro installs and non-Pro mailboxes;
+    // the Pro mailbox still runs even on 0-arrival passes so background->foreground pairing stays intact
+    const proEmail = this.pro.cachedShareEmail();
+    if (proEmail === null) return;
+    if (proEmail !== undefined && account !== undefined) {
+      if (!account || account.email.trim().toLowerCase() !== proEmail.trim().toLowerCase()) return;
+    }
     const access = await this.pro.shareAccess();
     if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
     const from = await this.pro.codeFrom();
@@ -2091,30 +2098,64 @@ export class BackendCore {
   /** per Outlook account: when its hidden folder was last looked at, and the newest join seen there */
   private readonly hiddenLooks = new Map<number, { at: number; newest: number | null }>();
 
+  /** True while `seen` is within the 60 s Outlook hidden-folder cooldown (a backward clock jump never locks it out). */
+  private hiddenLookCooling(seen: { at: number } | undefined): boolean {
+    if (!seen) return false;
+    const elapsed = this.now() - seen.at;
+    return elapsed >= 0 && elapsed < 60_000;
+  }
+
   /**
    * Plan 320, the real-mailbox run: Gmail's and IMAP's join messages sit in Trash, which a pass stores (and drops),
    * knocking; Outlook's sit in a hidden folder no pass lists, so a device signed in with the account's own proof (no
    * mail sent) went unheard. A pass of the Pro mailbox on Outlook looks at that folder's newest message, at most once a
    * minute, and knocks when it's new (the first look: when it's from the last day). Nothing for other accounts.
    */
-  private async hiddenJoinKnock(accountId: number): Promise<void> {
+  private async hiddenJoinKnock(accountId: number, account?: Pick<Account, "kind" | "email"> | null): Promise<void> {
     if (this.front.away) return;
-    const account = await this.store.accounts.get(accountId);
-    if (account?.kind !== "outlook") return;
+    // plan 567: syncAccount already read `before` (account.kind is immutable); avoid accounts.get on Gmail/IMAP
+    if (account !== undefined && account?.kind !== "outlook") return;
+    const life = this.lifetime(accountId);
+    if (!this.current(life)) return;
+    const target = account === undefined ? await this.store.accounts.get(accountId) : account;
+    if (!this.current(life) || target?.kind !== "outlook") return;
+    // plan 567: check the 60 s cooldown and cached Pro mailbox before touching shareAccess/Keychain/accounts.list
+    if (this.hiddenLookCooling(this.hiddenLooks.get(accountId))) return;
+    const proEmail = this.pro.cachedShareEmail();
+    if (proEmail === null) return;
+    if (proEmail !== undefined && target.email.trim().toLowerCase() !== proEmail.trim().toLowerCase()) return;
     const access = await this.pro.shareAccess();
-    if (!access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    if (!this.current(life) || !access?.pro || (await this.mailboxOf(access.email)) !== accountId) return;
+    if (!this.current(life)) return;
+    // re-check after awaits so overlapping passes still reserve the minute once
     const seen = this.hiddenLooks.get(accountId);
-    if (seen && this.now() - seen.at < 60_000) return;
+    if (this.hiddenLookCooling(seen)) return;
     // the minute reserved before the look (the Codex review: overlapping passes, and a failing look, each looked again)
-    this.hiddenLooks.set(accountId, { at: this.now(), newest: seen?.newest ?? null });
+    const reservation = { at: this.now(), newest: seen?.newest ?? null };
+    this.hiddenLooks.set(accountId, reservation);
     const box = (await this.provider(accountId))?.joinMailbox;
+    if (!this.current(life)) {
+      if (this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      return;
+    }
     if (!box?.newest) return;
-    const newest = await box.newest(AbortSignal.timeout(30_000));
+    let newest: number | null;
+    try {
+      newest = await box.newest(AbortSignal.timeout(30_000));
+    } catch (error) {
+      if (!this.current(life) && this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      throw error;
+    }
+    // plan 567 (Codex review #3): don't repopulate hiddenLooks or knock if the account was removed while newest() ran
+    if (!this.current(life) || this.hiddenLooks.get(accountId) !== reservation) {
+      if (this.hiddenLooks.get(accountId) === reservation) this.hiddenLooks.delete(accountId);
+      return;
+    }
     this.hiddenLooks.set(accountId, { at: this.now(), newest: newest ?? seen?.newest ?? null });
     if (newest === null || !(seen ? newest > (seen.newest ?? 0) : newest > this.now() - 24 * 60 * 60_000)) return;
     // the joiner writes its message before it asks the server: knocked now, and twice more while that ask arrives
     this.devices.knock();
-    for (const wait of [15_000, 45_000]) setTimeout(() => this.devices.knock(), wait).unref?.();
+    for (const wait of [15_000, 45_000]) setTimeout(() => { if (this.current(life)) this.devices.knock(); }, wait).unref?.();
   }
 
   /** Plan 320 §4.7 item 1: a hidden join message knocks only in the Pro account's own mailbox (the code review, G14) */
@@ -3659,6 +3700,7 @@ export class BackendCore {
       this.gmailRenewals.delete(accountId);
       this.signIns.get(accountId)?.abort(new RpcError("NOT_FOUND", L("errors.accountGone")));
       this.signIns.delete(accountId);
+      this.hiddenLooks.delete(accountId);
     }
     this.connectivity.untrack(accountId);
     if (options.remove) this.syncTrace.forget(accountId);
@@ -3725,6 +3767,7 @@ export class BackendCore {
     if (backfill) clearTimeout(backfill);
     this.backfillTimers.delete(accountId);
     this.behindAdmitted.delete(accountId);
+    this.hiddenLooks.delete(accountId);
     const life = this.lifetimes.get(accountId);
     if (!life?.abort.signal.aborted) return;
     this.lifetimes.delete(accountId);
@@ -4092,9 +4135,9 @@ export class BackendCore {
           // plan 304 (Codex critique #1–#4): whatever the pass stored (live or not, Spam, a first read of Junk, a body)
           if (this.current(life)) this.codeWatch.changed(accountId);
           // plan 320 §4.7 item 1: Terno's sign-in mail in the Pro mailbox knocks (one indexed lookup, each message once)
-          if (this.current(life)) void this.codeMailKnock(accountId).catch(() => {});
+          if (this.current(life)) void this.codeMailKnock(accountId, before).catch(() => {});
           // …and a join another device wrote into Outlook's hidden folder, which no pass lists (at most a look a minute)
-          if (this.current(life)) void this.hiddenJoinKnock(accountId).catch(() => {});
+          if (this.current(life)) void this.hiddenJoinKnock(accountId, before).catch(() => {});
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         // plan 549 (Codex review #4): a provider returning normally after abort is cancelled, not a completed pass
