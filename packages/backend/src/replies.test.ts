@@ -517,3 +517,32 @@ describe("plan 211: an account with AI off", () => {
     expect(await row(other)).toBeNull();
   });
 });
+
+describe("plan 559: replies eligibility reads feature flags without secrets", () => {
+  it("returns none when hideAi is true and reads one settings row with zero secrets.has calls", async () => {
+    const { backend, client, put, prepare } = await setup({ on: true });
+    const t = await put();
+    await client.call("settings.update", { hideAi: true });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const settingsKeys: string[] = [];
+    const secretNames: string[] = [];
+    const origGet = backend.store.settings.get.bind(backend.store.settings);
+    const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+    const sGet = vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => {
+      settingsKeys.push(k);
+      return origGet(k, fb);
+    });
+    const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
+      secretNames.push(n);
+      return origHas(n);
+    });
+
+    expect(await prepare(t)).toEqual({ status: "none" });
+    expect(settingsKeys).toEqual(["app"]);
+    expect(secretNames).toEqual([]);
+
+    sGet.mockRestore();
+    sHas.mockRestore();
+  });
+});

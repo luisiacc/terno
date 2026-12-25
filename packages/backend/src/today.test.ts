@@ -1296,3 +1296,42 @@ describe("plan 478: what a summary leads with on What matters' and People's line
     expect(summaryLead("Ana moved the signing.\n")).toBe("Ana moved the signing.");
   });
 });
+
+describe("plan 559: settings reads stay single-pass", () => {
+  it("counts.get (today.withCount) and today.list read settings.get('app') once", async () => {
+    const t = await setup();
+    await t.client.call("settings.update", { today: { show: true, finished: true } });
+    await t.put();
+    // warm caches and settle background updates
+    await t.client.call("counts.get", {});
+    await new Promise((r) => setTimeout(r, 80));
+
+    const settingsKeys: string[] = [];
+    const secretNames: string[] = [];
+    const origGet = t.backend.store.settings.get.bind(t.backend.store.settings);
+    const origHas = t.backend.store.secrets.has.bind(t.backend.store.secrets);
+    const sGet = vi.spyOn(t.backend.store.settings, "get").mockImplementation((k, fb) => {
+      settingsKeys.push(k);
+      return origGet(k, fb);
+    });
+    const sHas = vi.spyOn(t.backend.store.secrets, "has").mockImplementation((n) => {
+      secretNames.push(n);
+      return origHas(n);
+    });
+
+    const counts = await t.client.call("counts.get", {});
+    expect(counts.today).toBe(1);
+    expect(settingsKeys.filter((k) => k === "app")).toHaveLength(1);
+    expect(new Set(secretNames).size).toBe(secretNames.length);
+
+    settingsKeys.length = 0;
+    secretNames.length = 0;
+    const list = await t.client.call("today.list", { held: [], history: { through: null } });
+    expect(list.sections.length).toBeGreaterThan(0);
+    expect(settingsKeys.filter((k) => k === "app")).toHaveLength(1);
+    expect(new Set(secretNames).size).toBe(secretNames.length);
+
+    sGet.mockRestore();
+    sHas.mockRestore();
+  });
+});

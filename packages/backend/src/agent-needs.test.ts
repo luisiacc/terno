@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import { demoRegistry } from "@terno/mail";
 import { msg, threadOf } from "@terno/store/conformance";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 
 const NOW = new Date(2026, 10, 5, 9).getTime();
@@ -73,6 +73,30 @@ describe("plan 299: what needs the user, for an agent", () => {
     const { agent, from, followup } = await setup({ provider: "none", followups: true });
     const cara = await from("Cara", "cara@needs.test", false);
     followup(cara, "awaiting", "the signed contract", "Cara", { due: NOW + DAY });
+    expect(await agent.call("agents.needsYou", {})).toEqual({ whatMatters: false, followups: false, items: [] });
+  });
+
+  it("plan 559: hides followups when hideAi is true and checks followups without extra secret lookups", async () => {
+    const { backend, client, agent, from, followup } = await setup({ followups: true });
+    const cara = await from("Cara", "cara@needs.test", false);
+    followup(cara, "awaiting", "the signed contract", "Cara", { due: NOW + DAY });
+    await new Promise((r) => setTimeout(r, 80));
+
+    const secretNames: string[] = [];
+    const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+    const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
+      secretNames.push(n);
+      return origHas(n);
+    });
+    const shown = await agent.call("agents.needsYou", {});
+    expect(shown).toMatchObject({ whatMatters: true, followups: true });
+    // only today.agentItems() reads provider secrets (4 distinct names); agentNeeds' followups flag reads none
+    expect(new Set(secretNames).size).toBe(secretNames.length);
+    expect(secretNames).toHaveLength(4);
+    sHas.mockRestore();
+
+    await client.call("settings.update", { hideAi: true });
+    await new Promise((r) => setTimeout(r, 80));
     expect(await agent.call("agents.needsYou", {})).toEqual({ whatMatters: false, followups: false, items: [] });
   });
 });

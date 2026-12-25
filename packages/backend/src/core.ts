@@ -80,7 +80,7 @@ const unreadableSecret = (error: SecretUnreadableError) => new ProviderAuthError
 import { createNetworkPolicy, type LookupAll, type NetDecision, type NetworkPolicy } from "./net-policy";
 import { CARRY_SLICE, carryRenamed } from "./folders";
 import { followFolderFilters } from "./similar";
-import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readCalendarEnabled, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
+import { aiAllowed, followFavoriteFolders, provideDevAi, provideProAccess, readAgents, readAutoCategorize, readCalendarEnabled, readGeneral, readPolicy, readSettings, readSiteIcons, readSpaces, readContactPhotos, setContactPhotos } from "./settings";
 import { IconService } from "./icons/service";
 import { ContactPhotos, type ContactPhotoSource } from "./icons/contact-photos";
 import type { IconTransport } from "./icons/transport";
@@ -3910,7 +3910,7 @@ export class BackendCore {
         this.assertCurrent(life);
         if (credentials !== this.credentialsOf(accountId)) throw new RequestNotDispatchedError(L("errors.gmail.requestOffline"));
       };
-      const windowDays = before?.syncWindowDays ?? (await readSettings(this.store)).syncWindowDays;
+      const windowDays = before?.syncWindowDays ?? (await readGeneral(this.store)).syncWindowDays;
       // plan 101: older mail a widened window asks for, a chunk after this pass's own work
       const backfill = before?.backfillSince != null ? (await this.store.accounts.config<AccountPrefs>(accountId))?.config.backfill : undefined;
       // plan 101/102: more of this account's sync remains (older mail, or a first sync's next chunk)

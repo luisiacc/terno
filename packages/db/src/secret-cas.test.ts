@@ -1,7 +1,7 @@
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, expect, it } from "vitest";
+import { afterEach, expect, it, vi } from "vitest";
 import { openDatabase, SqlMailStore } from "./index";
 
 const cleanup: (() => Promise<void>)[] = [];
@@ -76,4 +76,31 @@ it("an Outlook sign-in admits under its own subject key, never Google's; an unkn
   await unknownKindRefused(store);
   const { stamp } = await oauthIdentityAdmission(store, "outlook");
   expect((await store.accounts.config<Record<string, unknown>>(stamp.id))!.config).not.toHaveProperty("googleSubject");
+});
+
+it("plan 559: secrets.has checks presence without selecting the encrypted blob", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terno-secret-has-"));
+  const store = new SqlMailStore(openDatabase(join(dir, "test.db")));
+  cleanup.push(async () => { await store.close(); rmSync(dir, { recursive: true, force: true }); });
+  await store.secrets.put("present", Uint8Array.of(9, 8, 7));
+  await store.secrets.put("empty", new Uint8Array(0));
+
+  const sqls: string[] = [];
+  const origGet = store.db.get.bind(store.db);
+  const spy = vi.spyOn(store.db, "get").mockImplementation((sql, ...params) => {
+    sqls.push(sql);
+    return origGet(sql, ...params);
+  });
+  expect(await store.secrets.has("present")).toBe(true);
+  expect(await store.secrets.has("empty")).toBe(true);
+  expect(await store.secrets.has("missing")).toBe(false);
+  await store.secrets.delete("present");
+  expect(await store.secrets.has("present")).toBe(false);
+  spy.mockRestore();
+
+  expect(sqls).toHaveLength(4);
+  for (const sql of sqls) {
+    expect(sql).toMatch(/SELECT\s+1\s+FROM\s+secrets\s+WHERE\s+name\s*=\s*\?/i);
+    expect(sql.toLowerCase()).not.toContain("blob");
+  }
 });

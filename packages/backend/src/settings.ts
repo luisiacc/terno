@@ -363,7 +363,7 @@ export async function pinKeyOrigins(store: SettingsStore): Promise<void> {
   for (const [name, origin] of missing) await bindKeyOrigin(store, name, origin);
 }
 
-async function stored(store: SettingsStore): Promise<StoredSettings> {
+async function stored(store: Pick<SettingsStore, "settings">): Promise<StoredSettings> {
   return migrate(await store.settings.get<StoredSettings>("app", {}));
 }
 
@@ -577,15 +577,22 @@ function resolveThemes(g: General): General {
   };
 }
 
+const KEY_SUMMARY_PROVIDERS = ["anthropic", "openai", "jev"] as const;
+
 /** The named providers' keys, for rows that offer another provider than the current one. */
-async function keySummary(store: SettingsStore, profiles: Partial<Record<AiProviderId, AiProfile>>, origins: Record<string, string>, unreadable: Set<string>): Promise<AiSettings["keys"]> {
-  const hints = await store.settings.get<Record<string, string>>(KEY_HINTS, {});
+function keySummary(
+  profiles: Partial<Record<AiProviderId, AiProfile>>,
+  origins: Record<string, string>,
+  unreadable: Set<string>,
+  hints: Record<string, string>,
+  hasSecret: ReadonlyMap<string, boolean>,
+): AiSettings["keys"] {
   const out: AiSettings["keys"] = {};
-  for (const provider of ["anthropic", "openai", "jev"] as const) {
+  for (const provider of KEY_SUMMARY_PROVIDERS) {
     const secret = keySecretName(provider);
     const bound = origins[secret] ?? null;
     // plan 168: each key's own state, since any of them may be the one a job routes to (as the configured one's below)
-    out[provider] = { hasKey: await store.secrets.has(secret), keyHint: hints[secret] ?? null, keyUnreadable: unreadable.has(secret), keyOrigin: bound, keyConfirmed: bound === null || bound === endpointOrigin(provider, profiles[provider]) };
+    out[provider] = { hasKey: hasSecret.get(secret) === true, keyHint: hints[secret] ?? null, keyUnreadable: unreadable.has(secret), keyOrigin: bound, keyConfirmed: bound === null || bound === endpointOrigin(provider, profiles[provider]) };
   }
   return out;
 }
@@ -673,9 +680,12 @@ const OWN_CONFIRM: ManagedAi = { state: "ownNeedsConfirm", pausedUntil: null };
  * Plan 298: Terno AI runs whatever the switch says (a local build pointed at a local cloud is how Pro is tried).
  * Plan 505: none of it while AI is hidden.
  */
-export async function aiAllowed(store: SettingsStore): Promise<boolean> {
-  const s = await stored(store);
+export function isAiAllowed(store: SettingsStore, s: Pick<StoredSettings, "hideAi" | "devAi">): boolean {
   return s.hideAi !== true && (!devAiByStore.has(store) || managedRuns({ managed: managedAi(store) }) || s.devAi === true);
+}
+
+export async function aiAllowed(store: SettingsStore): Promise<boolean> {
+  return isAiAllowed(store, await stored(store));
 }
 
 /** Plan 505: AI is hidden; light, since every AI task asks it. */
@@ -760,10 +770,23 @@ export async function readStoredSettings(store: SettingsStore): Promise<AppSetti
 async function storedView(store: SettingsStore): Promise<{ settings: AppSettings; afterPro: boolean }> {
   const s = withoutOffers(await stored(store));
   const { aiProvider: _p, aiModel: _m, ai: _ai, appearanceVersion: _v, remoteImagesVersion: _r, errorReportsVersion: _e, localMailVersion: _l, smartCategorizeVersion: _c, gmailClientId: _g, googlePhotos: _gp, googlePhotosPending: _gpp, composeSuggestions: _cs, agentsVersion: _av, allowAgentSend: _as, ...general } = s;
-  const { provider, profiles, capabilities } = aiState(s, s.aiProvider === undefined && !s.ai?.provider && (await store.secrets.has(keySecretName("anthropic"))));
+  const anthropicSecret = keySecretName("anthropic");
+  // plan 559: reuse the legacy Anthropic check and the active provider's check across keySummary, and read keyHints once
+  const legacyAnthropic = s.aiProvider === undefined && !s.ai?.provider ? await store.secrets.has(anthropicSecret) : undefined;
+  const { provider, profiles, capabilities } = aiState(s, legacyAnthropic === true);
   const profile = profiles[provider] ?? { model: "" };
   const secret = keySecretName(provider, profile.preset);
-  const [origins, unreadable, hasKey, hints] = await Promise.all([keyOrigins(store), unreadableSecrets(store), store.secrets.has(secret), store.settings.get<Record<string, string>>(KEY_HINTS, {})]);
+  const knownHas = new Map<string, boolean>();
+  if (legacyAnthropic !== undefined) knownHas.set(anthropicSecret, legacyAnthropic);
+  const neededSecrets = [...new Set([secret, ...KEY_SUMMARY_PROVIDERS.map((p) => keySecretName(p))])].filter((name) => !knownHas.has(name));
+  const [origins, unreadable, hints, checkedSecrets] = await Promise.all([
+    keyOrigins(store),
+    unreadableSecrets(store),
+    store.settings.get<Record<string, string>>(KEY_HINTS, {}),
+    Promise.all(neededSecrets.map(async (name) => [name, await store.secrets.has(name)] as const)),
+  ]);
+  for (const [name, present] of checkedSecrets) knownHas.set(name, present);
+  const hasKey = knownHas.get(secret) === true;
   const bound = origins[secret] ?? null;
   const ai: AiSettings = {
     provider,
@@ -780,7 +803,7 @@ async function storedView(store: SettingsStore): Promise<{ settings: AppSettings
     local: isLocalProvider({ id: provider, baseURL: profile.baseURL, preset: profile.preset }),
     capabilities: capabilities[capabilityKey(provider, profile)] ?? null,
     profiles,
-    keys: await keySummary(store, profiles, origins, unreadable),
+    keys: keySummary(profiles, origins, unreadable, hints, knownHas),
     monthlyLimitUsd: s.ai?.monthlyLimitUsd ?? DEFAULT_MONTHLY_LIMIT_USD,
   };
   return { settings: { ...resolveThemes({ ...DEFAULT_SETTINGS, ...general, language: languageOf(s) }), ai }, afterPro: s.ai?.afterPro === true };
@@ -815,6 +838,35 @@ export async function updateSettings(store: SettingsStore, patch: SettingsPatch,
 export async function readGeneral(store: SettingsStore): Promise<General> {
   const s = await stored(store);
   return { ...DEFAULT_SETTINGS, ...Object.fromEntries(Object.entries(s).filter(([k]) => k in DEFAULT_SETTINGS)) } as General;
+}
+
+/**
+ * Plan 559: AI feature switches with their defaults and `hideAi` (plan 505) applied, read light (one settings row, no
+ * provider or secret lookups). Use this instead of `readGeneral` for any switch gated by `withAiHidden`.
+ */
+export async function readFeatureFlags(
+  store: Pick<SettingsStore, "settings">,
+): Promise<Pick<AppSettings, "hideAi" | "aiCategorize" | "summaries" | "ask" | "replies" | "followups" | "dated" | "today">> {
+  const s = withoutOffers(await stored(store));
+  const hideAi = s.hideAi ?? DEFAULT_SETTINGS.hideAi;
+  const summaries = s.summaries ?? DEFAULT_SETTINGS.summaries;
+  const ask = s.ask ?? DEFAULT_SETTINGS.ask;
+  const replies = s.replies ?? DEFAULT_SETTINGS.replies;
+  const followups = s.followups ?? DEFAULT_SETTINGS.followups;
+  const dated = s.dated ?? DEFAULT_SETTINGS.dated;
+  const today = s.today ?? DEFAULT_SETTINGS.today;
+  const aiCategorize = s.aiCategorize ?? DEFAULT_SETTINGS.aiCategorize;
+  if (!hideAi) return { hideAi, aiCategorize, summaries, ask, replies, followups, dated, today };
+  return {
+    hideAi,
+    aiCategorize: false,
+    summaries: { ...summaries, enabled: false },
+    ask: { ...ask, enabled: false },
+    replies: { ...replies, enabled: false },
+    followups: { ...followups, enabled: false },
+    dated: { ...dated, enabled: false },
+    today: { ...today, show: false, notify: false, digest: false },
+  };
 }
 
 /**

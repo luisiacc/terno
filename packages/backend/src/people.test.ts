@@ -648,3 +648,39 @@ describe("plan 456 (Codex critique #5): an export carries the pins, and its impo
     expect((await b.client.call("app.bootstrap", {})).settings.peoplePinned).toEqual([{ email: "ana@people.test", name: "Ana" }]);
   });
 });
+
+describe("plan 559: people followups check reads feature flags without secrets", () => {
+  it("reads one settings row and zero secrets on warm open(), and omits owed items when hideAi is true", async () => {
+    const t = await setup({ followups: true });
+    const cara = await t.from("Cara", "cara@people.test", { waiting: false });
+    t.owed(cara, "Cara", "cara@people.test");
+    await new Promise((r) => setTimeout(r, 80));
+
+    const open = (t.backend.people as unknown as { open(): Promise<{ email: string }[]> }).open.bind(t.backend.people);
+    expect((await open()).map((p) => p.email)).toContain("cara@people.test");
+
+    const settingsKeys: string[] = [];
+    const secretNames: string[] = [];
+    const origGet = t.backend.store.settings.get.bind(t.backend.store.settings);
+    const origHas = t.backend.store.secrets.has.bind(t.backend.store.secrets);
+    const sGet = vi.spyOn(t.backend.store.settings, "get").mockImplementation((k, fb) => {
+      settingsKeys.push(k);
+      return origGet(k, fb);
+    });
+    const sHas = vi.spyOn(t.backend.store.secrets, "has").mockImplementation((n) => {
+      secretNames.push(n);
+      return origHas(n);
+    });
+
+    await open();
+    expect(settingsKeys).toEqual(["app"]);
+    expect(secretNames).toEqual([]);
+
+    sGet.mockRestore();
+    sHas.mockRestore();
+
+    await t.client.call("settings.update", { hideAi: true });
+    await new Promise((r) => setTimeout(r, 80));
+    expect(await open()).toEqual([]);
+  });
+});

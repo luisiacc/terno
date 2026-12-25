@@ -7,7 +7,7 @@ import { getSetting, setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
-import { confirmOwnAi, followFavoriteFolders, readSettings, rememberPro } from "./settings";
+import { confirmOwnAi, followFavoriteFolders, readFeatureFlags, readSettings, rememberPro } from "./settings";
 
 const cleanups: (() => Promise<void>)[] = [];
 afterEach(async () => {
@@ -382,5 +382,121 @@ describe("reading the settings", () => {
       return get(key, fallback) as never;
     });
     await expect(readSettings(backend.store)).resolves.toMatchObject({ ai: { hasKey: false, keyHint: null } });
+  });
+
+  it("plan 559: readSettings reads ai:keyHints once and checks each secret name at most once", async () => {
+    const { backend } = await setup();
+    const record = async () => {
+      const settingsKeys: string[] = [];
+      const secretNames: string[] = [];
+      const origGet = backend.store.settings.get.bind(backend.store.settings);
+      const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+      const sGet = vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => {
+        settingsKeys.push(k);
+        return origGet(k, fb);
+      });
+      const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
+        secretNames.push(n);
+        return origHas(n);
+      });
+      try {
+        const result = await readSettings(backend.store);
+        return { result, settingsKeys, secretNames };
+      } finally {
+        sGet.mockRestore();
+        sHas.mockRestore();
+      }
+    };
+
+    // Fresh install (legacy anthropic check + none + summary providers)
+    const fresh = await record();
+    expect(fresh.settingsKeys.filter((k) => k === "ai:keyHints")).toHaveLength(1);
+    expect(new Set(fresh.secretNames).size).toBe(fresh.secretNames.length);
+    expect(fresh.settingsKeys).toHaveLength(4);
+    expect(fresh.secretNames).toHaveLength(4);
+
+    // Legacy anthropic key saved without explicit ai.provider: checked once, not 3 times
+    await backend.store.secrets.put("ai:anthropic:apiKey", Uint8Array.of(1, 2, 3));
+    const legacy = await record();
+    expect(legacy.result.ai.provider).toBe("anthropic");
+    expect(legacy.result.ai.hasKey).toBe(true);
+    expect(legacy.result.ai.keys?.anthropic?.hasKey).toBe(true);
+    expect(legacy.settingsKeys.filter((k) => k === "ai:keyHints")).toHaveLength(1);
+    expect(legacy.secretNames.filter((n) => n === "ai:anthropic:apiKey")).toHaveLength(1);
+    expect(legacy.secretNames).toHaveLength(3);
+
+    // Configured OpenAI provider with key + hint: checked once, not twice
+    await backend.store.secrets.put("ai:openai:apiKey", Uint8Array.of(4, 5, 6));
+    setSetting(sqlDb(backend.store), "ai:keyHints", { "ai:openai:apiKey": "…9999" });
+    setSetting(sqlDb(backend.store), "app", { localMailVersion: 1, ai: { provider: "openai", profiles: { openai: { model: "gpt-5" } } } });
+    const openai = await record();
+    expect(openai.result.ai.provider).toBe("openai");
+    expect(openai.result.ai.hasKey).toBe(true);
+    expect(openai.result.ai.keyHint).toBe("…9999");
+    expect(openai.result.ai.keys?.openai).toMatchObject({ hasKey: true, keyHint: "…9999" });
+    expect(openai.settingsKeys.filter((k) => k === "ai:keyHints")).toHaveLength(1);
+    expect(openai.secretNames.filter((n) => n === "ai:openai:apiKey")).toHaveLength(1);
+    expect(openai.secretNames).toHaveLength(3);
+  });
+
+  it("plan 559: readFeatureFlags reads one settings row, zero secrets, and honors hideAi", async () => {
+    const { backend } = await setup();
+    setSetting(sqlDb(backend.store), "app", {
+      localMailVersion: 1,
+      aiCategorize: true,
+      summaries: { enabled: true, enabledAt: 1 },
+      ask: { enabled: true },
+      replies: { enabled: true },
+      followups: { enabled: true, enabledAt: 1, nudgeAfterDays: 3 },
+      dated: { enabled: true, enabledAt: 1 },
+      today: { show: true, notify: true, digest: true, prepareAt: "08:00" },
+      hideAi: false,
+    });
+    const settingsKeys: string[] = [];
+    const secretNames: string[] = [];
+    const origGet = backend.store.settings.get.bind(backend.store.settings);
+    const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+    const sGet = vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => {
+      settingsKeys.push(k);
+      return origGet(k, fb);
+    });
+    const sHas = vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => {
+      secretNames.push(n);
+      return origHas(n);
+    });
+    const shown = await readFeatureFlags(backend.store);
+    expect(settingsKeys).toEqual(["app"]);
+    expect(secretNames).toEqual([]);
+    expect(shown).toMatchObject({
+      hideAi: false,
+      aiCategorize: true,
+      summaries: { enabled: true },
+      ask: { enabled: true },
+      replies: { enabled: true },
+      followups: { enabled: true },
+      dated: { enabled: true },
+      today: { show: true, notify: true, digest: true },
+    });
+
+    setSetting(sqlDb(backend.store), "app", {
+      ...getSetting<Record<string, unknown>>(sqlDb(backend.store), "app", {}),
+      hideAi: true,
+    });
+    settingsKeys.length = 0;
+    const hidden = await readFeatureFlags(backend.store);
+    expect(settingsKeys).toEqual(["app"]);
+    expect(secretNames).toEqual([]);
+    expect(hidden).toMatchObject({
+      hideAi: true,
+      aiCategorize: false,
+      summaries: { enabled: false },
+      ask: { enabled: false },
+      replies: { enabled: false },
+      followups: { enabled: false },
+      dated: { enabled: false },
+      today: { show: false, notify: false, digest: false },
+    });
+    sGet.mockRestore();
+    sHas.mockRestore();
   });
 });
