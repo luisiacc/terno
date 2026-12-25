@@ -161,6 +161,7 @@ import {
   getFilter,
   getOp,
   getSecret,
+  hasSecret,
   secretNames,
   getSetting,
   learnedFilterKeys,
@@ -2203,7 +2204,7 @@ export class SqlMailStore implements MailStore {
     commit: async (intent, stamp) => this.db.tx(() => this.commitSecret(intent, stamp)),
     names: async () => secretNames(this.db),
     get: async (name) => getSecret(this.db, name),
-    has: async (name) => getSecret(this.db, name) !== null,
+    has: async (name) => hasSecret(this.db, name),
     put: async (name, blob) => putSecret(this.db, name, blob),
     replace: async (name, expected, next, stamp) => this.db.tx(() => {
       const predicate = "name = ? AND blob = ?" + (stamp ? " AND EXISTS (SELECT 1 FROM accounts WHERE id = ? AND email = ? AND created_at = ?)" : "");

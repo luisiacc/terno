@@ -29,7 +29,7 @@ import { FolderExports } from "./folder-export";
 import { deleteSnippet, listSnippets, saveSnippet } from "./snippets";
 import { fetchSignature } from "./signature-import";
 import { linksOf, resolveLink } from "./links";
-import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readCalendarEnabled, readSettings, setContactPhotos } from "./settings";
+import { editStoredSpaces, followFavoriteFolders, readAgents, readAutoCategorize, readCalendarEnabled, readGeneral, readSettings, setContactPhotos } from "./settings";
 import { updateAccountSettings } from "./settings-commands";
 import { NoContactsSource } from "./icons/contact-photos";
 import { countFolder, createFolder, deleteFolder, favoriteFolder, renameFolder } from "./folders";
@@ -1496,7 +1496,7 @@ export function createHandlers(b: Backend): Handlers {
       const params = ctx.origin === "renderer" ? rest : { ...rest, bodyHtml: undefined, authoredText: undefined };
       // plan 188: the window the renderer's countdown shows (it read the setting once for both, so a change mid-call can't
       // split them); from elsewhere, the user's setting
-      const seconds = holdSeconds ?? (await readSettings(store)).undoSendSeconds;
+      const seconds = holdSeconds ?? (await readGeneral(store)).undoSendSeconds;
       // plan 293: refused now, not when Undo's window closes
       await b.assertGmailSendable(p.accountId, p.attachments, p.sendAs);
       const r = await b.scheduled.schedule(params, b.now() + seconds * 1000, true);

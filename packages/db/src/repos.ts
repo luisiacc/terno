@@ -798,6 +798,11 @@ export function getSecret(db: Db, name: string): Uint8Array | null {
   return r?.blob ?? null;
 }
 
+/** Plan 559: presence check without reading or copying the encrypted BLOB (`blob` is NOT NULL). */
+export function hasSecret(db: Db, name: string): boolean {
+  return db.get("SELECT 1 FROM secrets WHERE name = ?", name) !== undefined;
+}
+
 export function deleteSecret(db: Db, name: string): void {
   db.run("DELETE FROM secrets WHERE name = ?", name);
 }

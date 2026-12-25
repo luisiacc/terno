@@ -65,7 +65,7 @@ import { NotNewsletters } from "./not-newsletters";
 import { sinkChanges } from "./sync/changes";
 import { readerZone } from "./promise-time";
 import { progressReporter } from "./scope";
-import { aiAllowed, readSettings } from "./settings";
+import { aiAllowed, isAiAllowed, readSettings } from "./settings";
 import { withoutQuotes } from "./summaries";
 import { withoutMuted } from "./dated-mutes";
 import { historyPage } from "./today-history";
@@ -193,6 +193,8 @@ export class TodayService {
   private awaitingCache: { from: readonly DatedRow[]; key: string; rows: readonly DatedRow[] } | null = null;
   private datedGeneration = 0;
   private clockSeq = 0;
+  /** plan 559: bumped on settingsChanged() so in-flight reads re-check availability or re-read settings if AI/Today changed */
+  private settingsVersion = 0;
 
   /** plan 166: the senders that aren't newsletters (plan 348: synced) */
   readonly notNewsletterList: NotNewsletters;
@@ -210,19 +212,26 @@ export class TodayService {
   }
 
   /** Plan 150: Today's rule, with Dev mode's switch: off, no timer, no digest, no notice, no list. */
-  private async available(settings: Parameters<typeof aiFeaturesAvailable>[0]): Promise<boolean> {
-    return aiFeaturesAvailable(settings) && (await aiAllowed(this.b.store));
+  private available(settings: AppSettings): boolean {
+    return aiFeaturesAvailable(settings) && isAiAllowed(this.b.store, settings);
+  }
+
+  /** Plan 559: re-checks `aiAllowed` only when `settingsChanged()` fired while the settings read was in flight. */
+  private async availableFresh(settings: AppSettings, version: number): Promise<boolean> {
+    return aiFeaturesAvailable(settings) && (this.settingsVersion === version ? isAiAllowed(this.b.store, settings) : await aiAllowed(this.b.store));
   }
 
   /** Plan 281: whether What matters' items exist at all (People shows nothing without them). */
   async offered(): Promise<boolean> {
-    return this.available(await readSettings(this.b.store));
+    const version = this.settingsVersion;
+    return this.availableFresh(await readSettings(this.b.store), version);
   }
 
-  private async setting(): Promise<{ available: boolean; show: boolean; prepareAt: string; notify: boolean; digest: boolean }> {
+  private async setting(): Promise<{ available: boolean; show: boolean; prepareAt: string; notify: boolean; digest: boolean; settings: AppSettings }> {
+    const version = this.settingsVersion;
     const s = await readSettings(this.b.store);
     const today = { ...DEFAULT_TODAY, ...s.today };
-    return { ...today, available: await this.available(s) };
+    return { ...today, available: await this.availableFresh(s, version), settings: s };
   }
 
   /** at start, on wake, on a settings change, when it fires */
@@ -346,6 +355,7 @@ export class TodayService {
 
   /** The digest off, or AI gone: what's underway stops and writes nothing. */
   settingsChanged(): void {
+    this.settingsVersion++;
     this.paused = false;
     void this.setting()
       .then((s) => {
@@ -932,8 +942,9 @@ export class TodayService {
    */
   async noticeVerdict(arrivals: readonly { id: number; threadId: number }[]): Promise<{ counted: Set<number>; reading: Set<number> } | null> {
     const { store } = this.b;
+    const version = this.settingsVersion;
     const settings = await readSettings(store);
-    if (!{ ...DEFAULT_TODAY, ...settings.today }.show || !(await this.available(settings))) return null;
+    if (!{ ...DEFAULT_TODAY, ...settings.today }.show || !(await this.availableFresh(settings, version))) return null;
     const counted = new Set<number>();
     const reading = new Set<number>();
     if (!arrivals.length) return { counted, reading };
@@ -987,12 +998,13 @@ export class TodayService {
    * its depth; else a page). Iteration 2: a line per closed item, whatever else its conversation has open; a row the
    * feed holds in the open part (`held`, by its id) has none.
    */
-  async history(o: { after: HistoryKey | null; through?: HistoryKey | null; limit?: number; held: readonly FeedRowId[]; /** plan 326 */ scope?: AccountScope }): Promise<TodayHistoryPage> {
+  async history(o: { after: HistoryKey | null; through?: HistoryKey | null; limit?: number; held: readonly FeedRowId[]; /** plan 326 */ scope?: AccountScope; settings?: AppSettings }): Promise<TodayHistoryPage> {
     const { store } = this.b;
     const now = this.b.now();
-    const settings = await readSettings(store);
+    const version = this.settingsVersion;
+    const settings = o.settings ?? (await readSettings(store));
     // plan 210 (the owner): finished items hidden, no history is read at all
-    if (!(await this.available(settings)) || !showsFinished(settings.today)) return { items: [], next: null };
+    if (!(o.settings ? this.available(settings) : await this.availableFresh(settings, version)) || !showsFinished(settings.today)) return { items: [], next: null };
     // plan 211: every history line is an item the AI made: an account with AI or What matters off has none; plan 215, but a
     // waiting conversation's Done, What matters' own, which follows its switch alone (as its row did)
     const { gate } = this.b;
@@ -1008,9 +1020,10 @@ export class TodayService {
     const scope = ask.scope ?? ALL;
     const { store } = this.b;
     const now = this.b.now();
+    const version = this.settingsVersion;
     const settings = await readSettings(store);
     const none = { missed: 0, today: 0, waiting: 0, overdue: 0 };
-    if (!(await this.available(settings))) return { sections: [], digest: null, now, counts: none };
+    if (!(await this.availableFresh(settings, version))) return { sections: [], digest: null, now, counts: none };
     // Trash and Spam hide a row, and it comes back with its thread (the projection read it from these summaries)
     const { rows: shown, counts, threads, hidden } = await this.project(now, settings, { scope });
     // a waiting row's line is its current summary, read together, for the first rows only
@@ -1034,12 +1047,14 @@ export class TodayService {
         sections.push(section);
       }
     }
-    const history = ask.history && showsFinished(settings.today) ? await this.history({ after: null, through: ask.history.through, held, scope }) : undefined;
+    // plan 559 (Codex review): reuse settings only if AI/Today settings did not change while projecting
+    const currentSettings = () => (this.settingsVersion === version ? settings : undefined);
+    const history = ask.history && showsFinished(settings.today) ? await this.history({ after: null, through: ask.history.through, held, scope, settings: currentSettings() }) : undefined;
     // plan 249 (the Codex review's revision 5): held rows the user's words now hide, so the feed lets them go
     // and a held row the words brought that isn't shown any more (its last show rule went: it's never projected to be hidden)
     const shownIds = new Set(shown.map((r) => r.id));
     const gone = held.filter((id) => hidden?.has(id) || (id.startsWith("dated:-") && !shownIds.has(id)));
-    return { sections, digest: await this.digestRow(scope), now, counts, ...(history ? { history } : {}), ...(gone.length ? { hidden: gone } : {}) };
+    return { sections, digest: await this.digestRow(scope, currentSettings()), now, counts, ...(history ? { history } : {}), ...(gone.length ? { hidden: gone } : {}) };
   }
 
   /**
@@ -1053,15 +1068,17 @@ export class TodayService {
    * What matters does (derived bookkeeping: a row shown once, not twice).
    */
   async agentItems(): Promise<TodayItem[] | null> {
+    const version = this.settingsVersion;
     const settings = await readSettings(this.b.store);
-    if (!(await this.available(settings))) return null;
+    if (!(await this.availableFresh(settings, version))) return null;
     const { rows, threads } = await this.project(this.b.now(), settings, { forAgent: true });
     return this.itemsOf(rows, threads);
   }
 
   async openItems(): Promise<TodayItem[]> {
+    const version = this.settingsVersion;
     const settings = await readSettings(this.b.store);
-    if (!(await this.available(settings))) return [];
+    if (!(await this.availableFresh(settings, version))) return [];
     const { rows, threads } = await this.project(this.b.now(), settings, { forPeople: true });
     return this.itemsOf(rows, threads);
   }
@@ -1103,9 +1120,9 @@ export class TodayService {
 
   /** What the row and the page show. Without the digest: what's automated, kept fresh behind the list, which never waits for it. */
   /** `scope` (plan 326): the digest is built as ever, once a day for every account; a space's shows only its conversations */
-  async digestRow(scope: AccountScope = ALL): Promise<DigestRow | null> {
+  async digestRow(scope: AccountScope = ALL, preloaded?: AppSettings): Promise<DigestRow | null> {
     const { store } = this.b;
-    const s = await this.setting();
+    const s = preloaded ? { ...DEFAULT_TODAY, ...preloaded.today, available: this.available(preloaded) } : await this.setting();
     if (!s.available) return null;
     const day = todayKey(this.b.now());
     // plan 166: left out at read too, both ways, so a scan or a digest from before a change can't show a sender said not to be one
@@ -1216,7 +1233,7 @@ export class TodayService {
     if (counts.inboxWaiting === null || counts.inboxWaiting === undefined) return { ...counts, today: null };
     // plan 326: a space's number is its own projection's, as its header's is (never a share of every account's)
     const scope = accounts === undefined ? ALL : accountScope({ accounts });
-    return { ...counts, today: todayBadge(await this.counts(this.b.now(), await readSettings(this.b.store), scope)) };
+    return { ...counts, today: todayBadge(await this.counts(this.b.now(), s.settings, scope)) };
   }
 
   // ─── plan 210 (iteration 2): an act on a row is on every item it is ──────
@@ -1391,7 +1408,8 @@ export class TodayService {
   }
 
   private async archiveEnds(settings: AppSettings): Promise<boolean> {
-    return !!settings.dated?.enabled && { ...DEFAULT_TODAY, ...settings.today }.show && (await this.available(settings));
+    // plan 559 (Codex review): fresh gate check before archive mutations so a concurrent Hide AI never closes a dated item
+    return !!settings.dated?.enabled && { ...DEFAULT_TODAY, ...settings.today }.show && aiFeaturesAvailable(settings) && (await aiAllowed(this.b.store));
   }
 
   /**
@@ -1697,8 +1715,9 @@ export class TodayService {
     this.clockAt = null;
     if (this.stopped) return;
     const { store } = this.b;
+    const version = this.settingsVersion;
     const settings = await readSettings(store);
-    if (!(await this.available(settings))) return;
+    if (!(await this.availableFresh(settings, version))) return;
     const v16 = settings.dated?.enabled ? await this.datedRows() : [];
     const promises = settings.followups?.enabled ? await this.needs(v16, await this.b.followups.openRows()) : [];
     // plan 249: what the words brought changes by the clock too (a Later's return, a Plan's end)

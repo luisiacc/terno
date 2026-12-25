@@ -8,13 +8,14 @@ import { join } from "node:path";
 import { createAi, promptText, type AiOptions, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import { todayKey, type TodayList } from "@terno/core";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { writeSyncedSettings } from "./settings";
-import { summaryLead } from "./today";
+import { finishedNothing, summaryLead } from "./today";
 
 const NOW = new Date(2026, 10, 5, 9).getTime();
 const cleanups: (() => Promise<void> | void)[] = [];
@@ -1294,5 +1295,211 @@ describe("plan 478: what a summary leads with on What matters' and People's line
     expect(summaryLead("Ana moved the signing to Mar 19. You said you'd bring the deposit.")).toBe("Ana moved the signing to Mar 19.");
     expect(summaryLead("U.S. banks cut fees for small accounts\nThe library reopens.\nThe market moves.")).toBe("U.S. banks cut fees for small accounts");
     expect(summaryLead("Ana moved the signing.\n")).toBe("Ana moved the signing.");
+  });
+});
+
+describe("plan 559: settings reads stay single-pass", () => {
+  const seedDated = async (t: Awaited<ReturnType<typeof setup>>, id: string, text: string, dueDay: string, dueAt: number) => {
+    const r = await t.backend.store.sync.ingest(
+      [msg({ accountId: t.account.id, date: t.clock.now - 60_000, from: { name: "Ana", email: "ana@people.test" }, to: [{ name: "Me", email: t.account.email }], subject: text, providerMsgId: id, isRead: false })],
+      { applyFilters: false, now: t.clock.now, classifier: null, datedMail: { since: null } },
+    );
+    const thread = await threadOf(t.backend.store, id);
+    await t.backend.store.dated.finish({
+      messageId: r.inserted[0]!,
+      threadId: thread,
+      fromScan: false,
+      rows: [{ kind: "pay", item: 0, text, quote: text, dueDay, dueAt, actAt: dueAt, timed: false, dated: true }],
+      settled: [],
+      now: t.clock.now,
+      model: "m",
+      provider: "p",
+      promptVersion: 1,
+      clearGeneration: t.backend.store.dated.clearGeneration(),
+    });
+    t.backend.today.changed();
+    return { thread, messageId: r.inserted[0]! };
+  };
+
+  it("counts.get (today.withCount) and today.list (with populated history and digest) read settings once with bounded SQL", async () => {
+    // setup({ provider: "none" }) avoids background settings.update timers so store spies measure only the operation under test
+    const t = await setup({ provider: "none" });
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: true, digest: true, prepareAt: "08:00", notify: false },
+      dated: { enabled: true, enabledAt: null },
+    });
+    await t.put();
+    // seed a finished dated item so history is populated
+    const doneMail = await seedDated(t, "done-559", "Done bill", todayKey(t.clock.now), t.clock.now);
+    const [doneRow] = await t.backend.store.dated.ofThread(doneMail.thread);
+    await t.backend.store.dated.update(doneRow!.id, doneRow!.revision, { state: "done", closedReason: "user", closedAt: t.clock.now });
+    // seed a ready digest row so digestRow is populated
+    const newsThread = await t.letter("Daily Brief");
+    const newsMsg = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ? LIMIT 1", newsThread)!;
+    const digestGen = t.backend.store.today.digest.clearGeneration();
+    await t.backend.store.today.digest.begin(todayKey(t.clock.now), { at: t.clock.now, id: newsMsg.id }, [], digestGen);
+    await t.backend.store.today.digest.write(
+      {
+        day: todayKey(t.clock.now),
+        state: "ready",
+        items: [{ threadId: newsThread, messageId: newsMsg.id, from: "Daily Brief", fromEmail: "news@dailybrief.test", subject: "Daily Brief", line: "Summary line", lastDate: t.clock.now - 60_000, messageCount: 1 }],
+        pending: [],
+        attempts: 0,
+        errorKind: null,
+        generatedAt: t.clock.now,
+        model: "demo",
+        provider: "fake",
+        promptVersion: 1,
+        watermark: { at: t.clock.now, id: newsMsg.id },
+      },
+      digestGen,
+    );
+    // warm caches
+    await t.client.call("counts.get", {});
+
+    const db = sqlDb(t.backend.store);
+    const spyAll = () => {
+      const settingsKeys: string[] = [];
+      const secretNames: string[] = [];
+      let totalSql = 0;
+      const origGet = t.backend.store.settings.get.bind(t.backend.store.settings);
+      const origHas = t.backend.store.secrets.has.bind(t.backend.store.secrets);
+      const origDbGet = db.get.bind(db);
+      const origDbAll = db.all.bind(db);
+      const origDbRun = db.run.bind(db);
+      const spies = [
+        vi.spyOn(t.backend.store.settings, "get").mockImplementation((k, fb) => { settingsKeys.push(k); return origGet(k, fb); }),
+        vi.spyOn(t.backend.store.secrets, "has").mockImplementation((n) => { secretNames.push(n); return origHas(n); }),
+        vi.spyOn(db, "get").mockImplementation((sql, ...p) => { totalSql++; return origDbGet(sql, ...p); }),
+        vi.spyOn(db, "all").mockImplementation((sql, ...p) => { totalSql++; return origDbAll(sql, ...p); }),
+        vi.spyOn(db, "run").mockImplementation((sql, ...p) => { totalSql++; return origDbRun(sql, ...p); }),
+      ];
+      return {
+        read: () => ({ settingsKeys, secretNames, totalSql }),
+        restore: () => { for (const s of spies) s.mockRestore(); },
+      };
+    };
+
+    const m1 = spyAll();
+    const counts = await t.client.call("counts.get", {});
+    const c1 = m1.read();
+    m1.restore();
+    expect(counts.today).toBe(1);
+    expect(c1.settingsKeys).toEqual(["app", "ai:keyOrigins", "secrets.keychain", "ai:keyHints"]);
+    expect(c1.secretNames).toEqual(["ai:fake:apiKey", "ai:anthropic:apiKey", "ai:openai:apiKey", "ai:jev:apiKey"]);
+    expect(c1.totalSql).toBeLessThanOrEqual(35);
+
+    const m2 = spyAll();
+    const list = await t.client.call("today.list", { held: [], history: { through: null } });
+    const c2 = m2.read();
+    m2.restore();
+    expect(list.sections.length).toBeGreaterThan(0);
+    expect(list.history?.items.length).toBe(1);
+    expect(list.digest?.items.length).toBe(1);
+    expect(c2.settingsKeys.filter((k) => k === "app")).toHaveLength(1);
+    expect(c2.settingsKeys.filter((k) => k === "ai:keyHints")).toHaveLength(1);
+    expect(c2.secretNames).toEqual(["ai:fake:apiKey", "ai:anthropic:apiKey", "ai:openai:apiKey", "ai:jev:apiKey"]);
+  });
+
+  it("Codex review #1: concurrent hideAi during archived() keeps the dated item open", async () => {
+    const t = await setup({ provider: "none" });
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: true, digest: false, prepareAt: "08:00", notify: false },
+      dated: { enabled: true, enabledAt: null },
+    });
+    const bill = await seedDated(t, "arch-559", "Pay rent", todayKey(t.clock.now), t.clock.now);
+    // simulate the thread having just been archived out of the Inbox
+    t.raw.run("UPDATE threads SET in_inbox = 0 WHERE id = ?", bill.thread);
+    const origHas = t.backend.store.secrets.has.bind(t.backend.store.secrets);
+    const spy = vi.spyOn(t.backend.store.secrets, "has").mockImplementationOnce(async (name) => {
+      const result = await origHas(name);
+      await writeSyncedSettings(t.backend.store, { hideAi: true });
+      return result;
+    });
+    const into = { rows: [], wanted: [] };
+    await t.backend.today.archived([bill.thread], into);
+    spy.mockRestore();
+    const [row] = await t.backend.store.dated.ofThread(bill.thread);
+    expect(row?.state).toBe("open");
+    expect(finishedNothing(into)).toBe(true);
+    // control: with AI shown again, archiving closes the item
+    await writeSyncedSettings(t.backend.store, { hideAi: false });
+    await t.backend.today.archived([bill.thread], into);
+    expect(await t.backend.store.dated.ofThread(bill.thread)).toEqual([]);
+    expect(sqlDb(t.backend.store).get<{ state: string }>("SELECT state FROM dated_items WHERE thread_id = ?", bill.thread)?.state).toBe("done");
+    expect(finishedNothing(into)).toBe(false);
+  });
+
+  it("Codex review #2: disabling dated items during tick() before notify() suppresses the morning notice", async () => {
+    const t = await setup({ provider: "none" });
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: true, digest: false, prepareAt: "08:30", notify: true },
+      dated: { enabled: true, enabledAt: null },
+    });
+    await seedDated(t, "notify-559", "Pay electricity", todayKey(t.clock.now), t.clock.now);
+    const remind = vi.spyOn(t.backend.attention, "remind");
+    const today = t.backend.today as unknown as { purgeGone(o?: { quiet?: boolean }): Promise<void> };
+    const origPurge = today.purgeGone.bind(t.backend.today);
+    const spy = vi.spyOn(today, "purgeGone").mockImplementationOnce(async (o) => {
+      await origPurge(o);
+      await writeSyncedSettings(t.backend.store, { dated: { enabled: false, enabledAt: null } });
+    });
+    await t.backend.today.tick();
+    spy.mockRestore();
+    expect(remind).not.toHaveBeenCalled();
+    expect(await t.backend.store.settings.get<string>("today:notifiedDay", "")).toBe("");
+  });
+
+  it("Codex review #3: hiding AI during today.list() projection suppresses history and digest", async () => {
+    const t = await setup({ provider: "none" });
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: true, digest: true, prepareAt: "08:00", notify: false },
+      dated: { enabled: true, enabledAt: null },
+    });
+    await t.put();
+    const doneMail = await seedDated(t, "hide-list-done", "Done bill", todayKey(t.clock.now), t.clock.now);
+    const [doneRow] = await t.backend.store.dated.ofThread(doneMail.thread);
+    await t.backend.store.dated.update(doneRow!.id, doneRow!.revision, { state: "done", closedReason: "user", closedAt: t.clock.now });
+    const newsThread = await t.letter("News Co");
+    const newsMsg = sqlDb(t.backend.store).get<{ id: number }>("SELECT id FROM messages WHERE thread_id = ? LIMIT 1", newsThread)!;
+    const digestGen = t.backend.store.today.digest.clearGeneration();
+    await t.backend.store.today.digest.begin(todayKey(t.clock.now), { at: t.clock.now, id: newsMsg.id }, [], digestGen);
+    await t.backend.store.today.digest.write(
+      {
+        day: todayKey(t.clock.now),
+        state: "ready",
+        items: [{ threadId: newsThread, messageId: newsMsg.id, from: "News Co", fromEmail: "news@newsco.test", subject: "News Co", line: "Digest line", lastDate: t.clock.now - 60_000, messageCount: 1 }],
+        pending: [],
+        attempts: 0,
+        errorKind: null,
+        generatedAt: t.clock.now,
+        model: "demo",
+        provider: "fake",
+        promptVersion: 1,
+        watermark: { at: t.clock.now, id: newsMsg.id },
+      },
+      digestGen,
+    );
+
+    const today = t.backend.today as unknown as { project(...a: unknown[]): Promise<unknown> };
+    const origProject = today.project.bind(t.backend.today);
+    const spy = vi.spyOn(today, "project").mockImplementationOnce(async (...a) => {
+      const res = await origProject(...a);
+      await writeSyncedSettings(t.backend.store, { hideAi: true });
+      t.backend.today.settingsChanged();
+      return res;
+    });
+    const list = await t.client.call("today.list", { held: [], history: { through: null } });
+    spy.mockRestore();
+    expect(list.history).toEqual({ items: [], next: null });
+    expect(list.digest).toBeNull();
   });
 });

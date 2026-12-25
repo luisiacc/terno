@@ -4,7 +4,7 @@ import { sameSender, messageOf, PEOPLE_PINNED_MAX, type Account, type AccountPat
 import { L } from "@terno/i18n";
 import { accountEdits } from "./sync/kinds/accounts";
 import type { BackendCore as Backend } from "./core";
-import { editPeoplePins, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
+import { editPeoplePins, readGeneral, readSettings, SettingsError, updateSettings, writeSyncedSettings, type General } from "./settings";
 
 /** settings a change of which every window shows at once */
 const TOLD = ["sidebarAccountsFolded", "sidebarPinnedAccounts", "uiSounds", "firstScreen", "hideAi", "tips", "calendarEnabled", "addAccountCalendar", "calendarWorkHours", "calendarDefaults"] as const satisfies readonly (keyof SettingsPatch)[];
@@ -177,7 +177,7 @@ export async function updateAccountSettings(b: Backend, id: number, patch: Accou
   // plan 101: a wider effective window downloads the older mail (an override, or one removed for a wider General)
   let result = account;
   if (before) {
-    const general = (await readSettings(store)).syncWindowDays;
+    const general = (await readGeneral(store)).syncWindowDays;
     await b.widenWindow(id, before.syncWindowDays ?? general, account.syncWindowDays ?? general);
     // the account as it is now, its request included (Codex review: the reply mustn't hide the pill)
     result = (await store.accounts.get(id)) ?? account;

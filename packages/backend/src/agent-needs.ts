@@ -1,6 +1,6 @@
 import type { AgentNeed, AgentNeeds, FollowupRow, ThreadSummary, TodayItem } from "@terno/core";
 import type { BackendCore } from "./core";
-import { readSettings } from "./settings";
+import { readFeatureFlags } from "./settings";
 
 /** Plan 299: the follow-up rows `needs_you` reads (what you're waiting on, what was promised to you). */
 const OWED: readonly FollowupRow["kind"][] = ["awaiting", "theirs"];
@@ -15,7 +15,7 @@ export async function agentNeeds(b: BackendCore): Promise<AgentNeeds> {
   const items = await b.today.agentItems();
   const out: AgentNeed[] = (items ?? []).map(fromToday);
   // the follow-ups are offered as What matters is: with the AI on (the renderer's `followupsOffered`)
-  const followups = items !== null && (await readSettings(b.store)).followups?.enabled === true;
+  const followups = items !== null && (await readFeatureFlags(b.store)).followups?.enabled === true;
   if (followups) out.push(...(await owed(b)));
   return { whatMatters: items !== null, followups, items: out };
 }

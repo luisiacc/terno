@@ -37,7 +37,7 @@ import { ASK_MAX_CHARS, ASK_MESSAGES_MAX, type AskConversationCopy, type AskSour
 import { linksIn } from "@terno/richtext/links";
 import { toRpcError } from "./ai-service";
 import type { BackendCore as Backend } from "./core";
-import { readSettings } from "./settings";
+import { readGeneral, readSettings } from "./settings";
 import { destinationOf, scrubbed } from "./voice-learner";
 
 /**
@@ -570,7 +570,7 @@ export class AskService {
     const accounts = (await store.accounts.list()).filter((a) => inScope(scope, a.id));
     if (!accounts.length) return { kind: "none" };
     if (accounts.some((a) => (a.backfillSince ?? null) !== null)) return { kind: "downloading" };
-    const general = (await readSettings(store)).syncWindowDays;
+    const general = (await readGeneral(store)).syncWindowDays;
     const covered = accounts.map((a) => (a.syncState.lastSyncAt === null ? now : now - (a.syncWindowDays ?? general) * 86_400_000));
     const since = Math.min(...covered);
     const valid = validAskQueries([...queries], now, ASK_TURN_QUERIES_MAX);
@@ -648,7 +648,7 @@ export class AskService {
   private async fetchOlder(queries: ProviderQuery[], entry: Asking, signal: AbortSignal, progress: (done: number, total: number) => void): Promise<{ ids: number[]; partial: boolean; more: boolean }> {
     const { store } = this.b;
     const accounts = await store.accounts.list();
-    const general = (await readSettings(store)).syncWindowDays;
+    const general = (await readGeneral(store)).syncWindowDays;
     const now = this.b.now();
     let partial = false;
     const found: { accountId: number; hit: import("@terno/mail").ProviderHit }[] = [];

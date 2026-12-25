@@ -7,6 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { AiError, createAi, promptText, type AiOptions, type Completion, type CompletionRequest, type ProviderConfig } from "@terno/ai";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
+import { setSetting, sqlDb } from "@terno/db";
 import { demoRegistry } from "@terno/mail";
 import type { IncomingMessage } from "@terno/store";
 import { msg, threadOf } from "@terno/store/conformance";
@@ -19,7 +20,7 @@ afterEach(async () => {
   for (const c of cleanups.splice(0).reverse()) await c();
 });
 
-async function setup(o: { on?: boolean; cloud?: boolean } = {}) {
+async function setup(o: { on?: boolean; cloud?: boolean; provider?: "fake" | "none" } = {}) {
   const dir = mkdtempSync(join(tmpdir(), "terno-replies-"));
   const model = {
     checks: [] as CompletionRequest[],
@@ -69,11 +70,13 @@ async function setup(o: { on?: boolean; cloud?: boolean } = {}) {
   };
   const client = connect("renderer");
   const { account } = await backend.store.accounts.create({ kind: "gmail", email: "me@terno.test", displayName: "Me", color: "brown", now: 0 });
-  if (o.cloud) {
-    await client.call("ai.setKey", { provider: "anthropic", value: "sk-test-not-a-real-key" });
-    await client.call("settings.update", { ai: { provider: "anthropic", model: "claude-opus-5-5" } });
-  } else await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
-  if (o.on !== false) await client.call("settings.update", { replies: { enabled: true } });
+  if (o.provider !== "none") {
+    if (o.cloud) {
+      await client.call("ai.setKey", { provider: "anthropic", value: "sk-test-not-a-real-key" });
+      await client.call("settings.update", { ai: { provider: "anthropic", model: "claude-opus-5-5" } });
+    } else await client.call("settings.update", { ai: { provider: "fake", model: "demo" } });
+    if (o.on !== false) await client.call("settings.update", { replies: { enabled: true } });
+  }
   cleanups.push(async () => {
     await backend.stop();
     rmSync(dir, { recursive: true, force: true });
@@ -515,5 +518,41 @@ describe("plan 211: an account with AI off", () => {
     expect(await prepare(other)).toEqual({ status: "none" });
     expect(model.checks).toHaveLength(1);
     expect(await row(other)).toBeNull();
+  });
+});
+
+describe("plan 559: replies eligibility reads feature flags without secrets", () => {
+  it("returns none when hideAi is true and reads one settings row with zero secrets.has calls", async () => {
+    const { backend, put, prepare } = await setup({ provider: "none" });
+    setSetting(sqlDb(backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      replies: { enabled: true },
+      hideAi: true,
+    });
+    const t = await put();
+
+    const db = sqlDb(backend.store);
+    const settingsKeys: string[] = [];
+    const secretNames: string[] = [];
+    let totalSql = 0;
+    const origGet = backend.store.settings.get.bind(backend.store.settings);
+    const origHas = backend.store.secrets.has.bind(backend.store.secrets);
+    const origDbGet = db.get.bind(db);
+    const origDbAll = db.all.bind(db);
+    const origDbRun = db.run.bind(db);
+    const spies = [
+      vi.spyOn(backend.store.settings, "get").mockImplementation((k, fb) => { settingsKeys.push(k); return origGet(k, fb); }),
+      vi.spyOn(backend.store.secrets, "has").mockImplementation((n) => { secretNames.push(n); return origHas(n); }),
+      vi.spyOn(db, "get").mockImplementation((sql, ...p) => { totalSql++; return origDbGet(sql, ...p); }),
+      vi.spyOn(db, "all").mockImplementation((sql, ...p) => { totalSql++; return origDbAll(sql, ...p); }),
+      vi.spyOn(db, "run").mockImplementation((sql, ...p) => { totalSql++; return origDbRun(sql, ...p); }),
+    ];
+
+    expect(await prepare(t)).toEqual({ status: "none" });
+    for (const s of spies) s.mockRestore();
+    expect(settingsKeys).toEqual(["app"]);
+    expect(secretNames).toEqual([]);
+    expect(totalSql).toBe(1);
   });
 });
