@@ -163,85 +163,6 @@ function bounded(cursor: Cursor, ids: readonly number[], max: number, keep: "new
   return keep === "newest" ? ids.slice(-max) : ids.slice(0, max);
 }
 
-/**
- * Plan 68 (Codex R18–R30): what each held-back message is, in one linear pass. Per envelope, its twins with no place
- * left on the server, oldest first, go to the held-back messages in order (each moved here); a Message-ID's copy is the
- * same message in one more folder, once a folder (the plain-key one first, else the next twin with no place there,
- * from a cursor per envelope and folder: Codex R27, R29, R30); anything else is a copy of its own (none for old mail).
- */
-export function planTellApart<A extends HeldShape>(list: readonly A[], places: ReadonlyMap<number, readonly { mailbox: string; uid: number }[]>, present: ReadonlySet<string>): Plan<A> {
-  const steps = planSteps(list, places, present);
-  for (;;) {
-    const r = steps.next();
-    if (r.done) return r.value;
-  }
-}
-
-interface HeldShape {
-  candidates: readonly number[];
-  path: string;
-  attachTo: number | null;
-  idCopy: boolean;
-  old: boolean;
-}
-interface Plan<A> {
-  placed: { id: number; a: A; moved: boolean }[];
-  copies: A[];
-}
-
-/** planTellApart a step at a time: a pause every thousand messages or candidates (Codex R31: 150,000 were 80 ms at once) */
-export function* planSteps<A extends HeldShape>(list: readonly A[], places: ReadonlyMap<number, readonly { mailbox: string; uid: number }[]>, present: ReadonlySet<string>): Generator<void, Plan<A>, void> {
-  let work = 0;
-  const gone = new Map<readonly number[], { ids: number[]; next: number }>();
-  const cursors = new Map<readonly number[], Map<string, number>>();
-  /** stored messages given a place in a folder here: each (message, folder) once */
-  const attached = new Set<string>();
-  const placedHere = (id: number, path: string) => attached.has(`${id}\u0000${path}`) || (places.get(id) ?? []).some((l) => l.mailbox === path);
-  const placed: { id: number; a: A; moved: boolean }[] = [];
-  const copies: A[] = [];
-  for (const a of list) {
-    if (++work % 1000 === 0) yield;
-    let free = gone.get(a.candidates);
-    if (!free) {
-      const ids: number[] = [];
-      for (const id of a.candidates) {
-        if ((places.get(id) ?? []).every((l) => !present.has(`${l.mailbox}\u0000${l.uid}`))) ids.push(id);
-        if (++work % 1000 === 0) yield;
-      }
-      gone.set(a.candidates, (free = { ids, next: 0 }));
-    }
-    const id = free.ids[free.next];
-    if (id !== undefined) {
-      free.next++;
-      // its place here is given: no copy after it takes it (Codex R28)
-      attached.add(`${id}\u0000${a.path}`);
-      placed.push({ id, a, moved: true });
-      continue;
-    }
-    let target: number | undefined;
-    if (a.idCopy) {
-      if (a.attachTo !== null && !placedHere(a.attachTo, a.path)) target = a.attachTo;
-      else {
-        // the next twin with no place in this folder: a cursor that only moves on (a twin passed over stays placed)
-        let byPath = cursors.get(a.candidates);
-        if (!byPath) cursors.set(a.candidates, (byPath = new Map()));
-        let at = byPath.get(a.path) ?? 0;
-        while (at < a.candidates.length && placedHere(a.candidates[at]!, a.path)) {
-          at++;
-          if (++work % 1000 === 0) yield;
-        }
-        byPath.set(a.path, at);
-        target = a.candidates[at];
-      }
-    }
-    if (target !== undefined) {
-      attached.add(`${target}\u0000${a.path}`);
-      placed.push({ id: target, a, moved: false });
-    } else if (!a.old) copies.push(a);
-  }
-  return { placed, copies };
-}
-
 /** the event loop given a turn once a few milliseconds of work have gone by (a resolved await never gives one) */
 function breather(budgetMs = 4): () => Promise<void> {
   let since = performance.now();
@@ -252,67 +173,16 @@ function breather(budgetMs = 4): () => Promise<void> {
   };
 }
 
-/** Plan 68 (Codex R33): the stored ids of messages just written, by key, looked up a few milliseconds a turn (one per key, null where none) */
-export async function storedIds(keys: readonly string[], lookup: (key: string) => Promise<{ id: number } | null | undefined>, aligned: true): Promise<(number | null)[]>;
-export async function storedIds(keys: readonly string[], lookup: (key: string) => Promise<{ id: number } | null | undefined>): Promise<number[]>;
-export async function storedIds(keys: readonly string[], lookup: (key: string) => Promise<{ id: number } | null | undefined>, aligned = false): Promise<(number | null)[]> {
+/** Plan 68 (Codex R33): the stored ids of messages just written, by key, looked up a few milliseconds a turn */
+export async function storedIds(keys: readonly string[], lookup: (key: string) => Promise<{ id: number } | null | undefined>): Promise<number[]> {
   const breathe = breather();
-  const ids: (number | null)[] = [];
+  const ids: number[] = [];
   for (const key of keys) {
     const row = await lookup(key);
     if (row) ids.push(row.id);
-    else if (aligned) ids.push(null);
     await breathe();
   }
   return ids;
-}
-
-/**
- * Plan 68 (Codex R34, R35): messages just written join the twin groups kept for their envelopes: each group's
- * additions gathered, then merged once (new ids sort after the old, so mostly an append), a few milliseconds a turn,
- * never a search and a sort per message.
- */
-export async function joinGroups(groups: ReadonlyMap<string, number[]>, keys: readonly string[], ids: readonly (number | null)[]): Promise<void> {
-  const breathe = breather();
-  const adding = new Map<number[], number[]>();
-  for (let i = 0; i < ids.length; i++) {
-    const id = ids[i];
-    const group = id === null || id === undefined ? undefined : groups.get(keys[i]!);
-    if (group) {
-      const add = adding.get(group) ?? [];
-      add.push(id!);
-      adding.set(group, add);
-    }
-    if (i % 1000 === 999) await breathe();
-  }
-  for (const [group, add] of adding) {
-    // written in order, so ascending (sorted once otherwise); then appended or merged a thousand at a time, an id
-    // already there (or twice in what's added) skipped (Codex R36: a group of 500,000 was 40 ms at once)
-    let ascending = true;
-    for (let i = 1; i < add.length && ascending; i++) ascending = add[i]! > add[i - 1]!;
-    if (!ascending) add.sort((x, y) => x - y);
-    if (group.length === 0 || add[0]! > group.at(-1)!) {
-      for (let i = 0; i < add.length; i++) {
-        if (i === 0 || add[i] !== add[i - 1]) group.push(add[i]!);
-        if (i % 1000 === 999) await breathe();
-      }
-      continue;
-    }
-    // some older than the group's newest: a merge of the two, then the group rewritten, both in steps
-    const merged: number[] = [];
-    let i = 0;
-    let j = 0;
-    while (i < group.length || j < add.length) {
-      const next = j >= add.length || (i < group.length && group[i]! <= add[j]!) ? group[i++]! : add[j++]!;
-      if (merged.at(-1) !== next) merged.push(next);
-      if ((i + j) % 1000 === 0) await breathe();
-    }
-    group.length = 0;
-    for (let k = 0; k < merged.length; k++) {
-      group.push(merged[k]!);
-      if (k % 1000 === 999) await breathe();
-    }
-  }
 }
 
 /**
@@ -496,64 +366,6 @@ export async function addAll(target: Set<number>, ids: Iterable<number>): Promis
     target.add(id);
     if (++n % 5000 === 0) await breathe();
   }
-}
-
-/** Plan 68 (Codex R20, R39): every stored twin of an envelope, 500 a page, the loop given a turn every few milliseconds */
-export async function readTwins(page: (after: number) => Promise<readonly number[]>): Promise<number[]> {
-  const breathe = breather();
-  const group: number[] = [];
-  for (let after = 0; ; ) {
-    const ids = await page(after);
-    for (const id of ids) group.push(id);
-    if (ids.length < 500) return group;
-    after = ids.at(-1)!;
-    await breathe();
-  }
-}
-
-/** an envelope's key among the twins kept in a pass (its Message-ID, or none) */
-
-
-/**
- * Plan 68 (Codex R32): the held-back messages' candidates and every place of theirs, by mailbox, read 500 at a time and
- * gathered a few milliseconds a turn (150,000 of them were 50 ms at once before the planner began).
- */
-export async function gatherPlaces<L extends { message_id: number; mailbox: string; uid: number; uidvalidity: number }>(
-  list: readonly { candidates: readonly number[] }[],
-  of: (ids: number[]) => Promise<readonly L[]>,
-): Promise<{ places: Map<number, L[]>; byMailbox: Map<string, { uidvalidity: number; uids: Set<number> }> }> {
-  const breathe = breather();
-  const places = new Map<number, L[]>();
-  const ids: number[] = [];
-  const lists = new Set<readonly number[]>();
-  for (const a of list) {
-    if (lists.has(a.candidates)) continue;
-    lists.add(a.candidates);
-    for (const id of a.candidates) {
-      if (places.has(id)) continue;
-      places.set(id, []);
-      ids.push(id);
-      if (ids.length % 1000 === 0) await breathe();
-    }
-  }
-  const byMailbox = new Map<string, { uidvalidity: number; uids: Set<number> }>();
-  for (let i = 0; i < ids.length; i += 500) {
-    for (const l of await of(ids.slice(i, i + 500))) {
-      places.get(l.message_id)!.push(l);
-      const box = byMailbox.get(l.mailbox) ?? { uidvalidity: l.uidvalidity, uids: new Set<number>() };
-      box.uids.add(l.uid);
-      byMailbox.set(l.mailbox, box);
-    }
-    await breathe();
-  }
-  return { places, byMailbox };
-}
-
-/** Plan 68 (Codex R23, R24): a folder's UIDNEXT, kept below its first held-back message (a loop: any number of them) */
-export function heldUidnext(uidnext: number, held: readonly { uid: number }[]): number {
-  let at = uidnext;
-  for (const a of held) if (a.uid < at) at = a.uid;
-  return at;
 }
 
 /** Plan 68 (Codex R15): message ids looked at a window at a time for ones with no location */
