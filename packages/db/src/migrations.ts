@@ -2347,6 +2347,7 @@ CREATE TABLE cal_instances (
 CREATE INDEX cal_instances_short ON cal_instances(start_ms, end_ms) WHERE long = 0;
 CREATE INDEX cal_instances_long ON cal_instances(end_ms, start_ms) WHERE long = 1;
 ` },
+  { version: 108, name: "Removed forward attachments on drafts (plan 545)", sql: "ALTER TABLE drafts ADD COLUMN forward_excluded_json TEXT;" },
 ];
 
 export const SCHEMA_VERSION = MIGRATIONS[MIGRATIONS.length - 1]!.version;

@@ -2,7 +2,7 @@ import { isNativeRef, senderEmail } from "@terno/core";
 import { attachmentFingerprint, portableAttachmentFingerprint, exportAttachment, importAttachments, validateExportedAttachments } from "./attachments";
 import { RpcError, type ExportedAttachment } from "@terno/core/rpc";
 import { L } from "@terno/i18n";
-import { sameSender, attachmentFilename, attachmentMime, attachmentCid, decodeText, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
+import { sameSender, attachmentFilename, attachmentMime, attachmentCid, decodeText, forwardExcludedEntry, isDesignId, isStyleFont, MAX_RECIPIENTS, parseDraftSignature, parseForwardExcluded, signatureImages, signatureImageSchema, signatureSchema, snippetSchema, switchDesign, type DraftSignature, type Signature, type DesignId, type DesignPalettes, type Snippet, type Condition, type FilterAction, type FilterRule, type FilterSave } from "@terno/core";
 import { aliasSignatureSchema, draftAddressSchema, exportCategorySchema, exportDraftSchema, exportFilterSchema, settingsPatchSchema, type ExportCategory, type ExportDraftItem, type ExportFilter, type DraftAddress, type ExportedDraft, type ExportFile, type ImportResult, type MailboxExport, type SettingsPatch, type AiSettings } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "@terno/store";
 import { GAP, textToHtmlChunks } from "@terno/richtext/quote";
@@ -157,6 +157,7 @@ export async function exportMailbox(b: Backend): Promise<MailboxExport> {
       updatedAt: d.updated_at,
       sendAs: portableSender(d.send_as),
       signature: parseDraftSignature(d.signature_json ?? null),
+      ...(d.mode === "forward" && { forwardExcluded: parseForwardExcluded(d.forward_excluded_json ?? null)?.map((e) => forwardExcludedEntry(e, true)) ?? null }),
     });
   }
   const waiting = await pendingOf(store);
@@ -440,10 +441,12 @@ export async function restorePending(b: Backend, final: number | false = false, 
 async function draftKey(b: Backend, d: DraftInput | DraftRow, portableKeys?: unknown[]): Promise<string> {
   const norm = (list: unknown) => (list as DraftAddress[]).map((a) => [a.name, a.email, a.auto === true]);
   const contextKey = (c: import("@terno/core/rpc").ReplyContext | null | undefined) => c ? [c.subject, c.sourceId, c.sourceAccountId] : null;
+  const excludedKey = (mode: string, list: readonly import("@terno/core").ForwardExcludedEntry[] | null | undefined) =>
+    mode === "forward" && list ? list.map((e) => forwardExcludedEntry(e, true)).sort((a, x) => JSON.stringify(a).localeCompare(JSON.stringify(x))) : null;
   if ("account_id" in d) {
-    return JSON.stringify([d.account_id, portableSender(d.send_as)?.toLowerCase() ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null))]);
+    return JSON.stringify([d.account_id, portableSender(d.send_as)?.toLowerCase() ?? null, d.mode, d.subject, d.body_text, d.body_html, d.quoted_text, await attachmentKeys(b, d.account_id, JSON.parse(d.attachments_json ?? "[]")), norm(JSON.parse(d.to_json)), norm(JSON.parse(d.cc_json)), norm(JSON.parse(d.bcc_json)), contextKey(d.reply_context_json ? JSON.parse(d.reply_context_json) : null), JSON.stringify(parseDraftSignature(d.signature_json ?? null)), excludedKey(d.mode, parseForwardExcluded(d.forward_excluded_json ?? null))]);
   }
-  return JSON.stringify([d.accountId, portableSender(d.sendAs)?.toLowerCase() ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null)]);
+  return JSON.stringify([d.accountId, portableSender(d.sendAs)?.toLowerCase() ?? null, d.mode, d.subject, d.bodyText, d.bodyHtml ?? "", d.quotedText ?? "", portableKeys ?? await attachmentKeys(b, d.accountId, d.attachments ?? []), norm(d.to), norm(d.cc), norm(d.bcc ?? []), contextKey(d.replyContext), JSON.stringify(d.signature ?? null), excludedKey(d.mode ?? "new", d.forwardExcluded)]);
 }
 
 /**
@@ -472,6 +475,7 @@ async function draftFrom(b: Backend, accountId: number, d: ExportDraft, sourceAc
       includeQuote: d.includeQuote,
       inReplyToMessageId: d.mode === "forward" ? null : original.id,
       forwardOfMessageId: d.mode === "forward" ? original.id : null,
+      ...(d.mode === "forward" && { forwardExcluded: d.forwardExcluded ?? null }),
     };
   }
   const keepQuote = d.includeQuote && d.quotedText;

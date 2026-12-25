@@ -1,4 +1,4 @@
-import { decodeText, parseDraftChecks, parseDraftSignature, parseHandoff } from "@terno/core";
+import { decodeText, parseDraftChecks, parseDraftSignature, parseForwardExcluded, parseHandoff } from "@terno/core";
 import type { Draft, DraftAddress } from "@terno/core/rpc";
 import type { DraftInput, DraftRow } from "./types";
 
@@ -32,6 +32,8 @@ export function draftContents(r: DraftRow): Contents {
     signature: parseDraftSignature(r.signature_json ?? null),
     // plan 433: what the composer's before-you-send line was told already
     checks: parseDraftChecks(r.checks_json ?? null),
+    // plan 545: original forward files the user removed (null: legacy/unknown, fail closed)
+    forwardExcluded: r.mode === "forward" ? parseForwardExcluded(r.forward_excluded_json ?? null) : null,
   };
 }
 
@@ -53,5 +55,5 @@ export function refusedAliasDraft(payloadJson: string, error: string): DraftInpu
     attachments?: DraftInput["attachments"];
   };
   if (!draft?.sendAs) return null;
-  return { ...draft, attachments: attachments ?? [], bodyText: draft.bodyText ?? text, bodyHtml: draft.bodyHtml ?? html ?? "" };
+  return { ...draft, attachments: attachments ?? [], bodyText: draft.bodyText ?? text, bodyHtml: draft.bodyHtml ?? html ?? "", ...(draft.mode === "forward" && { forwardExcluded: null }) };
 }

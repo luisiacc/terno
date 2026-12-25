@@ -428,6 +428,8 @@ export interface DraftRow {
   signature_json?: string | null;
   /** plan 433: the draft's dismissed checks (`DraftChecks`, JSON); null: none (v99) */
   checks_json?: string | null;
+  /** plan 545: original forward attachments explicitly removed (`ForwardExcludedEntry[]`, JSON); null: legacy/unknown (v108) */
+  forward_excluded_json?: string | null;
 }
 
 /** Plan 94: a draft scheduled to send, as listed (its draft's recipients and subject; no params). */
@@ -561,6 +563,8 @@ export interface DraftInput {
   signature?: import("@terno/core").DraftSignature | null;
   /** plan 433: undefined keeps what's stored, null clears it */
   checks?: import("@terno/core").DraftChecks | null;
+  /** plan 545: undefined keeps stored state for the same forward, [] means no removals, null marks legacy/unknown */
+  forwardExcluded?: import("@terno/core").ForwardExcludedEntry[] | null;
 }
 
 /** Plan 107: what an .mbox export reads: an account's own folder (`folder`: its key) or one of its standard rows */

@@ -23,6 +23,7 @@ import {
   type ListFilter,
   accountPrefs,
   baseSubject,
+  forwardExcludedJson,
   BODY_TAIL_TOKENS,
   emailDomain,
   evaluateRule,
@@ -2340,6 +2341,8 @@ export const draftRow = (r: R): DraftRow => ({
   signature_json: r.signature_json ?? null,
   // plan 433: a draft stored before has dismissed nothing
   checks_json: r.checks_json ?? null,
+  // plan 545: a draft stored before has unknown exclusions (null: fail closed)
+  forward_excluded_json: r.forward_excluded_json ?? null,
 });
 
 /** As SQL's: a hand-off as a draft keeps it, checked and bounded, else none. */
@@ -2425,6 +2428,15 @@ export function saveDraft(c: Ctx, d: DraftInput, now: number): DraftRow | null {
     send_as: d.sendAs !== undefined ? d.sendAs : row?.account_id === d.accountId ? row.send_as ?? null : null,
     signature_json: d.signature !== undefined ? draftSignatureJson(d.signature) : (row?.signature_json ?? null),
     checks_json: d.checks !== undefined ? draftChecksJson(d.checks) : (row?.checks_json ?? null),
+    // plan 545: as SQL's: removed original forward parts
+    forward_excluded_json:
+      mode !== "forward"
+        ? null
+        : d.forwardExcluded !== undefined
+          ? forwardExcludedJson(d.forwardExcluded)
+          : row && row.mode === "forward" && row.forward_of_message_id === forward
+            ? (row.forward_excluded_json ?? null)
+            : null,
     updated_at: now,
   };
   if (row && (d.baseRevision === undefined || d.baseRevision === row.revision)) {

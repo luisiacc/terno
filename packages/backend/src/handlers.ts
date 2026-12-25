@@ -75,8 +75,8 @@ function toDraft(r: DraftRow): Draft {
   };
 }
 
-/** Plan 433: a draft as another caller than the app sees it: without the composer's dismissed checks. */
-const appDraft = (d: Draft, origin: string): Draft => (origin === "renderer" ? d : { ...d, checks: undefined });
+/** Plan 433 & 545: a draft as another caller than the app sees it: without composer-only UI state. */
+const appDraft = (d: Draft, origin: string): Draft => (origin === "renderer" ? d : { ...d, checks: undefined, forwardExcluded: undefined });
 
 /** Matching messages read per thread for its excerpt: with the 10 threads an ask holds, what plan 141's gate measures (30 messages). */
 const EXCERPT_MESSAGES = 3;
@@ -1644,7 +1644,7 @@ export function createHandlers(b: Backend): Handlers {
       // (plan 210, iteration 4: a hand-off is set only by Hand to… in the app; an agent's save keeps what's stored)
       // (plan 351: and a signature is chosen only in the app's composer)
       // (plan 433: and a check is dismissed only there; an agent neither sets nor sees them)
-      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined, checks: undefined }, b.now());
+      const saved = await store.drafts.save(ctx.origin === "renderer" ? p : { ...p, bodyHtml: "", handoff: undefined, signature: undefined, checks: undefined, forwardExcluded: undefined }, b.now());
       // plan 94: an edit to a scheduled draft (another window still had it open) wins: it is a draft again (the store
       // unschedules it in the save's own transaction, leaving a shared one's cancel: plan 371, Astra's review 6)
       if (saved && (b.scheduled.has(saved.id) || (p.id !== undefined && b.scheduled.has(p.id)))) {

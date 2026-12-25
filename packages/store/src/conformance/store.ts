@@ -2437,6 +2437,37 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect((await save({ checks: {} }, NOW + 6, d))!.checks_json ?? null).toBeNull();
       });
 
+      it("plan 545: forwardExcluded round-trips on forwards, preserves on omitted updates and stale forks, clears on mode change, and reads null for legacy rows", async () => {
+        let store = await fresh();
+        const [a] = await withAccounts(store);
+        await ingest(store, [msg({ accountId: a!, providerMsgId: "fwd-src", providerThreadId: "fwd-t", subject: "Report" })], NOW);
+        const snap = (await store.debug.snapshot()).messages.find((x) => x.providerMsgId === "fwd-src")!;
+        const m = { id: snap.id, threadId: snap.threadId };
+        const excluded = [{ assetId: "11111111-1111-4111-8111-111111111111", filename: "report.pdf", mime: "application/pdf", size: 400 }];
+        // Legacy forward created without forwardExcluded stores null (fail closed)
+        const legacy = (await store.drafts.save({ accountId: a!, mode: "forward", threadId: m.threadId, forwardOfMessageId: m.id, to: [], cc: [], subject: "Fwd: Report", bodyText: "" }, NOW))!;
+        expect(legacy.forward_excluded_json ?? null).toBeNull();
+        // Modern forward starts with [] and persists exclusions across reopen and omitted updates
+        const d = (await store.drafts.save({ accountId: a!, mode: "forward", threadId: m.threadId, forwardOfMessageId: m.id, to: [], cc: [], subject: "Fwd: Report", bodyText: "", forwardExcluded: [] }, NOW + 1))!;
+        expect(JSON.parse(d.forward_excluded_json!)).toEqual([]);
+        const d2 = (await store.drafts.save({ id: d.id, generation: d.generation, baseRevision: d.revision, accountId: a!, mode: "forward", threadId: m.threadId, forwardOfMessageId: m.id, to: [], cc: [], subject: "Fwd: Report", bodyText: "hi", forwardExcluded: excluded }, NOW + 2))!;
+        expect(JSON.parse(d2.forward_excluded_json!)).toEqual(excluded);
+        // Omitting forwardExcluded on an update to the same forward preserves stored exclusions
+        const d3 = (await store.drafts.save({ id: d2.id, generation: d2.generation, baseRevision: d2.revision, accountId: a!, mode: "forward", threadId: m.threadId, forwardOfMessageId: m.id, to: [], cc: [], subject: "Fwd: Report", bodyText: "hi again" }, NOW + 3))!;
+        expect(JSON.parse(d3.forward_excluded_json!)).toEqual(excluded);
+        // Stale-revision fork omitting forwardExcluded also preserves exclusions
+        const forked = (await store.drafts.save({ id: d2.id, generation: d2.generation, baseRevision: d.revision, accountId: a!, mode: "forward", threadId: m.threadId, forwardOfMessageId: m.id, to: [], cc: [], subject: "Fwd: Report", bodyText: "stale" }, NOW + 4))!;
+        expect(forked.id).not.toBe(d2.id);
+        expect(JSON.parse(forked.forward_excluded_json!)).toEqual(excluded);
+        // Survives reopen
+        store = await harness.reopen(store);
+        open.push(store);
+        expect(JSON.parse((await store.drafts.list()).find((x) => x.id === d3.id)!.forward_excluded_json!)).toEqual(excluded);
+        // Converting away from forward clears forward_excluded_json
+        const reply = (await store.drafts.save({ id: d3.id, generation: d3.generation, baseRevision: d3.revision, accountId: a!, mode: "reply", threadId: m.threadId, inReplyToMessageId: m.id, forwardOfMessageId: null, to: [], cc: [], subject: "Re: Report", bodyText: "hi" }, NOW + 5))!;
+        expect(reply.forward_excluded_json ?? null).toBeNull();
+      });
+
       it("plan 16: a rich body is kept beside its text; a save without one (an agent's, plain) leaves no stale HTML behind", async () => {
         const store = await fresh();
         const [a] = await withAccounts(store);

@@ -1,6 +1,7 @@
 import { validSenderRef, isNativeRef } from "../types";
 import { AGENT_ACCESS, type AgentsSetting } from "../agents";
 import type { AttachmentRef } from "../attachments";
+import { forwardExcludedSchema, type ForwardExcludedEntry } from "../forward-excluded";
 import type { MailNotice } from "../attention";
 import type { FirstScreen } from "../first-screen";
 import { PAIR_CODE_RE, type DevicesState } from "../devices";
@@ -575,6 +576,7 @@ export interface ExportedDraft {
   /** plan 351: its own signature choice (absent or null: its account's default) */
   sendAs?: string | null;
   signature?: DraftSignature | null;
+  forwardExcluded?: ForwardExcludedEntry[] | null;
 }
 
 export interface MailboxExport {
@@ -697,6 +699,8 @@ export interface Draft {
   signature?: DraftSignature | null;
   /** plan 433: what its before-you-send line was told already (the app's composer only) */
   checks?: DraftChecks | null;
+  /** plan 545: original forward parts the user removed (`null`: pre-migration legacy forward, fail closed) */
+  forwardExcluded?: ForwardExcludedEntry[] | null;
 }
 
 export interface AiTestResult {
@@ -863,6 +867,7 @@ export const exportDraftSchema = z.object({
   // plan 351 (files from before carry none: the account's default)
   signature: draftSignatureSchema.nullable().optional(),
   sendAs: senderRef.refine((s) => !isNativeRef(s) || s.startsWith("smtp:missing:")).nullable().optional(),
+  forwardExcluded: forwardExcludedSchema.nullable().optional(),
 });
 export type ExportCategory = z.output<typeof exportCategorySchema>;
 export type ExportFilter = z.output<typeof exportFilterSchema>;
@@ -1704,6 +1709,8 @@ export const contract = {
       sendAs: senderRef.nullable().optional(),
       // plan 433: likewise (the app's composer only)
       checks: draftChecksSchema.nullable().optional(),
+      // plan 545: original forward parts removed by the user (omitted preserves stored state; null marks legacy/unknown)
+      forwardExcluded: forwardExcludedSchema.nullable().optional(),
     }),
   ),
   /** plan 18: a draft or a recipient field opened: the autocomplete models restore or build (once) */

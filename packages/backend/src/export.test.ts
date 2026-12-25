@@ -289,3 +289,52 @@ it("plan 207: the first screen comes in with a file (a never-asked null keeps th
   await client.call("app.import", { data: { format: "terno-export", version: 2, settings: { firstScreen: null } } as never });
   expect((await client.call("app.bootstrap", {})).settings.firstScreen).toBe("whatMatters");
 });
+
+it("plan 545: exports portable forwardExcluded without local assetIds, imports them cleanly, deduplicates on re-import, and keeps legacy backups null", async () => {
+  const dir = mkdtempSync(join(tmpdir(), "terno-forward-excluded-"));
+  const make = (name: string) => {
+    const b = new Backend({ dbPath: join(dir, name), version: "test", cipher: plaintextCipher, providers: demoRegistry, autoSync: false });
+    cleanups.push(() => b.stop());
+    return b;
+  };
+  cleanups.push(async () => { rmSync(dir, { recursive: true, force: true }); });
+  const source = make("source.db"), target = make("target.db");
+  const setup = async (b: Backend) => {
+    const accountId = (await b.store.accounts.create({ kind: "gmail", email: "me@example.test", displayName: "Me", color: "brown", now: 0 })).account.id;
+    await b.store.sync.ingest([{ accountId, providerMsgId: "fwd-orig", providerThreadId: "fwd-t", rfcMessageId: "fwd-orig@example.test", inReplyTo: null, references: [], from: { name: "Ana", email: "ana@example.test" }, to: [{ name: "Me", email: "me@example.test" }], cc: [], bcc: [], subject: "Payroll", date: 1, snippet: "attached", bodyText: "attached", bodyHtml: null, bodyState: "full", listId: null, isRead: true, isStarred: false, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: true, size: 100 }], { applyFilters: false, now: 1, classifier: null });
+    const orig = (await b.store.debug.snapshot()).messages[0]!;
+    return { accountId, orig };
+  };
+  const src = await setup(source);
+  await setup(target);
+  await source.store.drafts.save({
+    accountId: src.accountId,
+    threadId: src.orig.threadId,
+    mode: "forward",
+    forwardOfMessageId: src.orig.id,
+    to: [{ name: "", email: "colleague@example.test" }],
+    cc: [],
+    subject: "Fwd: Payroll",
+    bodyText: "FYI",
+    forwardExcluded: [{ assetId: "11111111-1111-4111-8111-111111111111", filename: "payroll.pdf", mime: "application/pdf", size: 400 }],
+  }, 1);
+  const invoke = (b: Backend) => { const [c, s] = createMemoryTransportPair(); b.connect(s, { clientId: "r", origin: "renderer" }); return new RpcClient(c); };
+  const dump = await invoke(source).call("app.export", {});
+  expect(dump.drafts).toHaveLength(1);
+  expect(dump.drafts[0]!.forwardExcluded).toEqual([{ filename: "payroll.pdf", mime: "application/pdf", size: 400 }]);
+
+  const dest = invoke(target);
+  expect((await dest.call("app.import", { data: dump })).drafts).toBe(1);
+  // Repeated import of the same backup does not create a duplicate
+  expect((await dest.call("app.import", { data: dump })).drafts).toBe(0);
+  const imported = (await dest.call("drafts.list", {}))[0]!;
+  expect(imported.forwardExcluded).toEqual([{ filename: "payroll.pdf", mime: "application/pdf", size: 400 }]);
+
+  // Legacy backup (missing forwardExcluded) imports with null (fail closed)
+  const legacy = structuredClone(dump);
+  delete legacy.drafts[0]!.forwardExcluded;
+  legacy.drafts[0]!.bodyText = "Legacy FYI";
+  expect((await dest.call("app.import", { data: legacy })).drafts).toBe(1);
+  const legacyDraft = (await dest.call("drafts.list", {})).find((d) => d.bodyText === "Legacy FYI")!;
+  expect(legacyDraft.forwardExcluded).toBeNull();
+});

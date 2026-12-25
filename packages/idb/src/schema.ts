@@ -87,6 +87,7 @@ import { assertCertain, UNCERTAINTY_KEY, UncertainWriteError } from "./uncertain
  * Version 51 adds the addresses that reach an account, their evidence, repairs and rereads (SQL v103, plan 484); a mailbox
  * from before (logical schema below 103) holding mail reads it in the routes' backfill slices (store.ts, routes.ts).
  * Version 52 adds local senders (plan 490). Version 53 keeps older writers from dropping shared SMTP connection IDs (plan 491).
+ * SQL v108 (plan 545) adds `drafts.forward_excluded_json`: an absent one reads as null (legacy/unknown), so no version change.
  */
 export { IDB_VERSION };
 /** the SQL schema this one mirrors (migration ids are shared across adapters) */

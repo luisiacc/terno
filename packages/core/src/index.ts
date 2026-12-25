@@ -54,6 +54,7 @@ export * from "./localized";
 export * from "./agents";
 export * from "./mail-link";
 export * from "./attachments";
+export * from "./forward-excluded";
 export * from "./gmail-blocked";
 export * from "./attachment-open";
 export * from "./file-ask";
