@@ -18,9 +18,12 @@ const digits = (word: string) => String(NUMBER.indexOf(word.toLowerCase()) + 1 |
 
 /** the clocks said in words, as the digits the rest reads */
 const IN_WORDS: readonly (readonly [RegExp, (...m: string[]) => string])[] = [
-  [new RegExp(String.raw`\b(?:(half)|(?:a )?quarter) (past|to) (\d{1,2}|${HOUR})\b`, "giu"), (_, half, side, hour) => {
+  [new RegExp(String.raw`\b(?:(half)|(?:a )?quarter) (past|to) (\d{1,2}|${HOUR})(?:(\s?[ap]\.?\s?m\b\.?)|\b)`, "giu"), (_, half, side, hour, meridiem = "") => {
     const h = Number(digits(hour!));
-    return side!.toLowerCase() === "past" ? `${h}:${half ? "30" : "15"}` : half ? _! : `${h === 1 ? 12 : h - 1}:45`;
+    if (side!.toLowerCase() === "past") return `${h}:${half ? "30" : "15"}${meridiem}`;
+    if (half) return _!;
+    const m = h === 12 && meridiem ? meridiem.replace(/[ap]/i, (c) => (c.toLowerCase() === "a" ? (c === "A" ? "P" : "p") : c === "P" ? "A" : "a")) : meridiem;
+    return `${h === 1 ? 12 : h - 1}:45${m}`;
   }],
   // "mon 9ish" is a clock, never the 9th (plan 522)
   [/\b((?:mon|tues?|wed|thu(?:rs?)?|fri|sat|sun)(?:day)?|lunes|martes|mi[eé]rcoles|jueves|viernes|s[aá]bado|domingo) (?=\d{1,2}(?::\d{2})?\s?-?ish\b)/giu, (_, day) => `${day} at `],

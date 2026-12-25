@@ -90,8 +90,27 @@ describe("the times an email names", () => {
     expect(min("A 45-min call")).toBe(45);
     expect(min("una reunión de media hora")).toBe(30);
     expect(min("an hour should do")).toBe(60);
+    expect(min("por una hora y media")).toBe(90);
+    expect(min("dos horas y media")).toBe(150);
+    expect(min("2 hours and a half")).toBe(150);
     expect(min("I'll call in 30 minutes")).toBe(0);
     expect(min("30 minutes, or an hour if you have it")).toBe(0);
+  });
+
+  it("excludes short '2h' lengths as clocks, reads attached am/pm in half-past/quarter-to, and keeps midnight on DST days", () => {
+    expect(times("Can we meet Tuesday at 3pm for 2h?")).toEqual(["10-27 15:00"]);
+    expect(times("Can we meet Tuesday at 3pm for 2 h?")).toEqual(["10-27 15:00"]);
+    expect(lengthIn("Can we meet Tuesday at 3pm for 2h?")).toBe(120 * 60_000);
+    expect(times("Can we meet Tuesday at quarter to 3pm?")).toEqual(["10-27 14:45"]);
+    expect(times("Can we meet Tuesday at half past 3pm?")).toEqual(["10-27 15:30"]);
+    expect(times("Can we meet Tuesday at quarter to 12pm?")).toEqual(["10-27 11:45"]);
+    // DST spring-forward and fall-back days in America/New_York: local midnight stays on that day
+    const spring = findTimes("Can we meet on Sunday, March 14?", { sentAt: Date.UTC(2027, 2, 10, 15, 0), zone: "America/New_York" });
+    expect(spring).toHaveLength(1);
+    expect(spring[0]!.startMs).toBe(Date.UTC(2027, 2, 14, 5, 0));
+    const fall = findTimes("Can we meet on Sunday, November 7?", { sentAt: Date.UTC(2027, 10, 3, 15, 0), zone: "America/New_York" });
+    expect(fall).toHaveLength(1);
+    expect(fall[0]!.startMs).toBe(Date.UTC(2027, 10, 7, 4, 0));
   });
 
   it("says nothing sure in the hour the clocks go back", () => {
