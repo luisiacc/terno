@@ -1,4 +1,4 @@
-import { ALIASES, DRAWN, ICONS } from "./catalog";
+import { DRAWN, ICONS } from "./catalog";
 
 /**
  * Plan 92: one module per icon, so the bundler keeps only those in use; one module holding every factory would ride the
@@ -26,7 +26,6 @@ export const ${name} = /* @__PURE__ */ icon(${data}, "${name}");
 /** src/icons.ts: `@terno/ui/icons` */
 export function generateIndex(): string {
   const names = iconNames().sort();
-  const aliases = Object.entries(ALIASES).map(([alias, of]) => `export { ${of} as ${alias} } from "./iconset/generated/${of}";\n`);
   return `${HEADER}export type { Icon, IconProps } from "./iconset/render";
-${names.map((n) => `export { ${n} } from "./iconset/generated/${n}";\n`).join("")}${aliases.join("")}`;
+${names.map((n) => `export { ${n} } from "./iconset/generated/${n}";\n`).join("")}`;
 }

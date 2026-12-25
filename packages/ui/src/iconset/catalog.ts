@@ -41,14 +41,11 @@ export const ICONS = {
   CircleAlert: "AlertCircleIcon",
   CircleCheck: "CheckmarkCircle01Icon",
   Clock: "Clock01Icon",
-  Cloud: "CloudIcon",
   // plan 272: a message's Show original
   Code: "SourceCodeIcon",
   PanelLeft: "SidebarLeftIcon",
   Columns2: "Layout2ColumnIcon",
-  Command: "CommandIcon",
   Copy: "Copy01Icon",
-  Database: "DatabaseIcon",
   Download: "Download01Icon",
   Ellipsis: "MoreHorizontalIcon",
   ExternalLink: "Share05Icon",
@@ -67,8 +64,6 @@ export const ICONS = {
   // terno.app (plan 97): the source link
   Github: "GithubIcon",
   Globe: "GlobeIcon",
-  // plan 259: Add account's way in with Google, beside Microsoft's
-  Google: "GoogleIcon",
   HardDrive: "HardDriveIcon",
   ImageOff: "ImageNotFound01Icon",
   ImagePlus: "ImageAdd01Icon",
@@ -79,10 +74,7 @@ export const ICONS = {
   Italic: "TextItalicIcon",
   Keyboard: "KeyboardIcon",
   KeyRound: "Key02Icon",
-  // terno.app: the language menu
-  Languages: "TranslateIcon",
   Laptop: "LaptopIcon",
-  LaptopMinimalCheck: "LaptopMinimalCheckIcon",
   Layers: "Layers01Icon",
   LifeBuoy: "LifebuoyIcon",
   ListChecks: "TaskDone01Icon",
@@ -91,7 +83,6 @@ export const ICONS = {
   List: "LeftToRightListBulletIcon",
   ListFilter: "ListFilterIcon",
   ListOrdered: "LeftToRightListNumberIcon",
-  Loader2: "Loading03Icon",
   Lock: "SquareLock02Icon",
   Mail: "Mail01Icon",
   MailCheck: "MailValidation01Icon",
@@ -102,8 +93,6 @@ export const ICONS = {
   Maximize: "ArrowExpandDiagonal01Icon",
   MessageSquareReply: "MessageSquareReplyIcon",
   MessageSquareText: "Message01Icon",
-  // plan 259: Add account's way in with Microsoft (Outlook)
-  Microsoft: "MicrosoftIcon",
   // plan 125: a checkbox's indeterminate dash
   Minus: "MinusSignIcon",
   Moon: "MoonIcon",
@@ -146,10 +135,7 @@ export const ICONS = {
   ShieldCheck: "SecurityCheckIcon",
   // plan 351: the composer's signature menu and Settings → Signatures
   Signature: "SignatureIcon",
-  // plan 164: the AI strip's Shorter and Warmer, icon-only
-  Shrink: "ArrowShrink02Icon",
   SlidersHorizontal: "SlidersHorizontalIcon",
-  Smile: "SmileIcon",
   SquarePen: "PencilEdit02Icon",
   Star: "StarIcon",
   StarOff: "StarOffIcon",
@@ -181,7 +167,6 @@ export const ICONS = {
   // plan 367: terno.app's Windows download, beside the Mac's Apple
   Windows: "WindowsNewIcon",
   X: "Cancel01Icon",
-  Zap: "FlashIcon",
 } as const satisfies Record<string, `${string}Icon`>;
 
 /**
@@ -194,8 +179,3 @@ export const DRAWN = {
   // plan 162: Summarize's own glyph, a page wearing the AI mark
   SummaryDoc: "summary-doc",
 } as const satisfies Record<string, string>;
-
-/** a second name for an icon above */
-export const ALIASES = {
-  LoaderCircle: "Loader2",
-} as const satisfies Record<string, keyof typeof ICONS | keyof typeof DRAWN>;

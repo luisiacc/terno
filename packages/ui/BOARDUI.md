@@ -75,7 +75,7 @@ Terno's shared controls (`src/components/`) are BoardUI's free **Base** componen
 | Tooltip | `tooltip.tsx` | |
 | Tree View | port on first use | the sidebar's folders are the app's |
 
-Terno's own, with no BoardUI counterpart: `card.tsx`, `scroll-area.tsx`, `toolbar.tsx`, `category-dot.tsx`, `kbd.tsx`/`shortcut.tsx` (BoardUI's Kbd lives inside its palette), `modal-host.tsx` (behaviour only).
+Terno's own, with no BoardUI counterpart: `toolbar.tsx`, `category-dot.tsx`, `kbd.tsx`/`shortcut.tsx` (BoardUI's Kbd lives inside its palette), `modal-host.tsx` (behaviour only).
 
 ## Deliberate deviations
 
