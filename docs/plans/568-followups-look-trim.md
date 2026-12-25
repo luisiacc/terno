@@ -109,3 +109,11 @@ Codex (`gpt-6.3-astra`) reviewed the diff and reported 2 High, 1 Medium, and 5 L
 6. **Partial-index regression coverage (`packages/db/src/owed.test.ts`, Low):** added `EXPLAIN QUERY PLAN` assertions against the actual SQL queries executed by `activeFollowups`, `nextFollowupDue`, and `makeFollowupsDue`, verifying all use `INDEX followups_active`.
 7. **Plan accuracy (`docs/plans/568-followups-look-trim.md`, Low):** noted that `db.get(...)` outside a transaction still triggers `db.onCommitted` listeners while eliminating `BEGIN IMMEDIATE`/`COMMIT` and `beforeCommit`/`afterCommit` hooks, and noted that the original path always awaited both helpers.
 8. **Tracked plan & review record (`docs/plans/568-followups-look-trim.md`, Low):** committed the plan with this review section on the branch.
+
+### Round 2
+
+Codex (`gpt-6.3-astra`) verified all 8 Round 1 fixes (0 High findings) and identified 2 Medium regressions plus 1 pre-existing Medium shutdown window. All 3 were fixed with regression tests:
+
+1. **Require a live summary before `claimNotice` (`packages/backend/src/followups.ts`, Medium):** if a thread merged while `active()` resolved, `announce()`'s `fresh` filter previously allowed `!t`, claiming `notifiedAt` on the surviving row and then dropping delivery because `shown` required `t`. Now `fresh` requires `!!t && !t.inTrash && !t.inSpam && !away.has(r.threadId) && this.host.inFeed(t.accountId)` before claiming, so the next look notifies on the merged thread. Added regression test in `packages/backend/src/followups.test.ts`.
+2. **Queue `followups.look()` when a confirmed handoff creates a wait even if `done.handed === false` (`packages/backend/src/core.ts`, Medium):** when the original handed item changed before confirmation, `handoffConfirmed` still creates an `awaiting` row while returning `false`; if AI declined the message, no look ran to arm the timer. Added `else if (sending && handoffOfTarget(op.target_json))` to queue `followups.look()`, with a regression test in `packages/backend/src/hand-to.test.ts`.
+3. **Move `accounts.list()` before `claimNotice` (`packages/backend/src/followups.ts`, Medium — pre-existing):** moved `await store.accounts.list()` before the `!this.isActive` check and `claimNotice()`, eliminating the remaining post-claim shutdown window. Added regression test in `packages/backend/src/followups.test.ts`.
