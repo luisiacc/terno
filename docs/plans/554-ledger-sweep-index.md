@@ -77,9 +77,10 @@ The two preceding `UPDATE` statements in `sweep()` stay constant at 3 `rows_read
 
 ## Revisions after the Codex review
 
-One round (4 findings, no data-loss or billing issues):
+Two rounds (no data-loss or billing issues):
 
 1. Documented the backward wall-clock skew distinction in `ledger.ts` and the plan: when `settled_at < cutoff <= created_at`, deletion waits until a later sweep past `created_at + LEDGER_KEEP_MS` (failing safe toward `already_processed` if no sweep runs before a same-key retry).
 2. Corrected sweep frequency wording (answered requests via `waitUntil` and inline before guard/stale-attempt refusals) and distinguished lost `dispatched` (settled) from unpaid lost `reserved` (released, retryable) attempts.
 3. Added independent boundary rows `(cut - 1, cut)` and `(cut, cut - 1)` plus a `now + 1` follow-up sweep in `apps/cloud/test/ledger.test.ts` so changing either `<` to `<=` fails the test.
 4. Made the query-plan check resilient to SQLite formatting, returned each sweep's `DELETE` metadata directly from `traceSweep`, and dropped unnecessary TypeScript casts.
+5. Strengthened `apps/cloud/test/ledger.test.ts` (round 2): seeded a 200-row ledger fixture and ran `ANALYZE` before checking `EXPLAIN QUERY PLAN` on `sweep()`'s `DELETE`, and added a follow-up sweep at `now + LEDGER_KEEP_MS + 1` confirming freshly recovered lost attempts eventually expire while `ai_spend` and `ai_usage_users` remain intact.
