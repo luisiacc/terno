@@ -1,5 +1,5 @@
+import { batchChanges } from "@terno/client/batch-changes";
 import { createMemoryTransportPair, type Transport } from "@terno/core/rpc";
-import { batchChanges } from "./batch-changes";
 
 /**
  * Plan 379 §1: the phone's two mailboxes, one open at a time. `mail` is yours (never seeded, never thrown away); `demo` is
