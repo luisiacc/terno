@@ -4,7 +4,7 @@ import { cn } from "cn"
 import { Check as CheckIcon, Minus as MinusIcon } from "@terno/ui/icons"
 
 const BOX = [
-        "group/checkbox peer relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-control-edge transition-colors outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-control-edge after:absolute after:-inset-x-3 after:-inset-y-2 hover:not-data-checked:not-data-indeterminate:border-control-edge-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary bg-card shadow-(--depth-box) dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
+        "group/checkbox peer relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-control-edge transition-colors outline-none group-has-disabled/field:opacity-50 group-has-[:focus-visible]/field-label:ring-0 group-has-[:focus-visible]/field-label:not-data-checked:border-control-edge after:absolute after:-inset-x-3 after:-inset-y-2 hover:not-data-disabled:not-data-checked:not-data-indeterminate:border-control-edge-hover focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring data-disabled:cursor-not-allowed data-disabled:opacity-50 aria-invalid:border-destructive aria-invalid:ring-3 aria-invalid:ring-destructive/20 aria-invalid:aria-checked:border-primary bg-card shadow-(--depth-box) dark:aria-invalid:border-destructive/50 dark:aria-invalid:ring-destructive/40",
         "data-checked:border-primary data-checked:bg-primary data-checked:bg-linear-to-b data-checked:from-highlight data-checked:to-transparent data-checked:text-primary-foreground data-checked:shadow-(--depth-box-on) group-has-[:focus-visible]/field-label:data-checked:border-primary dark:data-checked:bg-primary",
         "data-indeterminate:border-primary data-indeterminate:bg-primary data-indeterminate:bg-linear-to-b data-indeterminate:from-highlight data-indeterminate:to-transparent data-indeterminate:text-primary-foreground data-indeterminate:shadow-(--depth-box-on) dark:data-indeterminate:bg-primary",
 ].join(" ")
@@ -15,7 +15,7 @@ const BOX = [
  */
 const TARGET_BOX = [
   "relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-control-edge bg-card shadow-(--depth-box) transition-colors",
-  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-disabled/checkbox:opacity-50",
+  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-data-disabled/checkbox:opacity-50",
   "group-data-checked/checkbox:border-primary group-data-checked/checkbox:bg-primary group-data-checked/checkbox:bg-linear-to-b group-data-checked/checkbox:from-highlight group-data-checked/checkbox:to-transparent group-data-checked/checkbox:text-primary-foreground group-data-checked/checkbox:shadow-(--depth-box-on) dark:group-data-checked/checkbox:bg-primary",
 ].join(" ")
 
@@ -26,7 +26,7 @@ const TARGET_BOX = [
  */
 const QUIET_BOX = [
   "relative flex size-4 shrink-0 items-center justify-center rounded-[4px] border border-control-edge-hover bg-card text-foreground shadow-(--depth-box) transition-colors",
-  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-disabled/checkbox:opacity-50",
+  "group-focus-visible/checkbox:border-ring group-focus-visible/checkbox:ring-3 group-focus-visible/checkbox:ring-ring group-data-disabled/checkbox:opacity-50",
 ].join(" ")
 
 /**
@@ -55,7 +55,7 @@ function Checkbox({ className, target, ...props }: CheckboxPrimitive.Root.Props 
         data-slot="checkbox-target"
         data-quiet={target === "quiet" || undefined}
         data-round={target === "round" || undefined}
-        className={cn("group/checkbox grid size-6 shrink-0 place-items-center rounded-md outline-none transition-colors disabled:cursor-not-allowed", target === "round" ? "rounded-full" : "hover:not-disabled:bg-row-hover", className)}
+        className={cn("group/checkbox grid size-6 shrink-0 place-items-center rounded-md outline-none transition-colors data-disabled:cursor-not-allowed", target === "round" ? "rounded-full" : "hover:not-data-disabled:bg-row-hover", className)}
         {...props}
       >
         <span data-slot="checkbox" className={target === "quiet" ? QUIET_BOX : target === "round" ? ROUND_BOX : TARGET_BOX}>
