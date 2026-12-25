@@ -1366,4 +1366,207 @@ describe("plan 551: launch does not wait on Terno's server", () => {
       expect((await backend.store.ops.recent(20)).filter((op) => op.kind === "send")).toEqual([]);
     }
   });
+
+  it("round 4 finding 1: after catchUp exhausts stale retries on desktop, devices.wake() and Pro onChange recover and release scheduledSync.started() without looping while broken", async () => {
+    // Part A: recovery via devices.wake() after initial exhaustion
+    {
+      const share = new FakeShare();
+      const { backend, acc, clock, stop } = await pairedBackend(share, "inst_aaaaaaaa");
+      await seedDuePeerSend(backend, share, clock.now);
+      const startedSpy = vi.spyOn(backend.scheduledSync, "started");
+      let inCatchUp = false;
+      let accessAvailable = false;
+      const origCatchUp = backend.devices.catchUp.bind(backend.devices);
+      const catchUpSpy = vi.spyOn(backend.devices, "catchUp").mockImplementation(() => {
+        inCatchUp = true;
+        return origCatchUp();
+      });
+      vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => {
+        if (!inCatchUp) return acc;
+        return accessAvailable ? acc : null;
+      });
+
+      await backend.start();
+      await flushMicrotasks(40);
+      expect(catchUpSpy).toHaveBeenCalledTimes(1);
+      expect(startedSpy).not.toHaveBeenCalled();
+      expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+
+      // Waking while access is still broken gets one bounded retry and does not spin or release readiness
+      backend.devices.wake();
+      await flushMicrotasks(40);
+      expect(catchUpSpy).toHaveBeenCalledTimes(2);
+      expect(startedSpy).not.toHaveBeenCalled();
+      expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+
+      // Access recovers and devices.wake() runs: catchUp completes and scheduledSync.started() fires
+      accessAvailable = true;
+      backend.devices.wake();
+      await vi.waitFor(() => expect(startedSpy).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(share.calls.filter((c) => c.route === "sends/claim")).toHaveLength(1));
+      await stop();
+    }
+
+    // Part B: recovery via Pro onChange (including a replacement session) after initial exhaustion
+    {
+      const share = new FakeShare();
+      const { backend, acc, clock, stop } = await pairedBackend(share, "inst_aaaaaaaa");
+      await seedDuePeerSend(backend, share, clock.now);
+      const startedSpy = vi.spyOn(backend.scheduledSync, "started");
+      const proChangeSpy = vi.fn();
+      backend.pro.onChange(proChangeSpy);
+      let inCatchUp = false;
+      let currentAccess: typeof acc | null = null;
+      const origCatchUp = backend.devices.catchUp.bind(backend.devices);
+      const catchUpSpy = vi.spyOn(backend.devices, "catchUp").mockImplementation(() => {
+        inCatchUp = true;
+        return origCatchUp();
+      });
+      vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => (inCatchUp ? currentAccess : acc));
+
+      await backend.start();
+      await flushMicrotasks(40);
+      expect(catchUpSpy).toHaveBeenCalledTimes(1);
+      expect(startedSpy).not.toHaveBeenCalled();
+
+      // Access recovers with a replacement session and Pro notifies onChange listeners
+      proChangeSpy.mockClear();
+      const recovered = { ...acc, session: "sess_recovered" };
+      share.session("sess_recovered", acc.installId, true);
+      currentAccess = recovered;
+      backend.pro.notePaused(clock.now + 60_000);
+      expect(proChangeSpy).toHaveBeenCalledTimes(1);
+
+      await vi.waitFor(() => expect(startedSpy).toHaveBeenCalledTimes(1));
+      await vi.waitFor(() => expect(share.calls.filter((c) => c.route === "sends/claim")).toHaveLength(1));
+      await stop();
+    }
+  });
+
+  it("round 4 finding 2: stale session push 401 keeps replacement engine running and retries draining queued changes under session B", async () => {
+    const share = new FakeShare();
+    const push1Gate = deferred<void>();
+    const push1Hit = deferred<void>();
+    let interceptPush = false;
+    const pushAuthHeaders: string[] = [];
+    const origFetch = share.fetch;
+    const delayedPushFetch: typeof fetch = async (input, init) => {
+      const route = new URL(String(input)).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+      if (route === "records/push" && interceptPush) {
+        const auth = new Headers(init?.headers).get("authorization") ?? "";
+        pushAuthHeaders.push(auth);
+        if (pushAuthHeaders.length === 1) {
+          push1Hit.resolve();
+          await push1Gate.promise;
+        }
+      }
+      return origFetch(input, init);
+    };
+
+    const { backend, acc, stop } = await pairedBackend(share, "inst_aaaaaaaa", { clock: { now: NOW } });
+    acc.client = new CloudClient("https://share.test", delayedPushFetch);
+    let currentAccess = acc;
+    vi.spyOn(backend.pro, "shareAccess").mockImplementation(async () => currentAccess);
+
+    await backend.start();
+    const engine = backend.devices.records()!;
+    expect(engine).not.toBeNull();
+    // Let startup pull + initial own-device push drain completely on real timers
+    await engine.settled();
+    await vi.waitFor(async () => expect(await backend.store.syncRecords.outbox.count(ACCOUNT)).toBe(0));
+
+    // Switch to fake setTimeout so the 2 s retry backoff runs deterministically without wall-clock waiting
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    interceptPush = true;
+
+    // Queue a local change and let drain() start pushing under session A
+    await engine.writeLocal("device", "inst_aaaaaaaa", { value: { name: "Studio v2", platform: "darwin" } });
+    expect(await backend.store.syncRecords.outbox.count(ACCOUNT)).toBe(1);
+    await vi.advanceTimersByTimeAsync(300);
+    await push1Hit.promise;
+
+    // Replace session A with session B on the same account while session A's push is in flight
+    const accB = { ...acc, session: "sess_b" };
+    share.session("sess_b", acc.installId, true);
+    currentAccess = accB;
+    await backend.devices.refresh();
+    expect(backend.devices.records()).toBe(engine);
+
+    // Revoke ONLY session A and release its in-flight push so it returns 401
+    share.sessions.delete(acc.session);
+    push1Gate.resolve();
+    await flushMicrotasks(30);
+
+    // Replacement engine stays running
+    expect(engine.stopped).toBe(false);
+    expect(backend.devices.standing()).toBe("paired");
+
+    // Advance past retry backoff: engine must retry and drain the queued change under session B
+    await vi.advanceTimersByTimeAsync(5_000);
+    vi.useRealTimers();
+    await vi.waitFor(async () => {
+      expect(pushAuthHeaders.length).toBeGreaterThanOrEqual(2);
+      expect(await backend.store.syncRecords.outbox.count(ACCOUNT)).toBe(0);
+    }, { timeout: 500 });
+
+    expect(engine.stopped).toBe(false);
+    expect(pushAuthHeaders.at(-1)).toContain("sess_b");
+    await stop();
+  });
+
+  it("round 4 finding 3: foreground interruption preserves notMember without epoch when local.starting is null and retry is offline", async () => {
+    const share = new FakeShare();
+    const list1Gate = deferred<void>();
+    const list1Hit = deferred<void>();
+    let listCalls = 0;
+    const origFetch = share.fetch;
+    const noEpochNotMemberFetch: typeof fetch = async (input, init) => {
+      const route = new URL(String(input)).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
+      if (route === "devices/list") {
+        listCalls++;
+        if (listCalls === 1) {
+          list1Hit.resolve();
+          await list1Gate.promise;
+          // Server returns not_member with no epoch field (epoch: undefined -> failure.epoch: null)
+          return Response.json({ error: "not_member" }, { status: 403 });
+        }
+        // Foreground retry is offline
+        throw new TypeError("offline");
+      }
+      return origFetch(input, init);
+    };
+
+    const { backend, acc, clock } = await pairedBackend(share, "inst_aaaaaaaa", {
+      syncSettings: false,
+      local: { starting: null },
+    });
+    acc.client = new CloudClient("https://share.test", noEpochNotMemberFetch);
+    await seedDuePeerSend(backend, share, clock.now);
+    const standingAtStarted: string[] = [];
+    const origStarted = backend.scheduledSync.started.bind(backend.scheduledSync);
+    vi.spyOn(backend.scheduledSync, "started").mockImplementation(() => {
+      standingAtStarted.push(backend.devices.standing());
+      origStarted();
+    });
+
+    await backend.start();
+    await list1Hit.promise;
+
+    // Foreground interruption while devices/list #1 is in flight
+    backend.away(true);
+    backend.away(false);
+
+    // Release devices/list #1 (403 not_member with no epoch)
+    list1Gate.resolve();
+    await vi.waitFor(() => expect(backend.devices.standing()).toBe("removed"));
+    await flushMicrotasks(25);
+    await backend.scheduledSync.wake();
+
+    expect(backend.devices.standing()).toBe("removed");
+    expect(standingAtStarted).not.toContain("paired");
+    expect(await backend.devices.aiShare()).toBeNull();
+    expect(backend.devices.records()).toBeNull();
+    expect(share.calls.filter((c) => c.route === "sends/claim")).toEqual([]);
+    expect((await backend.store.ops.recent(20)).filter((op) => op.kind === "send")).toEqual([]);
+  });
 });

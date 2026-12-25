@@ -140,6 +140,8 @@ export interface DevicesHost {
   pulled?(): void;
   /** plan 320 §3.5 (A8): this Mac is a member again (a start, a sign-in, Pro back, Devices opened): a Clear AI data kept from before goes */
   sharingSettled?(): void;
+  /** plan 551: `wake()` ran in the foreground; returns true when the host started a pending catch-up run */
+  woke?(): boolean;
   now(): number;
   yieldTurn(): Promise<void>;
   budget?: SliceBudget;
@@ -662,13 +664,14 @@ export class DevicesService {
   wake(): void {
     if (this.stopped) return;
     if (this.behind()) return void (this.deferred.wake = true);
+    const catchingUp = this.host.woke?.() === true;
     void this.records()?.pull();
     void this.calendarRecords()?.pull();
     // set up again elsewhere (a lost-or-stolen removal, G4): this Mac rejoins by itself, whatever `others` last said, once
     // its session is confirmed (the Codex review: never on cached access)
     void (this.rejoins() ? this.rejoin() : this.notJoinedYet() ? this.maybeJoin() : this.joiner.wake()).catch(() => {});
     // …and the windows hear what it found (with no engine, nothing else publishes it)
-    if (this.isMember()) void this.fetchList().catch(() => {});
+    if (!catchingUp && this.isMember()) void this.fetchList().catch(() => {});
   }
 
   /**
@@ -1194,7 +1197,7 @@ export class DevicesService {
     }
     if (meta.joins && this.isMember() && !route?.startsWith("join/")) this.knock({ wait: false });
     // an epoch this Mac is starting itself is its own (A1)
-    const newer = () => (!origin || this.matchesOrigin(origin)) && this.local.epoch !== null && meta.epoch > this.local.epoch && meta.epoch !== this.local.starting && this.local.paired && !this.local.stopped;
+    const newer = () => (!origin || this.matchesOrigin(origin)) && this.local.epoch !== null && meta.epoch > this.local.epoch && !this.isStartingEpoch(meta.epoch) && this.local.paired && !this.local.stopped;
     // looked at again in turn: an epoch this Mac is starting itself is its own by then
     if (newer()) {
       this.latchRefusal("member", origin && (origin.epoch ?? this.local.epoch) !== null ? { access: origin.access, epoch: (origin.epoch ?? this.local.epoch)! } : undefined);
@@ -1225,7 +1228,7 @@ export class DevicesService {
         return this.serial(async () => {
           if (stale()) return;
           // the epoch this Mac asked to start, the answer lost: it moves there (A1)
-          if (failure.epoch !== null && failure.epoch === this.local.starting) return this.resumeStarting();
+          if (this.isStartingEpoch(failure.epoch)) return this.resumeStarting();
           if (this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(failure.epoch));
         });
       case "badSignature":
@@ -1249,6 +1252,11 @@ export class DevicesService {
           return this.refresh();
         });
     }
+  }
+
+  /** non-null match against an epoch this Mac is currently starting (never treats null === null as a match) */
+  private isStartingEpoch(epoch: number | null): boolean {
+    return this.local.starting !== null && epoch !== null && epoch === this.local.starting;
   }
 
   /** §4.4: refused as not a member: removed (the account's epoch is still this Mac's), or set up again elsewhere (a newer one) */
@@ -1367,13 +1375,13 @@ export class DevicesService {
       origin.epoch !== null &&
       res.ok &&
       res.value.epoch > origin.epoch &&
-      res.value.epoch !== this.local.starting;
+      !this.isStartingEpoch(res.value.epoch);
     const terminalMember =
       (!res.ok &&
         (res.failure.kind === "signedOut" ||
           res.failure.kind === "gone" ||
           res.failure.kind === "badSignature" ||
-          (res.failure.kind === "notMember" && res.failure.epoch !== this.local.starting))) ||
+          (res.failure.kind === "notMember" && !this.isStartingEpoch(res.failure.epoch)))) ||
       (res.ok && (!res.value.initialized || !res.value.member || terminalEpoch));
     // Always latch and apply origin-matched terminal refusals even if awayGen changed while the request was in flight,
     // so a subsequent offline foreground retry never settles with cached paired standing.
@@ -1410,7 +1418,7 @@ export class DevicesService {
           await this.stopWith("gone");
         } else if (!res.value.member) {
           await this.stopWith(this.notMemberWhy(res.value.epoch));
-        } else if (this.local.epoch !== null && res.value.epoch > this.local.epoch && res.value.epoch !== this.local.starting) {
+        } else if (this.local.epoch !== null && res.value.epoch > this.local.epoch && !this.isStartingEpoch(res.value.epoch)) {
           await this.stopWith("setUpElsewhere");
         }
       });
@@ -1470,7 +1478,7 @@ export class DevicesService {
   private async applyList(res: ShareResult<DevicesListResponse>, o: { strict?: boolean }, seq: number): Promise<void> {
     if (this.stopped) return;
     if (!res.ok) {
-      if (res.failure.kind === "notMember" && res.failure.epoch !== null && res.failure.epoch === this.local.starting) await this.resumeStarting();
+      if (res.failure.kind === "notMember" && this.isStartingEpoch(res.failure.epoch)) await this.resumeStarting();
       else if (res.failure.kind === "notMember" && this.local.paired && !this.local.stopped) await this.stopWith(this.notMemberWhy(res.failure.epoch));
       else if (res.failure.kind === "badSignature" && this.local.paired && !this.local.stopped) await this.stopWith("setUpElsewhere");
       else if (res.failure.kind === "gone") await this.stopWith("gone");

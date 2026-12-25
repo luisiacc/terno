@@ -386,11 +386,12 @@ export class RecordsEngine implements SendsLink {
     return this.host.acct;
   }
 
-  private halt(failure: ShareFailure, access?: ShareAccess): void {
-    if (this.halted) return;
-    if (access && this.host.stillCurrent && !this.host.stillCurrent(access)) return;
+  private halt(failure: ShareFailure, access?: ShareAccess): boolean {
+    if (this.halted) return true;
+    if (access && this.host.stillCurrent && !this.host.stillCurrent(access)) return false;
     this.stop();
     this.host.stopped(failure, access);
+    return true;
   }
 
   /** what every pull last said about this Mac's addresses' forward homes (plan 321) */
@@ -2026,7 +2027,13 @@ export class RecordsEngine implements SendsLink {
           entries = sent.map((e) => fresh.get(`${recKey(e.kind, e.key)}\u0000${e.version}`) ?? e);
           continue;
         }
-        if (isTerminal(f)) return this.halt(f, t.access);
+        if (isTerminal(f)) {
+          if (this.halt(f, t.access)) return;
+          for (const done of finish) await done(null);
+          this.busyUntil = 0;
+          this.retry(this.backoff());
+          return;
+        }
         if (f.kind === "refused") {
           // plan 475 stage 5: the calendar's room is full: everything this push carried is held, none of it dropped
           if (f.code === "calendar_full" && sent.every((e) => this.holds(e.kind))) {

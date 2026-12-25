@@ -661,8 +661,14 @@ export class BackendCore {
       // plan 320: the code's watch follows the Terno account's mailbox, whichever connected account holds its address
       mailboxOf: (email) => this.mailboxOf(email),
       // plan 320 §3.5: the Terno account's keys, queue and mirror follow its sign-in
-      onSignedIn: () => this.devices.signedIn(),
-      onSignedOut: (accountId) => this.devices.signedOut(accountId),
+      onSignedIn: async () => {
+        await this.devices.signedIn();
+        this.retryDevicesCatchUp({ deferIfRunning: true });
+      },
+      onSignedOut: async (accountId) => {
+        await this.devices.signedOut(accountId);
+        this.retryDevicesCatchUp({ deferIfRunning: true });
+      },
       onSigningOut: (accountId) => this.devices.leaving(accountId),
       beforeSigningOut: (accountId) => this.devices.beforeLeaving(accountId),
       log: (level, message, extra) => this.log(level, message, extra),
@@ -717,6 +723,8 @@ export class BackendCore {
       pulled: () => void this.scheduledSync.wake(),
       // plan 320 §3.5 (A8): a Clear AI data kept from before goes once this Mac is a member again
       sharingSettled: () => void this.callShare.resume().catch(() => {}),
+      // plan 551: a wake after an exhausted catch-up gets one bounded foreground retry
+      woke: () => this.retryDevicesCatchUp(),
       // plan 320 §4.7: the Pro mailbox's connection here, when its provider can hide a join message; a window in front
       joinMailbox: (email) => this.joinMailboxOf(email),
       inFront: () => this.inFront.size > 0,
@@ -748,7 +756,14 @@ export class BackendCore {
     for (const kind of this.personal.adapters()) this.syncKinds.register(kind);
     // Pro started or ended, signed in or out: where this Mac stands with its devices follows (no request of its own,
     // but Pro arriving for the signed-in account joins it, plan 320 §4.7 item 2)
-    this.pro.onChange(() => void this.devices.proChanged().catch(() => {}));
+    this.pro.onChange(() => {
+      void this.devices
+        .proChanged()
+        .catch(() => {})
+        .then(() => {
+          this.retryDevicesCatchUp({ deferIfRunning: true });
+        });
+    });
     // plan 298: what reads settings reads Terno AI's readiness, and the AI service runs on it
     const proAccess = options.proAccess ?? this.pro;
     provideProAccess(this.store, proAccess);
@@ -1811,14 +1826,27 @@ export class BackendCore {
   /** plan 381: what a start away from the screen left for the front (Devices' start) */
   private startingDevices: Promise<void> | null = null;
   private atFront: (() => Promise<void>) | null = null;
-  /** plan 551: catchUp() hasn't completed in the foreground yet; if away(true) cuts it short, the next front retries it before scheduledSync.started() */
+  /** plan 551: catchUp() hasn't completed in the foreground yet; if away(true) or exhaustion cuts it short, a later recovery event retries it before scheduledSync.started() */
   private pendingCatchUp = false;
+  /** plan 551: a Pro/session recovery arrived while catchUp() was already running; retry once if that run exhausts */
+  private retryCatchUpOnExhausted = false;
   private devicesCatchUp: Promise<void> | null = null;
   /** monotonic generation bumped on away(true) so a rapid away(true) -> away(false) while catchUp() is suspended still forces a foreground retry */
   private frontGen = 0;
 
+  private retryDevicesCatchUp(o?: { deferIfRunning?: boolean }): boolean {
+    if (!this.pendingCatchUp || this.stopped || this.front.away) return false;
+    if (this.devicesCatchUp) {
+      if (o?.deferIfRunning) this.retryCatchUpOnExhausted = true;
+      return false;
+    }
+    this.startDevicesCatchUp();
+    return true;
+  }
+
   private startDevicesCatchUp(): void {
     if (this.stopped || this.front.away || this.devicesCatchUp) return;
+    this.retryCatchUpOnExhausted = false;
     const gen = this.frontGen;
     const run = this.devices
       .catchUp()
@@ -1833,7 +1861,13 @@ export class BackendCore {
           if (!this.front.away && this.pendingCatchUp) this.startDevicesCatchUp();
           return;
         }
-        if (result === "exhausted") return;
+        if (result === "exhausted") {
+          if (this.retryCatchUpOnExhausted && this.pendingCatchUp && !this.front.away) {
+            this.startDevicesCatchUp();
+          }
+          return;
+        }
+        this.retryCatchUpOnExhausted = false;
         this.pendingCatchUp = false;
         this.scheduledSync.started();
       });
@@ -2264,6 +2298,8 @@ export class BackendCore {
     }
     // plan 132: what waited for the provider to be reachable
     if (online) {
+      // plan 551: coming back online retries a pending Devices catch-up ("wake" already retried via devices.wake())
+      if (reason !== "wake") this.retryDevicesCatchUp();
       // plan 321 §5 (review A14): a home's confirmation or a take that couldn't go tries again now, not on its backoff
       if (reason !== "wake") this.forwardHomes.wake();
       // plan 371: a claim, a report or a cancel that couldn't go tries again now
@@ -2438,6 +2474,7 @@ export class BackendCore {
     this.options.onNetworkReset?.();
     // A phone wake follows its focus event, which just opened the socket.
     this.devices.reconnected(reason !== "wake" || this.options.host?.kind !== "mobile");
+    if (reason !== "wake") this.retryDevicesCatchUp();
     this.icons.network(true);
     for (const [id, p] of this.providers) {
       const life = this.lifetimes.get(id)!;
