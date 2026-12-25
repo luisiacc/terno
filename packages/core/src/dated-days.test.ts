@@ -16,12 +16,19 @@ describe("whether words say a day (plan 210, the Codex code review of v11)", () 
     expect(saysDay("moved to the 24th", "2026-11-24")).toBe(true);
     expect(saysDay("lo movemos al día 24", "2026-11-24")).toBe(true);
     expect(saysDay("due 2026-11-24", "2026-11-24")).toBe(true);
+    expect(saysDay("Moved the design review to Wed at 3 PM", "2026-11-18")).toBe(true);
+    expect(saysDay("moved to mon at 9", "2026-11-16")).toBe(true);
+    expect(saysDay("on sat at 11am", "2026-11-14")).toBe(true);
+    expect(saysDay("Sun, Nov 15 works", "2026-11-15")).toBe(true);
   });
   it("never a day it doesn't name: no date, another day, a count of hours", () => {
     expect(saysDay("Your appointment is confirmed", "2026-11-27")).toBe(false);
     expect(saysDay("Friday at the latest works", "2026-11-17")).toBe(false);
     expect(saysDay("we'll know in the next 24 hours", "2026-11-24")).toBe(false);
     expect(saysDay("it's 20% off", "2026-11-20")).toBe(false);
+    expect(saysDay("the sun was out when we sat down", "2026-11-15")).toBe(false);
+    expect(saysDay("the sun was out when we sat down", "2026-11-14")).toBe(false);
+    expect(saysDay("they wed last year", "2026-11-18")).toBe(false);
   });
   it("within a slack: 'before Monday the 16th' for the Sunday, a zone's day either side", () => {
     expect(saysDay("meets Monday the 16th. Could you get them to me before then?", "2026-11-15")).toBe(false);
@@ -31,6 +38,9 @@ describe("whether words say a day (plan 210, the Codex code review of v11)", () 
     expect(saysDay("Can we do it tomorrow instead?", "2026-11-13")).toBe(false);
     expect(saysDay("Can we do it tomorrow instead?", "2026-11-13", { arrivedAt: ARRIVED })).toBe(true);
     expect(saysDay("¿Lo vemos mañana?", "2026-11-13", { arrivedAt: ARRIVED })).toBe(true);
+    // "pasado mañana" is the day after tomorrow, not tomorrow
+    expect(saysDay("¿Lo pasamos a pasado mañana?", "2026-11-13", { arrivedAt: ARRIVED })).toBe(false);
+    expect(saysDay("¿Lo pasamos a pasado mañana?", "2026-11-14", { arrivedAt: ARRIVED })).toBe(true);
     // a morning isn't tomorrow
     expect(saysDay("el lunes por la mañana", "2026-11-13", { arrivedAt: ARRIVED })).toBe(false);
     expect(saysDay("before the end of the month", "2026-11-30", { arrivedAt: ARRIVED })).toBe(true);

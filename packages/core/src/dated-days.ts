@@ -5,7 +5,11 @@
  * that day. A move's evidence must say its day, and a move of the time alone is told from one that names its date. Pure.
  */
 
-const WEEKDAYS: Record<string, number> = { sunday: 0, monday: 1, tuesday: 2, tue: 2, tues: 2, wednesday: 3, thursday: 4, thu: 4, thurs: 4, friday: 5, fri: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+const WEEKDAYS: Record<string, number> = { sunday: 0, monday: 1, mon: 1, tuesday: 2, tue: 2, tues: 2, wednesday: 3, weds: 3, thursday: 4, thu: 4, thurs: 4, friday: 5, fri: 5, saturday: 6, domingo: 0, lunes: 1, martes: 2, miercoles: 3, jueves: 4, viernes: 5, sabado: 6 };
+/** short weekday names that are also common English words ("the sun", "we sat", "they wed") */
+const SHORT_WEEKDAYS: Record<string, number> = { sun: 0, wed: 3, sat: 6 };
+const DAY_BEFORE = /\b(?:on|to|by|until|till|before|after|next|this|every|for|from|moved|rescheduled)\s+$/i;
+const DAY_AFTER = /^(?:[.,]|\s+(?:at\b|\d{1,2}\b|morning|afternoon|evening|night|jan|feb|mar|apr|may|jun|jul|aug|sep|oct|nov|dec))/i;
 const MONTHS: [RegExp, number][] = [
   [/^(?:jan(?:uary)?|ene(?:ro)?)$/, 1],
   [/^(?:feb(?:ruary|rero)?)$/, 2],
@@ -32,6 +36,14 @@ function daysSaid(words: string, relative: boolean): Said[] {
   const t = plain(words);
   const out: Said[] = [];
   for (const m of t.matchAll(/\b([a-z]+)\b/g)) if (WEEKDAYS[m[1]!] !== undefined) out.push({ weekday: WEEKDAYS[m[1]!]! });
+  for (const m of words.matchAll(/\b(sun|wed|sat)\b/gi)) {
+    const raw = m[1]!;
+    const idx = m.index ?? 0;
+    const capitalized = raw[0]! >= "A" && raw[0]! <= "Z";
+    if (capitalized || DAY_BEFORE.test(words.slice(0, idx)) || DAY_AFTER.test(words.slice(idx + raw.length))) {
+      out.push({ weekday: SHORT_WEEKDAYS[raw.toLowerCase()]! });
+    }
+  }
   for (const m of t.matchAll(/\b(\d{4})-(\d{1,2})-(\d{1,2})\b/g)) out.push({ year: Number(m[1]), month: Number(m[2]), day: Number(m[3]) });
   // "November 20", "Nov. 20th"
   for (const m of t.matchAll(new RegExp(String.raw`\b(${MONTH_WORD})\s+(\d{1,2})(?:st|nd|rd|th)?\b`, "g"))) {
@@ -54,8 +66,8 @@ function daysSaid(words: string, relative: boolean): Said[] {
   if (/\b(?:end of (?:the )?month|month[- ]end|fin(?:al)? de(?:l)? mes)\b/.test(t)) out.push({ monthEnd: true });
   if (relative) {
     if (/\b(?:today|tonight|hoy|esta noche)\b/.test(t)) out.push({ offset: 0 });
-    // "mañana" is tomorrow, unless it's a morning ("el lunes por la mañana")
-    if (/\btomorrow\b|(?<!la )\bmanana\b/.test(t)) out.push({ offset: 1 });
+    // "mañana" is tomorrow, unless it's a morning ("el lunes por la mañana") or "pasado mañana"
+    if (/\btomorrow\b|(?<!la |pasado )\bmanana\b/.test(t)) out.push({ offset: 1 });
     if (/\bpasado manana\b/.test(t)) out.push({ offset: 2 });
     if (/\b(?:this|next) week(?:end)?\b|\besta semana\b|\b(?:la )?(?:proxima|siguiente) semana\b|\bfin de semana\b/.test(t)) out.push({ withinDays: 13 });
   }
