@@ -1,7 +1,7 @@
 import "fake-indexeddb/auto";
 import { CategorizerModel } from "@terno/core";
 import { generateDataset } from "@terno/mock-data";
-import { AWAITING_AUTH, AWAITING_HOME, AWAITING_NETWORK, FOLLOWUPS_ACTIVE_MAX, type Platform } from "@terno/store";
+import { AWAITING_AUTH, AWAITING_HOME, AWAITING_IDENTITY, AWAITING_NETWORK, FOLLOWUPS_ACTIVE_MAX, type Platform } from "@terno/store";
 import { ingest, msg, threadOf, withAccounts } from "@terno/store/conformance";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { createMemDb, databaseName, IDB_VERSION, openIdb } from "./schema";
@@ -636,5 +636,81 @@ describe("plan 570: IDB ops resumeAuth and recover use state index", () => {
     expect((await store.ops.get("run-read"))?.state).toBe("queued");
 
     expect((await store.ops.claimReady(NOW + 5, 20)).map((o) => o.id)).toEqual(["auth-a", "home-a", "net-a", "run-read"]);
+  });
+});
+
+describe("plan 572: IDB resumeResolved uses state index", () => {
+  it("resumeResolved uses ops.by('state', 'queued') with 0 fk_account_id calls and visits 0 of 500 succeeded ops when idle", async () => {
+    const store = await open();
+    const [a, b] = await withAccounts(store, 2);
+    const { inserted: [mReadyA, mHeldA, mReadyB] } = await ingest(
+      store,
+      [
+        msg({ accountId: a!, providerMsgId: "p572-a1", locations: [{ mailbox: "INBOX", uidvalidity: 1, uid: 1, flags: [] }] }),
+        msg({ accountId: a!, providerMsgId: "p572-a2", locations: [{ mailbox: "INBOX", uidvalidity: 1, uid: 2, flags: [] }] }),
+        msg({ accountId: b!, providerMsgId: "p572-b1", locations: [{ mailbox: "INBOX", uidvalidity: 1, uid: 3, flags: [] }] }),
+      ],
+      NOW,
+    );
+    const memDb = (store as unknown as { c: { db: ReturnType<typeof createMemDb> } }).c.db;
+    const opsTable = memDb.table("ops");
+    const runCommand = (fn: () => void) => (store as unknown as { command(f: () => void): Promise<void> }).command(fn);
+
+    // Seed through store.command so all 500 ops are persisted before measuring the idle call (Codex review #5)
+    await runCommand(() => {
+      for (let i = 1; i <= 500; i++) {
+        opsTable.insert({
+          id: `p572-done-${i}`,
+          seq: i,
+          account_id: a!,
+          kind: "markRead",
+          target_json: "{}",
+          payload_json: "null",
+          state: "succeeded",
+          attempts: 1,
+          next_attempt_at: 0,
+          last_error: null,
+          created_at: i,
+          updated_at: i,
+        });
+      }
+    });
+
+    const origTx = IDBDatabase.prototype.transaction;
+    let rwTxs = 0;
+    const txSpy = vi.spyOn(IDBDatabase.prototype, "transaction").mockImplementation(function (this: IDBDatabase, ...args) {
+      if (args[1] === "readwrite") rwTxs++;
+      return origTx.call(this, ...args);
+    });
+    const bySpy = vi.spyOn(opsTable, "by");
+    const allSpy = vi.spyOn(opsTable, "all");
+    const rowsVisited = () => bySpy.mock.results.reduce((sum, r) => sum + ((r.value as unknown[] | undefined)?.length ?? 0), 0);
+
+    // Idle resumeResolved: must query state='queued', never fk_account_id or all(), visiting 0 rows and opening 0 rw txs
+    await store.providerStore(a!).locations.resumeResolved();
+    expect(bySpy).toHaveBeenCalledWith("state", "queued");
+    expect(bySpy).not.toHaveBeenCalledWith("fk_account_id", expect.anything());
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect(rowsVisited()).toBe(0);
+    expect(rwTxs).toBe(0);
+    txSpy.mockRestore();
+
+    // Active: resumes account A's unheld located op only, leaving held and account B ops parked
+    await runCommand(() => {
+      opsTable.insert({ id: "id-ready-a", seq: 501, account_id: a!, kind: "markRead", target_json: JSON.stringify({ messageIds: [mReadyA!] }), payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_IDENTITY, last_error: null, created_at: 501, updated_at: 501 });
+      opsTable.insert({ id: "id-held-a", seq: 502, account_id: a!, kind: "markRead", target_json: JSON.stringify({ messageIds: [mHeldA!] }), payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_IDENTITY, last_error: null, created_at: 502, updated_at: 502 });
+      opsTable.insert({ id: "id-ready-b", seq: 503, account_id: b!, kind: "markRead", target_json: JSON.stringify({ messageIds: [mReadyB!] }), payload_json: "null", state: "queued", attempts: 0, next_attempt_at: AWAITING_IDENTITY, last_error: null, created_at: 503, updated_at: 503 });
+      memDb.table("imap_identity_holds").insert({ message_id: mHeldA!, account_id: a!, owner: null });
+    });
+
+    bySpy.mockClear();
+    allSpy.mockClear();
+    await store.providerStore(a!).locations.resumeResolved();
+    expect(bySpy).toHaveBeenCalledWith("state", "queued");
+    expect(bySpy).not.toHaveBeenCalledWith("fk_account_id", expect.anything());
+    expect(allSpy).toHaveBeenCalledTimes(0);
+    expect((await store.ops.get("id-ready-a"))?.next_attempt_at).toBe(0);
+    expect((await store.ops.get("id-held-a"))?.next_attempt_at).toBe(AWAITING_IDENTITY);
+    expect((await store.ops.get("id-ready-b"))?.next_attempt_at).toBe(AWAITING_IDENTITY);
   });
 });

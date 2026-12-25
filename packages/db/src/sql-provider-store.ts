@@ -9,6 +9,15 @@ import { sqlFlags } from "./flag-intents";
 import type { FlagSnapshotRequest } from "@terno/store";
 import { placeholders, type Db } from "./sqlite";
 
+const RESOLVABLE_IDENTITY_OPS = `state IN ('queued', 'running') AND state = 'queued' AND next_attempt_at = ? AND account_id = ?
+  AND EXISTS (SELECT 1 FROM op_targets t WHERE t.op_id = ops.id)
+  AND NOT EXISTS (
+    SELECT 1 FROM op_targets t
+    LEFT JOIN message_locations l ON l.message_id = t.message_id
+    LEFT JOIN imap_identity_holds h ON h.message_id = t.message_id
+    WHERE t.op_id = ops.id AND (h.message_id IS NOT NULL OR l.message_id IS NULL)
+  )`;
+
 /** One account's provider-side reads and IMAP identity, as the providers used to run them on the database. */
 export class SqlProviderStore implements ProviderStore {
   get repairs() { return sqlCaptureRepairs(this.db); }
@@ -258,10 +267,14 @@ class SqlImapLocations implements ImapLocationStore {
   }
 
   async resumeResolved() {
+    // plan 572: read through ops_ready before opening a write tx (state IN matches the partial index)
+    if (!this.db.get(`SELECT 1 FROM ops INDEXED BY ops_ready WHERE ${RESOLVABLE_IDENTITY_OPS} LIMIT 1`, AWAITING_IDENTITY, this.accountId)) return;
     this.db.tx(() => {
-      this.db.run(`UPDATE ops SET next_attempt_at=0 WHERE account_id=? AND state='queued' AND next_attempt_at=?
-        AND EXISTS (SELECT 1 FROM op_targets t WHERE t.op_id=ops.id)
-        AND NOT EXISTS (SELECT 1 FROM op_targets t LEFT JOIN message_locations l ON l.message_id=t.message_id LEFT JOIN imap_identity_holds h ON h.message_id=t.message_id WHERE t.op_id=ops.id AND (h.message_id IS NOT NULL OR l.message_id IS NULL))`, this.accountId, AWAITING_IDENTITY);
+      this.db.run(
+        `UPDATE ops INDEXED BY ops_ready SET next_attempt_at = 0 WHERE ${RESOLVABLE_IDENTITY_OPS}`,
+        AWAITING_IDENTITY,
+        this.accountId,
+      );
     });
   }
 
