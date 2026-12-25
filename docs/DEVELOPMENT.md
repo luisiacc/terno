@@ -70,6 +70,10 @@ What the tests cover:
 - The MCP server end to end.
 - Printing from real PDFs: every print fixture (long quoted threads, inline replies, a newsletter, a 1000px table, CJK and emoji, long URLs, images, a hostile subject) exported through Chromium on the web and through Electron's `printToPDF` in the packaged app, read back with pdfjs-dist (page size, text present and absent, footer, nothing outside the printable box) and compared against rendered-page baselines.
 
+## Agents' commands
+
+`.claude/settings.json` runs `scripts/agent-hooks/no-hang.sh` before a Claude Code Bash call that has a `cat` or a `pgrep`. It refuses two commands that can only end at the tool's 20-minute timeout, and says what to write instead: `cat > file` with nothing to read, and a loop waiting for `pgrep -f "text"` to find nothing, which finds every other shell waiting on the same text.
+
 ## Linux (plan 189)
 
 Terno ships `.deb` and `.rpm` packages for x64 and arm64, built on Linux (GitHub's runner for a release: RELEASING.md). Both install to `/opt/Terno`, and their install scripts set up Chromium's sandbox (a setuid helper, or user namespaces with an AppArmor profile on Ubuntu 24.04+). There's no AppImage, because it can't keep that sandbox on. The packages don't update themselves; Settings says so (`updates.unsupported.linux`).
