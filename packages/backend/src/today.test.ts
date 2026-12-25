@@ -1503,3 +1503,200 @@ describe("plan 559: settings reads stay single-pass", () => {
     expect(list.digest).toBeNull();
   });
 });
+
+describe("plan 563: batched waiting summary lines", () => {
+  async function writeSummary(t: Awaited<ReturnType<typeof setup>>, threadId: number, bodyJson: string) {
+    const sources = (await t.backend.store.aiSummaries.sources(threadId))!;
+    expect(
+      await t.backend.store.aiSummaries.finish({
+        threadId,
+        stamp: sources.stamp,
+        expectThrough: null,
+        now: t.clock.now,
+        clearGeneration: t.backend.store.aiSummaries.clearGeneration(),
+        contentHash: `h-${threadId}`,
+        promptVersion: 1,
+        language: "en",
+        model: "demo",
+        provider: "fake",
+        endpoint: null,
+        bodyJson,
+      }),
+    ).toBe("written");
+  }
+
+  it("today.list with 30 ready waiting threads calls readyBodies once and never calls aiSummaries.get or sources", async () => {
+    // setup({ provider: "none" }) + digest: true + backend.ready avoids background timers or refreshAutomated scans
+    const t = await setup({ provider: "none" });
+    await t.backend.ready;
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: false, digest: true, prepareAt: "08:00", notify: false },
+    });
+    const threads: number[] = [];
+    for (let i = 0; i < 30; i++) {
+      const id = await t.put({ from: { name: `Ana ${i}`, email: `ana${i}@people.test` }, bodyText: `Body ${i}.` });
+      await writeSummary(t, id, JSON.stringify({ summary: `Lead ${i}. Second sentence.`, items: [] }));
+      threads.push(id);
+    }
+    while (!(await t.backend.store.facts.idle())) await t.backend.store.facts.backfill({ limit: 5000 });
+    // warm caches cleanly without triggering refreshAutomated (digest: true)
+    await t.backend.today.list([]);
+
+    const getSpy = vi.spyOn(t.backend.store.aiSummaries, "get");
+    const sourcesSpy = vi.spyOn(t.backend.store.aiSummaries, "sources");
+
+    const db = sqlDb(t.backend.store);
+    let inReadyBodies = false;
+    let readyBodiesSql = 0;
+    let totalSql = 0;
+    const origAll = db.all.bind(db);
+    const origGet = db.get.bind(db);
+    const origRun = db.run.bind(db);
+    db.all = ((sql: string, ...a: unknown[]) => {
+      totalSql++;
+      if (inReadyBodies) readyBodiesSql++;
+      return origAll(sql, ...(a as []));
+    }) as typeof db.all;
+    db.get = ((sql: string, ...a: unknown[]) => {
+      totalSql++;
+      if (inReadyBodies) readyBodiesSql++;
+      return origGet(sql, ...(a as []));
+    }) as typeof db.get;
+    db.run = ((sql: string, ...a: unknown[]) => {
+      totalSql++;
+      if (inReadyBodies) readyBodiesSql++;
+      return origRun(sql, ...(a as []));
+    }) as typeof db.run;
+    const origReadyBodies = t.backend.store.aiSummaries.readyBodies.bind(t.backend.store.aiSummaries);
+    const readyBodiesSpy = vi.spyOn(t.backend.store.aiSummaries, "readyBodies").mockImplementation((ids) => {
+      inReadyBodies = true;
+      try {
+        return origReadyBodies(ids);
+      } finally {
+        inReadyBodies = false;
+      }
+    });
+
+    const list = await t.backend.today.list([]);
+    db.all = origAll;
+    db.get = origGet;
+    db.run = origRun;
+
+    expect(getSpy).toHaveBeenCalledTimes(0);
+    expect(sourcesSpy).toHaveBeenCalledTimes(0);
+    expect(readyBodiesSpy).toHaveBeenCalledTimes(1);
+    expect(readyBodiesSql).toBe(2);
+    expect(totalSql).toBeLessThanOrEqual(45);
+
+    const byThread = new Map(list.sections.flatMap((s) => s.items).map((item) => [item.thread.id, item.summary]));
+    for (let i = 0; i < 30; i++) {
+      expect(byThread.get(threads[i]!)).toBe(`Lead ${i}.`);
+    }
+  });
+
+  it("today.list with 50 waiting threads (25 ready, 25 without) stays at 1 readyBodies call and bounded total SQL", async () => {
+    const t = await setup({ provider: "none" });
+    await t.backend.ready;
+    setSetting(sqlDb(t.backend.store), "app", {
+      localMailVersion: 1,
+      ai: { provider: "fake", profiles: { fake: { model: "demo" } } },
+      today: { show: true, finished: false, digest: true, prepareAt: "08:00", notify: false },
+    });
+    const threads: number[] = [];
+    for (let i = 0; i < 50; i++) {
+      const id = await t.put({ from: { name: `Person ${i}`, email: `person${i}@people.test` }, bodyText: `Body ${i}.` });
+      threads.push(id);
+    }
+    for (let i = 0; i < 25; i++) {
+      await writeSummary(t, threads[i]!, JSON.stringify({ summary: `Summary ${i}. Extra.`, items: [] }));
+    }
+    while (!(await t.backend.store.facts.idle())) await t.backend.store.facts.backfill({ limit: 5000 });
+    await t.backend.today.list([]);
+
+    const getSpy = vi.spyOn(t.backend.store.aiSummaries, "get");
+    const sourcesSpy = vi.spyOn(t.backend.store.aiSummaries, "sources");
+    const readyBodiesSpy = vi.spyOn(t.backend.store.aiSummaries, "readyBodies");
+    const db = sqlDb(t.backend.store);
+    let totalSql = 0;
+    const origAll = db.all.bind(db);
+    const origGet = db.get.bind(db);
+    const origRun = db.run.bind(db);
+    db.all = ((sql: string, ...a: unknown[]) => { totalSql++; return origAll(sql, ...(a as [])); }) as typeof db.all;
+    db.get = ((sql: string, ...a: unknown[]) => { totalSql++; return origGet(sql, ...(a as [])); }) as typeof db.get;
+    db.run = ((sql: string, ...a: unknown[]) => { totalSql++; return origRun(sql, ...(a as [])); }) as typeof db.run;
+
+    const list = await t.backend.today.list([]);
+    db.all = origAll;
+    db.get = origGet;
+    db.run = origRun;
+
+    const items = list.sections.flatMap((s) => s.items);
+    expect(items).toHaveLength(50);
+    expect(items.filter((item) => item.summary)).toHaveLength(25);
+    expect(getSpy).toHaveBeenCalledTimes(0);
+    expect(sourcesSpy).toHaveBeenCalledTimes(0);
+    expect(readyBodiesSpy).toHaveBeenCalledTimes(1);
+    expect(totalSql).toBeLessThanOrEqual(45);
+  });
+
+  it("today.list respects gate.ai(accountId) and skips readyBodies when all waiting accounts have AI off", async () => {
+    const t = await setup();
+    const { account: second } = await t.backend.store.accounts.create({ kind: "imap", email: "off@terno.test", displayName: "Off", color: "blue", now: 0 });
+    const onThread = await t.put({ from: { name: "On", email: "on@people.test" } });
+    const offThread = await t.put({ accountId: second.id, from: { name: "Off", email: "off@people.test" }, to: [{ name: "Off", email: second.email }] });
+    await writeSummary(t, onThread, JSON.stringify({ summary: "Allowed summary.", items: [] }));
+    await writeSummary(t, offThread, JSON.stringify({ summary: "Blocked summary.", items: [] }));
+
+    await t.client.call("accounts.update", { id: second.id, ai: false });
+
+    const readyBodiesSpy = vi.spyOn(t.backend.store.aiSummaries, "readyBodies");
+    const mixed = await t.backend.today.list([]);
+    expect(readyBodiesSpy).toHaveBeenCalledTimes(1);
+    expect(readyBodiesSpy).toHaveBeenCalledWith([onThread]);
+    const mixedByThread = new Map(mixed.sections.flatMap((s) => s.items).map((item) => [item.thread.id, item.summary]));
+    expect(mixedByThread.get(onThread)).toBe("Allowed summary.");
+    expect(mixedByThread.get(offThread)).toBeUndefined();
+
+    // Now turn AI off on the first account too -> 0 calls to readyBodies
+    await t.client.call("accounts.update", { id: t.account.id, ai: false });
+    readyBodiesSpy.mockClear();
+    const allOff = await t.backend.today.list([]);
+    expect(readyBodiesSpy).toHaveBeenCalledTimes(0);
+    expect(allOff.sections.flatMap((s) => s.items).every((item) => item.summary === undefined)).toBe(true);
+  });
+
+  it("summaryLine uses readyBodies, gates AI, and handles invalid JSON without throwing (both summaryLine and today.list)", async () => {
+    const t = await setup();
+    const valid = await t.put({ from: { name: "Valid", email: "valid@people.test" } });
+    const broken = await t.put({ from: { name: "Broken", email: "broken@people.test" } });
+    const empty = await t.put({ from: { name: "Empty", email: "empty@people.test" } });
+    await writeSummary(t, valid, JSON.stringify({ summary: "First sentence. Second sentence.", items: [] }));
+    await writeSummary(t, broken, "{not-valid-json");
+    await writeSummary(t, empty, JSON.stringify({ summary: "" }));
+
+    const getSpy = vi.spyOn(t.backend.store.aiSummaries, "get");
+    const sourcesSpy = vi.spyOn(t.backend.store.aiSummaries, "sources");
+    const readyBodiesSpy = vi.spyOn(t.backend.store.aiSummaries, "readyBodies");
+
+    expect(await t.backend.today.summaryLine(valid)).toEqual({ summary: "First sentence." });
+    expect(await t.backend.today.summaryLine(broken)).toEqual({});
+    expect(await t.backend.today.summaryLine(empty)).toEqual({});
+    expect(await t.backend.today.summaryLine(999_999)).toEqual({});
+    expect(getSpy).toHaveBeenCalledTimes(0);
+    expect(sourcesSpy).toHaveBeenCalledTimes(0);
+    expect(readyBodiesSpy).toHaveBeenCalledTimes(4);
+
+    // today.list also skips invalid JSON without failing the rest of the list
+    const list = await t.backend.today.list([]);
+    const byThread = new Map(list.sections.flatMap((s) => s.items).map((item) => [item.thread.id, item.summary]));
+    expect(byThread.get(valid)).toBe("First sentence.");
+    expect(byThread.get(broken)).toBeUndefined();
+    expect(byThread.get(empty)).toBeUndefined();
+
+    // Turning AI off hides summaryLine
+    await t.client.call("accounts.update", { id: t.account.id, ai: false });
+    expect(await t.backend.today.summaryLine(valid)).toEqual({});
+  });
+});
