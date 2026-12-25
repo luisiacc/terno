@@ -24,7 +24,7 @@ import type { ProAccess } from "./pro/types";
 import type { TrustedKey } from "@terno/cloud-protocol";
 import { Connectivity, type ConnectivityOptions, type NetReason } from "./connectivity";
 import { SyncTrace } from "./sync-trace";
-import { QuickChecks, type QuickCheckOptions } from "./quick-checks";
+import { QUICK_CHECK_EVERY_MS, QuickChecks, type QuickCheckOptions } from "./quick-checks";
 import { AgentSearches } from "./agent-searches";
 import { AGENT_ARRIVALS_MAX, AgentMailWaits, AgentWaitBusyError, type AgentWaitMatch, type AgentWaitResult } from "./agent-mail-waits";
 import { CodeWatch } from "./code-watch";
@@ -4091,7 +4091,10 @@ export class BackendCore {
         }
         if (!this.current(life) || (isOAuthKind(before?.kind) && credentials !== this.credentialsOf(accountId))) return;
         traced.step("finishing");
-        breadcrumb("sync", "sync.done", { accountKind, durationMs: performance.now() - started });
+        const durationMs = performance.now() - started;
+        // plan 548: only a pass that says something (the first, one after a pass that wasn't ok or offline, new mail, one as
+        // long as the quick checks' gap): a crumb of each routine one pushed the rest off the trail and wrote it to disk
+        if (newMail || wasDown || durationMs >= QUICK_CHECK_EVERY_MS || this.syncTrace.last(accountId) !== "ok") breadcrumb("sync", "sync.done", { accountKind, durationMs });
         void this.forwardHomes.passDone(accountId, passStartedAt, newMail).catch(() => {});
         // plan 435: what came before this pass began is here now (a quick pass, or one cut by going offline, isn't counted,
         // nor one stopped early (a background check out of time, plan 381: Codex code review #2)

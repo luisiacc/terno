@@ -24,7 +24,7 @@ On the desktop, under the profile (`~/Library/Application Support/Terno`):
 |---|---|
 | `logs/{main,backend,renderer,mcp}.jsonl` (+ `.1`…`.4`) | one JSON line per entry: `{ts, level, proc, code, fields, session, version, build, err?}` (`err`: class, code, status, frames); 2 MB × 5 per process (UTF-8 bytes), 0600 |
 | `crashes/<ts>-<proc>-<id>.json` | records of unexpected errors, crashes, dead renderers/backends and unclean exits (64 KB each, 20 at most, 30 days) |
-| `crashes/rings.json` | the last breadcrumbs of every live process (so a hard crash still has its trail) |
+| `crashes/rings.json` | the last breadcrumbs of every live process (so a hard crash still has its trail). A sync that worked leaves one (`sync.done`) only when it is the first, follows one that didn't or an offline spell, brought new mail or was slow: with no `sync.failed` or `sync.retry` after it, no later pass is known to have failed |
 | `crashes/native/` | Electron crash dumps; never uploaded, exported only when ticked |
 | `diag/state.json`, `diag/running` | install id, reports seen/sent, last policy; the run marker |
 
