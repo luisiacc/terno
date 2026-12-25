@@ -1,6 +1,7 @@
 import { subjectSql } from "./similar";
 import {
   canonicalEmail,
+  emailDomain,
   platformSender,
   CONSUMER_DOMAINS,
   domainReaches,
@@ -120,10 +121,10 @@ export function quickActions(db: Db, categoryId: number, threadIds: readonly num
     const first = pick(sets[0]!);
     return first !== null && sets.every((s) => pick(s) === first) ? first : null;
   };
-  const senderEmail = shared((s) => s.features.sender);
+  const senderEmail = shared((s) => canonicalEmail(s.root.source.fromEmail) || null);
   const sender = senderEmail ? { email: senderEmail, name: sets[0]!.root.source.fromName || senderEmail } : null;
   // plan 393: a domain whose rule would reach one of your own (its parent) is never offered, chip or filter
-  const shownDomain = shared((s) => s.features.domain);
+  const shownDomain = shared((s) => emailDomain(canonicalEmail(s.root.source.fromEmail)) || null);
   const domain = shownDomain && !CONSUMER_DOMAINS.has(shownDomain) && !domainReaches(shownDomain, own.domains) ? shownDomain : null;
   const list = shared((s) => s.features.list);
 

@@ -2354,6 +2354,7 @@ CREATE INDEX cal_instances_long ON cal_instances(end_ms, start_ms) WHERE long = 
     sql: /* sql */ `
 ALTER TABLE messages ADD COLUMN from_email_norm TEXT;
 CREATE INDEX messages_from_norm ON messages(coalesce(from_email_norm, from_email));
+INSERT OR REPLACE INTO settings (key, value_json) SELECT 'plan546_legacy_max_id', cast(max(id) AS TEXT) FROM messages HAVING max(id) IS NOT NULL;
 DROP VIEW messages_fts_src;
 CREATE VIEW messages_fts_src AS
   SELECT m.id,

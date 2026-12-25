@@ -4,6 +4,7 @@ import { accountScope, inAccountScope } from "@terno/core";
 import { L } from "@terno/i18n";
 import {
   canonicalEmail,
+  emailDomain,
   platformSender,
   BULK_CONTENT_CAP,
   candidateCategories,
@@ -1109,10 +1110,10 @@ export function quickActions(c: Ctx, categoryId: number, threadIds: readonly num
     const first = pick(sets[0]!);
     return first !== null && sets.every((s) => pick(s) === first) ? first : null;
   };
-  const senderEmail = shared((s) => s.features.sender);
+  const senderEmail = shared((s) => canonicalEmail(s.root.source.fromEmail) || null);
   const sender = senderEmail ? { email: senderEmail, name: sets[0]!.root.source.fromName || senderEmail } : null;
   // plan 393: a domain whose rule would reach one of your own (its parent) is never offered, chip or filter
-  const shownDomain = shared((s) => s.features.domain);
+  const shownDomain = shared((s) => emailDomain(canonicalEmail(s.root.source.fromEmail)) || null);
   const domain = shownDomain && !CONSUMER_DOMAINS.has(shownDomain) && !domainReaches(shownDomain, own.domains) ? shownDomain : null;
   const list = shared((s) => s.features.list);
   let words = new Map<string, string>(sets[0]!.features.tokens.filter((t) => !t.slice(2).startsWith("#")).map((t) => [t.slice(2), t]));

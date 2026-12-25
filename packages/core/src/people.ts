@@ -30,6 +30,13 @@ export function addressKey(email: string): string {
   return plus > 0 && plus < at ? e.slice(0, plus) + e.slice(at) : e;
 }
 
+/** Plan 546: NFC correspondent key plus its NFD form when distinct (matches pre-546 decomposed correspondent keys). */
+export function correspondentKeys(email: string): string[] {
+  const nfc = addressKey(email);
+  const nfd = nfc.normalize("NFD");
+  return nfd === nfc ? [nfc] : [nfc, nfd];
+}
+
 /**
  * An address as an identity (Reply's "is it mine", plan 34; plan 281: one person in People): `addressKey`'s, and Gmail's
  * dots ignored in its local parts (googlemail.com is gmail.com).

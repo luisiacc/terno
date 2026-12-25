@@ -1,4 +1,4 @@
-import { addressKey, addressOnly, automatedLevel, canonicalEmail, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactDetails, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
+import { addressKey, addressOnly, automatedLevel, canonicalEmail, correspondentKeys, PEOPLE_RULES_BASE, PEOPLE_RULES_V, threadFactsNewestFirst, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactDetails, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
 import type { Db } from "./sqlite";
 import { hidingSql, inboxHiding } from "./inbox-hiding";
 import { requestTabRefresh } from "./tabs";
@@ -72,7 +72,7 @@ export function factsReady(db: Db): boolean {
 export function ownAddresses(db: Db): Set<string> {
   const own = new Set<string>();
   for (const r of db.all<{ email: string }>("SELECT email FROM accounts")) own.add(addressKey(r.email));
-  for (const r of db.all<{ email: string }>("SELECT email FROM correspondents INDEXED BY correspondents_own WHERE own = 1")) own.add(r.email);
+  for (const r of db.all<{ email: string }>("SELECT email FROM correspondents INDEXED BY correspondents_own WHERE own = 1")) own.add(addressKey(r.email));
   return own;
 }
 
@@ -98,7 +98,7 @@ export function factContext(db: Db, own: ReadonlySet<string>): FactContext {
       const r = db.get<{ person: number }>("SELECT person FROM person_rules WHERE key = ?", key);
       return r === undefined ? undefined : r.person === 1;
     },
-    written: (key) => db.get<{ written: number }>("SELECT written FROM correspondents WHERE email = ?", key)?.written === 1,
+    written: (key) => correspondentKeys(key).some((k) => db.get<{ written: number }>("SELECT written FROM correspondents WHERE email = ?", k)?.written === 1),
     shown: (key) =>
       (shownAny ??= db.get("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'shown_senders'") !== undefined && db.get("SELECT 1 FROM shown_senders LIMIT 1") !== undefined) &&
       db.get("SELECT 1 FROM shown_senders WHERE key = ?", key) !== undefined,

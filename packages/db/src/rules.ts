@@ -175,6 +175,7 @@ export function registerFunctions(db: Db): void {
   db.function("terno_subject_key", { deterministic: true }, (subject) => subjectKey(String(subject ?? "")));
   // plan 240: an address as both stores compare senders (lowercased, a +tag dropped)
   db.function("terno_address_key", { deterministic: true }, (email) => addressKey(String(email ?? "")));
+  db.function("terno_address_key_nfd", { deterministic: true }, (email) => addressKey(String(email ?? "")).normalize("NFD"));
 }
 
 export interface RuleMatches {
@@ -221,7 +222,8 @@ export function withoutCorrespondents(db: Db, messageIds: readonly number[]): nu
     .all<{ id: number }>(
       `SELECT m.id FROM messages m WHERE m.id IN (SELECT value FROM json_each(?))
        AND NOT EXISTS (
-         SELECT 1 FROM messages o INDEXED BY messages_thread JOIN correspondents c ON c.email = terno_address_key(o.from_email)
+         SELECT 1 FROM messages o INDEXED BY messages_thread
+         JOIN correspondents c ON c.email IN (terno_address_key(o.from_email), terno_address_key_nfd(o.from_email))
          WHERE o.thread_id = m.thread_id AND o.is_sent = 0 AND c.written = 1 AND c.own = 0)`,
       JSON.stringify(messageIds),
     )

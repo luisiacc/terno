@@ -2486,6 +2486,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
             msg({ accountId: a!, providerMsgId: "p-asc", rfcMessageId: "asc@test", from: { name: "Jose", email: "jose@bucher.de" }, subject: "Factura 10" }),
             msg({ accountId: a!, providerMsgId: "p-asub", rfcMessageId: "asub@test", from: { name: "Jose Mail", email: "news@mail.bucher.de" }, subject: "Boletín" }),
             msg({ accountId: a!, providerMsgId: "p-repair", rfcMessageId: "repair@test", from: { name: "José", email: "jose@bucher.de" }, subject: "Old stripped" }),
+            msg({ accountId: a!, providerMsgId: "p-nfkd", rfcMessageId: "nfkd@test", from: { name: "Neutral", email: "ﬁle@example.test" }, subject: "Plain subj", bodyText: "plain body" }),
           ],
           NOW,
         );
@@ -2494,6 +2495,7 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const tAsc = await threadOf(store, "p-asc");
         const tAsub = await threadOf(store, "p-asub");
         const tRepair = await threadOf(store, "p-repair");
+        const tNfkd = await threadOf(store, "p-nfkd");
 
         // Thread summary preserves canonical accented last_from_email
         const accDetail = (await store.threads.get(tAcc))!;
@@ -2507,11 +2509,17 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         expect(await preview({ match: "all", conditions: [{ field: "from", op: "endsWith", value: "@bücher.de" }], actions: [{ type: "archive" }] })).toEqual([tAcc, tSub].sort((x, y) => x - y));
         // Free-text `from contains` stays accent-insensitive across both engines
         expect(await preview({ match: "all", conditions: [{ field: "from", op: "contains", value: "jose" }], actions: [{ type: "archive" }] })).toEqual([tAcc, tSub, tAsc, tAsub, tRepair].sort((x, y) => x - y));
+        // Codex #9: `text contains` over NFKD ligature sender matches identically across SQLite and IDB
+        expect(await preview({ match: "all", conditions: [{ field: "text", op: "contains", value: "file" }], actions: [{ type: "archive" }] })).toEqual([tNfkd]);
 
-        // Bulk categorization scopes stay canonical
+        // Bulk categorization scopes & quickActions (Codex #7) stay canonical
         expect(await store.categorize.resolveScope(cat, { kind: "sender", email: "josé@bücher.de" }, NOW)).toEqual([tAcc]);
         expect(await store.categorize.resolveScope(cat, { kind: "domain", domain: "bücher.de" }, NOW)).toEqual([tAcc]);
         expect(await store.categorize.resolveScope(cat, { kind: "subject", email: "josé@bücher.de", subject: "Factura 10" }, NOW)).toEqual([tAcc]);
+        const qa = await store.categorize.quickActions(cat, [tAcc], null);
+        expect(qa.sender?.email).toBe("josé@bücher.de");
+        expect(qa.domain).toBe("bücher.de");
+        expect(qa.filterDraft?.rule.conditions).toEqual([{ field: "from", op: "equals", value: "josé@bücher.de" }]);
 
         // Similar offers and sweep stay canonical
         const offers = await store.similar.offers([tAcc], "archive");
@@ -2520,7 +2528,9 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
         const swept = await store.similar.resolvePage({ kind: "sender", email: "josé@bücher.de" }, "archive", [tAcc], null, 20);
         expect(swept.ids).toEqual([tAcc]);
 
-        // Authoritative re-sync repairs a previously accent-stripped row without overwriting unrelated rows
+        // Authoritative re-sync repairs a previously accent-stripped row without overwriting unrelated rows,
+        // and signals autocomplete to rebuild (Codex #10)
+        const headBeforeRepair = await store.autocomplete.head();
         await ingest(
           store,
           [
@@ -2529,20 +2539,20 @@ export function defineStoreConformance(name: string, harness: StoreHarness): voi
           ],
           NOW + 1000,
         );
+        const headAfterRepair = await store.autocomplete.head();
+        await expect(store.autocomplete.changes(headBeforeRepair, headAfterRepair, 16)).rejects.toThrow(/sender address repaired/);
         expect((await store.threads.get(tRepair))!.messages[0]!.from.email).toBe("josé@bücher.de");
         expect((await store.threads.list({ view: "inbox", limit: 20, now: NOW })).items.find((t) => t.id === tRepair)?.fromEmail).toBe("josé@bücher.de");
         // Unrelated sender update was NOT overwritten
         expect((await store.threads.get(tAsc))!.messages[0]!.from.email).toBe("jose@bucher.de");
 
-        // IMAP twins: matches both canonical accented twins and pre-fix stripped twins (with & without Message-ID)
+        // Codex #8: IMAP twins matches canonical accented twins and NEVER conflates freshly ingested ASCII rows with accented envelopes
         const ps = store.providerStore(a!);
         const snap = await store.debug.snapshot();
         const mAcc = snap.messages.find((m) => m.providerMsgId === "p-acc")!;
         const mAsc = snap.messages.find((m) => m.providerMsgId === "p-asc")!;
         expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "josé@bücher.de", date: mAcc.date, size: 100, rfcMessageId: "acc@test" }, 0, 10)).toEqual([mAcc.id]);
-        // Legacy stripped row (from_email='jose@bucher.de', from_email_norm=null) is found when envelope has accented 'josé@bücher.de'
-        expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "josé@bücher.de", date: mAsc.date, size: 100, rfcMessageId: "asc@test" }, 0, 10)).toEqual([mAsc.id]);
-        // Post-fix accented row (from_email='josé@bücher.de') is NOT returned when envelope has plain 'jose@bucher.de'
+        expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "josé@bücher.de", date: mAsc.date, size: 100, rfcMessageId: "asc@test" }, 0, 10)).toEqual([]);
         expect(await ps.locations.twins({ subject: "Factura 10", fromEmail: "jose@bucher.de", date: mAcc.date, size: 100, rfcMessageId: "acc@test" }, 0, 10)).toEqual([]);
       });
 

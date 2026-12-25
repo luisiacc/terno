@@ -1026,7 +1026,8 @@ describe("migration v77: What matters in your words (plan 249)", () => {
     // every row as it was, with the columns later steps add (v78's only_yours, v79's codes) at their defaults, and v83's stamp
     // of the rules a mailbox with threads was computed with (plan 278)
     const [threads, messages, items, settings] = before;
-    const stamped = [...settings!, { key: "facts_rules", value_json: "1" }].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
+    const maxId = Math.max(...messages!.map((m) => Number(m.id)));
+    const stamped = [...settings!, { key: "facts_rules", value_json: "1" }, { key: "plan546_legacy_max_id", value_json: String(maxId) }].sort((a, b) => (String(a.key) < String(b.key) ? -1 : 1));
     expect(kept()).toEqual([threads!.map((t) => ({ ...t, only_yours: 0, code: null, sent_date: null, newsletter: null, newsletter_from: null })), messages!.map((m) => ({ ...m, code: null, from_email_norm: null })), items!.map((r) => ({ ...r, ...addedSince(76, "dated") })), stamped]);
     for (const t of ["preference_verdicts", "wanted_items", "wanted_marks"]) expect(db.all(`SELECT * FROM ${t}`)).toEqual([]);
     expect(db.all<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name IN ('preference_verdicts', 'wanted_items', 'wanted_marks') AND sql IS NOT NULL ORDER BY name").map((r) => r.name)).toEqual(["preference_verdicts_at", "wanted_decided", "wanted_marks_order", "wanted_message", "wanted_open", "wanted_thread"]);
@@ -1220,10 +1221,10 @@ describe("migration v83: who is a person, corrected (plan 278)", () => {
 describe("migration v89: the records sync's local store (plan 320)", () => {
   it("adds the mirror, its anchors' index, the push queue and state, shape only; the mail stays as it was", () => {
     const { db } = legacyMail(88, { threads: 20, seed: 11 });
-    // (plan 391's v94 adds threads.sent_date, plan 419's v97 the newsletter fact, plan 546's v109 messages.from_email_norm — NULL on these)
+    // (plan 391's v94 adds threads.sent_date, plan 419's v97 the newsletter fact, plan 546's v109 messages.from_email_norm & plan546_legacy_max_id)
     const laterThreads = new Set(["sent_date", "newsletter", "newsletter_from"]);
     const laterMessages = new Set(["from_email_norm"]);
-    const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`).map((r) => (t === "threads" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(laterThreads.has(k) && v === null))) : t === "messages" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(laterMessages.has(k) && v === null))) : r)));
+    const mail = () => ["threads", "messages", "settings"].map((t) => db.all<Record<string, unknown>>(`SELECT * FROM ${t} ORDER BY 1`).filter((r) => !(t === "settings" && r.key === "plan546_legacy_max_id")).map((r) => (t === "threads" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(laterThreads.has(k) && v === null))) : t === "messages" ? Object.fromEntries(Object.entries(r).filter(([k, v]) => !(laterMessages.has(k) && v === null))) : r)));
     const before = mail();
     expect(migrate(db)).toEqual({ from: 88, to: SCHEMA_VERSION });
     expect(mail()).toEqual(before);
@@ -1407,13 +1408,27 @@ it("migration v106 preserves existing single-address SMTP records byte for byte"
 });
 
 describe("migration v109: preserve accented sender addresses (plan 546)", () => {
-  it("adds from_email_norm and messages_from_norm expression index, keeps pre-existing stripped rows searchable via index, and maintains FTS5 integrity across every trigger", () => {
+  it("adds from_email_norm and messages_from_norm expression index, keeps pre-existing stripped rows searchable via index, maintains FTS5 integrity, keeps IMAP twins index-ordered without conflating post-upgrade rows, and spares NFD correspondents", async () => {
+    const { SqlProviderStore } = await import("./sql-provider-store");
+    const { withoutCorrespondents, registerFunctions } = await import("./rules");
     const { db } = legacyMail(108, { threads: 10, seed: 23 });
+    registerFunctions(db);
     const accountId = db.get<{ id: number }>("SELECT id FROM accounts LIMIT 1")!.id;
     const beforeCount = db.get<{ c: number }>("SELECT count(*) AS c FROM messages")!.c;
+    // Seed a pre-upgrade accent-stripped message before running v109
+    const preMax = db.get<{ m: number }>("SELECT max(id) AS m FROM messages")!.m;
+    const preThread = db.get<{ id: number }>("SELECT id FROM threads LIMIT 1")!.id;
+    db.run(
+      "INSERT INTO messages (id, account_id, thread_id, provider_msg_id, rfc_message_id, in_reply_to, references_json, from_name, from_email, from_domain, from_name_norm, to_json, cc_json, bcc_json, recipients_text, recipients_norm, subject, subject_norm, date, snippet, body_tail_norm, body_state, list_id, is_read, is_starred, in_inbox, is_sent, is_draft, is_trash, is_spam, has_attachments, gmail_labels, size, created_at, is_bulk, reply_to_json, attachments_captured, category, unsubscribe, code) VALUES (?,?,?,?,?,NULL,'[]','José','jose@bucher.de','bucher.de','jose','[]','[]','[]','','','Pre-upgrade','pre-upgrade',1750000000000,'s','','full',NULL,0,0,1,0,0,0,0,0,NULL,120,1,0,'[]',0,NULL,NULL,NULL)",
+      preMax + 1,
+      accountId,
+      preThread,
+      "pre-v109-stripped",
+      "pre-v109@test",
+    );
     expect(migrate(db)).toEqual({ from: 108, to: SCHEMA_VERSION });
     expect(db.get<{ c: number }>("SELECT count(*) AS c FROM messages WHERE from_email_norm IS NOT NULL")!.c).toBe(0);
-    expect(db.get<{ c: number }>("SELECT count(*) AS c FROM messages")!.c).toBe(beforeCount);
+    expect(db.get<{ c: number }>("SELECT count(*) AS c FROM messages")!.c).toBe(beforeCount + 1);
 
     // Query plan must use SEARCH on messages_from_norm (never SCAN)
     const plan = db
@@ -1426,7 +1441,26 @@ describe("migration v109: preserve accented sender addresses (plan 546)", () => 
     expect(plan).toMatch(/SEARCH m USING INDEX messages_from_norm/);
     expect(plan).not.toMatch(/SCAN/);
 
-    // Insert accented Latin, Greek, Cyrillic, and NFKD ligature senders + staged recipient + body update + authoritative repair + delete
+    // Codex #3: IMAP twin queries stay index-ordered on messages_rfc without TEMP B-TREE
+    const twinPlan = db
+      .all<{ detail: string }>(
+        "EXPLAIN QUERY PLAN SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND from_email_norm IS NULL AND date = ? AND size = ? AND subject = ? AND id > ? AND id <= ? ORDER BY id LIMIT ?",
+        accountId,
+        "pre-v109@test",
+        "jose@bucher.de",
+        1750000000000,
+        120,
+        "Pre-upgrade",
+        0,
+        preMax + 1,
+        1,
+      )
+      .map((r) => r.detail)
+      .join(" | ");
+    expect(twinPlan).toMatch(/SEARCH messages USING INDEX messages_rfc/);
+    expect(twinPlan).not.toMatch(/TEMP B-TREE/);
+
+    // Insert accented Latin, Greek, Cyrillic, and NFKD ligature senders + post-v109 fresh ASCII row
     const base = {
       accountId,
       providerThreadId: null,
@@ -1458,13 +1492,24 @@ describe("migration v109: preserve accented sender addresses (plan 546)", () => 
         { ...base, providerMsgId: "p-greek", rfcMessageId: "greek@test", from: { name: "Δοκιμή", email: "δοκιμή@ελλάδα.gr" }, subject: "Greek" },
         { ...base, providerMsgId: "p-cyr", rfcMessageId: "cyr@test", from: { name: "Иван", email: "й@домен.рф" }, subject: "Cyrillic" },
         { ...base, providerMsgId: "p-nfkd", rfcMessageId: "nfkd@test", from: { name: "Ligature", email: "ﬁle@example.test" }, subject: "NFKD" },
-        // Simulate pre-fix stripped row to be repaired by authoritative re-sync
-        { ...base, providerMsgId: "p-legacy", rfcMessageId: "legacy@test", from: { name: "José", email: "jose@bucher.de" }, subject: "Legacy" },
+        // Post-v109 fresh ASCII row with identical metadata to test Codex #8 (must NOT match accented twin!)
+        { ...base, providerMsgId: "p-fresh-ascii", rfcMessageId: "fresh-ascii@test", from: { name: "Jose", email: "jose@bucher.de" }, subject: "Fresh ASCII" },
       ],
       1,
     );
     expect(r1.inserted).toHaveLength(5);
     db.exec("INSERT INTO messages_fts(messages_fts, rank) VALUES('integrity-check', 1)");
+
+    // Codex #8: pre-v109 stripped row matches accented twin & has legacySender=true; fresh post-v109 ASCII row does NOT
+    const ps = new SqlProviderStore(db, accountId);
+    expect(await ps.messageByProviderId("pre-v109-stripped")).toMatchObject({ id: preMax + 1, legacySender: true });
+    expect(await ps.locations.twins({ subject: "Pre-upgrade", fromEmail: "josé@bücher.de", date: 1750000000000, size: 120, rfcMessageId: "pre-v109@test" }, 0, 10)).toEqual([preMax + 1]);
+    expect((await ps.messageByProviderId("p-fresh-ascii"))?.legacySender).toBeUndefined();
+    expect(await ps.locations.twins({ subject: "Fresh ASCII", fromEmail: "josé@bücher.de", date: 1750000000000, size: 120, rfcMessageId: "fresh-ascii@test" }, 0, 10)).toEqual([]);
+
+    // Codex #12: pre-existing decomposed NFD correspondent key still protects NFC incoming mail under sparesCorrespondents
+    db.run("INSERT OR REPLACE INTO correspondents (email, own, written) VALUES (?, 0, 1)", "jose\u0301@bu\u0308cher.de");
+    expect(withoutCorrespondents(db, [r1.inserted[0]!])).toEqual([]);
 
     // FTS5 from_text indexes folded forms so Greek, Cyrillic, and NFKD ligature searches find them
     expect(db.all<{ rowid: number }>("SELECT rowid FROM messages_fts WHERE messages_fts MATCH ?", 'from_text : "δοκιμη"').map((r) => r.rowid)).toContain(r1.inserted[1]);
@@ -1474,8 +1519,8 @@ describe("migration v109: preserve accented sender addresses (plan 546)", () => 
     // Body update, body delete, authoritative from_email repair, and message delete keep FTS5 intact
     db.run("UPDATE message_bodies SET body_text = 'Updated body text' WHERE message_id = ?", r1.inserted[0]!);
     db.run("DELETE FROM message_bodies WHERE message_id = ?", r1.inserted[1]!);
-    ingestMessages(db, [{ ...base, providerMsgId: "p-legacy", rfcMessageId: "legacy@test", from: { name: "José", email: "josé@bücher.de" }, subject: "Legacy" }], 2);
-    expect(db.get<{ from_email: string; from_email_norm: string | null; from_domain: string }>("SELECT from_email, from_email_norm, from_domain FROM messages WHERE id = ?", r1.inserted[4]!)).toEqual({
+    ingestMessages(db, [{ ...base, providerMsgId: "pre-v109-stripped", rfcMessageId: "pre-v109@test", from: { name: "José", email: "josé@bücher.de" }, subject: "Pre-upgrade" }], 2);
+    expect(db.get<{ from_email: string; from_email_norm: string | null; from_domain: string }>("SELECT from_email, from_email_norm, from_domain FROM messages WHERE id = ?", preMax + 1)).toEqual({
       from_email: "josé@bücher.de",
       from_email_norm: "jose@bucher.de",
       from_domain: "bücher.de",

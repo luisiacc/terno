@@ -455,6 +455,11 @@ function updateExisting(db: Db, id: number, msg: IncomingMessage, observation?: 
       ...(repairFrom ? [nextFrom, nextFolded, emailDomain(nextFrom)] : []),
       id,
     );
+    if (repairFrom) {
+      // plan 546 (Codex review #10): signal autocomplete to rebuild so the damaged ASCII address is dropped
+      const curSeq = db.get<{ seq: number }>("SELECT seq FROM search_state WHERE id = 1")?.seq ?? 0;
+      db.run("INSERT OR REPLACE INTO settings (key, value_json) VALUES ('contacts_repair_seq', ?)", String(curSeq + 1));
+    }
   }
   if (msg.bodyState === "full") {
     setMessageBody(db, id, msg.bodyText, msg.bodyHtml, "full", msg.bodyCapture);

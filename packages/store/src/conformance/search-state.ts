@@ -382,9 +382,10 @@ export function defineSearchStateConformance(name: string, fresh: () => Promise<
       await check("file@exampl", [tNfkd]);
       await check("δοκιμη@ελλαδα.gr ", [tGreek]);
       await check("и@домен.рф ", [tCyr]);
-      // anyOf group mixing folded and accented addresses
+      // anyOf group mixing folded, accented, NFKD ligature, and Cyrillic senders (Codex #11)
       await check("from:jose+sales@bucher.de,file@example.test", [tLatin, tNfkd]);
       await check("from:josé@bücher.de,и@домен.рф", [tPlain, tAccent, tCyr]);
+      await check("from:ﬁle@example.test,й@домен.рф", [tNfkd, tCyr]);
     });
   });
 }

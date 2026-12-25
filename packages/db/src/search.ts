@@ -56,7 +56,9 @@ function ftsPhrase(value: string, prefix: boolean): string | null {
 }
 
 function ftsTerm(term: MessageTerm): string | null {
-  const phrase = ftsPhrase(term.value, term.prefix);
+  // plan 546 (Codex review #11): messages_fts.from_text indexes folded sender addresses, so sender/address FTS terms must fold too
+  const value = isSenderEmail(term) || term.field === "address" ? normalizeText(term.value) : term.value;
+  const phrase = ftsPhrase(value, term.prefix);
   if (!phrase) return null;
   const column = FTS_COLUMN[term.field];
   return column ? `${column} : ${phrase}` : phrase;

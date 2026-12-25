@@ -1,4 +1,4 @@
-import { addressKey, addressOnly, automatedLevel, canonicalEmail, FACTS_WINDOW, PEOPLE_RULES_BASE, PEOPLE_RULES_V, newestMessages, threadFacts, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
+import { addressKey, addressOnly, automatedLevel, canonicalEmail, correspondentKeys, FACTS_WINDOW, PEOPLE_RULES_BASE, PEOPLE_RULES_V, newestMessages, threadFacts, waitingFactsNewestFirst, type Address, type ArrivalRow, type FactContext, type FactRow, type ThreadFacts, type WaitingFacts } from "@terno/core";
 import type { MemDb, Row, Table } from "./mem";
 import { hiddenCategories, hiddenFromInbox, tabHiddenTest } from "./inbox-hidden";
 import { requestTabRefresh } from "./tabs";
@@ -196,7 +196,7 @@ export function factsReady(db: MemDb, queue: FactsQueue): boolean {
 export function ownAddresses(db: MemDb): Set<string> {
   const own = new Set<string>();
   for (const a of t(db, "accounts").all()) own.add(addressKey(a.email));
-  for (const c of t(db, "correspondents").by("own", 1)) own.add(c.email);
+  for (const c of t(db, "correspondents").by("own", 1)) own.add(addressKey(c.email));
   return own;
 }
 
@@ -212,7 +212,7 @@ export function factContext(db: MemDb, own: ReadonlySet<string>): FactContext {
   const messages = t(db, "messages");
   return {
     own: (key) => own.has(key),
-    written: (key) => correspondents.get(key)?.written === 1,
+    written: (key) => correspondentKeys(key).some((k) => correspondents.get(k)?.written === 1),
     failedSend: (id) => failedSend(db, id),
     // plan 215: Done on its waiting row (a key lookup, for a newest message that would otherwise wait)
     cleared: (id) => t(db, "waiting_acts").get(id)?.state === "done",

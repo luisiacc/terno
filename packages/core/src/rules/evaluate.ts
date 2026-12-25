@@ -217,7 +217,7 @@ function evaluateCondition(c: Condition, msg: RuleMessage, now: number): boolean
       // A text condition is never negated: it only turns true, so deciding before the body is never wrong.
       return (
         bodyMatches("contains", msg.subject, c.value) ||
-        bodyMatches("contains", `${msg.fromName} ${msg.fromEmail}`, c.value) ||
+        bodyMatches("contains", `${msg.fromName} ${normalizeText(msg.fromEmail)}`, c.value) ||
         bodyMatches("contains", msg.recipients, c.value) ||
         (msg.bodyComplete !== false && (msg.testBody ? msg.testBody("contains", c.value) : bodyMatches("contains", msg.bodyText, c.value)))
       );

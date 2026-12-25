@@ -126,7 +126,9 @@ export class IdbProviderStore implements ProviderStore {
   messageByProviderId(providerMsgId: string) {
     return this.read(() => {
       const r = T(this.c, "messages").by("provider", this.accountId, providerMsgId)[0];
-      return r ? { id: r.id as number, subject: r.subject as string, fromEmail: r.from_email as string, isDraft: !!r.is_draft } : null;
+      if (!r) return null;
+      const legacyMaxId = getSetting(this.c, "plan546_legacy_max_id", 0);
+      return { id: r.id as number, subject: r.subject as string, fromEmail: r.from_email as string, isDraft: !!r.is_draft, ...((r.id as number) <= legacyMaxId ? { legacySender: true } : {}) };
     });
   }
 
@@ -553,7 +555,7 @@ class IdbImapLocations implements ImapLocationStore {
     return this.read(() => {
       const messages = T(this.c, "messages");
       const rfc = e.rfcMessageId ?? null;
-      const lookup = (fromEmail: string, legacyOnly: boolean): number[] => {
+      const lookup = (fromEmail: string, legacyMaxId: number | null): number[] => {
         const envelope = `${fromEmail}\u0000${e.date}\u0000${e.size}\u0000${e.subject}`;
         const bucket = rfc ? messages.bucket("rfc", this.accountId, rfc) : messages.bucket("twins", this.accountId, fromEmail, e.date, e.size, e.subject);
         if (!bucket) return [];
@@ -563,14 +565,14 @@ class IdbImapLocations implements ImapLocationStore {
         // of the envelope the first time it's asked for (never a walk per envelope: Codex R50)
         let split = twinOrders.get(bucket);
         if (!split || split.revision !== revision) twinOrders.set(bucket, (split = { revision, asked: new Map(), bySubject: null, byRest: new Map() }));
-        const key = legacyOnly ? `${envelope}\u0000legacy` : envelope;
+        const key = legacyMaxId !== null ? `${envelope}\u0000legacy:${legacyMaxId}` : envelope;
         const known = split.asked.get(key);
         if (known) return known.slice(seek(known, afterId), seek(known, afterId) + limit);
         if (!split.bySubject && split.asked.size < 3) {
           const found: number[] = [];
           for (const k of bucket) {
             const m = messages.rows.get(k)!;
-            if (m.date === e.date && m.size === e.size && m.from_email === fromEmail && m.subject === e.subject && (!legacyOnly || m.from_email_norm == null)) found.push(m.id as number);
+            if (m.date === e.date && m.size === e.size && m.from_email === fromEmail && m.subject === e.subject && (legacyMaxId === null || ((m.id as number) <= legacyMaxId && m.from_email_norm == null))) found.push(m.id as number);
           }
           found.sort((x, y) => x - y);
           split.asked.set(key, found);
@@ -600,14 +602,15 @@ class IdbImapLocations implements ImapLocationStore {
           split.byRest.set(e.subject, rest);
         }
         const raw = rest.get(`${e.date}\u0000${e.size}\u0000${fromEmail}`) ?? [];
-        const ids = legacyOnly ? raw.filter((id) => messages.get(id)?.from_email_norm == null) : raw;
+        const ids = legacyMaxId !== null ? raw.filter((id) => id <= legacyMaxId && messages.get(id)?.from_email_norm == null) : raw;
         return ids.slice(seek(ids, afterId), seek(ids, afterId) + limit);
       };
       const canon = canonicalEmail(e.fromEmail);
       const folded = normalizeText(canon);
-      const primary = lookup(canon, false);
-      if (folded === canon) return primary;
-      const old = lookup(folded, true);
+      const primary = lookup(canon, null);
+      const legacyMaxId = folded !== canon ? getSetting(this.c, "plan546_legacy_max_id", 0) : 0;
+      if (folded === canon || legacyMaxId <= afterId) return primary;
+      const old = lookup(folded, legacyMaxId);
       if (!old.length) return primary;
       return [...new Set([...primary, ...old])].sort((a, b) => a - b).slice(0, limit);
     });

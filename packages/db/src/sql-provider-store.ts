@@ -39,7 +39,9 @@ export class SqlProviderStore implements ProviderStore {
       this.accountId,
       providerMsgId,
     );
-    return r ? { id: r.id, subject: r.subject, fromEmail: r.from_email, isDraft: !!r.is_draft } : null;
+    if (!r) return null;
+    const legacyMaxId = getSetting(this.db, "plan546_legacy_max_id", 0);
+    return { id: r.id, subject: r.subject, fromEmail: r.from_email, isDraft: !!r.is_draft, ...(r.id <= legacyMaxId ? { legacySender: true } : {}) };
   }
 
   async folderMessagePage(folder: string, after = 0) {
@@ -565,17 +567,16 @@ class SqlImapLocations implements ImapLocationStore {
   async twins(e: { subject: string; fromEmail: string; date: number; size: number; rfcMessageId?: string | null }, afterId: number, limit: number) {
     const canon = canonicalEmail(e.fromEmail);
     const folded = normalizeText(canon);
-    const legacy = folded !== canon;
+    const legacyMaxId = folded !== canon ? getSetting(this.db, "plan546_legacy_max_id", 0) : 0;
+    const checkLegacy = folded !== canon && legacyMaxId > afterId;
     if (e.rfcMessageId) {
-      return this.db
+      // plan 546 (Codex review #3 & #8): two index-ordered queries (never OR / temp sort), legacy fallback strictly bounded to pre-v109 rows
+      const primary = this.db
         .all<{ id: number }>(
-          legacy
-            ? "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND (from_email = ? OR (from_email = ? AND from_email_norm IS NULL)) AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?"
-            : "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?",
+          "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND id > ? ORDER BY id LIMIT ?",
           this.accountId,
           e.rfcMessageId,
           canon,
-          ...(legacy ? [folded] : []),
           e.date,
           e.size,
           e.subject,
@@ -583,6 +584,23 @@ class SqlImapLocations implements ImapLocationStore {
           limit,
         )
         .map((r) => r.id);
+      if (!checkLegacy) return primary;
+      const old = this.db
+        .all<{ id: number }>(
+          "SELECT id FROM messages INDEXED BY messages_rfc WHERE account_id = ? AND rfc_message_id = ? AND from_email = ? AND from_email_norm IS NULL AND date = ? AND size = ? AND subject = ? AND id > ? AND id <= ? ORDER BY id LIMIT ?",
+          this.accountId,
+          e.rfcMessageId,
+          folded,
+          e.date,
+          e.size,
+          e.subject,
+          afterId,
+          legacyMaxId,
+          limit,
+        )
+        .map((r) => r.id);
+      if (!old.length) return primary;
+      return [...new Set([...primary, ...old])].sort((a, b) => a - b).slice(0, limit);
     }
     const primary = this.db
       .all<{ id: number }>(
@@ -596,16 +614,17 @@ class SqlImapLocations implements ImapLocationStore {
         limit,
       )
       .map((r) => r.id);
-    if (!legacy) return primary;
+    if (!checkLegacy) return primary;
     const old = this.db
       .all<{ id: number }>(
-        "SELECT id FROM messages INDEXED BY messages_twins WHERE account_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND rfc_message_id IS NULL AND from_email_norm IS NULL AND id > ? ORDER BY id LIMIT ?",
+        "SELECT id FROM messages INDEXED BY messages_twins WHERE account_id = ? AND from_email = ? AND date = ? AND size = ? AND subject = ? AND rfc_message_id IS NULL AND from_email_norm IS NULL AND id > ? AND id <= ? ORDER BY id LIMIT ?",
         this.accountId,
         folded,
         e.date,
         e.size,
         e.subject,
         afterId,
+        legacyMaxId,
         limit,
       )
       .map((r) => r.id);

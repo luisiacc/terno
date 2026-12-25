@@ -1305,8 +1305,8 @@ export function createImapProvider(ctx: ProviderContext, options: ImapProviderOp
           const fingerprint = noMessageIdKey(envelope);
           let key = messageKey(env.messageId) ?? fingerprint;
           let existing = await store.messageByProviderId(key);
-          // plan 546: pre-fix rows stored accent-stripped from_email; match folded legacy sender without colliding distinct canonical senders
-          const sameExistingSender = existing !== null && (existing.fromEmail === envelope.fromEmail || (existing.fromEmail !== "" && normalizeText(envelope.fromEmail) === existing.fromEmail));
+          // plan 546: only pre-upgrade rows (`legacySender`) stored accent-stripped from_email; never conflate fresh canonical senders
+          const sameExistingSender = existing !== null && (existing.fromEmail === envelope.fromEmail || (existing.legacySender === true && existing.fromEmail !== "" && normalizeText(envelope.fromEmail) === existing.fromEmail));
           if (existing && (existing.subject !== envelope.subject || !sameExistingSender)) {
             key = `${key}#${fingerprint}`;
             existing = await store.messageByProviderId(key);

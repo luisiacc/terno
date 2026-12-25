@@ -16,6 +16,7 @@ import {
   addressKey,
   canonicalEmail,
   canonicalMessageId,
+  correspondentKeys,
   threadFacts,
   waitingCutoff,
   type FactContext,
@@ -948,6 +949,11 @@ function updateExisting(c: Ctx, row: R, msg: IncomingMessage, observation?: Flag
       ...(unsubscribeJson(msg.unsubscribe) === null ? {} : { unsubscribe: unsubscribeJson(msg.unsubscribe) }),
       ...(repairFrom ? { from_email: nextFrom, from_email_norm: nextFolded, from_domain: emailDomain(nextFrom) } : {}),
     });
+    if (repairFrom) {
+      // plan 546 (Codex review #10): signal autocomplete to rebuild so the damaged ASCII address is dropped
+      const curSeq = (T(c, "search_state").get(1)?.seq as number | undefined) ?? 0;
+      setSetting(c, "contacts_repair_seq", curSeq + 1);
+    }
   }
   if (msg.bodyState === "full") setMessageBody(c, row.id, msg.bodyText, msg.bodyHtml, "full", msg.bodyCapture);
   if (msg.attachments !== undefined && !msg.captureUnavailable) replaceAttachments(c.db, row.id, msg.attachments);
@@ -1950,8 +1956,10 @@ export function withoutCorrespondents(c: Ctx, messageIds: readonly number[]): nu
     if (s === undefined) {
       s = messages.by("fk_thread_id", threadId).some((o) => {
         if (o.is_sent === 1) return false;
-        const who = people.get(addressKey(String(o.from_email)));
-        return who?.written === 1 && who.own !== 1;
+        return correspondentKeys(String(o.from_email)).some((k) => {
+          const who = people.get(k);
+          return who?.written === 1 && who.own !== 1;
+        });
       });
       spared.set(threadId, s);
     }

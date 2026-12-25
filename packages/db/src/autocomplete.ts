@@ -103,6 +103,8 @@ export function sqlAutocompleteSource(db: Db, yieldTo: () => Promise<void>, iden
     identity,
     head: async () => searchHead(db),
     changes: async (after, through, maxCommits) => {
+      const repairSeq = Number(db.get<{ value_json: string }>("SELECT value_json FROM settings WHERE key = 'contacts_repair_seq'")?.value_json ?? 0);
+      if (repairSeq > after.seq && repairSeq <= through.seq) throw new RevisionError("gap", "sender address repaired");
       const out: ContactBatch[] = [];
       for (const c of searchChangeIds(db, after, through, maxCommits)) {
         const messages: ContactMessage[] = [];
