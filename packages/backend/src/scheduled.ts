@@ -508,6 +508,7 @@ export class ScheduledSends {
       // A local turn retired this exact share. The message, including its sender, must still match.
       else row = { ...row, syncId: null, syncRev: null };
     }
+    this.waits.delete(s.draftId);
     try {
       const { threadId, messageId } = await this.host.send({ ...params, scheduled: row, ...(shared && { shared: { sendId: shared.sendId }, messageId: shared.messageId }) });
       this.host.log("info", "scheduled send queued");
@@ -644,7 +645,7 @@ export class ScheduledSends {
     this.armedAt = null;
     const now = this.host.now();
     let next = Infinity;
-    for (const [draftId] of this.waits) if (!list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
+    for (const [draftId, until] of this.waits) if (until <= now || !list.some((s) => s.draftId === draftId)) this.waits.delete(draftId);
     const skew = this.share?.skew() ?? 0;
     for (const s of list) {
       // (a check's fallback never before its time: a send moved later waits for that, Codex code review #6)

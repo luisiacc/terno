@@ -517,4 +517,91 @@ describe("scheduled sends (plan 94)", () => {
     expect(finished).toBe(true);
     expect(backend.scheduled.nextAt).toBeNull();
   });
+
+  it("clears expired shared waits so a transient send failure arms for retryAt instead of spinning at 0 ms", async () => {
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    let now = NOW;
+    let retryAt: number | null = null;
+    let looks = 0;
+    const row = () => ({
+      draftId: 7,
+      accountId: 1,
+      sendAs: "me@example.com",
+      generation: "g1",
+      revision: 1,
+      sendAt: NOW + 1_000,
+      setAt: NOW,
+      paramsJson: JSON.stringify({ accountId: 1, to: [{ name: "Ana", email: "ana@friends.com" }], subject: "Hi", bodyText: "Hey" }),
+      error: retryAt ? "disk full" : null,
+      retryAt,
+      syncId: "sync-1",
+      syncRev: 1,
+      cancelAt: null,
+      unlessAfter: null,
+      unlessId: null,
+    });
+    const item = () => ({
+      draftId: 7,
+      sendAt: NOW + 1_000,
+      setAt: NOW,
+      accountId: 1,
+      threadId: null,
+      mode: "new" as const,
+      to: [{ name: "Ana", email: "ana@friends.com" }],
+      subject: "Hi",
+      error: retryAt ? "disk full" : null,
+      retryAt,
+      syncId: "sync-1",
+      syncRev: 1,
+      cancelAt: null,
+      unlessAfter: null,
+    });
+    const store = {
+      scheduled: {
+        list: vi.fn(async () => { looks++; return [item()]; }),
+        get: vi.fn(async () => row()),
+        fail: vi.fn(async (_r: unknown, _msg: string, nextRetry: number) => { retryAt = nextRetry; return true; }),
+      },
+      settings: { get: vi.fn(async () => []) },
+    };
+    let turnCount = 0;
+    const sched = new ScheduledSends({
+      store: store as never,
+      now: () => now,
+      emit: () => {},
+      send: vi.fn(async () => { throw new Error("disk full"); }),
+      sent: () => {},
+      draftsBack: () => {},
+      mailCheckedAt: () => now,
+      checkMail: () => {},
+      log: () => {},
+    });
+    sched.useShare({
+      scheduled: async () => {},
+      cancel: async () => "cancelled",
+      due: vi.fn(async () => (++turnCount === 1 ? { wait: 30_000 } : { local: true as const })),
+      withdraw: async () => true,
+      failed: async () => {},
+      decorate: async (s) => s,
+      skew: () => 0,
+    });
+    cleanups.push(() => sched.stop());
+    // 1. Due at NOW + 1000 -> share says wait 30s
+    now = NOW + 1_000;
+    await sched.refresh();
+    expect(sched.nextAt).toBe(now + 30_000);
+    // 2. Wait expires -> share says local -> host.send fails transiently -> retryAt = now + 60_000
+    now += 30_000;
+    await sched.refresh();
+    expect(retryAt).toBe(now + 60_000);
+    expect(sched.nextAt).toBe(retryAt);
+    // 3. Another refresh before retryAt (e.g. unrelated poke): nextAt must stay at retryAt, never spin at 0 ms
+    now += 5_000;
+    looks = 0;
+    await sched.refresh();
+    expect(sched.nextAt).toBe(retryAt);
+    vi.advanceTimersByTime(100);
+    await settle();
+    expect(looks).toBe(1);
+  });
 });
