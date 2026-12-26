@@ -17,7 +17,8 @@ import { usePersonMenu } from "./person-card";
  *
  * The name and the face open the sender's card (`usePersonMenu`, plan 422) on a tap or a long press (the chevron says so);
  * on a folded message a tap anywhere opens the message and only a long press the card (Neon's critique, 2);
- * the address copies on a tap or a long press, and reads "Copied" for a moment in its place. None of it for a preview
+ * the address opens the card on a tap too (plan 577: the card says who the message went to) and copies on a long press,
+ * reading "Copied" for a moment in its place; with no card (your own) it copies on a tap as well. None of it for a preview
  * (`inert`), and no card for your own (`mine`). With `toggle` the rest of the header folds the message: a full-size button
  * behind, with the person and the address as buttons beside it, never inside it (Codex's critique, 7). Without it (the one
  * message of a conversation, which leads the page) nothing folds.
@@ -80,7 +81,23 @@ export function MessageHeader({ message, open, toggle, personTab, mine, inert = 
       </Text>
     </View>
   ) : named && email ? (
-    copies ? (
+    person ? (
+      // plan 577: a tap opens their card (who it went to is there), a long press or VoiceOver's action copies
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("mobile.reader.addressCard", { address: email, name })}
+        accessibilityActions={[{ name: "copy", label: t("people.copyAddress") }]}
+        onAccessibilityAction={(e: AccessibilityActionEvent) => e.nativeEvent.actionName === "copy" && copy(email)}
+        hitSlop={ADDRESS_SLOP}
+        onPress={() => person(false)}
+        onLongPress={() => copy(email)}
+        style={styles.address}
+      >
+        <Text numberOfLines={1} style={[styles.small, styles.line, { color: p.snippet }]}>
+          {said ?? email}
+        </Text>
+      </Pressable>
+    ) : copies ? (
       <Pressable accessibilityRole="button" accessibilityLabel={t("mobile.reader.copyAddress", { address: email })} hitSlop={ADDRESS_SLOP} onPress={() => copy(email)} onLongPress={() => copy(email)} style={styles.address}>
         <Text numberOfLines={1} style={[styles.small, styles.line, { color: p.snippet }]}>
           {said ?? email}

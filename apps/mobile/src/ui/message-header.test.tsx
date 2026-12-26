@@ -1,14 +1,14 @@
 // @vitest-environment jsdom
 import { messageDate } from "@terno/client/format";
 import { t } from "@terno/i18n";
-import { act, createElement, isValidElement, type ReactNode } from "react";
+import { act, createElement, isValidElement, type ReactElement, type ReactNode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /**
  * Plan 422 (Astra's review, 7) and plan 436: a message's header in the reader, with the real opener (`usePersonMenu`), the
  * real menu store and the real copy (`useCopied`, over a mocked clipboard). The name and face open the card (a tap, a long
- * press), the address copies and says so in its place, a folded message folds on a tap and opens the card on a long press,
+ * press), the address opens it on a tap and copies on a long press (plan 577), saying so in its place, a folded message folds on a tap and opens the card on a long press,
  * none of it in a preview, no card for your own. React Native's pressables are kept by their names, so a test can press,
  * hold or act on one, and the words shown are read from the page.
  */
@@ -53,7 +53,7 @@ vi.mock("../lib/composer", () => ({ composer: { open: (...a: unknown[]) => void 
 vi.mock("../lib/haptics", () => ({ haptic: { held: () => void h.held++, copied: () => void h.felt++ } }));
 vi.mock("../lib/use-rpc", () => ({ useRpc: () => ({ data: undefined, error: null }) }));
 vi.mock("@terno/client/ai-offer", () => ({ aiFeaturesOffered: () => h.offered }));
-vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 }, markOf: () => "#000" }));
 vi.mock("./action-sheet", () => ({ useMenuSheetClose: () => (then: () => void) => then() }));
 vi.mock("./avatar", () => ({ Avatar: () => null, colorOf: () => 1 }));
 vi.mock("./icon", () => ({ Icon: () => null }));
@@ -69,7 +69,9 @@ const { personHref } = await import("../routes");
 const FOLD = (name: string) => [...h.pressables.entries()].find(([k]) => k.startsWith(`${name}, `))?.[1];
 const PERSON = (name: string) => h.pressables.get(t("mobile.reader.person", { name }));
 const COPY = (address: string) => h.pressables.get(t("mobile.reader.copyAddress", { address }));
-const message = (o: Record<string, unknown> = {}) => ({ id: 31, threadId: 9, accountId: 2, isSent: false, date: Date.UTC(2026, 11, 10), snippet: "See you Friday", from: { name: "Ana Ruiz", email: "ana@x.test" }, ...o }) as never;
+/** plan 577: a sender's address with a card: a tap opens it, a long press copies */
+const ADDRESS = (address: string, name: string) => h.pressables.get(t("mobile.reader.addressCard", { address, name }));
+const message = (o: Record<string, unknown> = {}) => ({ id: 31, threadId: 9, accountId: 2, isSent: false, to: [], cc: [], date: Date.UTC(2026, 11, 10), snippet: "See you Friday", from: { name: "Ana Ruiz", email: "ana@x.test" }, ...o }) as never;
 const mine = (email: string) => email.toLowerCase() === "me@mine.test" || email === "alias@else.test";
 
 let root: Root;
@@ -148,7 +150,7 @@ describe("plan 436: who sent it opens their card", () => {
   it("the name's reach and the address's never meet: each takes at most half the gap between them (Astra's code review, 9)", async () => {
     await render();
     const name = PERSON("Ana Ruiz")!;
-    const address = COPY("ana@x.test")!;
+    const address = ADDRESS("ana@x.test", "Ana Ruiz")!;
     expect(name.hitSlop!.bottom + address.hitSlop!.top).toBeLessThanOrEqual(address.style!.marginTop!);
   });
 
@@ -229,13 +231,38 @@ describe("plan 436: who sent it opens their card", () => {
   });
 });
 
-describe("plan 436: their address copies", () => {
-  it("a tap or a long press copies it, felt and said, and the line reads Copied in its place; it never folds", async () => {
+describe("plan 436, plan 577: their address opens the card, a long press copies", () => {
+  it("a tap opens their card, unfelt, carrying who the message went to; it never folds or copies", async () => {
+    const to = [{ name: "Me", email: "me@mine.test" }];
+    const cc = [{ name: "", email: "bo@x.test" }];
+    await render(message({ to, cc }));
+    expect(COPY("ana@x.test")).toBeUndefined();
+    await act(async () => ADDRESS("ana@x.test", "Ana Ruiz")!.onPress!());
+    const head = shown()!.head as ReactElement<{ delivered: unknown }>;
+    expect(head.props.delivered).toEqual({ to, cc, account: null });
+    expect(h.held).toBe(0);
+    expect(h.copied).toEqual([]);
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it("the card names the account it came to only where there's more than one", async () => {
+    const work = { id: 2, email: "me@work.test", displayName: "Work", color: "rose" };
+    h.boot = { ...h.boot, accounts: [{ id: 1, email: "me@mine.test" }, work] as never };
+    try {
+      await render(message({ to: [{ name: "", email: "me@work.test" }], cc: [] }));
+      await act(async () => PERSON("Ana Ruiz")!.onPress!());
+      expect((shown()!.head as ReactElement<{ delivered: { account: unknown } }>).props.delivered.account).toEqual({ email: "me@work.test", displayName: "Work", color: "rose" });
+    } finally {
+      h.boot = { ...h.boot, accounts: [{ id: 1, email: "me@mine.test" }] };
+    }
+  });
+
+  it("a long press or VoiceOver's action copies it, felt and said, and the line reads Copied in its place; it never folds", async () => {
     vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
     try {
       await render();
       expect(host.textContent).toContain("ana@x.test");
-      await act(async () => COPY("ana@x.test")!.onPress!());
+      await act(async () => ADDRESS("ana@x.test", "Ana Ruiz")!.onLongPress!());
       await act(async () => await Promise.resolve());
       expect(h.copied).toEqual(["ana@x.test"]);
       // kept on this phone: never Universal Clipboard, never Android's clipboard preview (Astra's code review, 3)
@@ -244,9 +271,12 @@ describe("plan 436: their address copies", () => {
       expect(h.announced).toEqual([t("mobile.copied")]);
       expect(host.textContent).toContain(t("mobile.copied"));
       expect(host.textContent).not.toContain("ana@x.test");
+      expect(shown()).toBeNull();
       await act(async () => void vi.advanceTimersByTime(1500));
       expect(host.textContent).toContain("ana@x.test");
-      await act(async () => COPY("ana@x.test")!.onLongPress!());
+      const address = ADDRESS("ana@x.test", "Ana Ruiz")!;
+      expect(address.accessibilityActions).toEqual([{ name: "copy", label: t("people.copyAddress") }]);
+      await act(async () => address.onAccessibilityAction!({ nativeEvent: { actionName: "copy" } }));
       await act(async () => await Promise.resolve());
       expect(h.copied).toEqual(["ana@x.test", "ana@x.test"]);
       expect(toggle).not.toHaveBeenCalled();
@@ -258,7 +288,7 @@ describe("plan 436: their address copies", () => {
   it("a copy that fails says so, unfelt", async () => {
     h.copies = false;
     await render();
-    await act(async () => COPY("ana@x.test")!.onPress!());
+    await act(async () => ADDRESS("ana@x.test", "Ana Ruiz")!.onLongPress!());
     await settle();
     expect(h.felt).toBe(0);
     expect(h.announced).toEqual([t("mobile.copyFailed")]);
@@ -298,6 +328,6 @@ describe("plan 436: where nothing acts", () => {
     await render(message(), { folds: false });
     expect(FOLD("Ana Ruiz")).toBeUndefined();
     expect(PERSON("Ana Ruiz")).toBeDefined();
-    expect(COPY("ana@x.test")).toBeDefined();
+    expect(ADDRESS("ana@x.test", "Ana Ruiz")).toBeDefined();
   });
 });

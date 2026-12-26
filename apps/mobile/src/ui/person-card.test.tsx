@@ -39,7 +39,7 @@ vi.mock("../lib/copy", () => ({ copyText: async () => true }));
 vi.mock("../lib/haptics", () => ({ haptic: {} }));
 vi.mock("./menu-store", () => ({ useOwnedMenu: () => () => {} }));
 vi.mock("../lib/use-rpc", () => ({ useRpc: (_m: string, params: unknown) => (h.asked.push(params), h.answer) }));
-vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 } }));
+vi.mock("../theme", () => ({ usePalette: () => ({}), metrics: { gutter: 16 }, markOf: () => "#000" }));
 vi.mock("./action-sheet", () => ({ useMenuSheetClose: () => (then: () => void) => (h.closed++, then()) }));
 vi.mock("./avatar", () => ({ Avatar: () => null, colorOf: () => 1 }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
@@ -52,6 +52,7 @@ vi.mock("@terno/core", async (actual) => ({ ...(await actual<typeof import("@ter
 
 const { PersonCard, cardParts, CARD_CONVERSATIONS } = await import("./person-card");
 const { readerHref, personHref } = await import("../routes");
+const { deliveredOf } = await import("./card-recipients");
 
 const item = (id: string, thread: number, o: Partial<Item> = {}): Item => ({ id, thread, label: "Asked you", text: `item ${id}`, when: "Tomorrow", ...o });
 const thread = (id: number, subject: string, snippet = `words of ${id}`) => ({ id, accountId: 1, subject, snippet, lastDate: Date.UTC(2026, 11, id), fromName: "Ana", fromEmail: "ana@x.test", messageCount: 1, unread: false, starred: false, hasAttachments: false, categoryIds: [] });
@@ -61,7 +62,8 @@ const SCOPE = { accounts: [2] };
 
 let root: Root;
 let host: HTMLElement;
-const render = (except: number | null = 9, o: { name?: string; reads?: boolean } = {}) => act(async () => root.render(createElement(PersonCard, { email: "ana@x.test", name: o.name ?? "Ana", filter: SCOPE, except, tab: "mail", ...(o.reads !== undefined ? { reads: o.reads } : {}) })));
+type Delivered = import("./card-recipients").Delivered;
+const render = (except: number | null = 9, o: { name?: string; reads?: boolean; delivered?: Delivered } = {}) => act(async () => root.render(createElement(PersonCard, { email: "ana@x.test", name: o.name ?? "Ana", filter: SCOPE, except, tab: "mail", ...(o.reads !== undefined ? { reads: o.reads } : {}), ...(o.delivered ? { delivered: o.delivered } : {}) })));
 const buttons = () => [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
 const press = (name: string) => act(async () => [...host.querySelectorAll("button")].find((b) => b.getAttribute("aria-label") === name)!.click());
 
@@ -188,5 +190,71 @@ describe("plan 422: what a press does", () => {
     await render();
     await press(t("people.moreInPeople", { count: 2 }));
     expect(h.pushed).toEqual([personHref("ana@x.test", "Ana Ruiz", "mail")]);
+  });
+});
+
+describe("plan 577: who the message went to", () => {
+  const WORK = { email: "me@work.test", displayName: "Work", color: "rose" as const };
+  // what the card says of the message: its selectable lines but the sender's own address
+  const lines = () => [...host.querySelectorAll("[data-selectable=true]")].map((e) => e.textContent).slice(1);
+
+  it("To then Cc under who they are, a person a row: a name with its address, an address alone; the label on each list's first", async () => {
+    h.answer = { data: null, error: null };
+    await render(9, { delivered: { to: [{ name: "Luis", email: "me@mine.test" }, { name: "", email: "bo@x.test" }], cc: [{ name: "cc@x.test", email: "cc@x.test" }], account: null } });
+    expect(lines()).toEqual(["Luis me@mine.test", "bo@x.test", "cc@x.test"]);
+    expect(host.textContent).toBe(`Anaana@x.test${t("reader.to")}Luis me@mine.testbo@x.test${t("reader.cc")}cc@x.test`);
+  });
+
+  it("an empty list has no row; with nobody at all and one account, nothing is drawn", async () => {
+    h.answer = { data: null, error: null };
+    await render(9, { delivered: { to: [], cc: [{ name: "", email: "cc@x.test" }], account: null } });
+    expect(host.textContent).not.toContain(t("reader.to"));
+    expect(host.textContent).toContain(`${t("reader.cc")}cc@x.test`);
+    await render(9, { delivered: { to: [], cc: [], account: null } });
+    expect(host.textContent).toBe("Anaana@x.test");
+  });
+
+  it("the account it came to, where there's more than one: its name and address, named Received in", async () => {
+    h.answer = { data: null, error: null };
+    await render(9, { delivered: { to: [], cc: [], account: WORK } });
+    expect(host.textContent).toContain("Work me@work.test");
+    expect(host.querySelector(`[aria-label="${t("mobile.card.receivedIn", { account: "Work, me@work.test" })}"]`)).not.toBeNull();
+    // an account known only by its address says it once
+    await render(9, { delivered: { to: [], cc: [], account: { ...WORK, displayName: "" } } });
+    expect(host.querySelector(`[aria-label="${t("mobile.card.receivedIn", { account: "me@work.test" })}"]`)?.textContent).toBe("me@work.test");
+  });
+
+  it("past five people the rest fold under N more, which shows them in place, twenty at a time (Codex's critique, 3)", async () => {
+    h.answer = { data: null, error: null };
+    const to = Array.from({ length: 4 }, (_, i) => ({ name: "", email: `to${i}@x.test` }));
+    const cc = Array.from({ length: 26 }, (_, i) => ({ name: "", email: `cc${i}@x.test` }));
+    await render(9, { delivered: { to, cc, account: null } });
+    expect(lines()).toEqual(["to0@x.test", "to1@x.test", "to2@x.test", "to3@x.test", "cc0@x.test"]);
+    expect(host.textContent).toContain(t("mobile.card.morePeople", { count: 25 }));
+    await press(t("mobile.card.showMorePeople", { count: 20 }));
+    expect(lines()).toHaveLength(25);
+    await press(t("mobile.card.showMorePeople", { count: 5 }));
+    expect(lines()).toHaveLength(30);
+    expect(buttons().some((b) => b?.startsWith(t("mobile.card.showMorePeople", { count: 1 }).split(" ")[0]!))).toBe(false);
+    expect(h.closed).toBe(0);
+  });
+
+  it("VoiceOver reads a row whole, its list with it", async () => {
+    h.answer = { data: null, error: null };
+    await render(9, { delivered: { to: [{ name: "", email: "a@x.test" }], cc: [{ name: "Bo", email: "bo@x.test" }, { name: "", email: "c@x.test" }], account: null } });
+    for (const label of [`${t("reader.to")} a@x.test`, `${t("reader.cc")} Bo bo@x.test`, `${t("reader.cc")} c@x.test`]) expect(host.querySelector(`[aria-label="${label}"]`)).not.toBeNull();
+  });
+});
+
+describe("plan 577: deliveredOf", () => {
+  const A = (id: number, email: string) => ({ id, email, displayName: "", color: "rose" as const });
+  const to = [{ name: "", email: "me@a.test" }];
+  it("names the account with more than one, never with one; a missing account is none", () => {
+    expect(deliveredOf({ accountId: 2, to, cc: [] }, [A(1, "me@a.test"), A(2, "me@b.test")]).account).toEqual({ email: "me@b.test", displayName: "", color: "rose" });
+    expect(deliveredOf({ accountId: 1, to, cc: [] }, [A(1, "me@a.test")]).account).toBeNull();
+    expect(deliveredOf({ accountId: 9, to, cc: [] }, [A(1, "me@a.test"), A(2, "me@b.test")]).account).toBeNull();
+  });
+  it("with nobody in To or Cc (Bcc'd), the one account too", () => {
+    expect(deliveredOf({ accountId: 1, to: [], cc: [] }, [A(1, "me@a.test")])).toEqual({ to: [], cc: [], account: { email: "me@a.test", displayName: "", color: "rose" } });
   });
 });

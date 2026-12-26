@@ -19,6 +19,7 @@ import { personHref, readerHref, type ListTab } from "../routes";
 import { metrics, usePalette } from "../theme";
 import { useMenuSheetClose } from "./action-sheet";
 import { Avatar, colorOf } from "./avatar";
+import { CardRecipients, deliveredOf, type Delivered } from "./card-recipients";
 import { ripple, showsPressed } from "./kit";
 import { useOwnedMenu } from "./menu-store";
 import { snack } from "./snack-store";
@@ -53,9 +54,10 @@ export const PersonMenuOwner = createContext<ReturnType<typeof useOwnedMenu> | n
  * sheet has gone. Without People (AI not offered: the backend has no page for anyone) the card is who they are alone and
  * reads nothing (Astra's review, 1). None for your own messages (`mine`: the conversation's identities, aliases you send
  * as among them; a message sent from here), nor where nothing opens (`tab` null: a preview). The sheet closes if the
- * message goes (in the reader, its conversation: `PersonMenuOwner`); what it keeps of the message is its address, name, account and conversation (Astra's review, 6).
+ * message goes (in the reader, its conversation: `PersonMenuOwner`); what it keeps of the message is its address, name, account and conversation (Astra's review, 6), and who it went to (plan 577: To,
+ * Cc and the account it came to, drawn under who they are: `deliveredOf`).
  */
-export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "accountId" | "isSent" | "from">, tab: ListTab | null, mine: (email: string) => boolean): ((felt?: unknown) => void) | undefined {
+export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "accountId" | "isSent" | "from" | "to" | "cc">, tab: ListTab | null, mine: (email: string) => boolean): ((felt?: unknown) => void) | undefined {
   const client = useClient();
   const boot = useBoot();
   const { ids, people } = useSpace();
@@ -80,7 +82,7 @@ export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "
         ...(offered ? [{ key: "page", label: t("people.openIn"), icon: "person" as const, after: true, onPress: () => router.push(personHref(email, given, tab)) }] : []),
       ],
       undefined,
-      <PersonCard email={email} name={given} filter={people} except={threadId} tab={tab} reads={offered} />,
+      <PersonCard email={email} name={given} filter={people} except={threadId} tab={tab} reads={offered} delivered={deliveredOf(message, accounts)} />,
     );
   };
 }
@@ -91,7 +93,7 @@ export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "
  * conversations (each its subject and day; the newest its stored summary's first sentence, the others their newest words). Read while
  * it's shown, in People's scope (`filter`), and never the conversation open (`except`). A press closes the sheet first.
  */
-export function PersonCard({ email, name, filter, except, tab, reads = true }: { email: string; name: string; filter: PeopleFilter; except: number | null; tab: ListTab; reads?: boolean }) {
+export function PersonCard({ email, name, filter, except, tab, reads = true, delivered }: { email: string; name: string; filter: PeopleFilter; except: number | null; tab: ListTab; reads?: boolean; /** plan 577: who the message went to */ delivered?: Delivered }) {
   const p = usePalette();
   const router = useRouter();
   const closeThen = useMenuSheetClose();
@@ -118,6 +120,7 @@ export function PersonCard({ email, name, filter, except, tab, reads = true }: {
           )}
         </View>
       </View>
+      {delivered && <CardRecipients {...delivered} />}
       {reads && data === undefined && !error && (
         <View style={styles.wait}>
           <ActivityIndicator accessibilityLabel={t("mobile.loading")} />

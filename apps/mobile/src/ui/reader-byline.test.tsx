@@ -58,7 +58,7 @@ const { menuSheet } = await import("./menu-store");
 
 const DATE = Date.UTC(2026, 11, 10);
 const article = Array.from({ length: 1200 }, (_, i) => `w${i}`).join(" ");
-const message = (o: Record<string, unknown> = {}) => ({ id: 31, threadId: 9, accountId: 2, isSent: false, date: DATE, snippet: "", bodyText: article, bodyHtml: null, bodyState: "full", from: { name: "Field Notes", email: "hello@fieldnotes.test" }, ...o }) as never;
+const message = (o: Record<string, unknown> = {}) => ({ id: 31, threadId: 9, accountId: 2, isSent: false, to: [], cc: [], date: DATE, snippet: "", bodyText: article, bodyHtml: null, bodyState: "full", from: { name: "Field Notes", email: "hello@fieldnotes.test" }, ...o }) as never;
 const mine = (email: string) => email === "me@mine.test";
 const PERSON = (name: string) => h.pressables.get(t("mobile.reader.person", { name }));
 
