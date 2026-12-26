@@ -39,9 +39,12 @@ const NOW = Date.UTC(2026, 11, 11, 9);
 const HOUR = 3_600_000;
 const bob = { name: "Bob", email: "bob@people.test" };
 
-async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>, install: string, kind: Kind, clock: { now: number }, o: { pro?: boolean; behind?: number } = {}) {
+async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>, install: string, kind: Kind, clock: { now: number }, o: { pro?: boolean; behind?: number; oddTrip?: boolean } = {}) {
   // this Mac's own clock: `behind` the server's by this much
   const now = () => clock.now - (o.behind ?? 0);
+  // plan 574: each request's round trip a millisecond long (an odd one: its half is a fraction)
+  let trip = 0;
+  const tripNow = o.oddTrip ? () => now() + (trip++ % 2) : now;
   const dir = mkdtempSync(join(tmpdir(), "terno-shared-sends-"));
   const platform = { uuid: () => crypto.randomUUID(), yield: () => new Promise<void>((r) => setImmediate(r)) };
   const idb = kind === "IndexedDB" ? await IdbMailStore.open({ name: crypto.randomUUID(), factory: indexedDB, instantSearch: false, platform }) : undefined;
@@ -58,7 +61,7 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
   const acc = access(share, install, o);
   const engine = new RecordsEngine({
     acct: ACCOUNT, installId: install, epoch: share.epoch, keys, store: backend.store.syncRecords, registry: backend.syncKinds, time,
-    transport: async () => new ShareTransport(acc, time, () => {}, now),
+    transport: async () => new ShareTransport(acc, time, () => {}, tripNow),
     heldAccounts: async () => (await backend.store.accounts.list()).map((a) => ({ kind: a.kind, email: a.email })),
     stopped: () => {}, now, yieldTurn, log: () => {},
   });
@@ -105,12 +108,12 @@ async function mac(share: FakeShare, keys: Awaited<ReturnType<typeof shareKeys>>
   return { backend, engine, store, gmail, client, flush, schedule, sends, delivered, down, records, standing, install };
 }
 
-async function pair(o: { pro?: boolean; behind?: number } = {}) {
+async function pair(o: { pro?: boolean; behind?: number; oddTrip?: boolean } = {}) {
   const clock = { now: NOW };
   const share = new FakeShare();
   share.now = () => clock.now;
   const keys = await shareKeys();
-  const A = await mac(share, keys, "inst_aaaaaaaa", "SQL", clock, { pro: o.pro, behind: o.behind });
+  const A = await mac(share, keys, "inst_aaaaaaaa", "SQL", clock, { pro: o.pro, behind: o.behind, oddTrip: o.oddTrip });
   const B = await mac(share, keys, "inst_bbbbbbbb", "IndexedDB", clock, { pro: o.pro });
   return { share, clock, A, B };
 }
@@ -1031,3 +1034,34 @@ describe("plan 435: only if they haven't replied, across devices", () => {
   });
 });
 
+describe("plan 574: a shared send minted at a fraction of a millisecond", () => {
+  it("an odd round trip mints it at whole milliseconds: the object takes it, and it goes at its time", async () => {
+    const { share, clock, A, B } = await pair({ oddTrip: true });
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    const row = (await A.store.scheduled.get(draftId))!;
+    expect(Number.isInteger(row.mintedAt)).toBe(true);
+    expect(row).toMatchObject({ syncId: sendId, syncRev: 1, pubRev: 1 });
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+    expect(share.sends.get(sendId)).toMatchObject({ state: "claimed", holder: A.install });
+  });
+
+  it("one kept with a fractional mint (before the fix) is published at its time and goes, instead of waiting forever", async () => {
+    const { share, clock, A } = await pair();
+    A.down(true);
+    const draftId = await A.schedule(NOW + HOUR);
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 1, pubRev: null }));
+    // as the offset's half millisecond left it on the user's Mac
+    const row = (await A.store.scheduled.get(draftId))!;
+    expect(await A.store.scheduled.share(draftId, { expected: row, syncId: row.syncId!, syncRev: 1, messageId: row.messageId!, acct: row.syncAcct!, mintedAt: row.mintedAt! + 0.5 })).toBe(true);
+    expect((await A.store.scheduled.get(draftId))!.mintedAt! % 1).toBe(0.5);
+    A.down(false);
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+    // put (it was never on the object) and claimed: the row went with the send it queued
+    expect(share.sends.get(row.syncId!)).toMatchObject({ state: "claimed", holder: A.install, revision: 1 });
+  });
+});

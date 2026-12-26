@@ -18,6 +18,9 @@ describe("plan 320 §5.2: the hybrid clock", () => {
     // the offset learned from the server's time
     expect(parseHlc(clock.now(10_000))!.wall).toBe(10_500);
     expect(serverOffset(2_000, 900, 1_100)).toBe(1_000);
+    // an odd round trip still gives whole milliseconds: the protocol's times are integers
+    expect(Number.isInteger(serverOffset(2_000, 900, 1_101))).toBe(true);
+    expect(Number.isInteger(serverOffset(2_000, 901, 1_100))).toBe(true);
   });
 
   it("advances past a record it applied, ignores one older, and survives a restart from its persisted clock", () => {

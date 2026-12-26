@@ -127,7 +127,11 @@ export class FakeShare {
   }
 
   private async handle(url: string, init: RequestInit): Promise<Response> {
-    const res = await this.answer(url, init);
+    // a body its route's schema refuses is a 400, as apps/cloud's routes answer it (a throw would read as unreachable)
+    const res = await this.answer(url, init).catch((error: unknown) => {
+      if (error instanceof Error && error.name === "ZodError") return this.err(400, "bad_request");
+      throw error;
+    });
     const route = new URL(url).pathname.replace(/^\/v1\/share\//, "").replace(/^\/v1\//, "");
     return this.after?.(route, res) ?? res;
   }

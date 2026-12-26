@@ -70,5 +70,9 @@ export class HlcClock {
   }
 }
 
-/** the offset to pass to `now`: the server's time against the middle of the request's round trip */
-export const serverOffset = (serverTime: number, sentAt: number, receivedAt: number): number => serverTime - (sentAt + receivedAt) / 2;
+/**
+ * the offset to pass to `now`: the server's time against the middle of the request's round trip, in whole milliseconds
+ * (an odd round trip's half would make every server time from it fractional, and the protocol's times are integers: a
+ * shared send minted at one was refused by `sends/set` for good, and never went)
+ */
+export const serverOffset = (serverTime: number, sentAt: number, receivedAt: number): number => Math.round(serverTime - (sentAt + receivedAt) / 2);

@@ -703,8 +703,12 @@ export class ScheduledSync implements ScheduledShare {
   /** the object's row for it: its revision and time; refused (claimed, cancelled, past its history), what it is decides */
   private async put(engine: RecordsEngine, row: ScheduledRow): Promise<boolean> {
     const sendId = row.syncId!;
-    const res = await engine.sends("sends/set", { op: "put", sendId, revision: row.syncRev ?? 1, sendAt: row.sendAt, mintedAt: row.mintedAt ?? row.setAt }, sendsSetResponse);
-    if (!res?.ok) return false;
+    const res = await engine.sends("sends/set", { op: "put", sendId, revision: row.syncRev ?? 1, sendAt: row.sendAt, mintedAt: mintedOf(row) }, sendsSetResponse);
+    if (!res?.ok) {
+      // a refusal (not a lost answer) is asked the same way again at every look: said, so it never stalls unseen
+      if (res?.failure.kind === "refused") this.warn("a scheduled send couldn't be shared", new Error(`sends/set refused: ${res.failure.code}`));
+      return false;
+    }
     this.views.set(sendId, res.value.send);
     if (!res.value.applied) await this.apply(row, res.value.send);
     return res.value.applied;
@@ -917,7 +921,7 @@ export class ScheduledSync implements ScheduledShare {
   /** made this Mac's alone on the object (Astra's review 4): the send as it is now; "gone": no object; undefined: not reached */
   private async localOn(link: SendsLink, row: ScheduledRow): Promise<SendView | "gone" | undefined> {
     const sendId = row.syncId!;
-    const res = await link.sends("sends/set", { op: "local", sendId, mintedAt: row.mintedAt ?? row.setAt }, sendsSetResponse);
+    const res = await link.sends("sends/set", { op: "local", sendId, mintedAt: mintedOf(row) }, sendsSetResponse);
     if (!res?.ok) return res && !res.ok && res.failure.kind === "gone" ? "gone" : undefined;
     this.views.set(sendId, res.value.send);
     return res.value.send;
@@ -1029,6 +1033,12 @@ export class ScheduledSync implements ScheduledShare {
     this.host.log("warn", what, error instanceof Error ? error.message : error);
   }
 }
+
+/**
+ * when its id was minted, on the server's clock, as the protocol takes it (whole milliseconds): rows minted before the
+ * offset was whole may hold a fraction, which `sends/set` refuses, so they were never published nor sent
+ */
+const mintedOf = (row: ScheduledRow): number => Math.floor(row.mintedAt ?? row.setAt);
 
 /** when a claim reads as unknown on the object's clock (a moment after, so a look then finds it so) */
 function lapseOf(view: SendView): number {
