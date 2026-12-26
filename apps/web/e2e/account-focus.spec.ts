@@ -183,11 +183,15 @@ test.describe("focus on one account", () => {
     await page.keyboard.press("z");
     await expect(page.getByTestId("snack")).toContainText("Restored");
 
+    // plan 573 (Codex code review #3): what was checked in the narrow search isn't carried into the wide one
+    await page.getByTestId("thread-row").first().click({ modifiers: ["ControlOrMeta"] });
+    await expect(page.locator("[data-testid=thread-row][data-checked]")).not.toHaveCount(0);
     await page.getByTestId("solo-search-all").click();
     // (well inside its own 2.5 s)
     await expect(page.getByTestId("snack")).toHaveCount(0, { timeout: 1000 });
     await expect.poll(() => listFor(page)).toEqual(["inbox", a, null, null, null, word]);
     await expect.poll(async () => (await rowIds(page)).some((id) => accountOfThread(server, id) === b)).toBe(true);
+    await expect(page.locator("[data-testid=thread-row][data-checked]")).toHaveCount(0);
     await expect(page.getByTestId("solo-back")).toHaveCount(0);
     await expect(page.getByTestId(`nav-account-${b}`)).toBeVisible();
     await expect(page.getByTestId("search-input")).toHaveAttribute("placeholder", "Search all your accounts");

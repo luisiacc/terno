@@ -16,7 +16,7 @@ import { act, openCompose, targetRows, toggleStar, undoLast } from "~/lib/action
 import { pinThreads, unpinThreads } from "~/lib/pins";
 import { usePins } from "~/state/pins";
 import { addScopeToCategory, addToCategory, isExclusivelyIn, moveToCategory } from "~/lib/categorize";
-import { currentTargets, isMac, selectAll } from "~/lib/select";
+import { currentTargets, endSelection, isMac, selectAll } from "~/lib/select";
 import { imeKey } from "~/lib/ime-escape";
 import { updateAppearance, useAppearance } from "~/lib/appearance";
 import { copyOpenThread } from "~/lib/copy-thread";
@@ -870,7 +870,7 @@ export function CommandPalette() {
   const mailRows = page === "root" && !preference && query && (
     <>
       <CommandGroup value="search" forceMount>
-        <CommandItem forceMount value={`search\u0000${value}`} data-testid="palette-search-row" onSelect={() => { close(); if (inCalendar) setSurface("mail"); setApp({ query: value }); }}>
+        <CommandItem forceMount value={`search\u0000${value}`} data-testid="palette-search-row" onSelect={() => { close(); if (inCalendar) setSurface("mail"); endSelection(); setApp({ query: value }); }}>
           {/* plan 108: focused, a search looks only in that account (Codex code review #4) */}
           <Search /> <span className="truncate">{soloName === null ? t("palette.searchAll", { query: value }) : t("palette.searchIn", { query: value, account: soloName })}</span>
         </CommandItem>

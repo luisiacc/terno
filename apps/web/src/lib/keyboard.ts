@@ -80,8 +80,7 @@ function followCursor(id: number, before: Element | null): void {
   const listShown = !(listLayout() && currentPage() !== "list");
   if (!inReader) {
     // (with focus nowhere, the page itself, nothing is pulled: the list's keys work from there as they always did)
-    // (plan 573: List's selection bar stands in the list's section and is a toolbar all the same: Enter after j is the row's)
-    if (listShown && before && before !== document.body && (!before.closest("[data-list-section]") || before.closest("[data-selection-dock]"))) focusRows();
+    if (listShown && before && before !== document.body && !before.closest("[data-list-section]")) focusRows();
     // plan 210 (Codex code review): the feed's items are buttons of their own: the keys go with the item j/k opened, so
     // Enter and D are that one's
     else if (getApp().today && before?.closest("[data-testid=wm-feed]")) requestAnimationFrame(() => getApp().selectedId === id && focusFeed({ quiet: true }));
@@ -290,10 +289,18 @@ export function sendShownDraft(): void {
   shownDraft()?.send();
 }
 
+/**
+ * Plan 573: a key that walks or grows the list from List's selection bar is the rows', at either end of the list too: with
+ * a button of the bar still focused (Delete), the next Enter would act on every row selected.
+ */
+function keysToRows(): void {
+  if (document.activeElement?.closest("[data-selection-dock]")) focusRows();
+}
+
 const HANDLERS: Partial<Record<Command, () => void>> = {
   // plan 162 (after ai162-r02): the digest page has the list's keys while it has the keys: its rows, not Today's behind it
-  "list.next": () => (digestHasKeys() ? digestKeys.current!.step(1) : move(1, true)),
-  "list.prev": () => (digestHasKeys() ? digestKeys.current!.step(-1) : move(-1, true)),
+  "list.next": () => (digestHasKeys() ? digestKeys.current!.step(1) : (keysToRows(), move(1, true))),
+  "list.prev": () => (digestHasKeys() ? digestKeys.current!.step(-1) : (keysToRows(), move(-1, true))),
   // a focused message's header keeps o as its own (it toggles, as Enter does), the digest's keys or not (Codex review)
   "list.open": () => (!onMessageHeader() && digestHasKeys() ? digestKeys.current!.open() : openCurrent()),
   "list.toggleSelect": () => (digestHasKeys() ? digestKeys.current!.toggle() : toggleCurrent()),
@@ -306,8 +313,8 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "list.selectRead": () => !digestHasKeys() && selectWhere((t) => !t.unread),
   "list.selectUnread": () => !digestHasKeys() && selectWhere((t) => t.unread),
   "list.selectStarred": () => !digestHasKeys() && selectWhere((t) => t.starred),
-  "list.extendNext": () => !digestHasKeys() && extendSelection(1),
-  "list.extendPrev": () => !digestHasKeys() && extendSelection(-1),
+  "list.extendNext": () => !digestHasKeys() && (keysToRows(), extendSelection(1)),
+  "list.extendPrev": () => !digestHasKeys() && (keysToRows(), extendSelection(-1)),
   "list.menu": () => {
     // plan 106: a focused sidebar row with a menu of its own opens that one
     if (!openFocusedMenu()) openMenuForSelection();

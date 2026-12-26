@@ -9,6 +9,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Locator, Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
 import { sqlDb } from "../../backend-dev/src/server";
+import { msg } from "@terno/store/conformance";
 import { DESIGNS } from "../../../packages/ui/src/designs/index";
 import { E2E_NOW } from "./constants";
 import { expect, focusList, ingestConversation, rows, search, selectedRow, stabilize, test, fresh, scenario } from "./fixtures";
@@ -206,12 +207,14 @@ test.describe("the selection bar at the list's foot (plan 573)", () => {
       expect(shown.slice(4)).toEqual(["bar-more", "bar-clear"]);
     });
     await scenario("the list scrolls its last row clear of it", async () => {
-      await listbox(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
-      await expect.poll(async () => {
-        const bottoms = await rows(page).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
-        await listbox(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
-        return Math.max(...bottoms) <= (await box(dock(page))).y;
-      }).toBe(true);
+      // the list's very last row (its size known once every page is in), with nothing left to scroll
+      await expect.poll(() => listbox(page).evaluate((el) => {
+        el.scrollTop = el.scrollHeight;
+        const last = [...el.querySelectorAll("[data-testid=thread-row]")].find((r) => Number(r.getAttribute("aria-setsize")) > 0 && r.getAttribute("aria-posinset") === r.getAttribute("aria-setsize"));
+        return !!last && el.scrollTop + el.clientHeight >= el.scrollHeight - 1;
+      }), { timeout: 20_000 }).toBe(true);
+      const end = await rows(page).evaluateAll((els) => Math.max(...els.map((e) => e.getBoundingClientRect().bottom)));
+      expect(end).toBeLessThanOrEqual((await box(dock(page))).y);
       await listbox(page).evaluate((el) => (el.scrollTop = 0));
       await expect(rows(page).first()).toBeVisible();
     });
@@ -255,7 +258,7 @@ test.describe("the selection bar at the list's foot (plan 573)", () => {
     });
   });
 
-  test("the keyboard, the pointer's place, a narrow window, Tab", async ({ app: page }) => {
+  test("the keyboard, the pointer's place, a narrow window, Tab", async ({ app: page, server }) => {
     await scenario("checking a row by the pointer scrolls nothing, though the cursor's row is where the bar comes up (Codex critique)", async () => {
       const last = await rows(page).evaluateAll((els, bottom) => els.filter((e) => e.getBoundingClientRect().bottom <= bottom).length - 1, await listbox(page).evaluate((el) => el.getBoundingClientRect().bottom));
       const lastId = await rows(page).nth(last).getAttribute("data-thread-id");
@@ -290,6 +293,46 @@ test.describe("the selection bar at the list's foot (plan 573)", () => {
       await expect(listbox(page)).toBeFocused();
       await expect(checkedRows(page)).toHaveCount(1);
     });
+    await scenario("⇧J from it, and k at the list's first row, are the rows' too: Enter never presses the bar's Delete (Codex code review #1)", async () => {
+      await page.keyboard.press("Escape");
+      await listbox(page).evaluate((el) => (el.scrollTop = 0));
+      await focusList(page);
+      while ((await selectedRow(page).getAttribute("aria-posinset")) !== "1") await page.keyboard.press("k");
+      await page.keyboard.press("x");
+      for (const [key, checked] of [["k", 1], ["Shift+J", 2]] as const) {
+        await dock(page).getByTestId("bar-trash").focus();
+        await page.keyboard.press(key);
+        await expect(listbox(page)).toBeFocused();
+        await expect(checkedRows(page)).toHaveCount(checked);
+      }
+    });
+    await scenario("Esc on a button of the bar ends the selection, its name showing or not (Codex code review #6)", async () => {
+      for (const id of ["bar-archive", "bar-more", "bar-clear"]) {
+        if ((await checkedRows(page).count()) === 0) await page.keyboard.press("x");
+        await focusList(page);
+        await page.keyboard.press("Tab");
+        await expect(dock(page).locator(":focus")).toHaveCount(1);
+        while (!(await dock(page).getByTestId(id).evaluate((el) => el === document.activeElement))) await page.keyboard.press("ArrowRight");
+        await expect(page.locator("[data-slot=tooltip-content][data-open]")).toBeVisible();
+        await page.keyboard.press("Escape");
+        await expect(dock(page)).toHaveCount(0);
+        await expect(listbox(page)).toBeFocused();
+      }
+      await page.keyboard.press("x");
+    });
+    await scenario("scrolling the list doesn't draw the bar again (Codex code review #8)", async () => {
+      const renders = (name: string) => page.evaluate((n) => (window as unknown as { __renders: Record<string, number> }).__renders[n] ?? 0, name);
+      const scroll = async () => { for (let i = 0; i <= 8; i++) await listbox(page).evaluate((el, top) => new Promise((r) => { el.scrollTop = top; requestAnimationFrame(() => requestAnimationFrame(r)); }), i * 150); };
+      // (once first: the page it brings in is more rows to select, which the bar does ask about)
+      await scroll();
+      await expect.poll(async () => { const was = await renders("SelectionDock"); await page.waitForTimeout(300); return (await renders("SelectionDock")) - was; }).toBe(0);
+      const [bar, list] = [await renders("SelectionDock"), await renders("ThreadList")];
+      expect(bar).toBeGreaterThan(0);
+      await scroll();
+      expect(await renders("ThreadList")).toBeGreaterThan(list);
+      expect(await renders("SelectionDock")).toBe(bar);
+      await listbox(page).evaluate((el) => (el.scrollTop = 0));
+    });
     await scenario("Deselect gives the keys back to the rows", async () => {
       await dock(page).getByTestId("bar-clear").click();
       await expect(dock(page)).toHaveCount(0);
@@ -308,6 +351,58 @@ test.describe("the selection bar at the list's foot (plan 573)", () => {
       await expect(page.getByTestId("selection-dock")).toHaveCount(0);
       await expect(checkedRows(page)).toHaveCount(0);
     });
+    await scenario("⇧J in the next search starts from its own row, not from the last one checked before it (Codex code review #2)", async () => {
+      await search(page, "desig");
+      const picked = (await rows(page).nth(4).getAttribute("data-thread-id"))!;
+      await check(page, 4);
+      await search(page, "design");
+      await expect(checkedRows(page)).toHaveCount(0);
+      // still in the results, well under the first row
+      expect(Number(await page.locator(`[data-testid=thread-row][data-thread-id="${picked}"]`).getAttribute("aria-posinset"))).toBeGreaterThan(3);
+      await focusList(page);
+      while ((await selectedRow(page).getAttribute("aria-posinset")) !== "1") await page.keyboard.press("k");
+      await page.keyboard.press("Shift+J");
+      await expect(checkedRows(page)).toHaveCount(2);
+      // the palette's search is a new search as well
+      await page.keyboard.press("ControlOrMeta+k");
+      await expect(page.getByRole("dialog").getByRole("combobox")).toBeFocused();
+      await page.keyboard.type("desig");
+      await page.getByTestId("palette-search-row").click();
+      await expect(page.getByTestId("search-input")).toHaveValue("desig");
+      await expect(checkedRows(page)).toHaveCount(0);
+    });
+    await scenario("the last rows gone with it: the keys are on what the empty list offers, never nowhere (Codex code review #7)", async () => {
+      await fresh(page);
+      await page.getByTestId("nav-starred").click();
+      // (its own rows in, not the Inbox's still on screen)
+      await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /"starred"/);
+      const trashAll = async () => {
+        await dock(page).getByTestId("bar-trash").focus();
+        await page.keyboard.press("Enter");
+        await expect(dock(page)).toHaveCount(0);
+      };
+      // the first page of two, trashed by the key: the second one's rows have the keys once they come
+      await listbox(page).focus();
+      await page.keyboard.press("ControlOrMeta+a");
+      await expect(page.getByTestId("selection-count")).toHaveText("100 selected");
+      await page.keyboard.press("ControlOrMeta+Backspace");
+      await expect(rows(page)).toHaveCount(7);
+      await expect(listbox(page)).toBeFocused();
+      // the last ones, from the bar
+      await page.keyboard.press("ControlOrMeta+a");
+      await expect(page.getByTestId("selection-count")).toHaveText("7 selected");
+      await trashAll();
+      await expect(rows(page)).toHaveCount(0);
+      await expect.poll(() => page.evaluate(() => !!document.activeElement?.closest("#app-sidebar, [data-empty-action]"))).toBe(true);
+      // a first page from the bar, with more to come: theirs too
+      await page.getByTestId("nav-inbox").click();
+      await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /"inbox"/);
+      await expect(rows(page)).not.toHaveCount(0);
+      await page.keyboard.press("ControlOrMeta+a");
+      await trashAll();
+      await expect(listbox(page)).toBeFocused();
+      await expect(rows(page)).not.toHaveCount(0);
+    });
     await scenario("a narrow window: the bar stays inside the list, its words go before its buttons", async () => {
       await fresh(page);
       await page.setViewportSize({ width: 800, height: 600 });
@@ -321,6 +416,31 @@ test.describe("the selection bar at the list's foot (plan 573)", () => {
       }
       await page.setViewportSize({ width: 800, height: 600 });
       await expect(dock(page).getByRole("button", { name: /^Mark as (un)?read$/ })).toBeVisible();
+    });
+    await scenario("in Spanish, Put away's long way back to the Inbox fits at every width (Codex code review #5)", async () => {
+      const store = server.backend.store;
+      const from = { name: "Xataka", email: "news@xataka.test" };
+      const [account] = await store.accounts.list();
+      await store.filters.save({ name: "Xataka", enabled: true, source: "manual", rule: { match: "all", conditions: [{ field: "from", op: "equals", value: from.email }], actions: [{ type: "archive" }] } }, E2E_NOW - 86_400_000);
+      await store.sync.ingest([1, 2].map((n) => msg({ accountId: account!.id, providerMsgId: `put-${n}`, from, subject: `Gadgets ${n}`, snippet: "…", bodyText: "Gadgets.", date: E2E_NOW - n * 60_000 })), { applyFilters: true, now: E2E_NOW, classifier: null });
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await fresh(page);
+      await page.keyboard.press("Meta+Comma");
+      await page.getByTestId("language-select").click();
+      await page.getByTestId("language-es").click();
+      await expect(page.locator("html")).toHaveAttribute("lang", "es-MX");
+      await page.keyboard.press("Escape");
+      if (!(await page.getByTestId("nav-put-away").isVisible())) await page.getByTestId("nav-more").click();
+      await page.getByTestId("nav-put-away").click();
+      await expect(rows(page)).toHaveCount(2);
+      await check(page, 0);
+      await check(page, 1);
+      await expect(dock(page).getByTestId("bar-inbox")).toHaveAccessibleName("Volver a la bandeja de entrada");
+      for (let width = 760; width <= 1440; width += 40) {
+        await page.setViewportSize({ width, height: 700 });
+        await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+        expect(await dock(page).evaluate((el) => el.scrollWidth - el.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
+      }
     });
   });
 });

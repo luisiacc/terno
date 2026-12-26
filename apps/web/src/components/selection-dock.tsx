@@ -8,19 +8,20 @@ import { Toolbar, ToolbarButton, ToolbarSeparator } from "@terno/ui/components/t
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { CheckCheck, Ellipsis, type Icon } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
-import { useLayoutEffect, useRef, useState } from "react";
+import { memo, useLayoutEffect, useRef, useState, type ComponentProps } from "react";
 import { useHoldsKeys } from "~/lib/holds-keys";
 import { openedByKey } from "~/lib/input-way";
+import { renderProbe } from "~/lib/render-probe";
 import { clearSelection, isMac, selectAll } from "~/lib/select";
 import { useSelectionDock } from "~/lib/selection-dock";
 import { dockReserve } from "~/lib/snack";
 import { DANGER, LEAD, splitActions, useSelection, type SelectionAction, type SelectionActionId } from "./selection-actions";
-import { focusRows } from "./thread-list";
+import { returnToRows } from "./thread-list";
 
 /**
  * Which words a narrow list lets go first (the icon stays, its name in its tooltip and to a screen reader): the read
- * mark's, then Move to…'s, then the rest. Sooner where the view adds a way back to the Inbox to what shows. The steps hold
- * the longest labels, Spanish's.
+ * mark's, then Move to…'s, then the rest. Sooner where a way back to the Inbox shows (Put away, a search, Spam): one more
+ * button, or the longest word of all. The steps hold the longest labels, Spanish's.
  */
 type Fold = readonly [word: string, pad: string];
 const FOLD: Record<"usual" | "more", Record<"read" | "move" | "rest", Fold>> = {
@@ -35,15 +36,22 @@ const FOLD: Record<"usual" | "more", Record<"read" | "move" | "rest", Fold>> = {
     rest: ["@max-[48rem]/dock:sr-only", "@max-[48rem]/dock:px-2"],
   },
 };
-const USUAL = 4;
-const foldOf = (id: SelectionActionId, shown: number): Fold => FOLD[shown > USUAL ? "more" : "usual"][id === "read" || id === "unread" ? "read" : id === "move" ? "move" : "rest"];
+const foldsOf = (first: readonly SelectionAction[]) => FOLD[first.some((a) => a.id === "inbox" || a.id === "not-spam") ? "more" : "usual"];
+const stepOf = (id: SelectionActionId) => (id === "read" || id === "unread" ? "read" : id === "move" ? "move" : "rest");
 
 const keysOf = (command?: Command) => (command ? shortcutsFor(command, undefined, isMac)[0] : undefined);
+
+/** Esc is the selection's, a button's name showing or not: Base UI's tooltip would keep the key to close itself. */
+const passEsc: ComponentProps<typeof Tooltip>["onOpenChange"] = (_open, details) => {
+  if (details.reason !== "escape-key") return;
+  details.cancel();
+  details.allowPropagation();
+};
 
 function DockButton({ action: { id, label, icon: Icon, command, run, disabled, tone }, fold: [word, pad] }: { action: SelectionAction; fold: Fold }) {
   const keys = keysOf(command);
   return (
-    <Tooltip>
+    <Tooltip onOpenChange={passEsc}>
       <TooltipTrigger
         render={
           <ToolbarButton
@@ -83,9 +91,11 @@ function MoreRow({ icon: Icon, label, command, run, disabled, testId }: { icon: 
  * where the eye is while picking rows: the count, what's used most, the rest behind ⋯. Over the rows, not among them: no
  * row moves for it, and the list's scroll end is padded by it (`useSelectionDock`).
  */
-export function SelectionDock() {
+export const SelectionDock = memo(function SelectionDock() {
+  renderProbe("SelectionDock");
   const { count, title, actions, more } = useSelection();
   const { first, rest } = splitActions(actions);
+  const folds = foldsOf(first);
   const barRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
   // plan 460: a key's selection brings it at once, a click's lets it rise in
@@ -109,7 +119,7 @@ export function SelectionDock() {
       const active = document.activeElement;
       if (!bar.contains(active) && !menuRef.current?.contains(active)) return;
       queueMicrotask(() => {
-        if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) focusRows();
+        if (!document.activeElement || document.activeElement === document.body || !document.activeElement.isConnected) returnToRows();
       });
     };
   }, []);
@@ -127,10 +137,9 @@ export function SelectionDock() {
           {t("selection.short", { count })}
         </span>
         <ToolbarSeparator className="me-1.5" />
-        {first.map((a) => <DockButton key={a.id} action={a} fold={foldOf(a.id, first.length)} />)}
+        {first.map((a) => <DockButton key={a.id} action={a} fold={folds[stepOf(a.id)]} />)}
         <DropdownMenu open={open} onOpenChange={setOpen}>
-          {/* its name on hover alone: opened by the focus a closing menu gives back, it would take the Esc meant for the selection */}
-          <Tooltip onOpenChange={(o, details) => { if (o && details.reason === "trigger-focus") details.cancel(); }}>
+          <Tooltip onOpenChange={passEsc}>
             <TooltipTrigger
               render={
                 <ToolbarButton
@@ -155,7 +164,7 @@ export function SelectionDock() {
           </DropdownMenuContent>
         </DropdownMenu>
         <ToolbarSeparator className="me-2" />
-        <Tooltip>
+        <Tooltip onOpenChange={passEsc}>
           <TooltipTrigger render={<ToolbarButton data-testid="bar-clear" aria-keyshortcuts="Escape" onClick={clearSelection} render={<CloseButton size="sm" label={t("selection.deselect")} />} />} />
           <TooltipContent>
             {t("selection.deselect")}
@@ -165,4 +174,4 @@ export function SelectionDock() {
       </Toolbar>
     </div>
   );
-}
+});

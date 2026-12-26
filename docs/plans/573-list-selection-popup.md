@@ -76,3 +76,19 @@ Split's panel, the phone app, moving the "Select all N" line into the bar, and a
 
 - **React Compiler kept `targetRows()`'s first answer** once the actions were a hook: the panel listed two of three selected rows. The rows are read through the store's hook now (`selection.spec.ts` fails without it; the unit suite runs without the compiler and can't see it).
 - **The ⋯ button's tooltip opened as the closing menu gave its focus back**, and took the Esc meant for the selection. It opens on hover alone.
+
+## What the code review changed
+
+Each has a test that fails without its fix (in `list-layout.spec.ts` unless said).
+
+1. **The next Enter could trash the selection.** ⇧J/⇧K from a button of the bar, and j/k at either end of the list, left the focus on it (Delete). Any key that walks or grows the list from the bar gives the rows the focus first (`keysToRows`).
+2. **⇧J in a new search extended from the last search's row.** Ending a selection because the list changes ends its anchor too (`endSelection`), for a search from the command palette as well (second round).
+3. **"Search all accounts" carried the checks into the wider search** (`account-focus.spec.ts`).
+4. **A pinned draft or answer rising onto the bar scrolled the rows** a moment after a click had left them still (`pinned-draft.spec.ts`). Only while they settle: a card that grows later still brings the cursor's row back into view (second round).
+5. **Spanish Put away overflowed**: "Volver a la bandeja de entrada" is the longest word there is. Any way back to the Inbox takes the wider fold steps, not only a fifth button.
+6. **Esc closed the focused button's tooltip, not the selection.** The bar's tooltips let Esc through, which also replaces the ⋯ button's own exception, so every button says its name on focus.
+7. **Archiving the last rows left the focus nowhere.** The empty list's own control has it (`returnToRows`). Found while testing it: with more pages to come, the next page's rows have it once they arrive, not the sidebar, whether the bar or the rows had the focus (second round).
+8. **Scrolling drew the bar again** on every range change: it's memoized, and its renders are counted.
+9. **The last-row test could pass without the padding.** It waits for the list's real last row now.
+
+The second round also said that no row has the cursor once every loaded row is gone and the next page comes. That's how the list always was (j takes the first), so Enter acts on nothing there: left as it is.

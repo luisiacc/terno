@@ -35,6 +35,12 @@ export function clearSelection(): void {
   if (s.checked.size || s.scope) setApp({ checked: EMPTY, scope: null });
 }
 
+/** Another list is coming under the selection (a new search, a wider one): it ends, the anchor ⇧J would extend from with it. */
+export function endSelection(): void {
+  clearSelection();
+  if (getApp().anchorId !== null) setApp({ anchorId: null });
+}
+
 /** ⌘/⇧ meaning of a press on a row (Ctrl-click is the platform's right click on a Mac, so only ⌘ toggles there). */
 export interface PressModifiers {
   meta: boolean;

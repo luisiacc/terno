@@ -30,7 +30,7 @@ import { mailAwaited } from "~/lib/first-mail";
 import { installDragController } from "~/lib/drag-install";
 import { currentScope, followupsOfKey, inboxTop, listKey, loadMore, searchOfKey, useList } from "~/state/list";
 import { wantExcerpts } from "~/state/excerpts";
-import { clearSelection, selectScope } from "~/lib/select";
+import { clearSelection, endSelection, selectScope } from "~/lib/select";
 import { categoryScopeName, scopeLabel } from "~/lib/selection";
 import { SearchHelp } from "./search-help";
 import { askOffered } from "~/lib/ai";
@@ -441,7 +441,7 @@ useApp.subscribe((s, prev) => {
 /** What the field types into the app: from a Review or Put away, a search of everything. */
 function typeQuery(q: string): void {
   // plan 573 (Codex critique): a selection is of the list it was made in, never carried into another search's rows
-  if (q !== getApp().query) clearSelection();
+  if (q !== getApp().query) endSelection();
   const { reviewCategoryId: review, putAway } = getApp();
   const back = searchFrom.review;
   const backToPutAway = searchFrom.putAway;
@@ -476,6 +476,9 @@ export function closeEmptySearch(): void {
   if (useSearchOpen.getState().open) useSearchOpen.setState({ open: false });
 }
 
+/** how long what stands on the selection bar takes to settle once it comes up (a few updates of its own, plan 573) */
+const BAR_SETTLES_MS = 500;
+
 const listRows = () => document.querySelector<HTMLElement>("[data-testid=thread-list] [data-keep-scroll=list]");
 
 /**
@@ -486,10 +489,18 @@ export function focusRows(): void {
   if (getApp().today) return void focusFeed();
   if (useList.getState().items.length) return void listRows()?.focus({ preventScroll: true });
   const off = useList.subscribe((l) => {
-    if (l.loading) return;
+    // (every loaded row gone and a page to come: that page's)
+    if (l.loading || (!l.items.length && l.nextCursor)) return;
     off();
-    if (l.items.length && document.activeElement === document.body) requestAnimationFrame(() => listRows()?.focus({ preventScroll: true }));
+    if (document.activeElement === document.body) requestAnimationFrame(() => (l.items.length ? listRows()?.focus({ preventScroll: true }) : leaveEmptyList()));
   });
+}
+
+/** Plan 573: focus that was on what acted on the rows (the selection bar), back to them; to the empty list's own control when none are left. */
+export function returnToRows(): void {
+  const { items, loading, nextCursor } = useList.getState();
+  if (items.length || loading || nextCursor) focusRows();
+  else leaveEmptyList();
 }
 
 /** Plan 158, the skip link: the rows, or with none the list's own first control (its header, or a preview's), never a wait. */
@@ -868,6 +879,8 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const spaceSearch = useApp((s) => s.soloAccountId === null && activeSpace(s) !== null) && searching;
   const searchAll = (soloSearch || spaceSearch) && (
     <Button variant="link" data-testid="solo-search-all" className="no-drag text-2xs" onClick={() => {
+        // (a selection is of the search it was made in, as when the query changes: leaving a space ends it too)
+        endSelection();
         if (spaceSearch) searchEveryAccount();
         else setApp({ soloAccountId: null });
         // the button goes with the narrowed search: the keyboard stays in the search (Codex code review #5)
@@ -1285,9 +1298,12 @@ export function ThreadList() {
   const parentRef = useRef<HTMLDivElement>(null);
   // a Tab stop only with rows to carry the focus (a loading skeleton has none); handed on only once truly empty
   const empty = !loading && items.length === 0;
+  // (every loaded row gone and a page to come: the rows keep it for that page's)
+  const paging = useList((s) => s.nextCursor !== null);
+  const emptied = empty && !paging;
   useEffect(() => {
-    if (empty && document.activeElement === parentRef.current) leaveEmptyList();
-  }, [empty]);
+    if (emptied && document.activeElement === parentRef.current) leaveEmptyList();
+  }, [emptied]);
   const anchorRef = useRef<(() => (() => void) | void) | null>(null);
   const wideRef = useRef(false);
   const headerRef = useRef<HTMLDivElement>(null);
@@ -1472,14 +1488,16 @@ export function ThreadList() {
   // the dock came up over the open thread's row, or the toast's room grew over it: it moves up into view, once (after the
   // padded spacer is in). Only a row that was in view: one the user had scrolled away stays where they left it (Codex review)
   const lastToastRoom = useRef(0);
-  const lastBar = useRef(0);
+  const lastBar = useRef({ inset: 0, cameAt: Number.NEGATIVE_INFINITY });
   useEffect(() => {
     // plan 573: a click that checks a row moves none, wherever the cursor was; a key's (x on the last row) shows its row
-    const barCame = barInset > lastBar.current;
-    lastBar.current = barInset;
+    const now = performance.now();
+    const cameAt = barInset > lastBar.current.inset ? now : lastBar.current.cameAt;
+    lastBar.current = { inset: barInset, cameAt };
     const grew = Math.max(0, toastRoom - lastToastRoom.current);
     lastToastRoom.current = toastRoom;
-    if (barCame && !openedByKey()) return;
+    // (nor when a pinned draft or answer then rises onto the bar, its own updates just after the bar's)
+    if (barInset > 0 && now - cameAt < BAR_SETTLES_MS && !openedByKey()) return;
     const el = parentRef.current;
     const id = getApp().selectedId;
     const i = id === null ? undefined : useList.getState().index.get(id);
@@ -1651,7 +1669,7 @@ export function ThreadList() {
       <PutAwaySource />
       {notice.shown ? <PutAwayNotice scroller={parentRef} /> : learned.proposal && lead > 0 && <LearnedBanner proposal={learned.proposal} scroller={parentRef} />}
       <ThreadMenu>
-      <div ref={parentRef} data-keep-scroll="list" role={items.length > 0 ? "listbox" : "group"} aria-busy={loading || undefined} tabIndex={items.length > 0 ? 0 : -1} onFocus={(e) => empty && e.target === e.currentTarget && leaveEmptyList()} aria-label={t("list.label")} aria-multiselectable={items.length > 0 ? true : undefined} className="@container/rows relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [contain:strict] [scroll-timeline:--list-scroll_y]" style={toastRoom ? { marginBottom: toastRoom } : undefined}>
+      <div ref={parentRef} data-keep-scroll="list" role={items.length > 0 ? "listbox" : "group"} aria-busy={loading || undefined} tabIndex={items.length > 0 ? 0 : -1} onFocus={(e) => emptied && e.target === e.currentTarget && leaveEmptyList()} aria-label={t("list.label")} aria-multiselectable={items.length > 0 ? true : undefined} className="@container/rows relative min-h-0 flex-1 overflow-y-auto overscroll-contain outline-none [contain:strict] [scroll-timeline:--list-scroll_y]" style={toastRoom ? { marginBottom: toastRoom } : undefined}>
         <div ref={sentinelRef} aria-hidden className="pointer-events-none absolute inset-x-0 top-0 h-px" />
         {loading && items.length === 0 ? (
           <ListSkeleton lead={lead} />

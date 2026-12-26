@@ -6,7 +6,7 @@
  */
 import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
-import { expect, focusList, openRow, rows, selectThread, test, fresh, scenario } from "./fixtures";
+import { expect, focusList, openRow, rows, selectedRow, selectThread, test, fresh, scenario } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 const card = (page: Page) => page.getByTestId("pinned-draft");
@@ -280,8 +280,25 @@ test.describe("a pinned draft in the List layout", () => {
     await expect(page.getByTestId("list-page")).toHaveCount(0);
     const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
     const rest = await box("pinned-draft");
+    // the cursor on the row just over the card: checking another by the pointer scrolls nothing, though the card then rises
+    // onto the bar and over it (Codex code review #4)
+    const list = page.locator("[data-testid=thread-list] [role=listbox]");
+    await focusList(page);
+    const under = await rows(page).evaluateAll((els, top) => els.filter((e) => e.getBoundingClientRect().bottom <= top).length, rest.y);
+    const last = await rows(page).nth(under - 1).getAttribute("aria-posinset");
+    while ((await selectedRow(page).getAttribute("aria-posinset")) !== last) await page.keyboard.press("j");
+    await list.evaluate((el) => (el.scrollTop = 0));
     await rows(page).nth(1).click({ modifiers: ["ControlOrMeta"] });
     await expect(page.getByTestId("selection-dock")).toBeVisible();
+    await expect.poll(async () => (await box("pinned-draft")).y).toBeLessThan(rest.y);
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await list.evaluate((el) => el.scrollTop)).toBe(0);
+    // later, with the bar still up, a card that grows over the cursor's row does bring it back into view
+    await page.waitForTimeout(700);
+    await card(page).evaluate((el) => (el.style.minHeight = `${el.getBoundingClientRect().height + 40}px`));
+    await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBeGreaterThan(0);
+    await card(page).evaluate((el) => (el.style.minHeight = ""));
+    await list.evaluate((el) => (el.scrollTop = 0));
     const clear = async () => { const [draft, bar] = [await box("pinned-draft"), await box("selection-dock")]; return bar.y - (draft.y + draft.height); };
     await expect.poll(clear).toBeCloseTo(12, 0);
     // in a narrower window a toast meets the card too: bar, toast, card, none over another
