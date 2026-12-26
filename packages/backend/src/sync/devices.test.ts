@@ -884,14 +884,20 @@ describe("plan 320's substrate review: Devices", () => {
     expect(share.epoch).toBe(2);
     const engine = o.devices.records()!;
     expect(await engine.pull()).toBe(true);
-    // nothing of it went, and it isn't taken for joined
+    // nothing of it went; it's still to be seeded from the mirror (its deletions with it), not anew from what's here
     expect(share.seeded.size).toBe(0);
-    expect(engine.joined("settings")).toBe(false);
-    // the server takes it later: the next pull seeds it whole
-    share.before = null;
+    expect(JSON.parse((await o.store.syncRecords.state.all(ACCOUNT)).get("epochStart")!)).toMatchObject({ epoch: 2, seeds: { settings: "mirror" } });
+    // asked once a run, whatever the pulls
+    const pushed = share.calls.filter((c) => c.route === "records/push").length;
     expect(await engine.pull()).toBe(true);
-    expect(share.seeded).toEqual(new Set(["settings"]));
-    expect(engine.joined("settings")).toBe(true);
+    expect(share.calls.filter((c) => c.route === "records/push")).toHaveLength(pushed);
+    // the server takes it later: the next start seeds it whole
+    o.devices.stop();
+    share.before = null;
+    const again = o.again();
+    await again.devices.start();
+    await vi.waitFor(() => expect(share.seeded).toEqual(new Set(["settings"])));
+    await vi.waitFor(async () => expect((await o.store.syncRecords.state.all(ACCOUNT)).has("epochStart")).toBe(false));
   });
 
   it("A1: the server took a new epoch but its answer was lost: the next start moves to it and uploads", async () => {

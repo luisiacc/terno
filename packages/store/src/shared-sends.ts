@@ -60,13 +60,15 @@ export interface SharedSendsStore {
     get(sendId: string): Promise<SendReportRow | null>;
     byOp(opId: string): Promise<SendReportRow | null>;
     /**
-     * A claim about to be asked, kept first. A send already queued under a claim keeps that claim (its attempt and op):
+     * A claim about to be asked, kept first. A send already queued under a claim keeps that claim (its attempt and op),
+     * and so does one given back whose report still waits (the server takes it from that attempt alone, plan 575):
      * the row as it's kept now is returned either way.
      */
     begin(r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): Promise<SendReportRow>;
     /**
-     * What became of the queued send, once (false: there's none, or it's settled already). The ops store settles it
-     * itself in the transaction that ends its op (Astra's review 9): this is for a send that never got one.
+     * What became of a claim nothing was queued under, once (false: there's none, it's settled already, or it has its op:
+     * the ops store settles that one itself in the transaction that ends it, Astra's review 9). Settled, nothing can be
+     * queued under it any more.
      */
     settle(sendId: string, outcome: "sent" | "givenBack", detail: string | null): Promise<boolean>;
     delete(sendId: string): Promise<boolean>;

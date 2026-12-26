@@ -437,9 +437,9 @@ export class ScheduledSends {
   /**
    * Plan 371: this Mac's shared send was settled by another device: sent (its draft goes, as a send here would take it),
    * given back (a draft again, saying why), or cancelled (a draft again, quietly). Only that send: a draft edited or
-   * scheduled again since keeps its own (Astra's review 11).
+   * scheduled again since keeps its own (Astra's review 11). False: it wasn't that send any more.
    */
-  async settledElsewhere(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<void> {
+  async settledElsewhere(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<boolean> {
     const store = this.host.store;
     const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
     // plan 435: a conditional one cancelled for a reply (here, or by a device that saw it): who replied, once it's here too;
@@ -448,11 +448,11 @@ export class ScheduledSends {
     const unchecked = this.uncheckedCancels.delete(draftId) && outcome.kind === "cancelled";
     const forReply = outcome.kind === "cancelled" && !unchecked && !own;
     const reply = s && forReply && s.unlessAfter !== null && s.threadId !== null ? await this.replyIn(s).catch(() => null) : null;
-    if (!s) return;
+    if (!s) return false;
     if (outcome.kind === "givenBack" && outcome.owed) {
       const row = await store.scheduled.get(draftId);
-      if (row?.syncId !== sendId || !(await store.scheduled.delete(draftId, row))) return;
-    } else if (!(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
+      if (row?.syncId !== sendId || !(await store.scheduled.delete(draftId, row))) return false;
+    } else if (!(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return false;
     this.ids.delete(draftId);
     this.unchecked.delete(draftId);
     if (outcome.kind === "givenBack") await this.noteFailure(s, new Error(outcome.message));
@@ -460,6 +460,7 @@ export class ScheduledSends {
     if (unchecked) await this.noteFailure(s, new Error(L("errors.scheduledNoCheck").message), { kind: "unchecked" });
     this.host.draftsBack();
     this.poke();
+    return true;
   }
 
   async ackFailed(ids: readonly string[]): Promise<void> {
@@ -637,6 +638,7 @@ export class ScheduledSends {
         this.host.log("warn", "a scheduled send couldn't be cancelled after a reply", error instanceof Error ? error.message : error);
         // (no name: the reason travels to the other devices through Terno's server: Codex code review #8)
         await this.share.failed(row, new Error(L("errors.scheduledRepliedSomeone").message)).catch(() => {});
+        this.cancelLaterOn(row);
         return false;
       }
     }
@@ -647,6 +649,12 @@ export class ScheduledSends {
     this.host.draftsBack();
     this.host.log("info", "a scheduled send was cancelled: someone replied");
     return true;
+  }
+
+  /** a cancel another device's claim refused is asked again in a while, never at each look (plan 575; a wake asks sooner) */
+  private cancelLaterOn(row: ScheduledRow): void {
+    const now = this.host.now();
+    this.waits.set(row.draftId, now + retryDelay(now - row.sendAt));
   }
 
   /** plan 435: held a day for its mail to be checked: given back, never sent blind (a shared one cancelled on the object first) */
@@ -666,6 +674,7 @@ export class ScheduledSends {
       } catch (error) {
         this.uncheckedCancels.delete(s.draftId);
         this.host.log("warn", "an unchecked scheduled send couldn't be cancelled", error instanceof Error ? error.message : error);
+        this.cancelLaterOn(row);
       }
       return;
     }

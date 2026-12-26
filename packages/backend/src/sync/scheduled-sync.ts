@@ -81,8 +81,8 @@ export interface ScheduledSyncHost {
   checkMail(accountId: number): void;
   /** another device's send queued here under this Mac's claim, with its effects (the Sent copy shown, the worker woken) */
   queue(params: ComposeSendParams, o: { shared: { sendId: string; revision: number }; messageId: string; threading: SendThreading }): Promise<void>;
-  /** this Mac's shared send was settled elsewhere (only that send: a replacement stays) */
-  settled(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<void>;
+  /** this Mac's shared send was settled elsewhere (only that send: a replacement stays; false: it wasn't there any more) */
+  settled(draftId: number, sendId: string, outcome: SettledElsewhere): Promise<boolean>;
   /** what a shared send waits on may have changed (ScheduledSends asks again) */
   waitsChanged(): void;
   /** the Scheduled list may read differently */
@@ -186,10 +186,8 @@ export class ScheduledSync implements ScheduledShare {
       const now = await this.host.store.scheduled.get(row.draftId);
       if (now && now.syncId !== sendId) return "changed";
       const view = await this.cancelOn(sendId, row.syncAcct);
-      if (view === "refused") {
-        await this.owed(row);
-        return "cancelled";
-      }
+      // (not there any more: it went under this Mac's claim while this asked)
+      if (view === "refused") return (await this.owed(row)) ? "cancelled" : "changed";
       if (view === undefined) {
         await this.host.store.scheduled.cancelLater(row.draftId, sendId, this.host.now());
         return "pending";
@@ -488,6 +486,10 @@ export class ScheduledSync implements ScheduledShare {
       this.host.log("warn", "a shared scheduled send can't go from here", error instanceof Error ? error.message : error);
       return wait(Infinity);
     }
+    if (await this.owesReport(row.sendId)) {
+      await this.discard(row.accountId, refs);
+      return wait(retryDelay(engine.serverNow() - row.sendAt));
+    }
     const attempt = await this.attempt(row.sendId, row.accountId, v.revision, engine.acct);
     const res = await engine.sends("sends/claim", { sendId: row.sendId, revision: v.revision, attempt }, sendsClaimResponse);
     if (!res?.ok || res.value.result !== "granted") {
@@ -634,6 +636,7 @@ export class ScheduledSync implements ScheduledShare {
       current = after;
     }
     const revision = current.syncRev ?? 1;
+    if (await this.owesReport(sendId)) return { wait: late, stuck: true };
     const attempt = await this.attempt(sendId, params.accountId, revision, engine.acct);
     const res = await engine.sends("sends/claim", { sendId, revision, attempt }, sendsClaimResponse);
     // no answer: it may have been granted; the attempt stays (Astra's review 8)
@@ -1047,13 +1050,24 @@ export class ScheduledSync implements ScheduledShare {
   /**
    * Plan 575: the server won't even cancel it, so another device may still send it: a draft again, warning so. Its cancel
    * is kept (asked again on each wake), its records are tombstoned (a device that hears of it drops its copy), and a claim
-   * this Mac may hold of it is reported given back.
+   * this Mac may hold of it is reported given back. False: the row had gone (queued meanwhile under this Mac's claim), and
+   * nothing is done.
    */
-  private async owed(row: ScheduledRow): Promise<void> {
+  private async owed(row: ScheduledRow): Promise<boolean> {
     const sendId = row.syncId!;
-    await this.host.settled(row.draftId, sendId, { kind: "givenBack", message: L("errors.scheduledMaybeSent").message, owed: true });
+    if (!(await this.host.settled(row.draftId, sendId, { kind: "givenBack", message: L("errors.scheduledMaybeSent").message, owed: true }))) return false;
     await this.retire(sendId);
     if (await this.host.store.sharedSends.reports.settle(sendId, "givenBack", L("errors.scheduledNotSent").message)) await this.flushReports();
+    return true;
+  }
+
+  /** a claim of it was given back and its report still waits (it's tried now): it's never claimed again meanwhile */
+  private async owesReport(sendId: string): Promise<boolean> {
+    const reports = this.host.store.sharedSends.reports;
+    const outcome = async () => (await reports.get(sendId))?.outcome ?? null;
+    if ((await outcome()) === null) return false;
+    await this.flushReports();
+    return (await outcome()) !== null;
   }
 
   /** a claim's attempt nothing was queued under, and nothing will be */
@@ -1095,19 +1109,20 @@ export class ScheduledSync implements ScheduledShare {
   private async abandoned(sendId: string, view: SendView, installId = this.installId()): Promise<boolean> {
     this.views.set(sendId, view);
     if (view.holder !== installId || (view.state !== "claimed" && view.state !== "unknown")) return false;
-    const report = await this.host.store.sharedSends.reports.get(sendId);
-    if (!report || report.opId) return false;
-    await this.host.store.sharedSends.reports.settle(sendId, "givenBack", L("errors.scheduledNotSent").message);
+    // (only while nothing is queued under it: the store checks both at once)
+    if (!(await this.host.store.sharedSends.reports.settle(sendId, "givenBack", L("errors.scheduledNotSent").message))) return false;
     await this.flushReports();
     return true;
   }
 
-  /** …and for a send scheduled here, its draft is back as soon as the object took that (else on the next wake) */
+  /**
+   * …and for a send scheduled here, its draft is back at once: this Mac holds its claim, so no other device can send it,
+   * and nothing goes from here under a claim given back. The report goes by itself until the object took it.
+   */
   private async gaveUp(row: ScheduledRow, view: SendView, link: SendsLink): Promise<boolean> {
     const sendId = row.syncId!;
     if (!(await this.abandoned(sendId, view, link.installId))) return false;
-    const now = this.views.get(sendId);
-    if (now?.state === "givenBack") await this.apply(row, now, link);
+    await this.settle(row, row.cancelAt !== null ? { kind: "cancelled" } : { kind: "givenBack", message: L("errors.scheduledNotSent").message });
     return true;
   }
 

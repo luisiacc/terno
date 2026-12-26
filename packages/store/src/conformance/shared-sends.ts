@@ -73,9 +73,18 @@ export function defineSharedSendsConformance(fresh: () => Promise<MailStore>, re
       const store = await reopen(s);
       expect(await store.sharedSends.reports.byOp(q.opId)).toMatchObject({ sendId: SEND, attempt: "second" });
       expect(await store.sharedSends.reports.byOp("nope")).toBeNull();
+      // queued: only its op settles it (plan 575)
+      expect(await store.sharedSends.reports.settle(SEND, "givenBack", "attachments.tooLarge")).toBe(false);
+      expect(await store.sharedSends.reports.get(SEND)).toMatchObject({ opId: q.opId, outcome: null });
+      expect(await store.sharedSends.reports.delete(SEND)).toBe(true);
+      // never queued: given back once, its attempt kept until it's reported, and nothing goes under it from then
+      await store.sharedSends.reports.begin({ ...claim, attempt: "fourth" });
+      await store.sharedSends.put(remote(a), NOW);
       expect(await store.sharedSends.reports.settle(SEND, "givenBack", "attachments.tooLarge")).toBe(true);
       expect(await store.sharedSends.reports.settle(SEND, "sent", null)).toBe(false);
-      expect(await store.sharedSends.reports.list()).toEqual([{ sendId: SEND, acct: ACCT, accountId: a, revision: 1, attempt: "second", opId: q.opId, outcome: "givenBack", detail: "attachments.tooLarge", at: NOW }]);
+      expect(await store.sharedSends.reports.begin({ ...claim, attempt: "fifth" })).toMatchObject({ attempt: "fourth", outcome: "givenBack" });
+      await expect(send(store, a, { shared: { sendId: SEND, revision: 1 }, messageId: "x1@friends.com" })).rejects.toMatchObject({ code: "STALE", details: { reason: "unscheduled" } });
+      expect(await store.sharedSends.reports.list()).toEqual([{ sendId: SEND, acct: ACCT, accountId: a, revision: 1, attempt: "fourth", opId: null, outcome: "givenBack", detail: "attachments.tooLarge", at: NOW }]);
       expect(await store.sharedSends.reports.settle("BBBBBBBBBBBBBBBBBBBBBB", "sent", null)).toBe(false);
       expect(await store.sharedSends.reports.delete(SEND)).toBe(true);
       expect(await store.sharedSends.reports.get(SEND)).toBeNull();

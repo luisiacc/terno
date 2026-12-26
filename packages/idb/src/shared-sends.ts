@@ -48,14 +48,14 @@ export function sendReportByOp(c: Ctx, opId: string): SendReportRow | null {
 export function beginSendReport(c: Ctx, r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
   const table = T(c, "send_reports");
   const had = table.get(r.sendId);
-  if (had?.op_id) return toReport(had);
+  if (had && (had.op_id || (had.outcome ?? null) !== null)) return toReport(had);
   return toReport(table.put({ send_id: r.sendId, acct: r.acct, account_id: r.accountId, revision: r.revision, attempt: r.attempt, op_id: null, outcome: null, detail: null, at: r.at }));
 }
 
 export function settleSendReport(c: Ctx, sendId: string, outcome: "sent" | "givenBack", detail: string | null): boolean {
   const table = T(c, "send_reports");
   const r = table.get(sendId);
-  if (!r || (r.outcome ?? null) !== null) return false;
+  if (!r || r.op_id || (r.outcome ?? null) !== null) return false;
   table.update(r, { outcome, detail });
   return true;
 }
@@ -83,7 +83,7 @@ export function deleteSendReport(c: Ctx, sendId: string): boolean {
 export function assertSharedOpen(c: Ctx, shared: { sendId: string; revision?: number }): void {
   const report = T(c, "send_reports").get(shared.sendId);
   const held = shared.revision === undefined || T(c, "shared_sends").get(shared.sendId)?.revision === shared.revision;
-  if (!report || report.op_id || !held) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
+  if (!report || report.op_id || (report.outcome ?? null) !== null || !held) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
 }
 
 export function linkSharedSend(c: Ctx, shared: { sendId: string; revision?: number }, opId: string): void {

@@ -1038,6 +1038,21 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     expect(await A.sends()).toEqual([]);
   });
 
+  it("Codex's second review: a reply seen here after another Mac claimed the send doesn't ask for its cancel in a loop", async () => {
+    const { share, clock, A, B } = await conditional();
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    B.backend.mailChecked(B.gmail.id, clock.now);
+    await vi.waitFor(async () => expect(await B.sends()).toHaveLength(1));
+    await arrive(A, clock, bobsReply, false);
+    const before = calls(share, "sends/set", A);
+    A.backend.mailChecked(A.gmail.id, clock.now);
+    await A.backend.scheduled.refresh();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls(share, "sends/set", A) - before).toBeLessThanOrEqual(2);
+    expect(await A.sends()).toEqual([]);
+  });
+
   it("Don't send on a conditional one never says someone replied", async () => {
     const { share, clock, A, draftId, sendId } = await conditional();
     // the reply is here but not looked at yet; the person cancels it themselves
@@ -1216,6 +1231,59 @@ describe("plan 575: a shared send the server refuses never waits in silence", ()
     await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId })]));
     expect(await A.store.scheduled.get(draftId)).toBeNull();
     expect(share.sends.get(sendId)).toMatchObject({ state: "givenBack" });
+    expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
+  });
+
+  it("Codex's second review: Don't send refused while the send is being queued under this Mac's claim never says it was cancelled, nor reports it given back", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    let queue!: () => void;
+    const gate = new Promise<void>((r) => (queue = r));
+    const queueSend = A.store.compose.queueSend.bind(A.store.compose);
+    vi.spyOn(A.store.compose, "queueSend").mockImplementationOnce(async (c) => {
+      await gate;
+      return queueSend(c);
+    });
+    share.before = async (route, body) => {
+      if (route !== "sends/set" || (body as { op?: string }).op !== "cancel") return;
+      queue();
+      await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+      return Response.json({ error: "bad_request" }, { status: 400 });
+    };
+    clock.now = NOW + HOUR;
+    const looking = A.backend.scheduled.refresh();
+    await vi.waitFor(() => expect(share.sends.get(sendId)).toMatchObject({ state: "claimed" }));
+    await expect(A.client.call("scheduled.cancel", { draftId })).rejects.toThrow();
+    await looking;
+    expect(await A.sends()).toHaveLength(1);
+    expect(share.sends.get(sendId)).toMatchObject({ state: "claimed", holder: A.install });
+    expect(await A.store.sharedSends.reports.get(sendId)).toMatchObject({ outcome: null, opId: expect.any(String) });
+    expect(await failures(A)).toEqual([]);
+    await A.delivered();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "sent" });
+  });
+
+  it("Codex's second review: given back while its report can't go: the draft's back at once, and the report goes later under its own attempt", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    share.after = (route) => (route === "sends/claim" ? Response.json({ error: "network" }, { status: 503 }) : undefined);
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    const attempt = (await A.store.sharedSends.reports.get(sendId))!.attempt;
+    share.after = null;
+    share.before = (route, _body, who) => (who !== A.install ? undefined : route === "sends/claim" ? Response.json({ error: "bad_request" }, { status: 400 }) : route === "sends/report" ? Response.json({ error: "network" }, { status: 503 }) : undefined);
+    clock.now += 2 * HOUR;
+    await A.backend.scheduled.refresh();
+    expect(await A.store.scheduled.get(draftId)).toBeNull();
+    expect(await failures(A)).toEqual([expect.objectContaining({ draftId })]);
+    await A.backend.scheduledSync.wake();
+    expect(await A.store.sharedSends.reports.get(sendId)).toMatchObject({ attempt, outcome: "givenBack" });
+    share.before = null;
+    await A.backend.scheduledSync.wake();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "givenBack" });
+    expect(await A.store.sharedSends.reports.list()).toEqual([]);
     expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
   });
 

@@ -283,6 +283,8 @@ export class RecordsEngine implements SendsLink {
   private pulledSeq = -1;
   private lastPullAt = 0;
   private decisions: Promise<DecisionResult> | null = null;
+  /** plan 575: families whose seed the server refused as it is, this run */
+  private readonly refusedSeeds = new Set<string>();
   private pulling: Promise<boolean> | null = null;
   private pullAgain = false;
   private pushing = false;
@@ -683,7 +685,7 @@ export class RecordsEngine implements SendsLink {
     const run = async (): Promise<DecisionResult> => {
       if (this.pulling) await this.pulling;
       await this.load();
-      if (stopped.aborted || this.state.has(K.epochStart) || this.state.has(K.unrecorded)) return interrupted();
+      if (stopped.aborted || this.uploading() || this.state.has(K.unrecorded)) return interrupted();
       const kinds: string[] = this.host.registry.kinds().filter(liveRecord);
       if (!kinds.length) return updated ? "updated" : "idle";
       const known = parseJson(this.state.get(K.kinds) ?? "null");
@@ -1866,22 +1868,35 @@ export class RecordsEngine implements SendsLink {
 
   /**
    * The families an epoch this Mac started still has to seed, one acknowledged at a time; false: one failed (tried again
-   * on the next pull). One the server won't take as it is (plan 575) isn't joined here: nothing of it went, the others
-   * and every pull go on, and each pull offers it again as a family nobody seeded (`settleFamilies`).
+   * on the next pull). One the server won't take as it is (plan 575) stays to be seeded as it was to be (from the mirror,
+   * its deletions with it), tried once a run: the others go, and every pull goes on.
    */
   private async resumeEpoch(): Promise<boolean> {
     const start = this.epochStart();
     if (!start) return true;
     for (const [family, source] of Object.entries(start.seeds)) {
       if (this.halted) return false;
+      if (this.refusedSeeds.has(family)) continue;
       const result = await this.seed(family, source);
       if (result === "failed" || this.halted) return false;
+      if (result === "refused" || result === "tooLarge") {
+        this.refusedSeeds.add(family);
+        continue;
+      }
       delete start.seeds[family];
       // another device seeded it first (one added before this upload finished): this Mac joins it instead
-      await this.writeState([{ k: K.epochStart, v: JSON.stringify(start) }, ...(result !== "seeded" ? [{ k: K.joined(family), v: null }] : [])]);
+      await this.writeState([{ k: K.epochStart, v: JSON.stringify(start) }, ...(result === "taken" ? [{ k: K.joined(family), v: null }] : [])]);
     }
-    await this.writeState([{ k: K.epochStart, v: null }]);
+    if (!Object.keys(start.seeds).length) await this.writeState([{ k: K.epochStart, v: null }]);
     return true;
+  }
+
+  /** families of an epoch started here still to be uploaded (those the server refused this run aside) */
+  private uploading(): boolean {
+    const start = this.epochStart();
+    if (!start) return false;
+    const left = Object.keys(start.seeds);
+    return !left.length || left.some((f) => !this.refusedSeeds.has(f));
   }
 
   private epochStart(): EpochStart | null {

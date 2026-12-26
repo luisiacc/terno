@@ -71,18 +71,18 @@ export function sendReportByOp(db: Db, opId: string): SendReportRow | null {
   return r ? toReport(r) : null;
 }
 
-/** a claim kept before it's asked; one whose send is queued keeps its own attempt */
+/** a claim kept before it's asked; one whose send is queued, or whose report still waits, keeps its own attempt */
 export function beginSendReport(db: Db, r: { sendId: string; acct: string; accountId: number; revision: number; attempt: string; at: number }): SendReportRow {
   return db.tx(() => {
     const had = db.get<ReportRow>("SELECT * FROM send_reports WHERE send_id = ?", r.sendId);
-    if (had?.op_id) return toReport(had);
+    if (had && (had.op_id || had.outcome !== null)) return toReport(had);
     db.run("INSERT OR REPLACE INTO send_reports (send_id, acct, account_id, revision, attempt, op_id, outcome, detail, at) VALUES (?, ?, ?, ?, ?, NULL, NULL, NULL, ?)", r.sendId, r.acct, r.accountId, r.revision, r.attempt, r.at);
     return toReport(db.get<ReportRow>("SELECT * FROM send_reports WHERE send_id = ?", r.sendId)!);
   });
 }
 
 export function settleSendReport(db: Db, sendId: string, outcome: "sent" | "givenBack", detail: string | null): boolean {
-  return db.run("UPDATE send_reports SET outcome = ?, detail = ? WHERE send_id = ? AND outcome IS NULL", outcome, detail, sendId).changes > 0;
+  return db.run("UPDATE send_reports SET outcome = ?, detail = ? WHERE send_id = ? AND outcome IS NULL AND op_id IS NULL", outcome, detail, sendId).changes > 0;
 }
 
 /** Astra's review 9: the claim of the send this op is, settled in the transaction that ends the op */
@@ -104,12 +104,12 @@ export function deleteSendReport(db: Db, sendId: string): boolean {
 
 /**
  * queueSend's fence for a shared send (in its transaction): this device's claim is kept and nothing is queued under it
- * yet; another device's send is still held here at that revision. STALE "unscheduled" otherwise.
+ * yet, nor was it given back; another device's send is still held here at that revision. STALE "unscheduled" otherwise.
  */
 export function assertSharedOpen(db: Db, shared: { sendId: string; revision?: number }): void {
-  const report = db.get<{ op_id: string | null }>("SELECT op_id FROM send_reports WHERE send_id = ?", shared.sendId);
+  const report = db.get<{ op_id: string | null; outcome: string | null }>("SELECT op_id, outcome FROM send_reports WHERE send_id = ?", shared.sendId);
   const held = shared.revision === undefined || db.get<{ revision: number }>("SELECT revision FROM shared_sends WHERE send_id = ?", shared.sendId)?.revision === shared.revision;
-  if (!report || report.op_id || !held) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
+  if (!report || report.op_id || report.outcome !== null || !held) throw new RpcError("STALE", L("errors.draftGone"), { reason: "unscheduled" });
 }
 
 /** …and its link: the claim names the op it queued; another device's send is no longer one to send here */

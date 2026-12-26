@@ -83,3 +83,17 @@ Records (`engine.ts`):
 12. A family's seed refused as it is (or too large) no longer keeps a new epoch from finishing, nor any pull. The family isn't joined, nothing of it went, and each pull offers it again.
 
 Left alone: `google-answer.test.ts` "disconnected while the answer's token is fetched" fails on its own and under load, before this work too (`05159f6a9`): its hold can catch a background read's token instead of the answer's.
+
+## Revisions after the second Codex review
+
+Six findings on the fixes above. Four are fixed, each with a regression test that fails on `8e9a103c7`:
+
+- **Don't send refused while the send was being queued.** `owed` acts only if the row was still there to take. The stores hold both fences now: a claim given back can't queue a send (`assertSharedOpen`), and one with its send queued can't be given back (`reports.settle`).
+- **A given-back claim whose report didn't go** keeps its own attempt until it's reported (the server takes it from that attempt alone), isn't claimed again meanwhile, and the draft is back at once.
+- **A refused mirror seed** (this corrects 12 above) stays to be seeded from the mirror, so its deletions aren't lost, and is tried once a run. The other families and every pull go on.
+- **A reply seen after another device claimed the send** asks for the cancel again by `retryDelay`, not at each look (34 requests in 150 ms in the test).
+
+Two are left as they are:
+
+- **A series' refused edit takes a newer change of one occurrence aside with it.** That's the rule for a family (it's kept whole, as a Terno event): the change isn't lost, but it doesn't reach Google.
+- **Another device that rejoined waits to send its own older changes while any family's seed is refused.** That was so before this plan too, and needs a whole family refused by the server; making it per family means splitting the reconcile's state.
