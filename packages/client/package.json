@@ -76,6 +76,7 @@
     "./summaries": "./src/summaries.ts",
     "./sync-window": "./src/sync-window.ts",
     "./terno-links": "./src/terno-links.ts",
+    "./inbox-pills": "./src/inbox-pills.ts",
     "./thread-actions": "./src/thread-actions.ts",
     "./thread-label": "./src/thread-label.ts",
     "./today-actions": "./src/today-actions.ts",

@@ -1,8 +1,9 @@
+import type { InboxPill } from "@terno/client/inbox-pills";
 import { t } from "@terno/i18n";
 import type { PillTab } from "../ui/pill-tabs";
 
-/** Plan 419 §2: the Inbox's pills: the Inbox without its newsletters, Newsletters, Gmail's Promotions, and All */
-export type InboxPill = "main" | "newsletters" | "promotions" | "all";
+/** Plan 419 §2: the Inbox's pills: the Inbox without its newsletters, Newsletters, Gmail's Promotions, and All (shared with the desktop's List, plan 576) */
+export type { InboxPill };
 
 /** the pills' unread, as `counts.inboxParts` answers (each by its list's own rules) */
 export interface InboxParts {

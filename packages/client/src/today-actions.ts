@@ -92,13 +92,14 @@ export async function archiveNewsletter(rpc: RpcLike, threadId: number): Promise
 export const newsletterShown = (threadId: number, inInbox: ReadonlySet<number>, archivedHere: ReadonlySet<number>): boolean => !archivedHere.has(threadId) || inInbox.has(threadId);
 
 /**
- * Plan 419: "Not a newsletter" for conversations (the phone's Newsletters pill): the backend names the sender it classified
- * each by, never the row's last sender, and the Undo is plan 166's. Null when every sender was listed already.
+ * Plan 419: "Not a newsletter" for conversations (the phone's Newsletters pill, the desktop's, plan 576): the backend names
+ * the sender it classified each by, never the row's last sender (`emails`: every one added), and the Undo is plan 166's.
+ * Null when every sender was listed already.
  */
-export async function notNewsletterThreads(rpc: RpcLike, threadIds: number[]): Promise<{ sender: string; undo: UndoRun } | null> {
+export async function notNewsletterThreads(rpc: RpcLike, threadIds: number[]): Promise<{ sender: string; emails: string[]; undo: UndoRun } | null> {
   const r = await rpc.call("today.notNewsletterThreads", { threadIds });
   if (!r.added.length) return null;
-  return { sender: r.added[0]!.name || r.added[0]!.email, undo: listUndo(rpc, r) };
+  return { sender: r.added[0]!.name || r.added[0]!.email, emails: r.added.map((e) => e.email), undo: listUndo(rpc, r) };
 }
 
 /**

@@ -1,5 +1,6 @@
 import { inboxArriving } from "@terno/client/account-status";
 import { aiFeaturesOffered } from "@terno/client/ai-offer";
+import { pillPlace, pillWhere } from "@terno/client/inbox-pills";
 import { reviewTotals } from "@terno/client/review";
 import type { ListPlace } from "@terno/client/thread-actions";
 import { t } from "@terno/i18n";
@@ -133,8 +134,8 @@ function InboxMenu({ open, top, onClose, onRow }: { open: boolean; top: number; 
 
 /** one pill's list: the Inbox's part, or Gmail's Promotions, for the scope; `active`: the pill chosen (else frozen, paused) */
 const PillList = memo(function PillList({ pill, reads, arriving, active }: { pill: InboxPill; reads: { accountId?: number; accounts?: number[] }; arriving: string | undefined; active: boolean }) {
-  const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...(pill === "promotions" ? { tab: "promotions" as const, part: "main" as const } : { part: pill }) } }), [pill, reads]);
-  const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...(pill === "promotions" ? { gmailTab: "promotions" } : { inboxPart: pill }) }), [pill, reads]);
+  const source = useMemo(() => ({ list: { view: "inbox" as const, ...reads, ...pillWhere(pill) } }), [pill, reads]);
+  const place = useMemo<ListPlace>(() => ({ view: "inbox", accountId: reads.accountId ?? null, categoryId: null, reviewCategoryId: null, folder: null, query: "", ...pillPlace(pill) }), [pill, reads]);
   const label = t(pill === "main" ? "view.inbox" : pill === "newsletters" ? "mobile.mail.newsletters" : pill === "promotions" ? "view.tab.promotions" : "mobile.mail.all");
   return <ThreadList source={source} tab="mail" label={label} empty={t(pill === "main" ? "list.empty.inboxTitle" : "list.empty.title")} place={place} arriving={arriving} header={pill === "main" ? TOP : null} active={active} showsNew />;
 });
