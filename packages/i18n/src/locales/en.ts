@@ -2223,6 +2223,7 @@ const en = {
   "filters.proposal.spam": "Send mail {from} to spam",
   "list.filter.moreLabel": { one: "# more filter", other: "# more filters" },
   "selection.count": { one: "# conversation selected", other: "# conversations selected" },
+  "selection.short": { one: "# selected", other: "# selected" },
   "selection.scope": { one: "The # conversation in {label}", other: "All # conversations in {label}" },
   "selection.hint": "Actions apply to all of them. Right-click a row for more.",
   "selection.andMore": { one: "and # more", other: "and # more" },

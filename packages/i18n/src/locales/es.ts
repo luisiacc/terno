@@ -2201,6 +2201,7 @@ const es = {
   "filters.proposal.spam": "Mandar a spam el correo {from}",
   "list.filter.moreLabel": { one: "# filtro más", other: "# filtros más" },
   "selection.count": { one: "# conversación seleccionada", other: "# conversaciones seleccionadas" },
+  "selection.short": { one: "# seleccionada", other: "# seleccionadas" },
   "selection.scope": { one: "La # conversación de {label}", other: "Las # conversaciones de {label}" },
   "selection.hint": "Las acciones se aplican a todas. Clic derecho en una fila para ver más.",
   "selection.andMore": { one: "y # más", other: "y # más" },

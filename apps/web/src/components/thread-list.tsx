@@ -36,6 +36,8 @@ import { SearchHelp } from "./search-help";
 import { askOffered } from "~/lib/ai";
 import { openAsk } from "~/lib/palette-open";
 import { client } from "~/rpc/connection";
+import { openedByKey } from "~/lib/input-way";
+import { toastFoot, useSelectionDock } from "~/lib/selection-dock";
 import { useSnack } from "~/lib/snack";
 import { bottomInset, pinnedInsetNow, usePinnedInset } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
@@ -64,7 +66,7 @@ import { listAnchor, listArrival, retryList } from "~/state/list";
 import { armReflow, arrive, arriveRows, holdRows, motionNow, slideIn, stopReflow } from "~/lib/flash";
 import { takeReviewArrival } from "~/lib/review";
 import { EmptyState } from "./empty-state";
-import { SelectionBar } from "./selection-bar";
+import { SelectionDock } from "./selection-dock";
 import ActionPreviewHeader from "./action-preview-header";
 import { renderProbe } from "~/lib/render-probe";
 import { LIST_TITLE } from "~/lib/list-title";
@@ -74,11 +76,11 @@ import { focusFeed } from "~/lib/feed-focus";
 /**
  * What covers the list's last rows now: List's pinned draft (Split's is over the reader, plan 158), and Split's pinned
  * answer where it reaches over the list (plan 165). Plan 160: List's toast covers none, the list's viewport ends above it;
- * the draft covers only what reaches past the toast's room.
+ * the draft covers only what reaches past the toast's room. Plan 573: List's selection bar covers them as a pinned draft does.
  */
 const pinnedOver = (snack: number, pinned: number): number => Math.max(0, bottomInset(snack, pinned) - snack);
 const askOverList = (): number => (usePinnedAsk.getState().overList ? usePinnedAsk.getState().inset : 0);
-const listInset = (): number => (useAppearance.getState().layout === "list" ? pinnedOver(listCovered() ? 0 : useSnack.getState().inset, pinnedInsetNow()) : askOverList());
+const listInset = (): number => (useAppearance.getState().layout === "list" ? pinnedOver(listCovered() ? 0 : toastFoot(useSnack.getState().inset, useSelectionDock.getState().inset), Math.max(pinnedInsetNow(), useSelectionDock.getState().inset)) : askOverList());
 
 /** plan 282: the room Put away's footer line takes under the rows (one or two lines) */
 const PUT_AWAY_FOOTER = 56;
@@ -438,6 +440,8 @@ useApp.subscribe((s, prev) => {
 
 /** What the field types into the app: from a Review or Put away, a search of everything. */
 function typeQuery(q: string): void {
+  // plan 573 (Codex critique): a selection is of the list it was made in, never carried into another search's rows
+  if (q !== getApp().query) clearSelection();
   const { reviewCategoryId: review, putAway } = getApp();
   const back = searchFrom.review;
   const backToPutAway = searchFrom.putAway;
@@ -457,8 +461,6 @@ export function focusSearch(): void {
   // plan 210 (Codex code review): What matters' feed has no field: a search is the Inbox's list's, looking everywhere
   if (getApp().today) flushSync(() => navigate({ view: "inbox" }));
   if (!searchInputRef.current) flushSync(() => useSearchOpen.setState({ open: true }));
-  // under List's selection toolbar: searching ends the selection, and the field is there to take the focus
-  if (searchInputRef.current?.closest("[inert]")) flushSync(clearSelection);
   searchInputRef.current?.focus();
 }
 
@@ -811,10 +813,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const kind = design.variants.listHeader === "greeting" && view === "inbox" && !folder && !category && !review && !searching ? "greeting" : design.variants.listHeader === "title" ? "title" : "display";
   const behindButton = design.variants.search === "button";
   const quick = design.variants.quickFilters;
-  const list = useAppearance((s) => s.layout === "list");
   const showField = !behindButton || searchOpen || query !== "";
-  // List's selection toolbar stands on this line: what's under it can't be reached until it goes
-  const covered = useApp((s) => list && (s.scope !== null || s.checked.size >= 1));
   // in the field's own words (plan 158: "in saved mail" was a term nobody knew); the few-results note says what's looked through
   const counted = more ? t("list.search.resultsMore", { count }) : t("list.search.results", { count });
   const results = soloName === null ? t("list.search.inAll", { results: counted }) : t("list.search.inAccount", { results: counted, account: soloName });
@@ -891,7 +890,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
     // every fill starts at 8 px, as a row's selection does; every line of text at 20 px, as a row's does
     <div ref={hairlineRef} data-testid="list-header" data-kind={kind} className="drag-region scroll-hairline @container shrink-0 pr-4 pb-1.5 pl-2">
       {oneRow ? (
-        <div inert={covered} className={cn("flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3", LIST_BAR_ROOM)}>
+        <div className={cn("flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 max-w-[40cqw] truncate", LIST_TITLE[kind])} data-testid="list-title">
             {title}
             {accountSuffix}
@@ -919,7 +918,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
           <div className="flex shrink-0 items-center gap-2 empty:hidden">{actions}</div>
         </div>
       ) : kind === "title" ? (
-        <div inert={covered} className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
+        <div className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE.title)} data-testid="list-title">
             {title}
             {accountSuffix}
@@ -935,7 +934,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
       ) : (
         <>
           {/* on the reader toolbar's line */}
-          <div inert={covered} className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
+          <div className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
             <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])} data-testid="list-title">
               {title}
               {accountSuffix}
@@ -1273,7 +1272,7 @@ export function ThreadList() {
   // list's rows keep theirs until the new ones come)
   const lateTags = followupsOfKey(itemsKey);
   const layout = design.variants.row;
-  // List has no pane to say a row is checked: the toolbar comes with the first (one conversation, as with x)
+  // List has no pane to say a row is checked: its bar comes with the first (one conversation, as with x)
   const many = useApp((s) => s.scope !== null || s.checked.size >= (list ? 1 : 2));
   const previewing = useApp((s) => s.actionPreview !== null);
   // plan 80: a category's Review list, whose rows answer its suggestions
@@ -1302,9 +1301,11 @@ export function ThreadList() {
   // (a page over List's rows has the toast: the rows keep their viewport under it)
   const page = usePage();
   const toastOver = over && page === "list";
-  const toastRoom = useSnack((s) => (toastOver ? s.inset : 0));
+  // plan 573: List's selection bar floats at the same foot, the toast on it
+  const barInset = useSelectionDock((s) => s.inset);
+  const toastRoom = toastFoot(useSnack((s) => (toastOver ? s.inset : 0)), barInset);
   const askOver = usePinnedAsk((s) => (!over && s.overList ? s.inset : 0));
-  const dock = pinnedOver(toastRoom, Math.max(usePinnedInset(over), askOver));
+  const dock = pinnedOver(toastRoom, Math.max(usePinnedInset(over), askOver, barInset));
   const getItemKey = useCallback((i: number) => items[i]!.id, [items]);
   // plans 87, 179: the Inbox's top, Pinned then Reminders, then the rest of the Inbox, each under its heading
   // (the top and its count are published with the rows they came with: read beside them)
@@ -1471,9 +1472,14 @@ export function ThreadList() {
   // the dock came up over the open thread's row, or the toast's room grew over it: it moves up into view, once (after the
   // padded spacer is in). Only a row that was in view: one the user had scrolled away stays where they left it (Codex review)
   const lastToastRoom = useRef(0);
+  const lastBar = useRef(0);
   useEffect(() => {
+    // plan 573: a click that checks a row moves none, wherever the cursor was; a key's (x on the last row) shows its row
+    const barCame = barInset > lastBar.current;
+    lastBar.current = barInset;
     const grew = Math.max(0, toastRoom - lastToastRoom.current);
     lastToastRoom.current = toastRoom;
+    if (barCame && !openedByKey()) return;
     const el = parentRef.current;
     const id = getApp().selectedId;
     const i = id === null ? undefined : useList.getState().index.get(id);
@@ -1483,7 +1489,7 @@ export function ThreadList() {
     // where the viewport ended before the toast's room grew
     const before = bottom + grew;
     if (row && row.start < before && row.end > el.scrollTop && row.end > bottom - dock) virtualizer.scrollToIndex(i, { align: "auto" });
-  }, [dock, toastRoom]);
+  }, [dock, toastRoom, barInset]);
 
   useEffect(() => {
     const [root, sentinel, header, section] = [parentRef.current, sentinelRef.current, headerRef.current, sectionRef.current];
@@ -1635,8 +1641,6 @@ export function ThreadList() {
           {DesktopBanner && <DesktopBanner />}
         </>
       )}
-      {/* List has no reader pane for a multi-selection: its actions are a toolbar over the header's line (plan 24); no row moves for it (plan 158) */}
-      {list && many && !previewing && <SelectionBar variant="toolbar" />}
       {!previewing && <SelectAllBanner />}
       {/* plan 175: whatever's written and not sent, one row over the rows; nothing with the results that isn't one (plan 158) */}
       {!previewing && !searching && <DraftsStrip />}
@@ -1684,6 +1688,9 @@ export function ThreadList() {
       {filter && !loading && !failed && items.length === 0 && itemsKey === listKey() && <UnreadEmptyState filter={filter} />}
       {coverage && items.length > 0 && <CoverageNote className="pointer-events-none absolute inset-x-0 px-5 pt-3" style={{ top: virtualizer.getTotalSize() }} />}
       </div>
+      {/* List has no reader pane for a selection: its actions float at the foot of the list, by the rows (plan 573); no row
+          moves for them (plan 158) */}
+      {list && many && !previewing && page === "list" && <SelectionDock />}
     </section>
   );
 }

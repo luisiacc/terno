@@ -14,6 +14,7 @@ import { currentScope, listKey, onlyOnTop, useList } from "~/state/list";
 import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
 import { clearRapidSelection, loadThread } from "~/state/threads";
+import { folderName } from "~/lib/account-folders";
 import { viewLabel } from "~/lib/format";
 import { addRange, categoryScopeName, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
 import { inCategoryArchive } from "~/lib/unread-filter";
@@ -171,7 +172,8 @@ export function selectScope(count: number): void {
   const s = getApp();
   const name = s.categories.find((c) => c.id === s.categoryId)?.name;
   const category = name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s));
-  const label = scope.kind === "search" ? t("list.scope.quoted", { label: s.query.trim() }) : (category ?? viewLabel(s.view));
+  // (as the banner names it: a folder or a Gmail tab by its own name, never the wider mailbox under it)
+  const label = scope.kind === "search" ? t("list.scope.quoted", { label: s.query.trim() }) : (folderName(s) ?? category ?? viewLabel(s.view));
   setApp({ scope: { key: listKey(), scope, label: scopeLabel(label, listFilterOf(scope)), count }, checked: new Set(scopeRows(useList.getState().items, scope).map((t) => t.id)) });
 }
 

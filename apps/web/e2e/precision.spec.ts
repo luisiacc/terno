@@ -533,20 +533,23 @@ test.describe("precision across screens: compact rows (plan 160)", { tag: "@desi
 test.describe("precision across screens: List (plan 160)", { tag: "@design" }, () => {
   test.use({ layout: "list" });
   test("List: titles on the rows' line, one column on the page, toasts clear of the rows", async ({ app: page, design }) => {
-    await scenario("the list's titles: the mailbox, the selection toolbar and a review start on the rows' content, on one baseline", async () => {
+    await scenario("the list's titles: the mailbox and a review start on the rows' content, and a selection leaves them there", async () => {
       const title = await line(page.getByTestId("list-title"));
       const start = await rows(page).first().evaluate((r) => [...r.children].find((c) => getComputedStyle(c).position !== "absolute" && c.getBoundingClientRect().width > 0)!.getBoundingClientRect().left);
       expect.soft(near(title.x, start, 0.5), `${design} List: the mailbox title starts on the rows' content: ${fmt(title.x)} vs ${fmt(start)}`).toBe(true);
       // List: ⌘-click checks each (a plain click opens the page)
       for (const i of [1, 2, 3]) await rows(page).nth(i).click({ modifiers: ["ControlOrMeta"] });
-      const count = page.getByTestId("selection-count");
-      await expect(count).toBeVisible();
-      const selection = await line(count);
-      note("List header, toolbar and rows' start (x, baseline)", `${fmt(title.x)},${fmt(title.y)}; ${fmt(selection.x)},${fmt(selection.y)}; ${fmt(start)}`);
-      expect.soft(near(selection.x, start, 0.5), `${design} List: the selection toolbar's title starts on the rows' content: ${fmt(selection.x)} vs ${fmt(start)}`).toBe(true);
-      expect.soft(near(selection.y, title.y, 0.5), `${design} List: the selection toolbar's title sits on the header's baseline: ${fmt(selection.y)} vs ${fmt(title.y)}`).toBe(true);
+      // plan 573: the selection's bar is at the list's foot, a toast's inset up; the title is where it was
+      const bar = page.getByTestId("selection-dock");
+      await expect(bar).toBeVisible();
+      const kept = await line(page.getByTestId("list-title"));
+      expect.soft(near(kept.x, title.x, 0.5) && near(kept.y, title.y, 0.5), `${design} List: a selection leaves the title in place: ${fmt(kept.x)},${fmt(kept.y)} vs ${fmt(title.x)},${fmt(title.y)}`).toBe(true);
+      const inset = await token(page, "--float-inset", 12);
+      const gap = await bar.evaluate((el) => document.getElementById("app-list")!.getBoundingClientRect().bottom - el.getBoundingClientRect().bottom);
+      note("List selection bar's gap to the foot", fmt(gap));
+      expect.soft(near(gap, inset, 1), `${design} List: the selection's bar sits --float-inset (${inset}px) above the foot: ${fmt(gap)}px`).toBe(true);
       await page.keyboard.press("Escape");
-      await expect(count).toHaveCount(0);
+      await expect(bar).toHaveCount(0);
     });
 
     await scenario("each preview starts right after its subject (plan 193: no subject column)", async () => {

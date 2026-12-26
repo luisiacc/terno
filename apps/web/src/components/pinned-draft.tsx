@@ -18,6 +18,7 @@ import { warmAutocomplete } from "~/lib/autocomplete";
 import { focusReading, pinDraft, unpinDraft } from "~/lib/pinned-draft";
 import { draftMaxHeight, usePinned } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
+import { dockLift, selectionDockIn, toastFoot, useSelectionDock } from "~/lib/selection-dock";
 import { registerUndo, snack, useSnack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
 import { DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
@@ -69,12 +70,15 @@ export function PinnedDraft({ overList, beside }: {
   const formatId = useId();
   const titleId = useId();
   const [narrow, setNarrow] = useState(false);
+  // plan 573: List's selection bar, at the same foot: whether it reaches under the card
+  const barInset = useSelectionDock((s) => s.inset);
+  const [overBar, setOverBar] = useState(false);
 
   useEffect(warmAutocomplete, []);
   useEffect(() => () => move.current?.cancel(), []);
 
   // the snack dock is at the bottom left; where the pane is too narrow for both, the card stands on it
-  const lift = narrow ? snackInset : 0;
+  const lift = Math.max(narrow ? toastFoot(snackInset, barInset) : 0, overBar ? dockLift(barInset) : 0);
   // feet on one line with the pinned answer: where the dock meets that card, the draft stands there too
   const askFloor = usePinnedAsk((s) => (beside ? s.floor : 0));
   const bottom = Math.max(GAP + lift, askFloor);
@@ -89,14 +93,17 @@ export function PinnedDraft({ overList, beside }: {
       const dock = pane?.querySelector<HTMLElement>(":scope > [data-testid=snack-dock] [data-snack-card]")?.getBoundingClientRect();
       if (dock && dock.width) setNarrow(dock.right + GAP > card.getBoundingClientRect().left);
       else if (pane) setNarrow(pane.clientWidth < DOCK_WIDTH + card.offsetWidth + GAP * 3);
+      setOverBar(!!bar && bar.getBoundingClientRect().right + GAP > card.getBoundingClientRect().left);
     };
+    const bar = barInset > 0 ? selectionDockIn(pane) : null;
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(card);
     if (pane) ro.observe(pane);
+    if (bar) ro.observe(bar);
     return () => ro.disconnect();
   // (and when List's page comes or goes: the dock moves onto the reader's column and back, its size unchanged)
-  }, [key, bottom, !!d, overList]);
+  }, [key, bottom, !!d, overList, barInset]);
   useEffect(() => () => usePinned.setState({ inset: 0, width: 0, bottom: 0 }), []);
 
   // pinned, or asked for (its conversation's reply bar, r/a/f there, the strip): the body takes focus, once per request

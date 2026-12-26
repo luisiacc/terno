@@ -268,6 +268,39 @@ test.describe("a pinned draft in the List layout", () => {
     }).toBe(true);
   });
 
+  test("plan 573: List's selection bar under the card: the card stands on it, and on a toast that stands on the bar; it comes back down after", async ({ app: page }) => {
+    await rows(page).nth(0).click();
+    await focusList(page);
+    await page.keyboard.press("r");
+    await page.keyboard.type("Va");
+    await page.getByTestId("reader").getByTestId("compose-pin").click();
+    await expect(card(page)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
+    const rest = await box("pinned-draft");
+    await rows(page).nth(1).click({ modifiers: ["ControlOrMeta"] });
+    await expect(page.getByTestId("selection-dock")).toBeVisible();
+    const clear = async () => { const [draft, bar] = [await box("pinned-draft"), await box("selection-dock")]; return bar.y - (draft.y + draft.height); };
+    await expect.poll(clear).toBeCloseTo(12, 0);
+    // in a narrower window a toast meets the card too: bar, toast, card, none over another
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await page.keyboard.press("e");
+    const toastCard = page.locator("[data-snack-card][data-state=open]");
+    await expect(toastCard).toBeVisible();
+    await rows(page).nth(1).click({ modifiers: ["ControlOrMeta"] });
+    await expect(page.getByTestId("selection-dock")).toBeVisible();
+    await expect.poll(async () => {
+      const [draft, over, bar] = [await box("pinned-draft"), (await toastCard.boundingBox())!, await box("selection-dock")];
+      return draft.y + draft.height < over.y && over.y + over.height < bar.y;
+    }).toBe(true);
+    await page.getByTestId("snack-close").click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await page.keyboard.press("Escape");
+    await expect.poll(async () => (await box("pinned-draft")).y).toBe(rest.y);
+  });
+
   test("plan 158: in a narrow window the card stands on the dock and on the drafts strip under it (Codex review)", async ({ app: page }) => {
     await page.setViewportSize({ width: 1100, height: 760 });
     // a draft parked in the strip

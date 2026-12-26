@@ -16,6 +16,7 @@ import { focusReading } from "~/lib/pinned-draft";
 import { usePinned } from "~/lib/pinned-draft-state";
 import { usePage } from "~/lib/page";
 import { useApp } from "~/state/app";
+import { selectionDockIn, useSelectionDock } from "~/lib/selection-dock";
 import { useSnack } from "~/lib/snack";
 import { AiCopyButton } from "./ai-provenance";
 import { AnswerText, Armed, Checks, SameName, unlinkedClaims, Visited } from "./ask-page";
@@ -40,6 +41,7 @@ export function PinnedAsk() {
   const draft = draftWidth ? { width: draftWidth, bottom: draftBottom || CARD_GAP } : null;
   const snackInset = useSnack((s) => s.inset);
   const snackLift = useSnack((s) => s.pageLift);
+  const barInset = useSelectionDock((s) => s.inset);
   // what the pane shows (a conversation, List's page, a new message): the reader's toolbar comes and goes with it
   const shows = useApp((s) => `${s.selectedId}:${s.readerOpen}:${s.compose?.key ?? ""}:${s.checked.size >= 2 || s.scope !== null}`);
   const page = usePage();
@@ -99,25 +101,27 @@ export function PinnedAsk() {
     ro.observe(scroller);
     return () => ro.disconnect();
   }, [overList, shows, pane.height]);
-  // the snack dock, where it would meet the card: the card stands on it (its own lifts included: it's measured), and
-  // follows it as it grows (a snack's More) or moves
+  // the snack dock and List's selection bar (plan 573), where either would meet the card: the card stands on the higher of
+  // them (their own lifts included: they're measured), and follows them as they grow (a snack's More) or move
   useLayoutEffect(() => {
     const el = cardRef.current?.parentElement;
-    const dockCard = snackInset > 0 ? el?.querySelector<HTMLElement>(":scope > [data-testid=snack-dock] [data-snack-card]") : null;
-    if (!el || !dockCard) return setFloor(0);
+    const toast = snackInset > 0 ? el?.querySelector<HTMLElement>(":scope > [data-testid=snack-dock] [data-snack-card]") : null;
+    const under = [toast, barInset > 0 ? selectionDockIn(el) : null].filter((x) => !!x);
+    if (!el || !under.length) return setFloor(0);
     const measure = () => {
-      const dock = dockCard.getBoundingClientRect();
-      if (!dock.width) return setFloor(0);
       const box = el.getBoundingClientRect();
       const right = box.right - base.right;
-      const meets = dock.right + CARD_GAP > right - base.width && dock.left - CARD_GAP < right;
-      setFloor(meets ? Math.ceil(box.bottom - dock.top) + CARD_GAP : 0);
+      setFloor(Math.max(0, ...under.map((x) => {
+        const r = x.getBoundingClientRect();
+        const meets = r.width > 0 && r.right + CARD_GAP > right - base.width && r.left - CARD_GAP < right;
+        return meets ? Math.ceil(box.bottom - r.top) + CARD_GAP : 0;
+      })));
     };
     measure();
     const ro = new ResizeObserver(measure);
-    ro.observe(dockCard);
+    for (const x of under) ro.observe(x);
     return () => ro.disconnect();
-  }, [snackInset, snackLift, base.right, base.width, pane.width, pane.height]);
+  }, [snackInset, snackLift, barInset, base.right, base.width, pane.width, pane.height]);
   // how much of the pane's foot it covers: its offset and its height, for what scrolls under it
   useLayoutEffect(() => {
     const card = cardRef.current;

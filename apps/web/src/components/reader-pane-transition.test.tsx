@@ -30,7 +30,7 @@ it("retires a gated Reply started before the failed pane commits its Reader bran
 });
 vi.mock("./selection-bar", async (original) => {
   const actual = await original<typeof import("./selection-bar")>();
-  return { ...actual, SelectionBar: (props: Parameters<typeof actual.SelectionBar>[0]) => { if (fault.branch === "selection" && props.variant !== "toolbar") throw new Error("selection render failure"); return <actual.SelectionBar {...props} />; } };
+  return { ...actual, SelectionBar: () => { if (fault.branch === "selection") throw new Error("selection render failure"); return <actual.SelectionBar />; } };
 });
 
 it.each(["compose", "selection"] as const)("does not strand Reply after a failed %s branch returns to the same Reader", async (branch) => {

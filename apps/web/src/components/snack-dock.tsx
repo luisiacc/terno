@@ -12,6 +12,7 @@ import { clock, closeRoom, dockReserve, dismissSnack, elapsedAt, openRoom, pause
 import { useApp } from "~/state/app";
 import { listKey } from "~/state/list";
 import { READING_COLUMN } from "~/lib/pane-lines";
+import { dockLift, useSelectionDock } from "~/lib/selection-dock";
 import { CountdownPill } from "./countdown-pill";
 
 /** Plan 232: the open room's place (a SnackRoom's element), where the dock's card goes for a snack said in it. */
@@ -230,8 +231,8 @@ export function SnackDock({ over }: { /** what it stands over: List's rows, or a
   const inRoom = !!roomPlace && !!shown?.room;
   const inert = useWatchers(cardRef, inRoom);
   // plan 158: Split's dock is over the reader; List's over its one pane. Plan 162 (after ai162-r02): it stands on a
-  // page's own foot bar (the digest's Archive), so neither hides the other
-  const lift = useSnack((s) => s.pageLift);
+  // page's own foot bar (the digest's Archive), so neither hides the other; plan 573: and on List's selection bar
+  const lift = useSnack((s) => s.pageLift) + dockLift(useSelectionDock((s) => s.inset));
   /** an Undo on its way (its act and what it puts back): said on the dock, so a test can wait for it to land */
   const undoing = useSnack((s) => s.undoing > 0);
   /** over a conversation or a new message (Split's reader, List's page): on its column, its background */

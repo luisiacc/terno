@@ -80,7 +80,8 @@ function followCursor(id: number, before: Element | null): void {
   const listShown = !(listLayout() && currentPage() !== "list");
   if (!inReader) {
     // (with focus nowhere, the page itself, nothing is pulled: the list's keys work from there as they always did)
-    if (listShown && before && before !== document.body && !before.closest("[data-list-section]")) focusRows();
+    // (plan 573: List's selection bar stands in the list's section and is a toolbar all the same: Enter after j is the row's)
+    if (listShown && before && before !== document.body && (!before.closest("[data-list-section]") || before.closest("[data-selection-dock]"))) focusRows();
     // plan 210 (Codex code review): the feed's items are buttons of their own: the keys go with the item j/k opened, so
     // Enter and D are that one's
     else if (getApp().today && before?.closest("[data-testid=wm-feed]")) requestAnimationFrame(() => getApp().selectedId === id && focusFeed({ quiet: true }));

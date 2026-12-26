@@ -58,6 +58,8 @@ function rpcLog(page: Page): string[] {
   return calls;
 }
 
+const checkedRows = (page: Page) => page.locator("[data-testid=thread-row][data-checked]");
+
 test.describe("the table (plan 158)", () => {
   test("one header line, columns that line up, a preview a step under the subject, a selection that moves nothing, and back exactly where it was", { tag: "@design" }, async ({ app: page, server, design }) => {
     const box = async (l: Locator) => (await l.boundingBox())!;
@@ -125,11 +127,11 @@ test.describe("the table (plan 158)", () => {
       const b = rows(page).nth(6);
       const before = await box(b);
       await a.click({ modifiers: ["ControlOrMeta"] });
-      await expect(page.getByTestId("selection-bar")).toHaveAttribute("data-variant", "toolbar");
-      await expect(page.getByTestId("selection-count")).toHaveText("1 conversation selected");
+      await expect(page.getByRole("toolbar", { name: "1 conversation selected" })).toBeVisible();
+      await expect(page.getByTestId("selection-count")).toHaveText("1 selected");
       expect((await box(b)).y).toBe(before.y);
       await b.click({ modifiers: ["ControlOrMeta"] });
-      await expect(page.getByTestId("selection-count")).toHaveText("2 conversations selected");
+      await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
       expect((await box(b)).y).toBe(before.y);
       // plan 158: as in Split, a cursor outside what's checked is a place, never mistaken for it: another fill, no rail
       // (outlined once j/k move it)
@@ -138,17 +140,8 @@ test.describe("the table (plan 158)", () => {
       const cursor = page.locator("[data-testid=thread-row][data-cursor]:not([data-checked])");
       const [c, k] = [await look(cursor), await look(b)];
       expect(c.fill).not.toBe(k.fill);
-      // what's under the toolbar can't be reached; a search ends the selection and takes the keys (the field behind a button opens)
-      const covered = page.getByTestId("list-title").locator("xpath=ancestor::*[@inert]");
-      await expect(covered).toHaveCount(1);
-      await focusList(page);
-      await page.keyboard.press("/");
-      await expect(page.getByTestId("search-input")).toBeFocused();
-      await expect(page.getByTestId("selection-bar")).toHaveCount(0);
-      await page.getByTestId("search-input").press("Escape");
-      await a.click({ modifiers: ["ControlOrMeta"] });
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("selection-bar")).toHaveCount(0);
+      await expect(page.getByTestId("selection-dock")).toHaveCount(0);
       expect((await box(b)).y).toBe(before.y);
     });
     await scenario("a long title truncates: the controls keep the right edge", async () => {
@@ -193,6 +186,144 @@ async function pointAt(page: Page, row: Locator, avatars: boolean): Promise<void
   const b = (await (avatars ? row.getByTestId("sender-avatar") : row.getByTestId("row-subject")).boundingBox())!;
   await page.mouse.move(b.x + b.width / 2, b.y + b.height / 2);
 }
+
+test.describe("the selection bar at the list's foot (plan 573)", () => {
+  const dock = (page: Page) => page.getByTestId("selection-dock");
+  const check = (page: Page, i: number) => rows(page).nth(i).click({ modifiers: ["ControlOrMeta"] });
+  const box = async (l: Locator) => (await l.boundingBox())!;
+  const pane = (page: Page) => page.locator("#app-list");
+
+  test("at the foot, by the rows: what's used most, the rest behind ⋯, and clear of everything else there", { tag: "@design" }, async ({ app: page, server }) => {
+    await scenario("centred at the foot of the list, floating --float-inset up; Archive, Delete, Move to… and the read mark show", async () => {
+      await check(page, 2);
+      await check(page, 4);
+      const [bar, list] = [await box(dock(page)), await box(pane(page))];
+      expect(Math.abs(bar.x + bar.width / 2 - (list.x + list.width / 2))).toBeLessThanOrEqual(1);
+      expect(list.y + list.height - (bar.y + bar.height)).toBeCloseTo(12, 0);
+      const shown = await dock(page).getByRole("button").evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid));
+      expect(shown.slice(0, 3)).toEqual(["bar-archive", "bar-trash", "bar-move"]);
+      expect(shown[3]).toMatch(/^bar-(un)?read$/);
+      expect(shown.slice(4)).toEqual(["bar-more", "bar-clear"]);
+    });
+    await scenario("the list scrolls its last row clear of it", async () => {
+      await listbox(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+      await expect.poll(async () => {
+        const bottoms = await rows(page).evaluateAll((els) => els.map((e) => e.getBoundingClientRect().bottom));
+        await listbox(page).evaluate((el) => (el.scrollTop = el.scrollHeight));
+        return Math.max(...bottoms) <= (await box(dock(page))).y;
+      }).toBe(true);
+      await listbox(page).evaluate((el) => (el.scrollTop = 0));
+      await expect(rows(page).first()).toBeVisible();
+    });
+    await scenario("⋯ holds the rest; the mail's keys wait while it's open; Esc closes it, then the selection", async () => {
+      await dock(page).getByTestId("bar-more").click();
+      const menu = page.getByTestId("selection-more-menu");
+      for (const id of ["bar-star", "bar-remind", "bar-category", "bar-spam", "bar-select-all"]) await expect(menu.getByTestId(id)).toBeVisible();
+      expect((await box(menu)).y + (await box(menu)).height).toBeLessThanOrEqual((await box(dock(page))).y);
+      await page.keyboard.press("ControlOrMeta+Backspace");
+      await expect(checkedRows(page)).toHaveCount(2);
+      await page.keyboard.press("Escape");
+      await expect(menu).toHaveCount(0);
+      await expect(checkedRows(page)).toHaveCount(2);
+      await page.keyboard.press("Escape");
+      await expect(dock(page)).toHaveCount(0);
+    });
+    await scenario("Star from ⋯ stars what's selected", async () => {
+      const id = (await rows(page).nth(3).getAttribute("data-thread-id"))!;
+      const starred = () => sqlDb(server.backend.store).get<{ is_starred: number }>("SELECT is_starred FROM threads WHERE id = ?", Number(id))!.is_starred;
+      const was = starred();
+      await check(page, 3);
+      await dock(page).getByTestId("bar-more").click();
+      await page.getByTestId("selection-more-menu").getByTestId("bar-star").click();
+      await expect.poll(starred).toBe(was ? 0 : 1);
+      await expect(page.getByTestId("selection-more-menu")).toHaveCount(0);
+    });
+    await scenario("a toast stands on the bar, and no row the list shows is under it", async () => {
+      await fresh(page);
+      await check(page, 1);
+      await dock(page).getByTestId("bar-archive").click();
+      await expect(dock(page)).toHaveCount(0);
+      // (the button that had focus went with the bar: the rows have it, before Undo or any key)
+      await expect(listbox(page)).toBeFocused();
+      const card = page.locator("[data-snack-card][data-state=open]");
+      await expect(card).toBeVisible();
+      await check(page, 1);
+      await expect.poll(async () => (await box(dock(page))).y - ((await box(card)).y + (await box(card)).height)).toBeCloseTo(12, 0);
+      const [end, top] = [await listbox(page).evaluate((el) => el.getBoundingClientRect().bottom), (await box(card)).y];
+      expect(end).toBeLessThanOrEqual(top);
+      await page.keyboard.press("Escape");
+    });
+  });
+
+  test("the keyboard, the pointer's place, a narrow window, Tab", async ({ app: page }) => {
+    await scenario("checking a row by the pointer scrolls nothing, though the cursor's row is where the bar comes up (Codex critique)", async () => {
+      const last = await rows(page).evaluateAll((els, bottom) => els.filter((e) => e.getBoundingClientRect().bottom <= bottom).length - 1, await listbox(page).evaluate((el) => el.getBoundingClientRect().bottom));
+      const lastId = await rows(page).nth(last).getAttribute("data-thread-id");
+      await focusList(page);
+      while ((await selectedRow(page).getAttribute("data-thread-id")) !== lastId) await page.keyboard.press("j");
+      await listbox(page).evaluate((el) => (el.scrollTop = 0));
+      const target = rows(page).nth(5);
+      const y = (await box(target)).y;
+      await target.click({ modifiers: ["ControlOrMeta"] });
+      await expect(dock(page)).toBeVisible();
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect((await box(target)).y).toBe(y);
+      expect(await listbox(page).evaluate((el) => el.scrollTop)).toBe(0);
+      await page.keyboard.press("Escape");
+    });
+    await scenario("x on that row shows it above the bar", async () => {
+      await focusList(page);
+      await page.keyboard.press("x");
+      await expect(dock(page)).toBeVisible();
+      await expect.poll(async () => { const r = await box(selectedRow(page)); return r.y + r.height <= (await box(dock(page))).y; }).toBe(true);
+    });
+    await scenario("one Tab stop after the list, arrows between its buttons; j from it goes on in the list, where Enter opens the row", async () => {
+      await focusList(page);
+      await page.keyboard.press("Tab");
+      await expect(dock(page).getByTestId("bar-archive")).toBeFocused();
+      await page.keyboard.press("ArrowRight");
+      await expect(dock(page).getByTestId("bar-trash")).toBeFocused();
+      await page.keyboard.press("ArrowLeft");
+      await page.keyboard.press("ArrowLeft");
+      await expect(dock(page).getByTestId("bar-clear")).toBeFocused();
+      await page.keyboard.press("k");
+      await expect(listbox(page)).toBeFocused();
+      await expect(checkedRows(page)).toHaveCount(1);
+    });
+    await scenario("Deselect gives the keys back to the rows", async () => {
+      await dock(page).getByTestId("bar-clear").click();
+      await expect(dock(page)).toHaveCount(0);
+      await expect(listbox(page)).toBeFocused();
+    });
+    await scenario("the header stays the list's; a search ends the selection it isn't about (Codex critique)", async () => {
+      await check(page, 1);
+      await check(page, 2);
+      await expect(page.getByTestId("list-title")).toBeVisible();
+      await expect(page.getByTestId("list-title").locator("xpath=ancestor::*[@inert]")).toHaveCount(0);
+      await focusList(page);
+      await page.keyboard.press("/");
+      await expect(page.getByTestId("search-input")).toBeFocused();
+      await expect(page.getByTestId("selection-count")).toHaveText("2 selected");
+      await page.keyboard.type("a");
+      await expect(page.getByTestId("selection-dock")).toHaveCount(0);
+      await expect(checkedRows(page)).toHaveCount(0);
+    });
+    await scenario("a narrow window: the bar stays inside the list, its words go before its buttons", async () => {
+      await fresh(page);
+      await page.setViewportSize({ width: 800, height: 600 });
+      await check(page, 1);
+      const [bar, list] = [await box(dock(page)), await box(pane(page))];
+      expect(bar.x).toBeGreaterThanOrEqual(list.x + 11);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(list.x + list.width - 11);
+      for (const width of [800, 900, 980, 1060, 1200]) {
+        await page.setViewportSize({ width, height: 600 });
+        expect(await dock(page).evaluate((el) => el.scrollWidth - el.clientWidth), `${width} px`).toBeLessThanOrEqual(0);
+      }
+      await page.setViewportSize({ width: 800, height: 600 });
+      await expect(dock(page).getByRole("button", { name: /^Mark as (un)?read$/ })).toBeVisible();
+    });
+  });
+});
 
 test.describe("the pointer's checkbox (2026-11-07)", () => {
   test("in the avatar's place (with none, a slot of its size): over it, then on every row once one is checked; it checks without opening, ⇧ checks a range, and nothing moves", { tag: "@design" }, async ({ app: page, design }) => {
@@ -254,7 +385,7 @@ test.describe("the pointer's checkbox (2026-11-07)", () => {
     await scenario("a click on it checks the row without opening it or moving the cursor; then every row shows its box, nothing moved", async () => {
       await pick(row);
       await expect(row).toHaveAttribute("data-checked", "true");
-      await expect(page.getByTestId("selection-count")).toHaveText("1 conversation selected");
+      await expect(page.getByTestId("selection-count")).toHaveText("1 selected");
       await expect(listPage(page)).toHaveCount(0);
       expect(await selectedRow(page).getAttribute("data-thread-id")).toBe(before.cursor);
       await away();
@@ -277,7 +408,7 @@ test.describe("the pointer's checkbox (2026-11-07)", () => {
     });
     await scenario("unchecking the last one brings the avatars back", async () => {
       await row.getByTestId("row-pick").click();
-      await expect(page.getByTestId("selection-bar")).toHaveCount(0);
+      await expect(page.getByTestId("selection-dock")).toHaveCount(0);
       await away();
       expect(await shown(box)).toBe(false);
       if (avatars) expect(await shown(row.getByTestId("sender-avatar"))).toBe(true);
@@ -502,9 +633,7 @@ test.describe("the List layout: what stays put", () => {
       await rows(page).first().click();
       await page.keyboard.press("Escape");
       for (const id of ids.slice(1)) await page.locator(`[data-thread-id="${id}"]`).click({ modifiers: ["ControlOrMeta"] });
-      await expect(page.getByTestId("selection-bar")).toHaveAttribute("data-variant", "toolbar");
-      // plan 158: it lies over the title line: nothing under it takes the keyboard
-      await expect(page.getByTestId("list-title").locator("xpath=ancestor::*[@inert]")).toHaveCount(1);
+      await expect(page.getByTestId("selection-dock")).toBeVisible();
       await focusList(page);
       await page.keyboard.press("Enter");
       await expect(listPage(page)).toBeVisible();
@@ -762,7 +891,7 @@ test.describe("List layout: accessibility and look", { tag: "@design" }, () => {
       await expect(page.getByTestId("selection-count")).toBeVisible();
       await check();
       await page.keyboard.press("Escape");
-      await expect(page.getByTestId("selection-bar")).toHaveCount(0);
+      await expect(page.getByTestId("selection-dock")).toHaveCount(0);
       await openRow(page, rows(page).first());
       await check();
       await expect(page).toHaveScreenshot(`list-thread-${mode}.png`);
