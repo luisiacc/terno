@@ -18,7 +18,7 @@ import { engineEvent } from "./expand";
 import { GoogleCalendarError, type GoogleCalendarApi } from "./google-api";
 import { adoptGoogleEvent, googleAlertsOf, syncCalendarList, type GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
-import { NowShared, pushChanges, Waiting, type PushDriver, type SendContext } from "./push";
+import { NowShared, pushChanges, REFUSED_AS_IS, Waiting, type PushDriver, type SendContext } from "./push";
 import { instantOf } from "./times";
 
 const DAY_MS = 86_400_000;
@@ -106,9 +106,11 @@ export function pushGoogle(host: GoogleSyncHost, accountId: number, api: GoogleC
     again: (detail) => ({ ...detail, googleInsertId: googleEventId(host.uuid()) }),
     classify: (error) => {
       const f = failure(error);
-      // Google refusing this event's change as it is (a 400): kept as a Terno event, the account's sync going on
-      // (Astra's Outlook review #9)
-      if (f === "bad" && error instanceof GoogleCalendarError && error.status === 400) return "kept";
+      // Google refusing this event's change as it is (a 400), or an occurrence whose time can't be read: kept as a Terno
+      // event, the account's sync going on (Astra's Outlook review #9, plan 575)
+      if (f === "bad" && error instanceof GoogleCalendarError && (REFUSED_AS_IS.has(error.status) || error.reason === "occurrence")) return "kept";
+      // its organizer's to change (a reason Google documents), or a calendar that may be read-only now
+      if (f === "forbidden") return error instanceof GoogleCalendarError && error.reason === "forbiddenForNonOrganizer" ? "kept" : "denied";
       return f === "conflict" ? "conflict" : f === "notFound" || f === "gone" ? "gone" : null;
     },
   };

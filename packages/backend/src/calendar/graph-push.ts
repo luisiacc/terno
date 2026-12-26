@@ -20,7 +20,7 @@ import { GraphCalendarError, type GraphCalendarApi } from "./graph-api";
 import { adoptGraphEvent, graphBaseline, rereadGraph, syncGraphCalendars } from "./graph-sync";
 import type { GoogleSyncHost } from "./google-sync";
 import type { CalendarOutbox } from "./outbox";
-import { NowShared, pushChanges, Waiting, type PushDriver, type SendContext } from "./push";
+import { NowShared, pushChanges, REFUSED_AS_IS, Waiting, type PushDriver, type SendContext } from "./push";
 import { deviceZone, instantOf } from "./times";
 
 const DAY_MS = 86_400_000;
@@ -242,9 +242,9 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
     classify: (error) => {
       if (error instanceof Unsendable) return "kept";
       const f = failure(error);
-      // Outlook refusing this event's change as it is (a 400: an occurrence moved past the next one): kept as a Terno
-      // event, the account's sync going on (Astra's Outlook review #9)
-      if (f === "bad" && error instanceof GraphCalendarError && error.status === 400) return "kept";
+      // Outlook refusing this event's change as it is (a 400: an occurrence moved past the next one), or an occurrence
+      // whose time can't be read: kept as a Terno event, the account's sync going on (Astra's Outlook review #9, plan 575)
+      if (f === "bad" && error instanceof GraphCalendarError && (REFUSED_AS_IS.has(error.status) || error.code === "occurrence")) return "kept";
       return f === "conflict" ? "conflict" : f === "notFound" || f === "gone" ? "gone" : null;
     },
   };

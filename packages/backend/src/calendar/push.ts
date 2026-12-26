@@ -77,9 +77,18 @@ export interface PushDriver<E> {
   baseline(cal: CalendarRecord, e: E): Record<string, unknown>;
   /** a row's detail for making it there again under a new identity (its old one deleted there since it was read) */
   again(detail: Record<string, unknown>): Record<string, unknown>;
-  /** conflict: changed there since; gone: deleted there; kept: the provider can't hold it as it is (kept as a Terno event) */
-  classify(error: unknown): "conflict" | "gone" | "kept" | null;
+  /**
+   * conflict: changed there since; gone: deleted there; kept: the provider can't hold it as it is, now or later (kept as
+   * a Terno event); denied: not allowed: kept too once the calendar is known to be read-only now
+   */
+  classify(error: unknown): "conflict" | "gone" | "kept" | "denied" | null;
 }
+
+/**
+ * A provider's answers that refuse this one request as it is, whenever it's sent (plan 575): invalid, too large,
+ * unprocessable. Sent again they'd stop every change behind it, and every read, for good.
+ */
+export const REFUSED_AS_IS: ReadonlySet<number> = new Set([400, 413, 422]);
 
 /** where a new event's lost create is looked for: the first time it was sent, and the newest few since */
 const SPANS_MAX = 4;
@@ -116,6 +125,27 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
       all = new Map((await store.calendars()).map((c) => [c.id, c]));
     }
     return all.has(cal.id);
+  };
+  /** what a failure makes of a change: `denied` is the calendar's own only once its list, read again, says it's read-only */
+  const verdictOf = async (cal: CalendarRecord, error: unknown): Promise<"conflict" | "gone" | "kept" | null> => {
+    const f = driver.classify(error);
+    if (f !== "denied") return f;
+    if (!(await stillThere(cal))) return "gone";
+    const access = all.get(cal.id)!.access;
+    return access === "owner" || access === "writer" ? null : "kept";
+  };
+  /**
+   * Deleted there, or true when the provider's copy stays: changed there since, or a delete refused as it is (plan 575:
+   * the calendar's read whole then, so the copy comes back here instead of the refusal stopping everything behind it).
+   */
+  const removed = async (cal: CalendarRecord, d: RemoteDelete, still: () => Promise<boolean>): Promise<boolean> => {
+    try {
+      return await driver.remove(cal, d, still);
+    } catch (error) {
+      if ((await verdictOf(cal, error)) !== "kept") throw error;
+      await driver.reread(cal);
+      return true;
+    }
   };
   /** the row's family as the user has it (a series with its occurrences), or the occurrence alone */
   const familyOf = async (row: EventRecord) => (row.recurrenceId === "" ? store.eventsByUid(row.calendarId, row.uid) : [row]);
@@ -232,7 +262,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
           changed = true;
           break;
         }
-        const f = driver.classify(error);
+        const f = await verdictOf(cal, error);
         if (f === "conflict") {
           await outbox.update((y) => ({ ...settled(y, id), conflicts: [...new Set([...y.conflicts, id])] }));
           changed = true;
@@ -323,7 +353,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     // a move's old copy waits for its new one to be made (Astra's Outlook review #2): a row still to make at its
     // provider holds it; one made, kept as a Terno event or deleted since doesn't
     if (cal && d.after?.length && (await unmadeYet(d.after))) continue;
-    if (cal && (await driver.remove(cal, d, () => waiting(d)))) changed = true;
+    if (cal && (await removed(cal, d, () => waiting(d)))) changed = true;
     // only this one: a newer version's delete queued meanwhile still goes
     await outbox.update((y) => ({ ...y, deletes: y.deletes.filter((z) => !(same(z, d) && z.etag === d.etag)) }));
   }
@@ -351,7 +381,7 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     if (!look.complete) continue;
     const there = look.found && !driver.cancelled(look.found) && !driver.shared(cal!, look.found) ? driver.identity(look.found) : null;
     if (cal && there?.remoteId) {
-      await driver.remove(cal, { calendarId: cal.id, remoteId: there.remoteId, etag: there.etag }, live);
+      await removed(cal, { calendarId: cal.id, remoteId: there.remoteId, etag: there.etag }, live);
       changed = true;
     }
     await outbox.update((y) => ({ ...y, unmade: y.unmade.filter((z) => !(z.calendarId === u.calendarId && z.key === u.key)) }));

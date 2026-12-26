@@ -3882,6 +3882,7 @@ It contains none of your mail, contacts, settings or keys.
   "errors.scheduledElsewhereFailed": "Another of your devices couldn’t send this message.",
   "errors.scheduledUnchecked": "This message wasn’t sent: Terno couldn’t check that another of your devices hadn’t sent it.",
   "errors.scheduledNotSent": "It wasn’t sent: the device sending it stopped before it could.",
+  "errors.scheduledStuck": "Terno’s server can’t be reached, or this account can’t send right now.",
   "errors.scheduledUnreachable": "Terno can’t be reached. Try again when you’re online.",
   "errors.scheduledReplied": "{name} replied, so your follow-up wasn’t sent. It’s in Drafts.",
   "errors.scheduledRepliedSomeone": "They replied, so your follow-up wasn’t sent. It’s in Drafts.",

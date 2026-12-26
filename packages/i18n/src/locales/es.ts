@@ -3845,6 +3845,7 @@ No contiene tu correo, tus contactos, tus ajustes ni tus claves.
   "errors.scheduledElsewhereFailed": "Otro de tus dispositivos no pudo enviar este mensaje.",
   "errors.scheduledUnchecked": "Este mensaje no se envió: Terno no pudo comprobar que otro de tus dispositivos no lo hubiera enviado.",
   "errors.scheduledNotSent": "No se envió: el dispositivo que lo enviaba se detuvo antes de hacerlo.",
+  "errors.scheduledStuck": "No se puede conectar con el servidor de Terno, o esta cuenta no puede enviar ahora mismo.",
   "errors.scheduledUnreachable": "No se puede conectar con Terno. Vuelve a intentarlo cuando tengas conexión.",
   "errors.scheduledReplied": "{name} respondió, así que tu seguimiento no se envió. Está en Borradores.",
   "errors.scheduledRepliedSomeone": "Respondieron, así que tu seguimiento no se envió. Está en Borradores.",

@@ -44,6 +44,9 @@ export function retryDelay(sinceSendAt: number): number {
   return 60 * 60_000;
 }
 
+/** plan 575: a shared send still stuck this long past its time says so on its row (a moment's wait says nothing) */
+export const STUCK_SHOWN_MS = 10 * 60_000;
+
 /** plan 435: a conditional send held for its mail to be checked is given back after this long held (never sent blind) */
 export const UNCHECKED_MAX_MS = 24 * 3_600_000;
 /** plan 435: a held send looks again (and asks for a pass again) at least this often, should no pass come */
@@ -82,8 +85,8 @@ export async function replyAtTime(store: MailStore, checkedAt: number | null, du
 export type SharedTurn =
   /** this Mac holds the claim: it sends, under it, with the Message-ID minted when it was scheduled */
   | { go: { sendId: string; messageId: string } }
-  /** not now (early, or Terno can't be reached): in this long */
-  | { wait: number }
+  /** not now, in this long: early, or `stuck` (plan 575): it's due, and what it needs isn't there (Terno, or the account) */
+  | { wait: number; stuck?: true }
   /** it sends from here alone now (no other device can claim it): as a local send */
   | { local: true }
   /** settled elsewhere, or waiting on another device: nothing to do here */
@@ -179,6 +182,8 @@ export class ScheduledSends {
   private share: ScheduledShare | null = null;
   /** plan 371: shared sends waiting on their claim (early, unreachable: until then; settled elsewhere or unsure: for good) */
   private readonly waits = new Map<number, number>();
+  /** plan 575: those among them that are due and stuck, as of their last try */
+  private readonly stuck = new Set<number>();
   /** plan 435: the conditional sends by their conversation, as of the last look (what arriving mail is checked against) */
   private conditional = new Map<number, number>();
   /** plan 435: conversations that changed since the last look, among those */
@@ -275,6 +280,7 @@ export class ScheduledSends {
       else this.holds.delete(params.draftId);
       // plan 371: Undo's hold never syncs; a scheduled send is shared once it's kept here
       this.waits.delete(params.draftId);
+      this.stuck.delete(params.draftId);
       if (!hold) this.shared(params.draftId);
       this.poke();
     }
@@ -333,6 +339,7 @@ export class ScheduledSends {
     // a shared one's revision rose with its time: the other devices hear it
     if ((await this.host.store.scheduled.get(draftId))?.syncId) this.shared(draftId);
     this.waits.delete(draftId);
+    this.stuck.delete(draftId);
     this.holds.delete(draftId);
     // a new time: its check starts again then (an old fallback would wake the timer at once, again and again: Codex code review #6)
     this.unchecked.delete(draftId);
@@ -488,9 +495,10 @@ export class ScheduledSends {
     this.conditional = new Map(list.flatMap((s) => (s.unlessAfter !== null && s.threadId !== null ? [[s.threadId, s.draftId] as const] : [])));
     for (const draftId of this.unchecked.keys()) if (!this.ids.has(draftId)) this.unchecked.delete(draftId);
     for (const draftId of this.sendNow.keys()) if (!this.ids.has(draftId)) this.sendNow.delete(draftId);
+    for (const draftId of this.stuck) if (!this.ids.has(draftId)) this.stuck.delete(draftId);
     for (const draftId of heldAtStart) if (!this.ids.has(draftId)) this.holds.delete(draftId);
     const shown = list.filter((s) => !this.holds.has(s.draftId));
-    let snapshot: ScheduledSnapshot = { items: shown.map((s) => (this.unchecked.has(s.draftId) ? { ...toInfo(s), checking: true as const } : toInfo(s))), failed };
+    let snapshot: ScheduledSnapshot = { items: shown.map((s) => (this.unchecked.has(s.draftId) ? { ...toInfo(s), checking: true as const } : { ...toInfo(s), ...this.stuckNote(s, skew) })), failed };
     if (this.share) snapshot = await this.share.decorate(snapshot, shown);
     if (this.stopped) return snapshot;
     this.arm(list, tried, held);
@@ -502,8 +510,15 @@ export class ScheduledSends {
     return snapshot;
   }
 
+  /** plan 575: a shared send past its time and still stuck says why and when it's tried again: never a past time and silence */
+  private stuckNote(s: ScheduledSend, skew: number): Pick<ScheduledInfo, "error" | "retryAt"> | null {
+    if (!this.stuck.has(s.draftId) || s.error !== null || s.cancelAt !== null || this.host.now() - (s.sendAt - skew) < STUCK_SHOWN_MS) return null;
+    return { error: L("errors.scheduledStuck").message, retryAt: this.waits.get(s.draftId) ?? null };
+  }
+
   private async sendOne(s: ScheduledSend): Promise<void> {
     const store = this.host.store;
+    this.stuck.delete(s.draftId);
     let row = await store.scheduled.get(s.draftId);
     // cancelled or moved since the list was read
     if (!row || row.sendAt !== s.sendAt || row.setAt !== s.setAt) return;
@@ -520,7 +535,10 @@ export class ScheduledSends {
     if (row.syncId && this.share) {
       const turn = await this.share.due(row);
       if ("wait" in turn || "done" in turn) {
-        if (sameSchedule(await store.scheduled.get(s.draftId), row)) this.waits.set(s.draftId, "done" in turn ? Infinity : this.host.now() + turn.wait);
+        if (sameSchedule(await store.scheduled.get(s.draftId), row)) {
+          this.waits.set(s.draftId, "done" in turn ? Infinity : this.host.now() + turn.wait);
+          if ("wait" in turn && turn.stuck) this.stuck.add(s.draftId);
+        }
         return;
       }
       if ("go" in turn) shared = turn.go;

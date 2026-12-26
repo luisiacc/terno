@@ -579,6 +579,19 @@ describe("Astra's review of Outlook writes (plan 475 stage 3)", () => {
     expect((await t.titles()).sort()).toEqual(["Daily", "Daily (moved)", "Daily, renamed in Outlook"]);
   });
 
+  it.each([413, 422])("plan 575: a change Outlook refuses for good (a %i) is kept as a Terno event, and the account syncs on", async (status) => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    t.graph.failOnce("PATCH", "/me/events/e1", status, "ErrorInvalidRequest");
+    await t.client.call("calendar.save", { id: await t.idOf("Standup"), draft: t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await t.settled();
+    await t.sync();
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+    expect(t.graph.events.get("e1")!.subject).toBe("Standup");
+    expect((await t.titles()).sort()).toEqual(["Mine", "Standup"]);
+  });
+
   it("#10: a lost create moved here since is found where it was sent, never made twice", async () => {
     const t = await setup();
     t.graph.loseNextCreate();

@@ -1,5 +1,6 @@
 import { HOME_HOLD_MS, PRO_RETENTION_MS, type HomesSetResponse, type HomeView } from "@terno/cloud-protocol";
 import type { DevicesStatus } from "@terno/core";
+import { captureError } from "@terno/core/diag";
 import type { MailStore } from "@terno/store";
 import { normalizeAddress } from "@terno/sync";
 import type { HomesSetBody } from "./engine";
@@ -451,7 +452,9 @@ export class ForwardHomes {
     if (this.stopped || address === null || !(await this.isManaged(accountId, address)) || !isHome(this.known.get(address))) return;
     const link = await this.link();
     if (!link || this.stopped || !isHome(this.known.get(address))) return;
-    const start = startedAt + (link.serverNow() - this.host.now()) - RECEIVE_SLACK_MS;
+    // whole milliseconds: it's kept, and goes to the server as `sentThrough`, an integer there (a fraction is refused, and
+    // the home's confirmations with it: plan 574)
+    const start = Math.floor(startedAt + (link.serverNow() - this.host.now())) - RECEIVE_SLACK_MS;
     this.pending.set(address, Math.max(this.pending.get(address) ?? 0, start));
     void this.save();
     if (newMail && !this.settleAt.has(address)) this.settleAt.set(address, this.host.now() + HOME_SETTLE_MS);
@@ -917,6 +920,11 @@ export class ForwardHomes {
     const sentThrough = o.sentThrough ?? (await this.sentThrough(accountId, address));
     const res = await link.setHome({ op: "confirm", token: link.addressToken(address), sentThrough });
     if (!res?.ok) {
+      // refused as it is (never a lost answer): its forwards hold until it's taken, so it's never without a word (plan 575)
+      if (res?.failure.kind === "refused") {
+        captureError(new Error(`homes/set confirm refused: ${res.failure.code}`), { code: "forward.failed" });
+        this.host.log("warn", "a forward home's confirmation was refused", res.failure.code);
+      }
       this.failed(address);
       this.arm();
       return null;

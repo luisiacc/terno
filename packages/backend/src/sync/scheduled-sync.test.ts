@@ -21,7 +21,7 @@ import type { IncomingMessage } from "@terno/store";
 import type { ComposeSendParams } from "../scheduled";
 import { RecordsEngine } from "./engine";
 import { SCHED_IF_KIND, SCHED_KIND, SCHED_PART_KIND } from "./kinds/scheduled";
-import { UNCHECKED_MAX_MS } from "../scheduled";
+import { STUCK_SHOWN_MS, UNCHECKED_MAX_MS } from "../scheduled";
 import { msg, threadOf } from "@terno/store/conformance";
 import { FakeShare } from "./testing/fake-share";
 import { ACCOUNT, access, shareKeys, yieldTurn } from "./testing/fixtures";
@@ -1083,5 +1083,85 @@ describe("plan 574: a shared send minted at a fraction of a millisecond", () => 
     await vi.waitFor(async () => expect(share.sends.get(sendId)).toMatchObject({ state: "local", holder: A.install }));
     await A.backend.scheduled.refresh();
     await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+  });
+});
+
+describe("plan 575: a shared send the server refuses never waits in silence", () => {
+  /** A's requests the server refuses as they are (a 400), every time */
+  const refuse = (share: FakeShare, m: Mac, which: (route: string, body: Record<string, unknown>) => boolean) => {
+    share.before = (route, body, who) => {
+      if (who === m.install && which(route, body as Record<string, unknown>)) return Response.json({ error: "bad_request" }, { status: 400 });
+    };
+  };
+  const failures = (m: Mac) => m.store.settings.get<{ draftId: number; message: string }[]>("scheduled:failed", []);
+
+  it("its claim refused: made this Mac's alone on the object, it goes from here once, and no other device can send it", async () => {
+    const { share, clock, A, B } = await pair();
+    await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    refuse(share, A, (route) => route === "sends/claim");
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+    expect(share.sends.get(sendId)).toMatchObject({ state: "local", holder: A.install });
+    expect(await A.store.sharedSends.reports.list()).toEqual([]);
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toEqual([]);
+  });
+
+  it("its put refused: it's this Mac's alone from then, says so, and goes at its time", async () => {
+    const { share, clock, A } = await pair();
+    refuse(share, A, (route, body) => route === "sends/set" && body.op === "put");
+    const draftId = await A.schedule(NOW + HOUR);
+    await vi.waitFor(async () => expect([...share.sends.values()]).toEqual([expect.objectContaining({ state: "local", holder: A.install })]));
+    await vi.waitFor(async () => expect((await A.store.scheduled.get(draftId))!.syncId).toBeNull());
+    expect((await A.backend.scheduled.refresh()).items[0]).toMatchObject({ draftId, here: true });
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    expect(await A.sends()).toHaveLength(1);
+  });
+
+  it("everything refused, so no one can say another device won't send it: a draft again, saying so, never sent", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    await published(share, A, B);
+    refuse(share, A, (route) => route === "sends/claim" || route === "sends/set");
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId, message: expect.stringContaining("wasn’t sent") })]));
+    expect(await A.store.scheduled.get(draftId)).toBeNull();
+    expect((await A.store.drafts.list()).map((d) => d.id)).toContain(draftId);
+    expect(await A.sends()).toEqual([]);
+  });
+
+  it("due and not reachable: ten minutes on, its row says so and when it's tried again; reachable, it goes at once", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    await published(share, A, B);
+    A.down(true);
+    clock.now = NOW + HOUR;
+    expect((await A.backend.scheduled.refresh()).items[0]).toMatchObject({ draftId, error: null });
+    clock.now = NOW + HOUR + STUCK_SHOWN_MS;
+    const item = (await A.backend.scheduled.refresh()).items[0]!;
+    expect(item).toMatchObject({ draftId, error: expect.stringContaining("can’t be reached") });
+    expect(item.retryAt).toBeGreaterThan(clock.now);
+    A.down(false);
+    await A.backend.scheduledSync.wake();
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
+  });
+
+  it("a report refused doesn't hold back the ones behind it", async () => {
+    const { share, A } = await pair();
+    const reports = A.store.sharedSends.reports;
+    const ids = ["a", "b"].map((c) => c.repeat(22));
+    for (const [i, sendId] of ids.entries()) {
+      await reports.begin({ sendId, acct: ACCOUNT, accountId: A.gmail.id, revision: 1, attempt: `attempt-${i}`, at: NOW + i });
+      await reports.settle(sendId, "givenBack", "no");
+    }
+    refuse(share, A, (route, body) => route === "sends/report" && body.sendId === ids[0]);
+    await A.backend.scheduledSync.wake();
+    // the second reached the object, which has no such send: done with; the first stays
+    expect((await reports.list()).map((r) => r.sendId)).toEqual([ids[0]]);
   });
 });

@@ -322,6 +322,22 @@ describe("plan 321 §5: a forward's home, on one Mac", () => {
     expect(t.backend.forwardHomes.nextAt).toBeNull();
   });
 
+  it("plan 574: a link whose server time has a fraction still confirms whole milliseconds (the server refuses any other)", async () => {
+    const t = await homed();
+    t.engine.pull({});
+    await t.backend.forwardHomes.refresh();
+    vi.spyOn(t.engine, "serverNow").mockImplementation(() => t.clock.now + 0.5);
+    const start = t.clock.now;
+    await t.backend.forwardHomes.passDone(t.accountId, start, true);
+    await queue(t);
+    await t.backend.runWorker();
+    await settle();
+    t.clock.now += 16 * 60_000;
+    await t.backend.forwardHomes.beforeIngest(t.accountId);
+    const confirmed = t.engine.calls.filter((c) => c.op === "confirm").map((c) => (c as { sentThrough: number }).sentThrough);
+    expect(confirmed).toEqual([start - RECEIVE_SLACK_MS]);
+  });
+
   it("another device starting over stops this home; pairing into that epoch, where the object still names this Mac, it's the home again (the staging run)", async () => {
     const t = await homed();
     t.engine.pull({ rev: 5 });
