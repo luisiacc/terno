@@ -15,7 +15,8 @@ import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } f
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
 import { getApp, mailHidden, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
 import { setSurface } from "~/lib/surface";
-import { flushDeferredRefresh, followedRename, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
+import { flushDeferredRefresh, followedRename, layoutChanged, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
+import { pillLayout } from "~/state/inbox-pills";
 import { noteOpen } from "~/lib/reminders";
 import { closePreviewRow } from "~/state/action-preview";
 import { backToDigest } from "~/state/today";
@@ -125,6 +126,8 @@ const searchOrigin: { place: Place | null; list: string } = { place: null, list:
 
 // List's same-list refreshes keep the whole loaded window (an undo, a bulk result, new mail); Split keeps its cap
 refreshPolicy.keepWindow = listLayout;
+// plan 576: the Inbox's pills are List's
+pillLayout.list = listLayout;
 
 // Another list under a page (a search from the palette, a sender's "more from", a folder or category while writing):
 // the list shows, with its rows; a new message is left the way Esc leaves it (kept if written).
@@ -132,12 +135,14 @@ useApp.subscribe((s, p) => {
   // plan 107 (Codex code review round 2 #4): the folder you're in renamed is the same list: the page stays
   const renamed = s.folder !== p.folder && followedRename.from === p.folder && followedRename.to === s.folder;
   // a folder of the same account is another list too (plan 68, Codex R5)
-  const otherList = !renamed && (s.query !== p.query || s.view !== p.view || s.categoryId !== p.categoryId || s.accountId !== p.accountId || s.folder !== p.folder || s.gmailTab !== p.gmailTab || s.reviewCategoryId !== p.reviewCategoryId || s.reminders !== p.reminders || s.followups !== p.followups || s.putAway !== p.putAway || s.today !== p.today || s.people !== p.people || soloSearch(s) !== soloSearch(p));
+  const otherList = !renamed && (s.query !== p.query || s.view !== p.view || s.categoryId !== p.categoryId || s.accountId !== p.accountId || s.folder !== p.folder || s.gmailTab !== p.gmailTab || s.inboxPill !== p.inboxPill || s.reviewCategoryId !== p.reviewCategoryId || s.reminders !== p.reminders || s.followups !== p.followups || s.putAway !== p.putAway || s.today !== p.today || s.people !== p.people || soloSearch(s) !== soloSearch(p));
   if (otherList && (s.readerOpen || s.compose || s.heldView !== null) && listLayout()) closePage();
 });
 // Split → List lands on the list (the cursor kept): Split's open thread is its cursor, not a page.
 useAppearance.subscribe((s, p) => {
   if (s.layout === "list" && p.layout !== "list" && getApp().readerOpen) setApp({ readerOpen: false });
+  // plan 576: the Inbox's pills come or go with List
+  if (s.layout !== p.layout) layoutChanged();
 });
 
 /**

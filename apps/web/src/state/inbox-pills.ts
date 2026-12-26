@@ -1,0 +1,139 @@
+import { pillPlace, tabAccountsIn, type InboxPill } from "@terno/client/inbox-pills";
+import type { InboxPart, InboxPartsResult } from "@terno/core";
+import { t } from "@terno/i18n";
+import { create } from "zustand";
+import { client } from "~/rpc/connection";
+import { getApp, inPlainInbox, markVisit, ownList, setApp, useApp, type AppState } from "./app";
+import { spaceAccounts, spaceKey } from "./space-scope";
+
+/**
+ * Plan 576: the List layout's Inbox pills (Important, Newsletters, Promotions, Everything), the phone's (plan 419) on the
+ * desktop. The pill chosen is `AppState.inboxPill`; it narrows the list only where the pills show, which this module
+ * decides once for every reader (the list's key, its request and select-all's scope, the shared list rules, the header).
+ */
+
+/** A pill's name (Promotions is Gmail's tab's word, as everywhere): its button's, and its select-all's scope's */
+export const pillLabel = (pill: InboxPill): string =>
+  t(pill === "main" ? "list.pills.important" : pill === "newsletters" ? "list.pills.newsletters" : pill === "promotions" ? "view.tab.promotions" : "list.pills.everything");
+
+/** What a select-all in a pill is called (its banner, its bar): the pill's name, never the Inbox's (Codex's review, 10) */
+export const pillScopeName = (s: Parameters<typeof listPill>[0]): string | undefined => {
+  const pill = listPill(s);
+  return pill === null ? undefined : pillLabel(pill);
+};
+
+/**
+ * Whether the List layout is on: installed by `lib/page` (state stays apart from appearance, as `refreshPolicy` is). Off
+ * until then: Split's Inbox, today's plain one.
+ */
+export const pillLayout = { list: (): boolean => false };
+
+type PillInput = Pick<AppState, "view" | "accountId" | "categoryId" | "reviewCategoryId" | "folder" | "gmailTab" | "query" | "reminders" | "followups" | "putAway" | "today" | "people" | "actionPreview" | "inboxPill" | "accounts" | "spaces" | "spaceId" | "settings">;
+
+/** The accounts the scope's Promotions covers, as the backend resolves them (one account, a space's, or all accounts') */
+export const promotionsAccounts = (s: Pick<PillInput, "accountId" | "accounts" | "spaces" | "spaceId" | "settings">) =>
+  tabAccountsIn(s.accounts, s.accountId !== null ? [s.accountId] : spaceAccounts(s), "promotions");
+
+/**
+ * The pill the list is, or null where there are none: Split, anywhere but the plain Inbox (a category, a folder, a Gmail
+ * tab, Review, an own list, a search), and under an action preview (its own list and header: Codex's critique, 9).
+ * Promotions where no account in scope has it reads as Important.
+ */
+export function listPill(s: PillInput): InboxPill | null {
+  if (!pillLayout.list() || s.actionPreview !== null || ownList(s) || !inPlainInbox(s)) return null;
+  return s.inboxPill === "promotions" && promotionsAccounts(s).length === 0 ? "main" : s.inboxPill;
+}
+
+/** The pills shown, in order: Promotions only where an account in scope has it (Codex's critique, 6) */
+export function shownPills(s: Parameters<typeof promotionsAccounts>[0]): InboxPill[] {
+  return promotionsAccounts(s).length > 0 ? ["main", "newsletters", "promotions", "all"] : ["main", "newsletters", "all"];
+}
+
+/** The list's place as the shared rules read it (`staysInView`, `inPlainInbox`): a pill's part, or Promotions' tab */
+export function listPlace<S extends PillInput>(s: S): S & { inboxPart?: InboxPart } {
+  const pill = listPill(s);
+  return pill ? { ...s, ...pillPlace(pill) } : s;
+}
+
+/**
+ * A pill chosen: a Back step (plan 473, Codex's critique, 7), and, in the same write, another list's selection: nothing
+ * open, checked or selected all (the pill's own place, if it had one, is restored by the list's reload).
+ */
+export function choosePill(pill: InboxPill): void {
+  if (getApp().inboxPill === pill) return;
+  markVisit();
+  setApp({ inboxPill: pill, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
+}
+
+/**
+ * Promotions gone from the pills (no account in scope keeps it apart any more) gives way to Important and is forgotten,
+ * as the phone's (plan 419's review, 6): it never comes back by itself. The app's correction, not a Back step.
+ */
+export function settlePill(s: PillInput = getApp()): void {
+  if (s.inboxPill === "promotions" && listPill(s) === "main") setApp({ inboxPill: "main" });
+}
+useApp.subscribe((s, prev) => {
+  if (s.accounts !== prev.accounts || s.accountId !== prev.accountId || s.spaceId !== prev.spaceId || s.spaces !== prev.spaces || s.inboxPill !== prev.inboxPill || s.view !== prev.view) settlePill(s);
+});
+
+/** The read's scope: the account, or the space's accounts (none: every account's) */
+function partsScope(s: Pick<AppState, "accountId" | "accounts" | "spaces" | "spaceId" | "settings">): { accountId?: number; accounts?: number[] } {
+  if (s.accountId !== null) return { accountId: s.accountId };
+  const ids = spaceAccounts(s);
+  return ids ? { accounts: [...ids] } : {};
+}
+const partsKey = (s: Pick<AppState, "accountId" | "accounts" | "spaces" | "spaceId" | "settings">): string => `${s.accountId ?? ""}|${spaceKey(s)}`;
+
+/** The pills' unread, by the lists' own rules (`counts.inboxParts`), for the scope `key` names; null until it answers */
+export const useInboxParts = create<{ key: string; parts: InboxPartsResult | null }>(() => ({ key: "", parts: null }));
+
+/** The counts for the scope on screen (none from another scope, even for a moment) */
+export function useScopeParts(): InboxPartsResult | null {
+  const key = useApp(partsKey);
+  return useInboxParts((p) => (p.key === key ? p.parts : null));
+}
+
+// one read at a time; an event during it asks once more after it (Codex's critique, 12), unless nobody watches by then
+const reading: { busy: boolean; again: boolean; watchers: number } = { busy: false, again: false, watchers: 0 };
+
+function readParts(): void {
+  if (reading.busy) {
+    reading.again = true;
+    return;
+  }
+  const s = getApp();
+  const key = partsKey(s);
+  reading.busy = true;
+  void client.call("counts.inboxParts", partsScope(s)).then(
+    (parts) => {
+      if (partsKey(getApp()) === key) useInboxParts.setState({ key, parts });
+    },
+    () => { /* the last numbers stay; the next counts event or reconnection asks again */ },
+  ).finally(() => {
+    reading.busy = false;
+    if (reading.again) {
+      reading.again = false;
+      readParts();
+    }
+  });
+}
+
+/**
+ * While the pills show (no work before, plan 576 §5): the counts now, again on the backend's throttled `counts` event and
+ * on a reconnection, and when the scope changes. Returns the way to stop.
+ */
+export function watchInboxParts(): () => void {
+  reading.watchers++;
+  readParts();
+  const offCounts = client.on("counts", readParts);
+  const offAttach = client.onAttach(readParts);
+  const offScope = useApp.subscribe((s, prev) => {
+    if (partsKey(s) !== partsKey(prev)) readParts();
+  });
+  return () => {
+    offCounts();
+    offAttach();
+    offScope();
+    if (--reading.watchers === 0) reading.again = false;
+  };
+}

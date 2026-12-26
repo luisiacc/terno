@@ -24,7 +24,7 @@ import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
-import { Archive, AlarmClock, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, CalendarDays, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
+import { Archive, AlarmClock, Ban, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, CalendarDays, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
 import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
@@ -63,6 +63,8 @@ import { fullDate, listDate, messageDate, messageTime } from "~/lib/format";
 import { SenderAvatar } from "./sender-avatar";
 import { iconsAllowedForThread } from "~/lib/sender-icons";
 import { chooseOpenThread, inArchiveList, inSeparateTab, setApp, useApp } from "~/state/app";
+import { listPill } from "~/state/inbox-pills";
+import { notNewsletterFromList } from "~/lib/not-newsletter";
 import { hydrateSelectedThread, isRapidSelection, registerRapidHydrationFlush, useThread, useThreadGone } from "~/state/threads";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { copyThreadText } from "~/lib/copy-thread";
@@ -182,6 +184,10 @@ function PinButton({ threadId }: { threadId: number }) {
 /** What's done to a whole conversation less often than triage: mark as unread, print, export, copy. Their keys and the palette still reach them. */
 function ToolbarMore({ threadId }: { threadId: number }) {
   const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
+  // plan 576 §6: opened from List's Newsletters pill (one of its rows: not one opened over it from a link, Codex's review,
+  // 7), its sender can go back to Important
+  const listed = useList((l) => l.index.has(threadId));
+  const inNewsletters = useApp((s) => listPill(s) === "newsletters") && listed;
   return (
     <DropdownMenu onOpenChange={(open) => setApp({ menuOpen: open })}>
       <Tooltip>
@@ -202,6 +208,12 @@ function ToolbarMore({ threadId }: { threadId: number }) {
           <span className="flex-1">{t("actions.markUnread")}</span>
           <DropdownMenuShortcut><Shortcut keys="mod+shift+u" /></DropdownMenuShortcut>
         </DropdownMenuItem>
+        {inNewsletters && (
+          <DropdownMenuItem data-testid="action-not-newsletter" onClick={() => void notNewsletterFromList(threadId)}>
+            <Ban />
+            <span className="flex-1">{t("today.digest.notNewsletter")}</span>
+          </DropdownMenuItem>
+        )}
         <DropdownMenuSeparator />
         {calendarOn && <DropdownMenuItem data-testid="action-new-event" onClick={() => void newEventFromMail(threadId)}>
           <CalendarDays />{t("calendar.fromMail.new")}

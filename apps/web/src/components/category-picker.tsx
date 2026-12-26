@@ -9,7 +9,7 @@ import { snack } from "~/lib/snack";
 import { offerTip } from "~/lib/tips";
 import { addScopeToCategory, addToCategory, isExclusivelyIn, moveToCategory, removeFromCategory } from "~/lib/categorize";
 import { currentTargets } from "~/lib/select";
-import { act } from "~/lib/actions";
+import { act, movesToInbox } from "~/lib/actions";
 import { backToInbox, placedItems } from "~/lib/put-away";
 import { client } from "~/rpc/connection";
 import { getApp, setApp, useApp } from "~/state/app";
@@ -98,7 +98,7 @@ export function CategoryPicker() {
                   {current.has(c.id) && <span className="sr-only">{t(mode === "move" ? "category.picker.applied.sr" : "category.picker.remove.sr")}</span>}
                 </CommandItem>
               ))}
-              {inboxNamed && mode === "move" && (
+              {inboxNamed && mode === "move" && !("scope" in target && !movesToInbox(target.scope.scope)) && (
                 <CommandItem value={`__inbox ${search}`} onSelect={toInbox} data-testid="pick-inbox">
                   <Inbox className="size-4" /> {getApp().putAway ? t("putAway.action.back") : t("actions.moveToInbox")}
                 </CommandItem>

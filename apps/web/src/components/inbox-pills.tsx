@@ -1,0 +1,119 @@
+import type { InboxPill } from "@terno/client/inbox-pills";
+import { formatNumber, t } from "@terno/i18n";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
+import { ChevronDown } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { fitStrip } from "~/lib/fit-strip";
+import { useHoldsKeys } from "~/lib/holds-keys";
+import { usePage } from "~/lib/page";
+import { useStripRoom } from "~/lib/strip-room";
+import { shownSurface, useApp } from "~/state/app";
+import { choosePill, listPill, pillLabel, shownPills, useScopeParts, watchInboxParts } from "~/state/inbox-pills";
+
+const GAP = 2;
+
+const countText = (n: number): string => (n > 999 ? "999+" : formatNumber(n));
+
+/**
+ * Plan 576 §4: the List layout's Inbox pills, on the title's line (or a line of their own under a narrow title). Quiet: no
+ * accent and no edge; the chosen one on the muted fill in the text's ink, the others secondary until hover. Each says its
+ * unread (none at 0). What doesn't fit goes behind More, the chosen pill always shown. No motion: a pill is a peer list.
+ * Its fill starts where a row's selection does (8 px) and its text on the title's line (20 px).
+ */
+export function InboxPills({ className }: { className?: string }) {
+  const chosen = useApp(listPill);
+  // the pills shown, as a string so a write that changes nothing re-renders nothing
+  const shownKey = useApp((s) => shownPills(s).join());
+  const pills = useMemo(() => shownKey.split(",") as InboxPill[], [shownKey]);
+  const parts = useScopeParts();
+  // the counts only while the pills are seen (plan 576 §5; the list stays mounted under a page and under Calendar: Codex's
+  // review, 12): asked when they show, then on the backend's counts event
+  const page = usePage();
+  const calendar = useApp((s) => shownSurface(s) === "calendar");
+  const hidden = page !== "list" || calendar;
+  useEffect(() => (hidden ? undefined : watchInboxParts()), [hidden]);
+  // an open More holds the list's keys, as every menu does (Codex's review, 4)
+  const [moreOpen, setMoreOpen] = useState(false);
+  useHoldsKeys(moreOpen);
+  const stripRef = useRef<HTMLDivElement>(null);
+  const mirrorRef = useRef<HTMLDivElement>(null);
+  const room = useStripRoom(stripRef, mirrorRef, [shownKey, parts]);
+  if (chosen === null) return null;
+  const widths = room.widths.slice(0, -1);
+  const more = room.widths.at(-1) ?? 0;
+  const measured = widths.length === pills.length;
+  const fit = measured ? fitStrip({ widths, available: room.available, pinned: 0, more, gap: GAP, selected: pills.indexOf(chosen) }) : { visible: pills.map((_, i) => i), overflow: [] };
+  // too narrow even for the chosen pill and More (a long title, Spanish, macOS's search and New message beside it): one
+  // menu named by the chosen pill, never pills over the controls beside them (Codex's review, 11)
+  const used = fit.visible.reduce((sum, i) => sum + widths[i]! + GAP, 0) + (fit.overflow.length ? more : 0);
+  const cramped = measured && room.available > 0 && used > room.available;
+  const visible = cramped ? [] : fit.visible.map((i) => pills[i]!);
+  const overflow = cramped ? pills : fit.overflow.map((i) => pills[i]!);
+  const count = (p: InboxPill) => parts?.[p] ?? 0;
+  const pill = "h-7 shrink-0 gap-1.5 rounded-full px-3 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
+  // the name is what shows, then "unread" for a screen reader: never a label that differs from the visible text
+  const unread = <span className="sr-only"> {t("list.pills.unread")}</span>;
+  const face = (p: InboxPill) => (
+    <>
+      {pillLabel(p)}
+      {count(p) > 0 && <span className="font-normal text-muted-foreground tabular">{countText(count(p))}</span>}
+      {count(p) > 0 && unread}
+    </>
+  );
+  return (
+    <div ref={stripRef} data-testid="inbox-pills" className={cn("no-drag relative flex min-w-0 items-center", className)}>
+      <ToggleGroup aria-label={t("list.pills.label")} value={[chosen]} onValueChange={(v: string[]) => v[0] && choosePill(v[0] as InboxPill)} spacing={0.5} className="flex w-auto">
+        {visible.map((p) => (
+          <ToggleGroupItem key={p} value={p} data-testid={`inbox-pill-${p}`} className={pill}>
+            {face(p)}
+          </ToggleGroupItem>
+        ))}
+      </ToggleGroup>
+      {overflow.length > 0 && (
+        <DropdownMenu onOpenChange={setMoreOpen}>
+          <DropdownMenuTrigger
+            render={
+              cramped ? (
+                <button type="button" data-testid="inbox-pill-more" aria-label={t("list.pills.label")} className={cn(pill, "flex items-center gap-1 bg-muted text-foreground")}>
+                  {pillLabel(chosen)}
+                  <ChevronDown aria-hidden className="size-3" />
+                </button>
+              ) : (
+                <button type="button" data-testid="inbox-pill-more" aria-label={t("list.pills.more")} className={cn(pill, "ml-0.5 flex items-center gap-0.5")}>
+                  {t("list.filter.overflow")}
+                  <ChevronDown aria-hidden className="size-3" />
+                </button>
+              )
+            }
+          />
+          <DropdownMenuContent align="start" className="min-w-44">
+            {/* the chosen pill shows above, so nothing here is chosen, unless it's all here */}
+            <DropdownMenuRadioGroup value={cramped ? chosen : ""} onValueChange={(v) => choosePill(v as InboxPill)}>
+              {overflow.map((p) => (
+                <DropdownMenuRadioItem key={p} value={p} closeOnClick data-testid={`inbox-pill-${p}`}>
+                  <span className="min-w-0 flex-1 truncate">{pillLabel(p)}</span>
+                  {count(p) > 0 && <span className="text-muted-foreground tabular">{countText(count(p))}</span>}
+                  {count(p) > 0 && unread}
+                </DropdownMenuRadioItem>
+              ))}
+            </DropdownMenuRadioGroup>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      )}
+      {/* the strip's hidden copy, measured for what fits */}
+      <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
+        <div ref={mirrorRef} className="flex w-max">
+          {pills.map((p) => (
+            <span key={p} className={cn(pill, "flex items-center")}>{face(p)}</span>
+          ))}
+          <span className={cn(pill, "flex items-center gap-0.5")}>
+            {t("list.filter.overflow")}
+            <ChevronDown className="size-3" />
+          </span>
+        </div>
+      </div>
+    </div>
+  );
+}

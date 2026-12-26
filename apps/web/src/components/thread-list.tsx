@@ -22,6 +22,9 @@ import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
+import { InboxPills } from "~/components/inbox-pills";
+import { useStripRoom } from "~/lib/strip-room";
+import { listPill, pillScopeName } from "~/state/inbox-pills";
 import { useActionPreview } from "~/state/action-preview";
 import { getApp, inboxShape, navigate, setApp, useApp, ownList, type AppState } from "~/state/app";
 import { activeSpace, searchEveryAccount, windowCounts } from "~/lib/spaces";
@@ -305,22 +308,10 @@ export function ChipStrip({ filter, offered, archived }: { filter: QuickFilter |
   const mirrorRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const archivedChipRef = useRef<HTMLButtonElement>(null);
-  const [m, setM] = useState<{ available: number; widths: number[]; all: number; archived: number; more: number }>({ available: Infinity, widths: [], all: 0, archived: 0, more: 0 });
-  useLayoutEffect(() => {
-    const strip = stripRef.current;
-    const mirror = mirrorRef.current;
-    if (!strip || !mirror) return;
-    const read = () => {
-      const w = [...mirror.children].map((el) => (el as HTMLElement).offsetWidth);
-      const next = { available: strip.clientWidth, all: w[0] ?? 0, widths: w.slice(1, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
-      setM((p) => (p.available === next.available && p.all === next.all && p.archived === next.archived && p.more === next.more && p.widths.join() === next.widths.join() ? p : next));
-    };
-    read();
-    const ro = new ResizeObserver(read);
-    ro.observe(strip);
-    for (const el of mirror.children) ro.observe(el);
-    return () => ro.disconnect();
-  }, [rest]);
+  // the copy holds All, the filters, Archived's chip and More, in that order
+  const room = useStripRoom(stripRef, mirrorRef, [rest]);
+  const w = room.widths;
+  const m = { available: room.available, all: w[0] ?? 0, widths: w.slice(1, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
   // in a category More always shows (Archived is in it): its room is taken first, and Archived's chip's while it's on
   const pinned = m.all + (archived.on ? m.archived + CHIP_GAP : 0) + (archived.offered ? m.more + CHIP_GAP : 0);
   const fit = m.widths.length === rest.length ? fitStrip({ widths: m.widths, available: m.available, pinned, more: archived.offered ? 0 : m.more, gap: CHIP_GAP, selected: filter ? rest.indexOf(filter) : -1 }) : { visible: rest.map((_, i) => i), overflow: [] };
@@ -815,6 +806,10 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const count = useList((s) => (filter ? s.items.reduce((n, t) => n + (matchesFilter(filter, t) ? 1 : 0), 0) : s.items.length));
   // plan 64: a search looks everywhere, so the list is the search's, not the sidebar mailbox's
   const searching = query.trim() !== "" && !review;
+  // plan 576: List's Inbox pills take the subtitle's place (their counts are its, per pill), wherever the header has one
+  // (the layout decides it too: read here so a switch redraws the header)
+  const listLayoutOn = useAppearance((s) => s.layout === "list");
+  const pills = useApp((s) => listLayoutOn && listPill(s) !== null);
   // plan 159: Review says what it's for; the category in view is its switcher's, under the title
   const title = searching ? t("list.search.title") : review ? t("sidebar.sort") : followups ? t("followups.title") : putAway ? t("putAway.title") : reminders ? t("view.reminders") : (folder ?? category?.name ?? viewLabel(view));
   // plan 282: Put away says what it is for, by its title (the title then takes its own width, the controls keep the right edge)
@@ -917,11 +912,14 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
             </p>
           ) : review ? (
             <ReviewSwitcher />
+          ) : pills ? (
+            // what the row leaves is the pills': the controls keep the right edge
+            <InboxPills className="flex-1" />
           ) : (
             kind !== "title" && <Subtitle filter={filter} greeting={kind === "greeting"} />
           )}
           {/* what the row leaves stays empty: the controls keep the right edge */}
-          <div className="min-w-0 flex-1" />
+          {!pills && <div className="min-w-0 flex-1" />}
           {filterControl}
           {showField && (
             <div className="w-[clamp(14.5rem,24cqw,20rem)] shrink-0">
@@ -959,7 +957,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
             <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
           </div>
           {/* gives way as the list scrolls (at once: moving through a list never animates), unless it says what a search found */}
-          {!review && <div
+          {!review && !pills && <div
             // plan 282: Put away's window stays said (the UI rating: it hid on a short window and on scroll)
             data-keep={query || putAway ? true : undefined}
             // on a short window it gives its room to the rows (the counts are the sidebar's too), unless it says what a search found
@@ -991,6 +989,8 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
           {searchAll}
         </p>
       )}
+      {/* plan 576: under a narrow title, the pills on a line of their own, by the list (they never give way: they're where you are) */}
+      {!oneRow && pills && <InboxPills className="pt-0.5 pb-0.5" />}
       {!review && !reminders && quick === "chips" && (
         <div className="mt-1 flex min-w-0 items-center pl-3">
           <QuickChips filter={filter} search={query.trim() !== ""} />
@@ -1012,7 +1012,7 @@ function SelectAllBanner() {
   const view = useApp((s) => s.view);
   const category = useApp((s) => {
     const name = s.categories.find((c) => c.id === s.categoryId)?.name;
-    return folderName(s) ?? (name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s)));
+    return folderName(s) ?? (name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s))) ?? pillScopeName(s);
   });
   const query = useApp((s) => s.query.trim());
   const filter = useApp(activeFilter);
@@ -1151,6 +1151,7 @@ function ListEmptyState() {
   const ask = useAskRow(query);
   const pending = useApp(mailAwaited);
   const accountId = useApp((s) => s.accountId);
+  const pill = useApp(listPill);
   if (previewing && ruleOnly)
     return <EmptyState title={t("action.rule.emptyTitle")} hint={t("action.rule.emptyBody")} />;
   // plans 159, 192: Review's last one answered: it stays (Undo brings the rows back here), and goes on
@@ -1193,6 +1194,9 @@ function ListEmptyState() {
         )}
       </EmptyState>
     );
+  // plan 576: an empty Newsletters or Promotions pill says what gathers there, never Inbox zero's words
+  if (pill === "newsletters" || pill === "promotions")
+    return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={t(pill === "newsletters" ? "list.empty.newslettersTitle" : "list.empty.promotionsTitle")} hint={t(pill === "newsletters" ? "list.empty.newslettersBody" : "list.empty.promotionsBody")} />;
   return <EmptyState icon={<Inbox className="mb-2 size-7 text-muted-foreground" aria-hidden />} title={view === "inbox" ? t("list.empty.inboxTitle") : t("list.empty.title")} hint={view === "inbox" ? t("list.empty.inboxBody") : t("list.empty.body")} />;
 }
 

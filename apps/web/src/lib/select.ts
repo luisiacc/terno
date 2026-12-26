@@ -11,6 +11,7 @@ import type { ThreadScope } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { forgetTravel, getApp, markSelectionIntent, noteTravel, setApp, type AppState } from "~/state/app";
 import { currentScope, listKey, onlyOnTop, useList } from "~/state/list";
+import { pillScopeName } from "~/state/inbox-pills";
 import { groupsOf } from "~/state/review-groups";
 import { warmNext } from "~/lib/warm";
 import { clearRapidSelection, loadThread } from "~/state/threads";
@@ -179,7 +180,7 @@ export function selectScope(count: number): void {
   const name = s.categories.find((c) => c.id === s.categoryId)?.name;
   const category = name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s));
   // (as the banner names it: a folder or a Gmail tab by its own name, never the wider mailbox under it)
-  const label = scope.kind === "search" ? t("list.scope.quoted", { label: s.query.trim() }) : (folderName(s) ?? category ?? viewLabel(s.view));
+  const label = scope.kind === "search" ? t("list.scope.quoted", { label: s.query.trim() }) : (folderName(s) ?? category ?? pillScopeName(s) ?? viewLabel(s.view));
   setApp({ scope: { key: listKey(), scope, label: scopeLabel(label, listFilterOf(scope)), count }, checked: new Set(scopeRows(useList.getState().items, scope).map((t) => t.id)) });
 }
 

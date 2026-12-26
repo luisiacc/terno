@@ -27,7 +27,8 @@ vi.mock("@tanstack/react-virtual", async (original) => {
     scrollToFn: () => {},
   }) };
 });
-vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn().mockResolvedValue({ items: [], nextCursor: null }) } }));
+// (plan 576: List's Inbox pills listen for counts while they show)
+vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn().mockResolvedValue({ items: [], nextCursor: null }), on: () => () => {}, onAttach: () => () => {} } }));
 // plan 221: what the list reports for warming, recorded (nothing is fetched here)
 const warm = vi.hoisted(() => ({ onScreen: [] as { ids: number[]; scrolling: boolean }[], next: [] as number[][], nothing: 0, pointer: [] as [number | null, boolean][], after: [] as (number | null)[] }));
 vi.mock("~/lib/warm", () => ({

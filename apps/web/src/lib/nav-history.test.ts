@@ -7,7 +7,7 @@ import { createNavHistory, DIGEST_ID, REPLACE_DEBOUNCE_MS, TRAVERSAL_FALLBACK_MS
 import type { Place } from "./place";
 
 const MAILBOX = "/?mailbox=a";
-const BASE: Place = { view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, followups: false, putAway: false, today: false, people: false, soloAccountId: null, spaceId: null };
+const BASE: Place = { view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, inboxPill: "main", reminders: false, followups: false, putAway: false, today: false, people: false, soloAccountId: null, spaceId: null };
 /** a category's place (n) or the Inbox (0) */
 const P = (n = 0): Place => (n ? { ...BASE, view: "all", categoryId: n } : BASE);
 const F = (folder: string): Place => ({ ...BASE, view: "all", accountId: 2, folder });

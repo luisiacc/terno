@@ -7,6 +7,7 @@ import { actionView, placeActions } from "~/lib/places";
 import { backToInbox, placedItems } from "~/lib/put-away";
 import { openRemind } from "~/lib/reminders";
 import { getApp, inSeparateTab, setApp, useApp } from "~/state/app";
+import { listPill, listPlace } from "~/state/inbox-pills";
 import { useList } from "~/state/list";
 import { groupsOf, useReviewGroups } from "~/state/review-groups";
 
@@ -51,8 +52,11 @@ export function useSelection() {
   const searching = useApp((s) => s.query.trim() !== "");
   const accounts = useApp((s) => s.accounts);
   const places = searching && !scope ? placeActions(rows, (r) => inSeparateTab(r, accounts)) : null;
-  // plan 86: Promotions or Social: Move to Inbox takes them out of the tab
-  const gmailTab = useApp((s) => s.gmailTab);
+  // plan 86: Promotions or Social: Move to Inbox takes them out of the tab (plan 576: List's Promotions pill is that tab's)
+  const gmailTab = useApp((s) => listPlace(s).gmailTab ?? null);
+  // plan 576: List's Newsletters and Everything hold a tab's rows beside the Inbox's: Move to Inbox for those (only they move)
+  const pills = useApp((s) => listPill(s) !== null);
+  const tabbedChecked = pills && !scope && rows.some((r) => inSeparateTab(r, accounts));
   const putAway = useApp((s) => s.putAway && !s.query.trim());
   // only what would change something, as in the row menu ("select all N" holds rows it hasn't loaded: both)
   const anyUnread = scope !== null || rows.some((r) => r.unread);
@@ -73,7 +77,7 @@ export function useSelection() {
   } else if (view === "spam") actions.push(inbox(t("actions.notSpam"), ShieldCheck, "notSpam"));
   else if (view === "trash" || view === "archive") actions.push(inbox(t("actions.moveToInbox")));
   else {
-    if (gmailTab) actions.push(inbox(t("actions.moveToInbox")));
+    if (gmailTab || tabbedChecked) actions.push(inbox(t("actions.moveToInbox")));
     actions.push(archive());
   }
   actions.push({ id: "trash", label: t("actions.trash"), icon: Trash2, command: "thread.trash", run: run("trash"), tone: "danger", disabled: places ? places.trash.length === 0 : view === "trash" });

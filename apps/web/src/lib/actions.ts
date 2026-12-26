@@ -1,5 +1,6 @@
 import { breadcrumb, captureUi } from "~/lib/diag";
 import { parseAddressList, type SimilarAction, type ThreadAction, type ThreadSummary } from "@terno/core";
+import type { ThreadScope } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { reflowRemoval } from "~/lib/flash";
 import { client } from "~/rpc/connection";
@@ -13,6 +14,7 @@ import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patc
 import { invalidateThreads, useThreads } from "~/state/threads";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
+import { listPill, listPlace } from "~/state/inbox-pills";
 import { ACTION_DOING as DOING, ACTION_UNDO_NAME as UNDO_NAME, patched, said, SNACK_ALWAYS, staysInView } from "@terno/client/thread-actions";
 import { showSimilarSnackbar } from "~/components/similar-snackbar";
 import { leaveToDigest, reopenFromDigest, useFeedRow, useToday } from "~/state/today";
@@ -53,7 +55,7 @@ const toDigest = (action: ThreadAction): action is "archive" | "trash" | "spam" 
 export async function act(action: ThreadAction, ids?: number[], options: { quiet?: boolean; automation?: "none"; /** plan 158: said even for one, where nothing else on screen shows it (the palette, a row the reader isn't on) */ announce?: boolean } = {}): Promise<void> {
   if (!ids) {
     const target = currentTargets();
-    if ("scope" in target) return actScope(action, target.scope);
+    if ("scope" in target) return action === "moveToInbox" && !movesToInbox(target.scope.scope) ? undefined : actScope(action, target.scope);
     ids = target.ids;
   }
   // plan 64: a search's rows can span places: a place action takes the rows it fits, read now (buttons, menu and keys alike)
@@ -108,13 +110,29 @@ const UNDONE_MS = 2500;
 
 const FITS = { archive: "archive", trash: "trash", spam: "spam", notSpam: "notSpam", moveToInbox: "toInbox" } as const;
 
-/** In a search, the rows a place action fits (Restore the trashed ones…); elsewhere, all of them (the view's own rule). */
+/**
+ * In a search, the rows a place action fits (Restore the trashed ones…); elsewhere, all of them (the view's own rule).
+ * Plan 576 (Codex's critique, 3): List's Newsletters and Everything mix the Inbox's rows with a tab's, so Move to Inbox
+ * takes only those in a tab there.
+ */
 export function fitting(action: ThreadAction, ids: number[]): number[] {
   const kind = FITS[action as keyof typeof FITS];
-  if (!kind || !getApp().query.trim()) return ids;
-  const places = placeActions(targetRows(ids), tabbedTest());
+  if (!kind) return ids;
+  // (by each row's own place, so one opened over the pill from elsewhere, a trashed one, is still restored: Codex's review, 7)
+  const mixed = action === "moveToInbox" && listPill(getApp()) !== null;
+  if (!getApp().query.trim() && !mixed) return ids;
+  // (a pill's rows are the Inbox's: a row without its place is in it)
+  const rows = targetRows(ids);
+  const places = placeActions(mixed ? rows.map((r) => ({ ...r, inInbox: r.inInbox ?? true })) : rows, tabbedTest());
   return places ? places[kind] : ids;
 }
+
+/**
+ * Whether a "select all N" can be moved to the Inbox: only out of a Gmail tab (or another place). The Inbox's own scope,
+ * a pill's included, holds Inbox conversations, and Move to Inbox on those would also restore their trashed or archived
+ * older messages (plan 576, Codex's review, 1): the rows a pill shows from a tab move when checked, not by scope.
+ */
+export const movesToInbox = (scope: ThreadScope): boolean => !(scope.kind === "view" && scope.view === "inbox" && !scope.tab);
 
 /** What was selected before an action, and the open row the action left behind. */
 interface SelectionBefore {
@@ -224,7 +242,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   const reading = unmatches(action, activeFilter(s));
   // plan 282 (the owner): what Put away brings back stays in its place, saying so (one or several alike; nothing opens and
   // reads the next): its rows go once you leave Put away
-  const leaving = !(s.putAway && action === "moveToInbox") && (reading || (s.query ? false : !staysInView(s, action)));
+  const leaving = !(s.putAway && action === "moveToInbox") && (reading || (s.query ? false : !staysInView(listPlace(s), action)));
   const stays = reading ? s.selectedId : null;
   // plan 145 (owner's decisions 2): the newsletter the digest opened, taken away: back to the digest, on whatever page it is
   // (only while the reader shows it: List's Back keeps the selection with the reader closed, and an action there is the list's, Codex review)
@@ -233,7 +251,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   const movedOn = backToDigest ? useToday.getState().fromDigest : null;
   if (movedOn !== null && movedOn !== s.selectedId) void act("markRead", [movedOn], { quiet: true });
   // plan 282: a row Put away kept after bringing it back says so only until something else moves it (Codex review)
-  if (s.putAway && action !== "moveToInbox" && !staysInView(s, action)) forgetReturned(targets);
+  if (s.putAway && action !== "moveToInbox" && !staysInView(listPlace(s), action)) forgetReturned(targets);
   // List's conversation page (plan 24): an action that takes the open thread away, or marks it unread, is done reading it
   const backToList = !backToDigest && s.selectedId !== null && targets.includes(s.selectedId) && ((leaving && s.selectedId !== stays) || DONE_READING.has(action)) && listLayout() && currentPage() === "thread";
 
@@ -260,7 +278,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
  */
 function leaveFeed(action: ThreadAction, targets: readonly number[]): void {
   const s = getApp();
-  const elsewhere = s.selectedId !== null && targets.includes(s.selectedId) && !useToday.getState().rows.some((r) => r.threadId === s.selectedId) && !staysInView(s, action);
+  const elsewhere = s.selectedId !== null && targets.includes(s.selectedId) && !useToday.getState().rows.some((r) => r.threadId === s.selectedId) && !staysInView(listPlace(s), action);
   dropFeedRows(feedRowsLeaving(action, targets));
   if (elsewhere) onToFirstRow();
   const left = new Set(useToday.getState().rows.map((r) => r.threadId));
@@ -381,7 +399,7 @@ async function actScope(action: ThreadAction, sel: ScopeSelection): Promise<void
   // the scope's loaded rows: with the unread filter, not a read row it kept (the open one)
   const loaded = scopeRows(useList.getState().items, sel.scope).map((t) => t.id);
   const reading = unmatches(action, listFilterOfScope(sel.scope));
-  const leaving = reading || (sel.scope.kind === "search" ? false : !staysInView(s, action));
+  const leaving = reading || (sel.scope.kind === "search" ? false : !staysInView(listPlace(s), action));
   // the open thread stays open when it isn't leaving: kept outside the scope, or read in place (the filter keeps it)
   const stays = s.selectedId !== null && (reading || !loaded.includes(s.selectedId)) ? s.selectedId : null;
   if (leaving) {

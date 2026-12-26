@@ -1,6 +1,7 @@
 import { DEVICES_UNAVAILABLE, FREE_PLAN, inAllInbox, separatesTabs, type Space, type Account, type DevicesState, type PlanState, type DevAiProvider, type Category, type Counts, type Filter, type FilterRule, type Folder, type ListFilter, type ReminderKind, type Tab, type View } from "@terno/core";
 import type { AppSettings, HostInfo, OwnerIdentity, ThreadScope } from "@terno/core/rpc";
 import type { Surface } from "@terno/core";
+import type { InboxPill } from "@terno/client/inbox-pills";
 import { inPlainInbox, inSeparateTab } from "@terno/client/thread-actions";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
@@ -62,6 +63,11 @@ export interface AppState {
   folders: Folder[];
   /** plan 86: a Gmail account's Promotions or Social (with accountId; its view "inbox") */
   gmailTab: Tab | null;
+  /**
+   * plan 576: the List layout's Inbox pill chosen (Important, Newsletters, Promotions, Everything), the window's for the
+   * session. It narrows the list only where the pills show: read it through `state/inbox-pills`'s `listPill`, never raw.
+   */
+  inboxPill: InboxPill;
   /** "Revisar": the engine's pending suggestions for this category */
   reviewCategoryId: number | null;
   /** plan 87: the Reminders list (view "all", no account, category, folder or review) */
@@ -182,6 +188,7 @@ export const useApp = create<AppState>(() => ({
   folder: null,
   folders: [],
   gmailTab: null,
+  inboxPill: "main",
   reviewCategoryId: null,
   reminders: false,
   followups: false,
@@ -252,7 +259,7 @@ export const travelOf = (id: number | null): Travel => (id !== null && travel.id
 export const forgetTravel = (): void => noteTravel(null, 1);
 useApp.subscribe((s, prev) => {
   // (another list too, even one that opens on the same row: a search for it, and back, Codex code review)
-  const otherList = s.query !== prev.query || s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview;
+  const otherList = s.query !== prev.query || s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.inboxPill !== prev.inboxPill || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview;
   if (otherList || (s.selectedId !== prev.selectedId && travel.id !== s.selectedId)) forgetTravel();
 });
 

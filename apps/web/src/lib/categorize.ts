@@ -9,6 +9,7 @@ import { listRow, patchRows, reloadList, useList } from "~/state/list";
 import { groupIds } from "~/state/review-groups";
 import { invalidateThreads, loadThread } from "~/state/threads";
 import { getApp, inPlainInbox, setApp, setCategories, type ScopeSelection } from "~/state/app";
+import { listPlace } from "~/state/inbox-pills";
 import { windowCounts } from "~/lib/spaces";
 import { deferred, trackJob, undoAction } from "~/lib/actions";
 import { scopeRows } from "~/lib/select";
@@ -57,7 +58,8 @@ function patch(threadIds: readonly number[], categoryId: number, on: boolean): v
 /** Plan 83: filing into this category takes rows out of the list on screen (a category hidden from the Inbox you're in). */
 function leavesInbox(categoryId: number): boolean {
   const s = getApp();
-  return inPlainInbox(s) && s.categories.some((c) => c.id === categoryId && !c.showInInbox);
+  // plan 576 (Codex's critique, 4): List's Promotions is the tab's list, which a hidden category doesn't leave
+  return inPlainInbox(listPlace(s)) && s.categories.some((c) => c.id === categoryId && !c.showInInbox);
 }
 
 function refreshReader(threadIds: readonly number[]): void {
@@ -220,7 +222,7 @@ export function leaveView(ids: readonly number[]): void {
 
 /** The rows still in the list leave it (after a change into a category hidden from the Inbox on screen). */
 function leaveLoaded(ids: readonly number[]): void {
-  if (!inPlainInbox(getApp())) return;
+  if (!inPlainInbox(listPlace(getApp()))) return;
   const { index } = useList.getState();
   const here = ids.filter((id) => index.has(id));
   if (here.length) leaveView(here);

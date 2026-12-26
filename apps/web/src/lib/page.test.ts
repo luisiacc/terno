@@ -247,6 +247,12 @@ describe("what the Codex code review found", () => {
     limits.length = 0;
     await vi.waitFor(() => expect(useList.getState().items).toHaveLength(1200));
     layout("split");
+    // plan 576: Split's Inbox is another list than List's Important (it has no pills): it's loaded first (the app does it
+    // on the switch, `layoutChanged`, once ready)
+    void reloadList({ keepSelection: true });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    useList.setState({ items: many, index: new Map(many.map((t, i) => [t.id, i])) });
+    limits.length = 0;
     refreshList(false);
     await vi.waitFor(() => expect(limits).toEqual([500]));
   });

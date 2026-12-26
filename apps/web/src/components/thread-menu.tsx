@@ -23,6 +23,7 @@ import {
 import {
   Archive,
   AlarmClock,
+  Ban,
   AlarmClockOff,
   CalendarClock,
   Check,
@@ -78,6 +79,8 @@ import { useFolderRows } from "~/lib/account-folders";
 import { moveToFolder } from "~/lib/folder-move";
 import { factsOf, listingFolder } from "~/lib/folder-rules";
 import { getApp, inSeparateTab, setApp, useApp, type ScopeSelection } from "~/state/app";
+import { listPill, listPlace } from "~/state/inbox-pills";
+import { notNewsletterFromList } from "~/lib/not-newsletter";
 import { addItemToCalendar, calendarItemOf, newEventFromMail } from "~/calendar/from-mail";
 import { shownDraftKey, useDrafts } from "~/lib/drafts";
 import { listKey, useList } from "~/state/list";
@@ -749,11 +752,13 @@ function MenuItems() {
   // a search's explicit rows: each action for the rows it fits ("select all N" acts on the scope: the view's actions)
   const searching = useApp((s) => s.query.trim() !== "");
   const searchPlaces = searching && !scope ? placeActions(rows, tabbedTest()) : null;
-  // plan 86: Gmail's tabs. Out of one into the Inbox; into one, for rows of accounts that keep them apart
-  const gmailTab = useApp((s) => s.gmailTab);
+  // plan 86: Gmail's tabs. Out of one into the Inbox; into one, for rows of accounts that keep them apart (plan 576: List's
+  // Promotions pill is that tab's list)
+  const gmailTab = useApp((s) => listPlace(s).gmailTab ?? null);
   // plan 483: a category's list is its Inbox, but the Inbox's tab moves are the plain Inbox's (and a Gmail tab's) alone
   // alone (a search in a category goes by its rows' places, as before)
   const inCategory = useApp((s) => s.categoryId !== null && s.query.trim() === "");
+  const inNewsletters = useApp((s) => listPill(s) === "newsletters") && !scope;
   const accounts = useApp((s) => s.accounts);
   const tabbed = scope ? [] : rows.filter((r) => inSeparateTab(r, accounts)).map((r) => r.id);
   const tabbable = !scope && rows.length > 0 && rows.every((r) => { const a = accounts.find((x) => x.id === r.accountId); return !!a && separatesTabs(a) && r.inInbox !== false && !r.inTrash && !r.inSpam; });
@@ -856,6 +861,8 @@ function MenuItems() {
       {(archivable ? triage : [...wayBack, ...triage]).map((it) => (
         <Item key={it.testId} {...it} />
       ))}
+      {/* plan 576 §6: the Newsletters pill's own way out, beside Archive: the sender back to Important (one conversation's) */}
+      {inNewsletters && single && <Item icon={<Ban />} label={t("today.digest.notNewsletter")} onClick={() => void notNewsletterFromList(single.id)} testId="menu-not-newsletter" />}
       {anyUnread && <Item icon={<MailOpen />} label={t("actions.markRead")} command="thread.markRead" onClick={() => run("markRead")} testId="menu-read" />}
       {anyRead && <Item icon={<Mail />} label={t("actions.markUnread")} command="thread.toggleRead" onClick={() => run("markUnread")} testId="menu-unread" />}
       {anyPlain && <Item icon={<Star />} label={t("actions.star")} command="thread.star" onClick={() => run("star")} testId="menu-star" />}
