@@ -191,7 +191,8 @@ function readLandRun(text: string | undefined): LandRun | null {
   // an earlier build's: the last key alone
   return { after: text, upto: null };
 }
-export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge";
+/** `tooLarge`, `refused`: sent again as it is, it would be so again (plan 575); `failed`: tried again later */
+export type SeedResult = "seeded" | "taken" | "failed" | "tooLarge" | "refused";
 /** Plan 475 stage 5: a queued record held back (`KindAdapter.holdRefused`): why, as the server's code or `too_large` */
 export interface HeldRecord {
   kind: string;
@@ -1404,7 +1405,9 @@ export class RecordsEngine implements SendsLink {
         continue;
       }
       if (isTerminal(f)) this.halt(f, t.access);
-      return "failed";
+      if (f.kind !== "refused") return "failed";
+      this.host.log("warn", `records sync: a family's seed was refused (${f.code})`);
+      return "refused";
     }
   }
 
@@ -1861,17 +1864,21 @@ export class RecordsEngine implements SendsLink {
     ]);
   }
 
-  /** the families an epoch this Mac started still has to seed, one acknowledged at a time; false: one failed (tried again on the next pull) */
+  /**
+   * The families an epoch this Mac started still has to seed, one acknowledged at a time; false: one failed (tried again
+   * on the next pull). One the server won't take as it is (plan 575) isn't joined here: nothing of it went, the others
+   * and every pull go on, and each pull offers it again as a family nobody seeded (`settleFamilies`).
+   */
   private async resumeEpoch(): Promise<boolean> {
     const start = this.epochStart();
     if (!start) return true;
     for (const [family, source] of Object.entries(start.seeds)) {
       if (this.halted) return false;
       const result = await this.seed(family, source);
-      if (result === "failed" || result === "tooLarge") return false;
+      if (result === "failed" || this.halted) return false;
       delete start.seeds[family];
       // another device seeded it first (one added before this upload finished): this Mac joins it instead
-      await this.writeState([{ k: K.epochStart, v: JSON.stringify(start) }, ...(result === "taken" ? [{ k: K.joined(family), v: null }] : [])]);
+      await this.writeState([{ k: K.epochStart, v: JSON.stringify(start) }, ...(result !== "seeded" ? [{ k: K.joined(family), v: null }] : [])]);
     }
     await this.writeState([{ k: K.epochStart, v: null }]);
     return true;

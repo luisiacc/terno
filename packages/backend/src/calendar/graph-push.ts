@@ -245,6 +245,8 @@ export function pushGraph(host: GoogleSyncHost, accountId: number, you: string, 
       // Outlook refusing this event's change as it is (a 400: an occurrence moved past the next one), or an occurrence
       // whose time can't be read: kept as a Terno event, the account's sync going on (Astra's Outlook review #9, plan 575)
       if (f === "bad" && error instanceof GraphCalendarError && (REFUSED_AS_IS.has(error.status) || error.code === "occurrence")) return "kept";
+      // a calendar that may be read-only now: its list says so (a permission the account itself lost stays its own failure)
+      if (f === "refused") return "denied";
       return f === "conflict" ? "conflict" : f === "notFound" || f === "gone" ? "gone" : null;
     },
   };

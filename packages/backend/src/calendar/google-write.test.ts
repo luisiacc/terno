@@ -36,11 +36,16 @@ async function fakeGoogle() {
   /** the next patch refused as invalid (a 400) */
   let badNextPatch = false;
   /** writes of this method refused with this, every time (plan 575: a refusal that never changes) */
-  let refusal: { method: string; status: number; reason: string } | null = null;
+  let refusal: { method: string; status: number; reason: string; once?: boolean } | null = null;
   /** what the user may do in the calendar, as Google's list says */
   let role = "owner";
   /** the calendar deleted in Google: gone from the list, its events not found */
   let calendarGone = false;
+  let incremental = false;
+  /** a series' occurrences as events.instances lists them, unchanged ones too (events.list never gives those) */
+  const occurrences = new Map<string, Ev[]>();
+  /** the calendar gone from the user's list alone (no longer shared with them): its events still answer */
+  let unlisted = false;
   /** writes of this method wait for the gate to open */
   let gate: { method: string; open: Promise<void> } | null = null;
   const stamp = () => `"${++version}"`;
@@ -55,13 +60,17 @@ async function fakeGoogle() {
     const send = (status: number, body: unknown) => { res.statusCode = status; res.end(JSON.stringify(body)); };
     if (down && req.method !== "GET") return send(503, { error: { errors: [{ reason: "backendError" }] } });
     const path = url.pathname.replace(/^\/calendar\/v3/, "");
-    if (path === "/users/me/calendarList" && calendarGone) return send(200, { items: [] });
+    if (path === "/users/me/calendarList" && (calendarGone || unlisted)) return send(200, { items: [] });
     if (calendarGone) return send(404, { error: { errors: [{ reason: "notFound" }] } });
     if (path === "/users/me/calendarList") return send(200, { items: [{ id: "sam@gmail.com", summary: "Sam", timeZone: "UTC", accessRole: role, primary: true, selected: true }] });
+    const series = /^\/calendars\/[^/]+\/events\/([^/]+)\/instances$/.exec(path);
+    if (series) return send(200, { items: occurrences.get(decodeURIComponent(series[1]!)) ?? [] });
     const m = /^\/calendars\/[^/]+\/events(?:\/([^/]+))?$/.exec(path);
     if (!m) return send(404, {});
     const id = m[1] ? decodeURIComponent(m[1]) : null;
-    if (!id && req.method === "GET") return send(200, { items: [...events.values()], nextSyncToken: `s${version}`, timeZone: "UTC" });
+    // under a sync token, only what changed since (where a test asks for that)
+    const since = incremental ? Number(/^s(\d+)$/.exec(url.searchParams.get("syncToken") ?? "")?.[1] ?? 0) : 0;
+    if (!id && req.method === "GET") return send(200, { items: [...events.values()].filter((e) => Number(e.etag.replaceAll('"', "")) > since), nextSyncToken: `s${version}`, timeZone: "UTC" });
     if (!id && req.method === "POST") {
       if (refuseInserts) return send(503, { error: { errors: [{ reason: "backendError" }] } });
       const body = call.body as Ev;
@@ -71,11 +80,15 @@ async function fakeGoogle() {
       if (loseNextInsert) { loseNextInsert = false; return send(500, {}); }
       return send(200, made);
     }
-    const was = id ? events.get(id) : undefined;
+    const was = id ? (events.get(id) ?? [...occurrences.values()].flat().find((e) => e.id === id)) : undefined;
     if (!was) return send(404, { error: { errors: [{ reason: "notFound" }] } });
     if (call.ifMatch && call.ifMatch !== was.etag) return send(412, { error: { errors: [{ reason: "conditionNotMet" }] } });
     if (req.method === "GET") return send(200, was);
-    if (refusal && refusal.method === req.method) return send(refusal.status, { error: { errors: [{ reason: refusal.reason }] } });
+    if (refusal && refusal.method === req.method) {
+      const { status, reason, once } = refusal;
+      if (once) refusal = null;
+      return send(status, { error: { errors: [{ reason }] } });
+    }
     if (req.method === "PATCH" && badNextPatch) { badNextPatch = false; return send(400, { error: { errors: [{ reason: "invalid" }] } }); }
     if (req.method === "PATCH") { const next = { ...was, ...call.body, id: was.id, iCalUID: was.iCalUID, etag: stamp() } as Ev; events.set(was.id, next); return send(200, next); }
     if (req.method === "DELETE") { events.delete(was.id); res.statusCode = 204; return res.end(); }
@@ -94,7 +107,10 @@ async function fakeGoogle() {
     loseNextInsert: () => (loseNextInsert = true),
     refuseInserts: (r: boolean) => (refuseInserts = r),
     badNextPatch: () => (badNextPatch = true),
-    refuse: (method: string, status: number, reason: string) => (refusal = { method, status, reason }),
+    refuse: (method: string, status: number, reason: string, once = false) => (refusal = { method, status, reason, once }),
+    unlist: () => (unlisted = true),
+    incremental: () => (incremental = true),
+    occurrence: (seriesId: string, e: Record<string, unknown> & { id: string }) => occurrences.set(seriesId, [...(occurrences.get(seriesId) ?? []), { status: "confirmed", recurringEventId: seriesId, ...e, etag: stamp() }]),
     role: (r: string) => (role = r),
     removeCalendar: () => (calendarGone = true),
     /** writes of this method wait until the returned function is called */
@@ -245,6 +261,64 @@ describe("changing a connected Google calendar (plan 475 stage 2)", () => {
     await t.sync();
     expect((await t.backend.calendar.outbox.read()).deletes).toEqual([]);
     expect(await t.titles()).toEqual(["Standup"]);
+  });
+
+  it("Codex's code review: an edit made while the version before it is being refused still goes", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.range())[0]!.eventId;
+    const release = t.google.hold("PATCH");
+    t.google.refuse("PATCH", 422, "invalid", true);
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Refused" }) });
+    await until(async () => t.google.writes().length === 1);
+    await t.client.call("calendar.save", { id, draft: t.draft({ title: "Newer" }) });
+    release();
+    await t.settled();
+    await t.sync();
+    expect(t.google.events.get("e1")!.summary).toBe("Newer");
+    expect(await t.titles()).toEqual(["Newer"]);
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+  });
+
+  it("Codex's code review: one occurrence's change refused leaves no hole in its series", async () => {
+    const t = await setup();
+    t.google.incremental();
+    t.google.add({ id: "s1", summary: "Weekly", start: { dateTime: "2027-02-01T09:00:00Z", timeZone: "UTC" }, end: { dateTime: "2027-02-01T10:00:00Z", timeZone: "UTC" }, recurrence: ["RRULE:FREQ=WEEKLY;COUNT=3"] });
+    t.google.occurrence("s1", { id: "s1_2", summary: "Weekly", originalStartTime: { dateTime: "2027-02-08T09:00:00Z" }, start: { dateTime: "2027-02-08T09:00:00Z" }, end: { dateTime: "2027-02-08T10:00:00Z" } });
+    await t.sync();
+    const range = () => t.client.call("calendar.range", { fromMs: Date.UTC(2027, 1, 1), toMs: Date.UTC(2027, 1, 20) });
+    const before = await range();
+    expect(before.map((h) => h.title)).toEqual(["Weekly", "Weekly", "Weekly"]);
+    const second = before[1]!;
+    t.google.refuse("PATCH", 422, "invalid");
+    await t.client.call("calendar.save", { id: second.eventId, occurrenceKey: second.occurrenceKey, scope: "this", draft: t.draft({ title: "Mine", start: { kind: "zoned", local: "2027-02-08T09:00", zone: "UTC" }, end: { kind: "zoned", local: "2027-02-08T10:00", zone: "UTC" } }) });
+    await t.settled();
+    expect(t.google.writes().at(-1)).toMatchObject({ method: "PATCH", path: expect.stringContaining("s1_2") });
+    // shown as its series has it at once, before Google is read again
+    expect((await range()).map((h) => h.title).sort()).toEqual(["Mine", "Weekly", "Weekly", "Weekly"]);
+    await t.sync();
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+    expect((await range()).map((h) => h.title).sort()).toEqual(["Mine", "Weekly", "Weekly", "Weekly"]);
+  });
+
+  it("Codex's code review: a delete refused because its calendar went is done with, and the account syncs on", async () => {
+    const t = await setup();
+    t.google.add({ id: "e1", summary: "Standup", start: { dateTime: "2027-02-01T09:00:00Z" }, end: { dateTime: "2027-02-01T09:15:00Z" } });
+    await t.sync();
+    const id = (await t.range())[0]!.eventId;
+    const release = t.google.hold("DELETE");
+    t.google.refuse("DELETE", 403, "forbidden");
+    await t.client.call("calendar.delete", { id });
+    await until(async () => t.google.writes().length === 1);
+    t.google.unlist();
+    release();
+    await t.settled();
+    expect((await t.backend.calendar.outbox.read()).deletes).toEqual([]);
+    const state = await t.client.call("calendar.state", {});
+    expect(state.calendars.some((c) => c.source === "google")).toBe(false);
+    // (nothing failed: the pass read on to its end)
+    expect((t.backend.calendar.remote as unknown as { trouble: Map<number, string> }).trouble.size).toBe(0);
   });
 
   it("plan 575: a 403 in a calendar the user can still change isn't the event's: the change waits, never moved aside", async () => {

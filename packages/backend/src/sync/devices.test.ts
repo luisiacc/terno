@@ -875,6 +875,25 @@ describe("plan 320's substrate review: Devices", () => {
     expect(share.ofKind("set").length).toBeGreaterThanOrEqual(1);
   });
 
+  it("plan 575, Codex's code review: a family's seed the server refuses for good holds back neither the epoch nor its pulls", async () => {
+    const { share, o } = await paired();
+    await vi.waitFor(() => expect(share.ofKind(DEVICE_KIND)).toHaveLength(2));
+    await o.devices.verifyCode("123456");
+    share.before = (route, body) => (route === "records/push" && (body as { seedFamily?: string }).seedFamily ? Response.json({ error: "bad_request" }, { status: 400 }) : undefined);
+    expect((await o.devices.remove("inst_nnnnnnnn", true)).status).toBe("paired");
+    expect(share.epoch).toBe(2);
+    const engine = o.devices.records()!;
+    expect(await engine.pull()).toBe(true);
+    // nothing of it went, and it isn't taken for joined
+    expect(share.seeded.size).toBe(0);
+    expect(engine.joined("settings")).toBe(false);
+    // the server takes it later: the next pull seeds it whole
+    share.before = null;
+    expect(await engine.pull()).toBe(true);
+    expect(share.seeded).toEqual(new Set(["settings"]));
+    expect(engine.joined("settings")).toBe(true);
+  });
+
   it("A1: the server took a new epoch but its answer was lost: the next start moves to it and uploads", async () => {
     const { share, o } = await paired();
     await o.devices.verifyCode("123456");

@@ -110,6 +110,8 @@ export class ScheduledSync implements ScheduledShare {
   private again: Promise<void> | null = null;
   private ready = false;
   private stopped = false;
+  /** plan 575: sends whose cancel the server refused as it is, said once a run (it's asked again on a wake) */
+  private readonly refusedCancels = new Set<string>();
   /** one publish, claim or settle at a time (a reschedule while a publish runs comes after it) */
   private chain: Promise<unknown> = Promise.resolve();
 
@@ -175,12 +177,19 @@ export class ScheduledSync implements ScheduledShare {
   /**
    * "Don't send" or "Edit message" of a shared send: cancelled on the object first, a draft again only then. Unreachable,
    * the cancel is kept on its row (nothing sends it meanwhile) and goes on the next wake. Claimed, sent or unsure
-   * elsewhere: an error saying so (sent: its draft goes as a send here would take it).
+   * elsewhere: an error saying so (sent: its draft goes as a send here would take it). "changed": while this waited its
+   * turn the send was taken back to this Mac, or shared anew: nothing was cancelled, and the caller reads it again.
    */
-  async cancel(row: ScheduledRow): Promise<"cancelled" | "pending"> {
+  async cancel(row: ScheduledRow): Promise<"cancelled" | "pending" | "changed"> {
     const sendId = row.syncId!;
-    const result = await this.serial(async (): Promise<"cancelled" | "pending"> => {
+    const result = await this.serial(async (): Promise<"cancelled" | "pending" | "changed"> => {
+      const now = await this.host.store.scheduled.get(row.draftId);
+      if (now && now.syncId !== sendId) return "changed";
       const view = await this.cancelOn(sendId, row.syncAcct);
+      if (view === "refused") {
+        await this.owed(row);
+        return "cancelled";
+      }
       if (view === undefined) {
         await this.host.store.scheduled.cancelLater(row.draftId, sendId, this.host.now());
         return "pending";
@@ -210,7 +219,7 @@ export class ScheduledSync implements ScheduledShare {
         return false;
       }
       const view = await this.cancelOn(sendId, row.syncAcct);
-      if (view === undefined) throw unreachable();
+      if (view === undefined || view === "refused") throw unreachable();
       if (view && view.state === "sent") {
         // its draft goes, as a send here would take it
         await this.settle(row, { kind: "sent" });
@@ -289,7 +298,7 @@ export class ScheduledSync implements ScheduledShare {
   /** cancelled from here (another device's: it may be cancelled, never edited); false: it had gone, or was being sent */
   async cancelElsewhere(sendId: string): Promise<boolean> {
     const view = await this.serial(() => this.cancelOn(sendId, null));
-    if (view === undefined) throw new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
+    if (view === undefined || view === "refused") throw new RpcError("UNAVAILABLE", L("errors.scheduledUnreachable"));
     if (view && view.state !== "cancelled") return false;
     await this.serial(async () => {
       await this.host.store.sharedSends.delete(sendId);
@@ -313,12 +322,11 @@ export class ScheduledSync implements ScheduledShare {
         if (!row?.syncId || !link || (row.syncAcct && row.syncAcct !== link.acct)) continue;
         if (row.cancelAt !== null) {
           const view = await this.cancelOn(row.syncId, row.syncAcct);
-          if (view !== undefined) await this.cancelled(row, view).catch(() => {});
+          if (view === "refused") await this.owed(row);
+          else if (view !== undefined) await this.cancelled(row, view).catch(() => {});
           continue;
         }
-        const view = await this.localOn(link, row);
-        // (refused, it's as one not reached: given back at its time)
-        if (view !== undefined && view !== "refused") await this.localized(row, view, link);
+        await this.toLocal(row, link);
       }
       await this.flushReports();
       await this.flushCancels();
@@ -326,6 +334,8 @@ export class ScheduledSync implements ScheduledShare {
       // (plan 435) and nothing of theirs waits for a mail check (Codex code review round 2 #6)
       this.awaitingCheck.clear();
     });
+    // what was held for the object goes by this Mac's own rules now
+    this.host.waitsChanged();
     this.host.changed();
   }
 
@@ -420,7 +430,9 @@ export class ScheduledSync implements ScheduledShare {
     for (const row of await store.list()) {
       const view = this.views.get(row.sendId);
       const at = !view || view.state === "scheduled" ? Math.max(row.sendAt, this.notBefore.get(row.sendId) ?? 0) : view.state === "claimed" ? lapseOf(view) : null;
-      if (at !== null && (next === null || at < next)) next = at;
+      // still due after this look (its status not read, nothing to claim yet): in a while, never at once again
+      const when = at !== null && at <= now ? now + RETRY_MS : at;
+      if (when !== null && (next === null || when < next)) next = when;
     }
     this.arm(next === null ? null : next - now);
   }
@@ -490,6 +502,8 @@ export class ScheduledSync implements ScheduledShare {
       if (r.result !== "refused") return wait(retryDelay(engine.serverNow() - row.sendAt));
       this.views.set(row.sendId, r.send);
       if (isFinal(r.send.state)) await store.sharedSends.delete(row.sendId);
+      // the object has another revision of it: its record is on its way (`held` looks again), nothing to make meanwhile
+      if (r.send.state === "scheduled") wait(retryDelay(engine.serverNow() - row.sendAt));
       this.host.changed();
       return;
     }
@@ -515,6 +529,8 @@ export class ScheduledSync implements ScheduledShare {
   private async repliedElsewhere(sendId: string): Promise<void> {
     const view = await this.cancelOn(sendId, null);
     if (view === undefined) return void this.notBefore.set(sendId, (this.host.engine()?.serverNow() ?? this.host.now()) + RETRY_MS);
+    // refused as it is (plan 575): never sent from here, and not asked again; each other device looks for the reply itself
+    if (view === "refused") return void this.notBefore.set(sendId, Infinity);
     this.host.log("info", "another device's scheduled send was cancelled: someone replied");
     if (view && view.state !== "cancelled") {
       if (isFinal(view.state)) await this.host.store.sharedSends.delete(sendId);
@@ -566,7 +582,8 @@ export class ScheduledSync implements ScheduledShare {
     if (row.cancelAt !== null) {
       const view = await this.cancelOn(sendId, row.syncAcct);
       if (view === undefined) return { wait: RETRY_MS };
-      await this.cancelled(row, view).catch(() => {});
+      if (view === "refused") await this.owed(row);
+      else await this.cancelled(row, view).catch(() => {});
       return { done: true };
     }
     const known = this.views.get(sendId);
@@ -611,7 +628,8 @@ export class ScheduledSync implements ScheduledShare {
       if (!after || !sameSchedule(after, row)) return { wait: 1_000 };
       if (after.pubRev !== after.syncRev) {
         const view = this.views.get(sendId);
-        return view && view.state !== "scheduled" ? { done: true } : { wait: late, stuck: true };
+        if (!view || view.state === "scheduled") return { wait: late, stuck: true };
+        return view.state === "claimed" ? { wait: untilLapse(view, engine) } : { done: true };
       }
       current = after;
     }
@@ -624,17 +642,14 @@ export class ScheduledSync implements ScheduledShare {
       if (res.failure.kind === "notPro" || res.failure.kind === "refused") {
         // plan 575: refused as it is, it would be at every look: it goes from here alone, once the object says so
         if (res.failure.kind === "refused") this.warn("a scheduled send's claim was refused", new Error(`sends/claim refused: ${res.failure.code}`));
-        const turn = await this.toLocal(current, link);
-        // its own now: nothing was claimed, so nothing is left to report
-        if ("local" in turn) await store.sharedSends.reports.delete(sendId);
-        return turn;
+        return this.toLocal(current, link);
       }
       if (res.failure.kind === "gone" || res.failure.kind === "notMember" || res.failure.kind === "signedOut") return this.unchecked(current);
       return { wait: late, stuck: true };
     }
     const r = res.value;
     if (r.result === "granted") return { go: { sendId, messageId: current.messageId! } };
-    if (r.result === "refused" && (await this.abandoned(sendId, r.send))) return { done: true };
+    if (r.result === "refused" && (await this.gaveUp(current, r.send, link))) return { done: true };
     if (r.result !== "refused" || r.send.holder !== engine.installId) await store.sharedSends.reports.delete(sendId);
     if (r.result === "early") return { wait: Math.max(1_000, r.sendAt - engine.serverNow()) };
     // never put (or past its history): put now; the next look claims it
@@ -645,7 +660,7 @@ export class ScheduledSync implements ScheduledShare {
       return this.views.get(sendId)?.state === "expired" ? { done: true } : { wait: late, stuck: true };
     }
     await this.apply(current, r.send, link);
-    if (r.send.state === "claimed" && r.send.holder !== engine.installId) return { wait: Math.max(1_000, lapseOf(r.send) - engine.serverNow() + 1_000) };
+    if (r.send.state === "claimed" && r.send.holder !== engine.installId) return { wait: untilLapse(r.send, engine) };
     // a revision the object holds that isn't this one: published again first
     if (r.send.state === "scheduled") return { wait: late };
     return { done: true };
@@ -668,7 +683,7 @@ export class ScheduledSync implements ScheduledShare {
     const encoded = message && (await encodeMessage(message));
     if (!encoded) {
       // too large (or a file is missing): it sends from here alone, and a shared one before is made local first
-      if (row.syncId) await this.toLocal(row, engine);
+      if (row.syncId) await this.takeBack(row, engine);
       return;
     }
     let threading: SendThreading;
@@ -677,7 +692,7 @@ export class ScheduledSync implements ScheduledShare {
     } catch {
       // what it answers is gone: it's given back at its time, here; a shared one is made local first, or its claim would
       // wait forever on a put that never comes (plan 574, Codex's code review)
-      if (row.syncId) await this.toLocal(row, engine);
+      if (row.syncId) await this.takeBack(row, engine);
       return;
     }
     let shared = row;
@@ -714,13 +729,18 @@ export class ScheduledSync implements ScheduledShare {
     const put = await this.put(engine, shared);
     // plan 575: refused as it is, it would be at every look: it sends from here alone, as one too large does
     if (put === "refused") {
-      await this.toLocal(shared, engine);
+      await this.takeBack(shared, engine);
       this.host.changed();
     } else if (put === "taken") {
       await store.scheduled.published(draftId, syncId, revision);
       // plan 449 (Codex 12): a change that lagged is out now: what's shown of it says so without waiting for another
       if (shared.pubRev !== null && shared.pubRev !== revision) this.host.changed();
     }
+  }
+
+  /** made this Mac's alone outside its own turn: what it waited on the object for is over, so it's looked at by its time */
+  private async takeBack(row: ScheduledRow, engine: RecordsEngine): Promise<void> {
+    if ("local" in (await this.toLocal(row, engine))) this.host.waitsChanged();
   }
 
   /**
@@ -779,7 +799,9 @@ export class ScheduledSync implements ScheduledShare {
       if (!row?.syncId || row.cancelAt === null) continue;
       const view = await this.cancelOn(row.syncId, row.syncAcct);
       if (view === undefined) return;
-      await this.cancelled(row, view).catch(() => {});
+      // refused as it is (plan 575): this one alone is given back; the others' are still asked
+      if (view === "refused") await this.owed(row);
+      else await this.cancelled(row, view).catch(() => {});
     }
     const rows = (await this.host.store.scheduled.list()).filter((s) => s.syncId && !isFinal(this.views.get(s.syncId)?.state ?? "scheduled"));
     for (let i = 0; i < rows.length; i += SENDS_STATUS_MAX) {
@@ -800,7 +822,7 @@ export class ScheduledSync implements ScheduledShare {
         else if (row.cancelAt === null) {
           const engine = this.host.engine();
           if (engine && row.pubRev !== row.syncRev) await this.publish(row.draftId);
-          else if (engine && (await this.put(engine, row)) === "refused") await this.toLocal(row, engine);
+          else if (engine && (await this.put(engine, row)) === "refused") await this.takeBack(row, engine);
         }
       }
     }
@@ -900,6 +922,8 @@ export class ScheduledSync implements ScheduledShare {
       if (c.acct && c.acct !== link.acct) continue;
       const view = await this.cancelOn(c.sendId, c.acct);
       if (view === undefined) return;
+      // refused as it is (plan 575): kept, and asked again on a wake; the ones behind it still go
+      if (view === "refused") continue;
       // claimed or sent elsewhere before the edit reached it: what it was is what went
       if (view && view.state !== "cancelled") this.host.log("warn", "an edited scheduled send had already been claimed by another device", view.state);
       await store.cancels.delete(c.sendId);
@@ -930,7 +954,7 @@ export class ScheduledSync implements ScheduledShare {
         // queued here under its claim: its report retires it
         if (await store.sharedSends.reports.get(rec.key)) continue;
         const view = await this.cancelOn(rec.key, null);
-        if (view === null || (view && view.state !== "scheduled" && view.state !== "claimed")) await this.retire(rec.key);
+        if (view === null || (view && view !== "refused" && view.state !== "scheduled" && view.state !== "claimed")) await this.retire(rec.key);
       }
       if (page.length < 100) break;
       after = page.at(-1)!.key;
@@ -939,12 +963,21 @@ export class ScheduledSync implements ScheduledShare {
 
   // ───────────────────────────── helpers ─────────────────────────────
 
-  /** cancelled on the object: the send as it is now (null: it has none), undefined: not reached (or another account's) */
-  private async cancelOn(sendId: string, acct: string | null): Promise<SendView | null | undefined> {
+  /**
+   * Cancelled on the object: the send as it is now (null: it has none); "refused": the server won't take the request as
+   * it is, now or later (plan 575); undefined: not reached (or another account's)
+   */
+  private async cancelOn(sendId: string, acct: string | null): Promise<SendView | null | "refused" | undefined> {
     const link = await this.host.link();
     if (!link || (acct && acct !== link.acct)) return undefined;
     const res = await link.sends("sends/set", { op: "cancel", sendId }, sendsSetResponse);
-    if (!res?.ok) return res && !res.ok && res.failure.kind === "gone" ? null : undefined;
+    if (!res?.ok) {
+      if (res?.failure.kind === "gone") return null;
+      if (res?.failure.kind !== "refused") return undefined;
+      if (!this.refusedCancels.has(sendId)) this.warn("a scheduled send's cancel was refused", new Error(`sends/set cancel refused: ${res.failure.code}`));
+      this.refusedCancels.add(sendId);
+      return "refused";
+    }
     this.views.set(sendId, res.value.send);
     return res.value.send;
   }
@@ -972,13 +1005,17 @@ export class ScheduledSync implements ScheduledShare {
     // no object any more: nobody can claim it from now, and nobody could have before its time
     const mine = view === "gone" ? row.sendAt > link.serverNow() : view.state === "local" && view.holder === link.installId;
     if (mine) {
+      // nobody held a claim on it: an attempt kept from before has nothing to report
+      await this.forgetAttempt(sendId);
       await this.retire(sendId);
       await this.host.store.scheduled.share(row.draftId, null);
       return { local: true };
     }
     if (view === "gone") return this.unchecked(row);
+    // claimed by this Mac before (its answer lost), and nothing queued under it: given back, never left unsure
+    if (await this.gaveUp(row, view, link)) return { done: true };
     await this.apply(row, view, link);
-    if (view.state === "claimed") return { wait: Math.max(1_000, lapseOf(view) - link.serverNow() + 1_000) };
+    if (view.state === "claimed") return { wait: untilLapse(view, link) };
     return { done: true };
   }
 
@@ -986,9 +1023,43 @@ export class ScheduledSync implements ScheduledShare {
   private async toLocal(row: ScheduledRow, link: SendsLink): Promise<SharedTurn> {
     const view = await this.localOn(link, row);
     if (view === undefined) return { wait: RETRY_MS, stuck: true };
-    // it can't be known that no other device sends it: a draft again, saying so, never sent blind and never left waiting
-    if (view === "refused") return this.unchecked(row);
+    if (view === "refused") return this.refusedThere(row, link);
     return this.localized(row, view, link);
+  }
+
+  /**
+   * Plan 575: the server refuses to make it this Mac's: cancelled there instead, so no other device sends it, and a draft
+   * again saying so, never sent blind and never left waiting.
+   */
+  private async refusedThere(row: ScheduledRow, link: SendsLink): Promise<SharedTurn> {
+    const view = await this.cancelOn(row.syncId!, row.syncAcct);
+    if (view === undefined) return { wait: RETRY_MS, stuck: true };
+    if (view === "refused") {
+      await this.owed(row);
+      return { done: true };
+    }
+    if (view && view.state !== "cancelled") return this.localized(row, view, link);
+    await this.forgetAttempt(row.syncId!);
+    await this.retire(row.syncId!);
+    return this.unchecked(row);
+  }
+
+  /**
+   * Plan 575: the server won't even cancel it, so another device may still send it: a draft again, warning so. Its cancel
+   * is kept (asked again on each wake), its records are tombstoned (a device that hears of it drops its copy), and a claim
+   * this Mac may hold of it is reported given back.
+   */
+  private async owed(row: ScheduledRow): Promise<void> {
+    const sendId = row.syncId!;
+    await this.host.settled(row.draftId, sendId, { kind: "givenBack", message: L("errors.scheduledMaybeSent").message, owed: true });
+    await this.retire(sendId);
+    if (await this.host.store.sharedSends.reports.settle(sendId, "givenBack", L("errors.scheduledNotSent").message)) await this.flushReports();
+  }
+
+  /** a claim's attempt nothing was queued under, and nothing will be */
+  private async forgetAttempt(sendId: string): Promise<void> {
+    const report = await this.host.store.sharedSends.reports.get(sendId);
+    if (report && !report.opId) await this.host.store.sharedSends.reports.delete(sendId);
   }
 
   /** one send's view on the object; null: it has none; undefined: not reached */
@@ -1021,13 +1092,22 @@ export class ScheduledSync implements ScheduledShare {
    * Refused, though this Mac holds the claim (granted before a quit or a store hiccup, and lapsed since): nothing was
    * queued under it (a queued one names its op), so it reports it given back, and the others know (revision 4).
    */
-  private async abandoned(sendId: string, view: SendView): Promise<boolean> {
+  private async abandoned(sendId: string, view: SendView, installId = this.installId()): Promise<boolean> {
     this.views.set(sendId, view);
-    if (view.holder !== this.installId() || (view.state !== "claimed" && view.state !== "unknown")) return false;
+    if (view.holder !== installId || (view.state !== "claimed" && view.state !== "unknown")) return false;
     const report = await this.host.store.sharedSends.reports.get(sendId);
     if (!report || report.opId) return false;
     await this.host.store.sharedSends.reports.settle(sendId, "givenBack", L("errors.scheduledNotSent").message);
     await this.flushReports();
+    return true;
+  }
+
+  /** …and for a send scheduled here, its draft is back as soon as the object took that (else on the next wake) */
+  private async gaveUp(row: ScheduledRow, view: SendView, link: SendsLink): Promise<boolean> {
+    const sendId = row.syncId!;
+    if (!(await this.abandoned(sendId, view, link.installId))) return false;
+    const now = this.views.get(sendId);
+    if (now?.state === "givenBack") await this.apply(row, now, link);
     return true;
   }
 
@@ -1085,6 +1165,9 @@ const mintedOf = (row: ScheduledRow): number => Math.floor(row.mintedAt ?? row.s
 function lapseOf(view: SendView): number {
   return (view.claimedAt ?? 0) + SEND_CLAIM_LAPSE_MS + 1_000;
 }
+
+/** how long until a claim another device holds can be read as lapsed */
+const untilLapse = (view: SendView, link: Pick<SendsLink, "serverNow">): number => Math.max(1_000, lapseOf(view) - link.serverNow() + 1_000);
 
 function reasonOf(error: unknown): string {
   return (error instanceof Error ? error.message : String(error)).slice(0, REASON_CHARS);

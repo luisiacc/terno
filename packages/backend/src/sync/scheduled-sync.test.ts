@@ -1024,6 +1024,20 @@ describe("plan 435: only if they haven't replied, across devices", () => {
     await vi.waitFor(async () => expect([...(await A.sends()), ...(await B.sends())]).toHaveLength(1));
   });
 
+  it("plan 575: a reply at its time while Terno can't be reached asks for the cancel at its own pace, never in a loop", async () => {
+    const { share, clock, A, draftId } = await conditional();
+    await arrive(A, clock, bobsReply, false);
+    A.down(true);
+    clock.now = NOW + HOUR;
+    A.backend.mailChecked(A.gmail.id, clock.now);
+    const before = calls(share, "sends/set", A);
+    await A.backend.scheduled.refresh();
+    await new Promise((r) => setTimeout(r, 150));
+    expect((await A.store.scheduled.get(draftId))!.cancelAt).not.toBeNull();
+    expect(calls(share, "sends/set", A) - before).toBeLessThanOrEqual(2);
+    expect(await A.sends()).toEqual([]);
+  });
+
   it("Don't send on a conditional one never says someone replied", async () => {
     const { share, clock, A, draftId, sendId } = await conditional();
     // the reply is here but not looked at yet; the person cancels it themselves
@@ -1121,17 +1135,171 @@ describe("plan 575: a shared send the server refuses never waits in silence", ()
     expect(await A.sends()).toHaveLength(1);
   });
 
-  it("everything refused, so no one can say another device won't send it: a draft again, saying so, never sent", async () => {
+  it("everything refused, so no one can say another device won't send it: a draft again, warning so, never sent; its cancel is kept and the other Mac drops its copy", async () => {
     const { share, clock, A, B } = await pair();
     const draftId = await A.schedule(NOW + HOUR);
-    await published(share, A, B);
+    const sendId = await published(share, A, B);
     refuse(share, A, (route) => route === "sends/claim" || route === "sends/set");
     clock.now = NOW + HOUR;
     await A.backend.scheduled.refresh();
-    await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId, message: expect.stringContaining("wasn’t sent") })]));
+    await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId, message: expect.stringContaining("may already have been sent") })]));
     expect(await A.store.scheduled.get(draftId)).toBeNull();
     expect((await A.store.drafts.list()).map((d) => d.id)).toContain(draftId);
     expect(await A.sends()).toEqual([]);
+    // the claim's attempt has nothing to report, and the cancel is still owed
+    await vi.waitFor(async () => expect(await A.store.sharedSends.reports.list()).toEqual([]));
+    expect(await A.store.sharedSends.cancels.list()).toEqual([expect.objectContaining({ sendId })]);
+    // the other Mac hears it's gone from its records alone
+    await A.flush();
+    await B.engine.pull();
+    await vi.waitFor(async () => expect(await B.store.sharedSends.list()).toEqual([]));
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toEqual([]);
+    // and the object as soon as it takes the cancel
+    share.before = null;
+    await A.backend.scheduledSync.wake();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" });
+    expect(await A.store.sharedSends.cancels.list()).toEqual([]);
+  });
+
+  it("not made this Mac's alone, but cancelled there: a draft again, and no other device can send it", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    refuse(share, A, (route, body) => route === "sends/claim" || body.op === "local");
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId, message: expect.stringContaining("wasn’t sent") })]));
+    expect(share.sends.get(sendId)).toMatchObject({ state: "cancelled" });
+    expect(await A.store.sharedSends.reports.list()).toEqual([]);
+    await B.backend.scheduledSync.wake();
+    expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
+  });
+
+  it("Codex's code review: Don't send while the send is being taken back to this Mac cancels what it became", async () => {
+    const { share, clock, A } = await pair();
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let asked = false;
+    share.before = async (route, body) => {
+      if (route !== "sends/set" || (body as { op?: string }).op !== "put") return;
+      asked = true;
+      await gate;
+      return Response.json({ error: "bad_request" }, { status: 400 });
+    };
+    const draftId = await A.schedule(NOW + HOUR);
+    await vi.waitFor(() => expect(asked).toBe(true));
+    // asked of the shared send, whose put is about to be refused
+    const cancelling = A.client.call("scheduled.cancel", { draftId });
+    await new Promise((r) => setTimeout(r, 20));
+    release();
+    expect(await cancelling).toEqual({ ok: true });
+    expect(await A.store.scheduled.get(draftId)).toBeNull();
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    expect(await A.sends()).toEqual([]);
+    expect(await failures(A)).toEqual([]);
+  });
+
+  it("Codex's code review: its claim granted but the answer lost, then refused: given back everywhere, never left unsure", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    share.after = (route) => (route === "sends/claim" ? Response.json({ error: "network" }, { status: 503 }) : undefined);
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "claimed", holder: A.install });
+    share.after = null;
+    refuse(share, A, (route) => route === "sends/claim");
+    clock.now += 2 * HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await failures(A)).toEqual([expect.objectContaining({ draftId })]));
+    expect(await A.store.scheduled.get(draftId)).toBeNull();
+    expect(share.sends.get(sendId)).toMatchObject({ state: "givenBack" });
+    expect([...(await A.sends()), ...(await B.sends())]).toEqual([]);
+  });
+
+  it("Codex's code review: a change refused while another Mac holds the claim is looked at again at the claim's lapse", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    await published(share, A, B);
+    // a new time A couldn't publish; B claims the one it knows
+    A.down(true);
+    await A.backend.scheduled.reschedule(draftId, NOW + HOUR + 60_000);
+    await A.backend.scheduledSync.wake();
+    clock.now = NOW + HOUR + 60_000;
+    await B.backend.scheduledSync.wake();
+    expect(await B.sends()).toHaveLength(1);
+    share.before = null;
+    refuse(share, A, (_route, body) => body.op === "put");
+    await A.backend.scheduled.refresh();
+    expect(await A.sends()).toEqual([]);
+    // (ten minutes for the claim, not the hour a stuck send waits, nor for good)
+    expect(A.backend.scheduled.nextAt).toBeGreaterThan(clock.now);
+    expect(A.backend.scheduled.nextAt! - clock.now).toBeLessThanOrEqual(11 * 60_000);
+  });
+
+  it("Codex's code review: a stuck send taken back as this Mac leaves sync goes at once, and drops its note", async () => {
+    const { share, clock, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    await published(share, A, B);
+    share.before = (route, _body, who) => (who === A.install && route === "sends/claim" ? Response.json({ error: "network" }, { status: 503 }) : undefined);
+    clock.now = NOW + 3 * HOUR;
+    expect((await A.backend.scheduled.refresh()).items[0]).toMatchObject({ draftId, error: expect.stringContaining("can’t be reached") });
+    await A.backend.scheduledSync.leaveSync();
+    await A.backend.scheduled.refresh();
+    expect(await A.sends()).toHaveLength(1);
+  });
+
+  it("Codex's code review: one cancel refused holds back none behind it", async () => {
+    const { share, A } = await pair();
+    const ids: string[] = [];
+    for (let i = 0; i < 2; i++) {
+      const draftId = await A.schedule(NOW + HOUR);
+      await vi.waitFor(async () => expect((await A.store.scheduled.get(draftId))?.pubRev).toBe(1));
+      const row = (await A.store.scheduled.get(draftId))!;
+      ids.push(row.syncId!);
+      // each draft's cancel left behind (an edit of it while Terno couldn't be reached)
+      await A.store.scheduled.delete(draftId, row);
+    }
+    const first = (await A.store.sharedSends.cancels.list())[0]!.sendId;
+    refuse(share, A, (_route, body) => body.op === "cancel" && body.sendId === first);
+    await A.backend.scheduledSync.wake();
+    expect(share.sends.get(ids.find((id) => id !== first)!)).toMatchObject({ state: "cancelled" });
+    expect((await A.store.sharedSends.cancels.list()).map((c) => c.sendId)).toEqual([first]);
+  });
+
+  it("Codex's code review: Don't send refused by the server gives the draft back, its cancel kept", async () => {
+    const { share, A, B } = await pair();
+    const draftId = await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    refuse(share, A, (_route, body) => body.op === "cancel");
+    expect(await A.client.call("scheduled.cancel", { draftId })).toEqual({ ok: true });
+    expect(await A.store.scheduled.get(draftId)).toBeNull();
+    expect(await failures(A)).toEqual([expect.objectContaining({ message: expect.stringContaining("may already have been sent") })]);
+    expect((await A.store.sharedSends.cancels.list()).map((c) => c.sendId)).toEqual([sendId]);
+  });
+
+  it("Codex's code review: another device's due send this Mac can't claim yet is never asked about in a loop", async () => {
+    const { share, clock, A, B } = await pair();
+    await A.schedule(NOW + HOUR);
+    const sendId = await published(share, A, B);
+    // the object has a revision whose record hasn't come here yet
+    share.sends.get(sendId)!.revision = 2;
+    clock.now = NOW + HOUR;
+    await B.backend.scheduledSync.wake();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls(share, "sends/claim", B)).toBe(1);
+    // claimed by A, gone quiet, and its status can't be read
+    share.sends.get(sendId)!.revision = 1;
+    await A.backend.scheduled.refresh();
+    await B.backend.scheduledSync.wake();
+    clock.now += 11 * 60_000;
+    B.down(true);
+    const before = calls(share, "sends/status", B);
+    await B.backend.scheduledSync.wake();
+    await new Promise((r) => setTimeout(r, 150));
+    expect(calls(share, "sends/status", B) - before).toBeLessThanOrEqual(3);
   });
 
   it("due and not reachable: ten minutes on, its row says so and when it's tried again; reachable, it goes at once", async () => {

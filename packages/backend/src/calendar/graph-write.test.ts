@@ -13,7 +13,7 @@ import { invite } from "@terno/core/ics-fixtures";
 import { createMemoryTransportPair, RpcClient } from "@terno/core/rpc";
 import type { MicrosoftConnectResult, ProviderRegistry } from "@terno/mail";
 import { msg } from "@terno/store/conformance";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "../backend";
 import { inputOf } from "./family";
 
@@ -42,6 +42,9 @@ async function fakeGraph() {
   let loseNextCreate = false;
   /** the calendar deleted in Outlook: gone from the list, its views not found */
   let calendarGone = false;
+  /** what Outlook's list says of changing the calendar, and whose it is */
+  let canEdit = true;
+  let owner = ME;
   /** requests answered with an error once ("METHOD path" → status and code) */
   const failOnce = new Map<string, { status: number; code: string }>();
   /** requests held until released ("METHOD path") */
@@ -69,7 +72,7 @@ async function fakeGraph() {
     }
     if (down && req.method !== "GET") return send(503, { error: { code: "ServiceUnavailable" } });
     const p = call.path;
-    if (p === "/me/calendars") return send(200, { value: calendarGone ? [] : [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit: true, owner: { address: ME } }] });
+    if (p === "/me/calendars") return send(200, { value: calendarGone ? [] : [{ id: "def", name: "Calendar", isDefaultCalendar: true, canEdit, owner: { address: owner } }] });
     if (calendarGone && p.startsWith("/me/calendar")) return send(404, { error: { code: "ErrorItemNotFound" } });
     // the window's events: single ones, occurrences and exceptions (never a series' master)
     // the window's events, then only what changed since the link was given (as Graph's delta: an event unchanged
@@ -132,6 +135,8 @@ async function fakeGraph() {
     edit: (id: string, patch: Record<string, unknown>) => events.set(id, { ...events.get(id)!, ...patch, changeKey: stamp() }),
     down: (d: boolean) => (down = d),
     removeCalendar: () => (calendarGone = true),
+    /** someone else's calendar now, shared to be read alone */
+    readOnly: () => { canEdit = false; owner = "ana.ruiz@example.org"; },
     failOnce: (method: string, path: string, status: number, code: string) => failOnce.set(`${method} ${path}`, { status, code }),
     /** the next such request waits until `release` is called; `reached` resolves once it's there */
     hold: (method: string, path: string) => {
@@ -590,6 +595,31 @@ describe("Astra's review of Outlook writes (plan 475 stage 3)", () => {
     expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
     expect(t.graph.events.get("e1")!.subject).toBe("Standup");
     expect((await t.titles()).sort()).toEqual(["Mine", "Standup"]);
+  });
+
+  it("Codex's code review: a calendar that became read-only in Outlook (a 403) keeps the change as a Terno event, the account's calendars still connected", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    t.graph.readOnly();
+    t.graph.failOnce("PATCH", "/me/events/e1", 403, "ErrorAccessDenied");
+    await t.client.call("calendar.save", { id: await t.idOf("Standup"), draft: t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await t.settled();
+    await t.sync();
+    expect((await t.backend.calendar.outbox.read()).saves).toEqual([]);
+    expect((await t.titles()).sort()).toEqual(["Mine", "Standup"]);
+    expect((await t.client.call("calendar.state", {})).calendars.some((c) => c.source === "graph")).toBe(true);
+  });
+
+  it("Codex's code review: a permission the account itself lost is still its own failure, the change kept waiting nowhere else", async () => {
+    const t = await setup();
+    t.graph.add({ id: "e1", subject: "Standup", start: at("2027-02-01T09:00:00Z"), end: at("2027-02-01T09:15:00Z") });
+    await t.sync();
+    const refused = vi.spyOn(t.backend.calendar.remote as unknown as { refused(id: number): Promise<void> }, "refused");
+    t.graph.failOnce("PATCH", "/me/events/e1", 403, "ErrorAccessDenied");
+    await t.client.call("calendar.save", { id: await t.idOf("Standup"), draft: t.draft({ title: "Mine", end: { kind: "zoned", local: "2027-02-01T09:15", zone: "UTC" } }) });
+    await t.settled();
+    expect(refused).toHaveBeenCalledWith(t.account.id);
   });
 
   it("#10: a lost create moved here since is found where it was sent, never made twice", async () => {

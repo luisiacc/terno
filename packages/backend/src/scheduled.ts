@@ -93,7 +93,9 @@ export type SharedTurn =
   | { done: true };
 
 /** what became of this Mac's shared send on another device */
-export type SettledElsewhere = { kind: "sent" } | { kind: "givenBack"; message: string } | { kind: "cancelled" };
+export type SettledElsewhere = { kind: "sent" } | GivenBackElsewhere | { kind: "cancelled" };
+/** `owed` (plan 575): the server wouldn't take its cancel: kept as the row goes, and asked again until it does */
+interface GivenBackElsewhere { kind: "givenBack"; message: string; owed?: true }
 
 /**
  * Plan 371: the one hook through which a scheduled send is shared with the account's other devices (`ScheduledSync`).
@@ -105,9 +107,10 @@ export interface ScheduledShare {
   /**
    * "Don't send" or "Edit message" of a shared send (Astra's review 3): cancelled on the object first, then the draft is
    * a draft again; "pending": Terno can't be reached, so the cancel is kept on its row (nothing sends it) and the draft
-   * comes back once it's done. Throws when another device has it (claimed, sent, or unsure).
+   * comes back once it's done; "changed": it's no longer that shared send (taken back to this Mac meanwhile, or shared
+   * anew), so nothing was cancelled: read it again. Throws when another device has it (claimed, sent, or unsure).
    */
-  cancel(row: ScheduledRow): Promise<"cancelled" | "pending">;
+  cancel(row: ScheduledRow): Promise<"cancelled" | "pending" | "changed">;
   /** a shared send is due: whether it goes from here */
   due(row: ScheduledRow): Promise<SharedTurn>;
   /**
@@ -406,6 +409,10 @@ export class ScheduledSends {
         this.ownCancels.delete(draftId);
         throw error;
       });
+      if (r === "changed") {
+        this.ownCancels.delete(draftId);
+        return this.cancel(draftId);
+      }
       if (r === "cancelled") this.ids.delete(draftId);
       this.poke();
       return r;
@@ -437,10 +444,15 @@ export class ScheduledSends {
     const s = (await store.scheduled.list()).find((x) => x.draftId === draftId);
     // plan 435: a conditional one cancelled for a reply (here, or by a device that saw it): who replied, once it's here too;
     // never for the person's own Don't send or Edit message
-    const unchecked = outcome.kind === "cancelled" && this.uncheckedCancels.delete(draftId);
-    const forReply = outcome.kind === "cancelled" && !unchecked && !this.ownCancels.delete(draftId);
+    const own = this.ownCancels.delete(draftId);
+    const unchecked = this.uncheckedCancels.delete(draftId) && outcome.kind === "cancelled";
+    const forReply = outcome.kind === "cancelled" && !unchecked && !own;
     const reply = s && forReply && s.unlessAfter !== null && s.threadId !== null ? await this.replyIn(s).catch(() => null) : null;
-    if (!s || !(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
+    if (!s) return;
+    if (outcome.kind === "givenBack" && outcome.owed) {
+      const row = await store.scheduled.get(draftId);
+      if (row?.syncId !== sendId || !(await store.scheduled.delete(draftId, row))) return;
+    } else if (!(await store.scheduled.settle(draftId, sendId, outcome.kind === "sent" ? "sent" : "back"))) return;
     this.ids.delete(draftId);
     this.unchecked.delete(draftId);
     if (outcome.kind === "givenBack") await this.noteFailure(s, new Error(outcome.message));
@@ -512,7 +524,7 @@ export class ScheduledSends {
 
   /** plan 575: a shared send past its time and still stuck says why and when it's tried again: never a past time and silence */
   private stuckNote(s: ScheduledSend, skew: number): Pick<ScheduledInfo, "error" | "retryAt"> | null {
-    if (!this.stuck.has(s.draftId) || s.error !== null || s.cancelAt !== null || this.host.now() - (s.sendAt - skew) < STUCK_SHOWN_MS) return null;
+    if (!this.stuck.has(s.draftId) || !s.syncId || s.error !== null || s.cancelAt !== null || this.host.now() - (s.sendAt - skew) < STUCK_SHOWN_MS) return null;
     return { error: L("errors.scheduledStuck").message, retryAt: this.waits.get(s.draftId) ?? null };
   }
 
@@ -528,8 +540,9 @@ export class ScheduledSends {
     } catch (error) {
       return this.giveBack(s, row, error);
     }
-    // plan 435: only if nobody replied, known from mail checked since its time
-    if (row.unlessAfter !== null && this.sendNow.get(s.draftId) !== row.sendAt && !(await this.mayGo(s, row))) return;
+    // plan 435: only if nobody replied, known from mail checked since its time (one whose cancel waits for the server isn't
+    // checked again: its turn below asks for that cancel, at its own pace)
+    if (row.unlessAfter !== null && row.cancelAt === null && this.sendNow.get(s.draftId) !== row.sendAt && !(await this.mayGo(s, row))) return;
     // plan 371: a shared one goes from here only under this Mac's claim
     let shared: { sendId: string; messageId: string } | undefined;
     if (row.syncId && this.share) {
@@ -614,6 +627,7 @@ export class ScheduledSends {
       // shared: cancelled on the object first; its settling here says who replied (settledElsewhere)
       try {
         const r = await this.share.cancel(row);
+        if (r === "changed") return this.cancelForReply(s, reply);
         if (r === "cancelled") this.ids.delete(s.draftId);
         this.host.log("info", "a scheduled send was cancelled: someone replied");
         return true;
@@ -641,7 +655,14 @@ export class ScheduledSends {
       // said when the cancel settles (now, or once Terno is reached): until then the draft isn't back
       this.uncheckedCancels.add(s.draftId);
       try {
-        if ((await this.share.cancel(row)) === "cancelled") this.ids.delete(s.draftId);
+        const r = await this.share.cancel(row);
+        if (r === "changed") {
+          this.uncheckedCancels.delete(s.draftId);
+          const now = await this.host.store.scheduled.get(s.draftId);
+          if (now && now.sendAt === row.sendAt && now.setAt === row.setAt) await this.cancelUnchecked(s, now);
+          return;
+        }
+        if (r === "cancelled") this.ids.delete(s.draftId);
       } catch (error) {
         this.uncheckedCancels.delete(s.draftId);
         this.host.log("warn", "an unchecked scheduled send couldn't be cancelled", error instanceof Error ? error.message : error);

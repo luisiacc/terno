@@ -8,7 +8,7 @@
 // and deletes (google-push.ts, graph-push.ts).
 
 import type { CalendarRecord, EventRecord } from "@terno/store";
-import { inputOf } from "./family";
+import { inputOf, withInstances } from "./family";
 import type { GoogleSyncHost } from "./google-sync";
 import { rowHash, rowPrint, type CalendarOutbox, type OutboxState, type RemoteDelete } from "./outbox";
 import { instantOf } from "./times";
@@ -136,13 +136,16 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
   };
   /**
    * Deleted there, or true when the provider's copy stays: changed there since, or a delete refused as it is (plan 575:
-   * the calendar's read whole then, so the copy comes back here instead of the refusal stopping everything behind it).
+   * the calendar's read whole then, so the copy comes back here instead of the refusal stopping everything behind it), or
+   * its calendar went (the list, read again, dropped it).
    */
   const removed = async (cal: CalendarRecord, d: RemoteDelete, still: () => Promise<boolean>): Promise<boolean> => {
     try {
       return await driver.remove(cal, d, still);
     } catch (error) {
-      if ((await verdictOf(cal, error)) !== "kept") throw error;
+      const f = await verdictOf(cal, error);
+      if (f === "gone" && !all.has(cal.id)) return true;
+      if (f !== "kept") throw error;
       await driver.reread(cal);
       return true;
     }
@@ -158,6 +161,18 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
     const ids = new Set(family.map((e) => e.id));
     const out = (list: number[]) => list.filter((s) => !ids.has(s));
     await outbox.update((y) => ({ ...y, saves: out(y.saves), conflicts: out(y.conflicts), forced: out(y.forced), tried: y.tried.filter((t) => !ids.has(t.id)) }));
+  };
+  /**
+   * A family's rows taken away here, the provider's copy read again. An occurrence's own row leaves its series' slot
+   * empty: the series is written around the changes it still has, so the occurrence shows as the series says it.
+   */
+  const takeAway = async (cal: CalendarRecord, family: readonly EventRecord[]) => {
+    const ids = new Set(family.map((e) => e.id));
+    const one = family.length === 1 && family[0]!.recurrenceId !== "" ? family[0]! : null;
+    const rest = one ? (await store.eventsByUid(cal.id, one.uid)).filter((e) => !ids.has(e.id)) : [];
+    const series = rest.find((e) => e.recurrenceId === "" && e.rrule !== null);
+    await store.writeEvents(series ? [withInstances(inputOf(series, host.now()), rest.filter((e) => e !== series), host.now())] : [], [...ids]);
+    if (series?.remoteId || family.some((e) => e.remoteId)) await driver.reread(cal);
   };
   /** a delete still waiting exactly as it was read (not undone, nor replaced by a newer version's) */
   const waiting = async (d: RemoteDelete) => (await outbox.read()).deletes.some((y) => same(y, d) && y.etag === d.etag);
@@ -284,15 +299,19 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
           // not there to change (an occurrence deleted there, the calendar gone), or not something the provider can hold.
           // The calendar gone: its changes were kept as it went. Else this one is kept as a Terno event, and the
           // provider's copy read again (verification #7, #8)
-          if (f === "gone" && !(await stillThere(cal))) break;
+          if (f === "gone" && !(await stillThere(cal))) {
+            changed = true;
+            break;
+          }
           await host.write(async () => {
             const now = await store.event(id);
+            // changed again while it went: the refusal was the older version's, and this one goes on the next pass
+            if (now && rowPrint(now) !== rowPrint(sending)) return;
             if (now) {
               const family = await familyOf(now);
               await asideAll(family);
-              await store.writeEvents([], family.map((e) => e.id));
               // the provider's copy, unchanged there, comes back with the next read (Astra's verification #8)
-              if (family.some((e) => e.remoteId)) await driver.reread(cal);
+              await takeAway(cal, family);
             }
             await outbox.update((y) => settled(y, id));
           });
@@ -373,8 +392,9 @@ export async function pushChanges<E>(host: GoogleSyncHost, accountId: number, ou
       try {
         look = await driver.findMade(cal, u.key, u.spans);
       } catch (error) {
-        // its calendar gone there: nothing to delete (verification #7)
-        if (driver.classify(error) !== "gone" || (await stillThere(cal))) throw error;
+        // its calendar gone there: nothing to delete (verification #7); refused for good: nothing that can be (plan 575)
+        const f = await verdictOf(cal, error);
+        if (f !== "kept" && (f !== "gone" || (await stillThere(cal)))) throw error;
       }
     }
     // a look cut short: again next time

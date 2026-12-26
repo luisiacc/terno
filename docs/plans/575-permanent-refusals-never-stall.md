@@ -56,3 +56,30 @@ retried every hour, for good, with nothing said.
 
 `scheduled-sync.test.ts`, `google-write.test.ts`, `graph-write.test.ts` (plan 575) and `forward-homes.int.test.ts`
 (plan 574): each fails without its fix, but the one guarding against moving edits aside for a 403 that isn't the event's.
+
+## Revisions after the Codex code review
+
+All 12 findings were real and are fixed, each with a regression test that fails on `d88b6e7fe`.
+
+Shared sends (`scheduled-sync.ts`, `scheduled.ts`):
+
+1. **Claim and `local` both refused.** The send is now cancelled on the object instead (`refusedThere`). If the cancel is refused too (`owed`), the draft comes back warning that it may already have been sent, its cancel is kept (`send_cancels`, asked again on each wake), its records are tombstoned so the other devices drop their copy, and the claim's attempt is reported given back.
+2. **Don't send racing a takeover.** `cancel` reads the row again inside its turn. If it's no longer that shared send, it answers `changed` and the caller cancels what it became.
+3. **A claim granted, its answer lost, then a refusal.** `localized` reports this Mac's own claim given back (`gaveUp`), so it's never left unsure.
+4. **A takeover that finds another device's claim** waits for that claim's lapse, not for good.
+5. **A send taken back outside its turn** (leaving sync, a refused publish) clears what it waited on. The stuck note shows only on a shared send.
+10. **`cancelOn` says "refused" apart from "not reached".** One refused cancel no longer holds back the others. A conditional send whose cancel already waits isn't checked for a reply again: offline, each look asked for the cancel and each cancel asked for a look (94 requests in 150 ms in the test).
+11. **Another device's send still due after a look** is looked at again in a minute at the soonest. A revision mismatch waits by `retryDelay`.
+
+Calendars (`push.ts`, `graph-push.ts`):
+
+6. A refusal of an older version leaves a newer edit queued.
+7. One occurrence's refused change rebuilds its series around the changes it still has, so its slot isn't left empty, and the calendar is read whole.
+8. A calendar dropped by the relist settles its deletes and counts as a change.
+9. Outlook's 403 on a write reads the list again first: a read-only calendar keeps the change as a Terno event. With the calendar still writable, it's the account's own failure, as before.
+
+Records (`engine.ts`):
+
+12. A family's seed refused as it is (or too large) no longer keeps a new epoch from finishing, nor any pull. The family isn't joined, nothing of it went, and each pull offers it again.
+
+Left alone: `google-answer.test.ts` "disconnected while the answer's token is fetched" fails on its own and under load, before this work too (`05159f6a9`): its hold can catch a background read's token instead of the answer's.
