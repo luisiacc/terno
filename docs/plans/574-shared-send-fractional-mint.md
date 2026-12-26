@@ -56,3 +56,20 @@ The fixed build sends it at its next look: late, as any send that couldn't go at
 
 - A send the object refuses for another reason still waits (now logged). Falling back to a local send there touches
   plan 371's at-most-once rules and needs its own plan.
+
+## Revisions after the Codex code review
+
+Codex found no other fractional value reaching the share protocol and no HLC or skew regression; flooring a stored mint
+is conservative for the server's expiry check. Four findings, all fixed:
+
+1. **A second silent stall (existed before):** a shared scheduled reply whose source message went: `publish` returned at
+   `compose.threading`'s throw before any put, so the claim waited on it forever. It's now made local first (as a message
+   too large is), and its own send gives it back saying why. Test: threading refused at its time, it's `local` on the
+   object and goes from here.
+2. The odd-round-trip test minted before any answer had set the offset; it now pulls first (with the Mac 1 s behind),
+   asserts the learned offset is whole and the mint exact.
+3. The fractional-mint test now drains the first (offline) publication before planting the fraction, so it can't land
+   later with the whole value.
+4. The fake checks a sends body against its schema before membership and Pro, as `apps/cloud`'s routes do.
+
+All four new tests fail against the code before this plan.

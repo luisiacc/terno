@@ -50,6 +50,8 @@ type Rec = { id: string; kind: string; holds: string; hlc: string; seq: number; 
 type Pairing = { id: string; opener: string; nO: string; joiner: string | null; nN: string | null; msgs: { step: PairStep; data: string }[]; state: "open" | "joined" | "committed" | "ended"; commit: { epoch: number; sealed: string } | null; until: number; joinId?: string; boot?: string; sealedCode?: string };
 /** plan 371: a shared send as the object keeps it (`state` as stored: a lapsed claim reads `unknown`) */
 type Send = { id: string; revision: number; sendAt: number; state: "scheduled" | "claimed" | "sent" | "givenBack" | "cancelled" | "local"; holder: string | null; attempt: string | null; claimedAt: number | null; sealed: string | null };
+/** plan 371: the sends routes' bodies, checked first as apps/cloud's routes do */
+const SENDS_REQUESTS = { "sends/set": sendsSetRequest, "sends/claim": sendsClaimRequest, "sends/report": sendsReportRequest, "sends/status": sendsStatusRequest } as const;
 /** §4.7: a join as the fake keeps it (code mode is what the backend's unit tests drive; the mailbox runs on the real Worker) */
 type Join = { id: string; installN: string; mode: "mailbox" | "code"; nN: string; state: "open" | "ended"; until: number };
 
@@ -254,6 +256,8 @@ export class FakeShare {
       case "sends/claim":
       case "sends/report":
       case "sends/status":
+        // the body before anything the object decides (membership, Pro), as apps/cloud's routes check it
+        if (!SENDS_REQUESTS[route as keyof typeof SENDS_REQUESTS].safeParse(body).success) return this.err(400, "bad_request");
         if (!member) return this.notMember();
         if (body.epoch !== this.epoch) return this.err(403, "bad_signature");
         return this.sendsRoute(route, body, s);

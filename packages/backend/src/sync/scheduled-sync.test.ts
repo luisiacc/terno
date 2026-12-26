@@ -1036,12 +1036,14 @@ describe("plan 435: only if they haven't replied, across devices", () => {
 
 describe("plan 574: a shared send minted at a fraction of a millisecond", () => {
   it("an odd round trip mints it at whole milliseconds: the object takes it, and it goes at its time", async () => {
-    const { share, clock, A, B } = await pair({ oddTrip: true });
+    const { share, clock, A, B } = await pair({ oddTrip: true, behind: 1_000 });
+    // the offset learned from an answer first (a half millisecond in it before the fix)
+    await A.engine.pull();
+    expect(A.engine.offset).toBe(1_000);
     const draftId = await A.schedule(NOW + HOUR);
     const sendId = await published(share, A, B);
     const row = (await A.store.scheduled.get(draftId))!;
-    expect(Number.isInteger(row.mintedAt)).toBe(true);
-    expect(row).toMatchObject({ syncId: sendId, syncRev: 1, pubRev: 1 });
+    expect(row).toMatchObject({ syncId: sendId, syncRev: 1, pubRev: 1, mintedAt: NOW });
     clock.now = NOW + HOUR;
     await A.backend.scheduled.refresh();
     await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
@@ -1053,6 +1055,8 @@ describe("plan 574: a shared send minted at a fraction of a millisecond", () => 
     A.down(true);
     const draftId = await A.schedule(NOW + HOUR);
     await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 1, pubRev: null }));
+    // its first publication over (serialized behind it), so none of it can land later with the whole mint
+    await A.backend.scheduledSync.wake();
     // as the offset's half millisecond left it on the user's Mac
     const row = (await A.store.scheduled.get(draftId))!;
     expect(await A.store.scheduled.share(draftId, { expected: row, syncId: row.syncId!, syncRev: 1, messageId: row.messageId!, acct: row.syncAcct!, mintedAt: row.mintedAt! + 0.5 })).toBe(true);
@@ -1063,5 +1067,21 @@ describe("plan 574: a shared send minted at a fraction of a millisecond", () => 
     await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
     // put (it was never on the object) and claimed: the row went with the send it queued
     expect(share.sends.get(row.syncId!)).toMatchObject({ state: "claimed", holder: A.install, revision: 1 });
+  });
+
+  it("Codex's code review: one whose reply can't be threaded any more (its source gone) is made local and goes from here, never waits forever", async () => {
+    const { share, clock, A } = await pair();
+    A.down(true);
+    const draftId = await A.schedule(NOW + HOUR);
+    await vi.waitFor(async () => expect(await A.store.scheduled.get(draftId)).toMatchObject({ syncRev: 1, pubRev: null }));
+    await A.backend.scheduledSync.wake();
+    const sendId = (await A.store.scheduled.get(draftId))!.syncId!;
+    vi.spyOn(A.store.compose, "threading").mockRejectedValue(new Error("the message it answers is gone"));
+    A.down(false);
+    clock.now = NOW + HOUR;
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(share.sends.get(sendId)).toMatchObject({ state: "local", holder: A.install }));
+    await A.backend.scheduled.refresh();
+    await vi.waitFor(async () => expect(await A.sends()).toHaveLength(1));
   });
 });

@@ -659,7 +659,9 @@ export class ScheduledSync implements ScheduledShare {
     try {
       threading = await store.compose.threading({ accountId: params.accountId, subject: params.subject, inReplyToMessageId: params.inReplyToMessageId, draftId: params.draftId, draftRevision: params.draftRevision });
     } catch {
-      // what it answers is gone: it's given back at its time, here
+      // what it answers is gone: it's given back at its time, here; a shared one is made local first, or its claim would
+      // wait forever on a put that never comes (plan 574, Codex's code review)
+      if (row.syncId) await this.toLocal(row, engine);
       return;
     }
     let shared = row;
