@@ -145,6 +145,8 @@ export function senderIconStore(host: SenderIconHost): SenderIconStore {
     dataBytes -= url.length;
     data.delete(k);
     fits.delete(k);
+    // (one asked for on a page never opened was never subscribed to: its bytes go with the rest, plan 580)
+    for (const [key, s] of snapshots) if (s && dataKey(s.ref) === k && !listeners.get(key)?.size) snapshots.delete(key);
   }
 
   function putData(k: string, url: string, fit: IconFit): void {
@@ -440,7 +442,8 @@ export function senderIconStore(host: SenderIconHost): SenderIconStore {
       const e = entries.get(key);
       const url = e?.state === "ref" ? getData(e.ref) : undefined;
       const s = e?.state === "ref" && url ? { ref: e.ref, url, fit: fits.get(dataKey(e.ref)) ?? WHOLE } : null;
-      snapshots.set(key, s);
+      // (nothing to keep the same for "none", and one asked for and never subscribed to would stay: plan 580)
+      if (s) snapshots.set(key, s);
       return s;
     },
     failed(key) {

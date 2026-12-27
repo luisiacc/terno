@@ -59,6 +59,7 @@ vi.mock("~/lib/icon-fit", async (real) => ({
 }));
 
 const { WHOLE } = await import("@terno/client/icon-fit");
+const { senderIconStore } = await import("@terno/client/sender-icons");
 const { __senderIconsForTests: store, iconKey, iconsAllowed, iconsAllowedForList, iconsAllowedForThread, shown, subscribeIcon } = await import("./sender-icons");
 const frame = () => new Promise((r) => setTimeout(r, 1));
 
@@ -112,6 +113,27 @@ describe("the renderer's sender icons (plan 22)", () => {
       if (store.data.size > 400) store.data.delete(store.data.keys().next().value!);
     }
     expect(store.snapshots.size).toBe(0);
+  });
+
+  it("plan 580: an avatar drawn on a page never opened (asked for, never subscribed) leaves nothing behind", async () => {
+    expect(shown("nobody@nowhere.test")).toBeNull();
+    expect(store.snapshots.size).toBe(0);
+    // one whose icon was here keeps its bytes only as long as the cache does (one, here)
+    const small = senderIconStore({
+      rpc: { on: () => () => {}, call: async (_m: string, p: { ids: string[] }) => Object.fromEntries(p.ids.map((id) => [id, `data:${id}`])) } as never,
+      measure: async () => WHOLE, schedule: (run) => run(), data: { count: 1, bytes: 1000 },
+    });
+    const draw = async (who: string) => {
+      small.internals.entries.set(who, { state: "ref", ref: { id: `d:${who}`, v: 1, px: 32, full: false } });
+      small.request(who);
+      await frame();
+      expect(small.shown(who)?.url).toBe(`data:d:${who}`);
+    };
+    small.subscribe("open", () => {});
+    await draw("open");
+    for (const who of ["a", "b", "c"]) await draw(who);
+    // (the open one's picture is on screen: kept as it is)
+    expect([...small.internals.snapshots.keys()]).toEqual(["open", "c"]);
   });
 
   it("no icons in spam, however the search says it", () => {
