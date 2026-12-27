@@ -5,6 +5,7 @@ import type { LeftRows } from "~/lib/actions";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { actOnTask, taskOf } from "~/lib/dated";
 import { actOnFollowup } from "~/lib/followups";
+import { go, wayTo } from "~/lib/going";
 import { morph, morphSettled } from "~/lib/morph";
 import { closePage, currentPage, listLayout, openThread } from "~/lib/page";
 import { focusReader } from "~/lib/pane-focus";
@@ -36,7 +37,12 @@ const pageWithoutLeaving = (page: PersonPage | null): PersonPage | null => (page
 
 /** The sidebar's People: the view (its list is read as it shows); in a focused account, that account's (plan 287). */
 export function openPeople(): void {
-  navigate({ people: true });
+  go({ ...wayTo({ people: true }), also: peopleAhead }, () => navigate({ people: true }));
+}
+
+/** Plan 581: the first visit's list, on its way before People shows (a later one shows what it had; a focused account's scope is read there). */
+function peopleAhead(): Promise<void> | undefined {
+  return usePeople.getState().list === null && getApp().soloAccountId === null ? loadPeople(true) : undefined;
 }
 
 /** Plan 287: the focused account People is in, else null (People of every account). */
@@ -124,10 +130,10 @@ async function fetchList(at: { filter: PeopleFilter; key: string }): Promise<Peo
 }
 
 /** Reads the list (Open, Everyone); while the index is being made ready, one call waits for it, then the list (and a search) reads again. */
-export async function loadPeople(): Promise<void> {
+export async function loadPeople(ahead = false): Promise<void> {
   const at = currentScope();
   const mine = ++listSeq;
-  const current = () => mine === listSeq && getApp().people;
+  const current = () => mine === listSeq && (ahead || getApp().people);
   try {
     const list = await fetchList(at);
     if (!current()) return;
@@ -668,7 +674,7 @@ export function openInPeople(email: string): void {
         ? { person: key, selectedId: s.selectedId, within: { person: at.key, email: at.email, query: usePeople.getState().query } }
         : null
       : { person: key, selectedId: s.selectedId, mailbox: { query: s.query, solo: s.soloAccountId, place: { view: s.view, accountId: s.accountId, categoryId: s.categoryId, reviewCategoryId: s.reviewCategoryId, folder: s.folder, gmailTab: s.gmailTab, inboxPill: s.inboxPill, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today } } };
-  if (!s.people) openPeople();
+  if (!s.people) navigate({ people: true });
   if (usePeople.getState().query) searchPeople("");
   enterPerson(key, email);
   cameFrom.at = from;

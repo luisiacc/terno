@@ -20,6 +20,7 @@ vi.mock("~/rpc/connection", () => ({
       return fake.handlers[method]?.(params) ?? Promise.resolve({ items: [], nextCursor: null, undoId: null });
     },
     on: () => () => {},
+    onAnyEvent: () => () => {},
   },
 }));
 
@@ -660,6 +661,31 @@ describe("plan 473: Back through places, as installed (the Codex code review)", 
     await landed;
     const { soloAccountId, accountId, selectedId } = getApp();
     expect({ soloAccountId, accountId, selectedId }).toEqual({ soloAccountId: null, accountId: 1, selectedId: 3 });
+    uninstall();
+  });
+
+  it("plan 581: the browser's Back over a visit still waiting for its list ends the visit, the list shown the same or not", async () => {
+    const { installPage, bootPage } = await import("./page");
+    const { focusAccount } = await import("./account-folders");
+    const { goingPolicy, stillGoing, visit, WAIT_MS } = await import("./going");
+    layout("split");
+    setApp({ accounts: [{ id: 1, email: "a@example.com", displayName: "A" }] as never, accountId: 1, soloAccountId: null });
+    await new Promise((r) => setTimeout(r, 0));
+    const uninstall = installPage();
+    bootPage();
+    focusAccount(1);
+    await Promise.resolve();
+    fake.handlers["threads.list"] = () => new Promise(() => {});
+    goingPolicy.waits = true;
+    visit({ view: "sent", accountId: null });
+    expect(stillGoing()).toBe(true);
+    const landed = popped();
+    window.history.back();
+    await landed;
+    expect(stillGoing()).toBe(false);
+    await new Promise((r) => setTimeout(r, WAIT_MS + 20));
+    goingPolicy.waits = false;
+    expect(getApp()).toMatchObject({ view: "inbox", accountId: 1, soloAccountId: null });
     uninstall();
   });
 

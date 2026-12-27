@@ -15,6 +15,7 @@ const { dropFeedRows, feedBefore, feedRowsLeaving, reopenFeedRow, restoreFeedRow
 const { feedKeyThread, focusedFeedItem, placeFeedKeys } = await import("./feed-focus");
 const { keyThread } = await import("./select");
 const { getApp, setApp } = await import("~/state/app");
+const { listKey, useList } = await import("~/state/list");
 const { useFeedRow, useToday } = await import("~/state/today");
 const { useAppearance } = await import("~/lib/appearance");
 
@@ -35,6 +36,7 @@ beforeEach(() => {
   draw(ROWS.map((r) => r.id));
   useAppearance.setState({ layout: "split" });
   setApp({ today: true, selectedId: null });
+  useList.setState({ itemsKey: listKey() });
   useFeedRow.setState({ opened: null, cursor: null, carried: null });
 });
 afterEach(() => setApp({ today: false, selectedId: null }));

@@ -14,12 +14,13 @@ import { useAppearance } from "~/lib/appearance";
 import { SidebarScene } from "./sidebar-scene";
 import { formatNumber, t } from "@terno/i18n";
 import { viewLabel } from "~/lib/format";
-import { getApp, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
+import { getApp, setApp, useApp, type AppState, type Destination, ownList } from "~/state/app";
 import { SidebarAsk, SidebarFooter } from "./sidebar-footer";
 import { useReminders } from "~/lib/reminders";
 import { aiFeaturesOffered, followupsOffered, todayOffered } from "~/lib/ai";
 import { askReachable, toggleAsk, usePalettePage } from "~/lib/palette-open";
 import { useSetup } from "~/lib/first-run";
+import { goes, visit, wayTo } from "~/lib/going";
 import { openPeople } from "~/lib/people";
 import { useFollowups } from "~/state/followups";
 import { createCategory as createNamedCategory } from "~/lib/new-category";
@@ -188,6 +189,7 @@ const MENU_FOR = "in-data-popup-open:shadow-[inset_0_0_0_2px_var(--ring)]!";
 
 export function NavItem({
   active,
+  to,
   onClick,
   icon,
   label,
@@ -209,7 +211,10 @@ export function NavItem({
   sortHandle,
 }: {
   active: boolean;
-  onClick: (e: React.MouseEvent<HTMLButtonElement>) => void;
+  /** where it goes (plan 581: its list asked for as the pointer aims at it) */
+  to?: Destination;
+  /** what a click does, when it isn't only going there */
+  onClick?: (e: React.MouseEvent<HTMLButtonElement>) => void;
   icon: React.ReactNode;
   label: string;
   count?: number;
@@ -270,7 +275,10 @@ export function NavItem({
       data-drop-state={drop ?? undefined}
       data-sort-handle={sortHandle || undefined}
       aria-keyshortcuts={sortHandle ? "Alt+ArrowUp Alt+ArrowDown" : undefined}
-      onClick={onClick}
+      // (a place, whoever takes you there: pressing it takes over from one still on its way, plan 581)
+      data-goes=""
+      {...(to && goes(wayTo(to)))}
+      onClick={onClick ?? (to && (() => visit(to)))}
       className={cn(
         "group type-nav flex h-(--nav-h) w-full items-center gap-2.5 rounded-(--nav-radius) px-2 text-left text-sidebar-foreground transition-colors",
         ROW_SEAM,
@@ -278,7 +286,8 @@ export function NavItem({
         reserveEnd === "icon" ? "pr-8" : reserveEnd && "pr-14",
         "not-data-active:hover:bg-sidebar-hover hover:text-sidebar-accent-foreground",
         // plan 208: the chosen row stands up from the sidebar as the design's depth says (flat: no lift)
-        "data-active:type-nav-strong data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:shadow-(--depth-nav)",
+        // plan 581: chosen at once, its fill never fading in (hover's does)
+        "data-active:type-nav-strong data-active:transition-none data-active:bg-sidebar-accent data-active:text-sidebar-accent-foreground data-active:shadow-(--depth-nav)",
         // plan 194 (the owner): the row a right-click menu is for, outlined while it's open, as the list outlines its row
         // (its trigger wraps the row alone; ROW_OUTLINE written out for the class scanner)
         MENU_FOR,
@@ -579,7 +588,7 @@ function FavoriteRows() {
                 testId={`nav-fav-${f.accountId}-${f.folder ?? f.view}`}
                 dropTarget={f.folder !== null ? folderRef(f.accountId, f.folder) : takesDrop(f.view) ? actionRef(f.view, f.accountId) : undefined}
                 active={active}
-                onClick={() => (f.folder !== null ? navigate({ accountId: f.accountId, folder: f.folder }) : navigate({ accountId: f.accountId, view: f.view! }))}
+                to={f.folder !== null ? { accountId: f.accountId, folder: f.folder } : { accountId: f.accountId, view: f.view! }}
                 icon={icon}
                 label={name}
                 count={count || undefined}
@@ -774,7 +783,7 @@ const OwnFolderRow = memo(function OwnFolderRow({ accountId, accountKind, folder
           inset={!solo || depth > 0}
           depth={solo ? depth - 1 : depth}
           active={active}
-          onClick={() => navigate({ accountId, folder: folderKey })}
+          to={{ accountId, folder: folderKey }}
           icon={<FolderIcon className="size-(--icon-nav)" />}
           label={name}
           count={count || undefined}
@@ -989,7 +998,7 @@ function AccountFolders({
                 dropTarget={takesDrop(v) ? actionRef(v, account.id) : undefined}
                 inset={!solo}
                 active={active === v}
-                onClick={() => navigate({ accountId: account.id, view: v })}
+                to={{ accountId: account.id, view: v }}
                 icon={<Icon className="size-(--icon-nav)" />}
                 label={viewLabel(v)}
                 count={(v === "inbox" ? unread : isCounted(v) ? viewUnread[v] : 0) || undefined}
@@ -1010,7 +1019,7 @@ function AccountFolders({
             return v === "inbox" && people ? (
               <Fragment key={v}>
                 {row}
-                <NavItem testId={`nav-solo-people-${account.id}`} active={people.active} onClick={openPeople} icon={<Users className="size-(--icon-nav)" />} label={t("people.title")} shortcut="g p" />
+                <NavItem testId={`nav-solo-people-${account.id}`} active={people.active} to={{ people: true }} onClick={openPeople} icon={<Users className="size-(--icon-nav)" />} label={t("people.title")} shortcut="g p" />
               </Fragment>
             ) : (
               row
@@ -1027,7 +1036,7 @@ function AccountFolders({
                 testId={`nav-tab-${account.id}-${tab}`}
                 inset={!solo}
                 active={activeTab === tab}
-                onClick={() => navigate({ accountId: account.id, gmailTab: tab })}
+                to={{ accountId: account.id, gmailTab: tab }}
                 icon={<Icon className="size-(--icon-nav)" />}
                 label={t(`view.tab.${tab}`)}
                 count={tabUnread[tab] || undefined}
@@ -1279,6 +1288,7 @@ const AccountEntry = memo(function AccountEntry({
               active={here && !childActive}
               expanded={open}
               controls={`account-folders-${a.id}`}
+              to={{ accountId: a.id, view: "inbox" }}
               onClick={(e) => pressAccount(a.id, accountPress(e), here)}
               // syncing stays quiet here: the first-sync and connection pills speak for it
               icon={<AccountMark color={a.color} />}
@@ -1640,7 +1650,7 @@ export function Sidebar() {
       testId={`nav-${v}`}
       dropTarget={takesDrop(v) ? actionRef(v) : undefined}
       active={folderView === v}
-      onClick={() => navigate({ view: v, accountId: null })}
+      to={{ view: v, accountId: null }}
       icon={<Icon className="size-(--icon-nav)" />}
       label={viewLabel(v)}
       count={(v === "inbox" ? counts.inboxUnread : isCounted(v) ? viewTotals[v] : 0) || undefined}
@@ -1674,7 +1684,7 @@ export function Sidebar() {
         <NavItem
           testId="nav-today"
           active={inToday && !searching}
-          onClick={() => navigate({ today: true })}
+          to={{ today: true }}
           icon={<Sun className="size-(--icon-nav)" />}
           label={t("today.title")}
           count={counts.today || undefined}
@@ -1688,7 +1698,7 @@ export function Sidebar() {
       {todayShown && counts.today ? <span id="today-count-help" hidden>{t("today.countHelp", { count: counts.today })}</span> : null}
       {folder(VIEWS[0]!)}
       {peopleShown && (
-        <NavItem testId="nav-people" active={inPeople && !searching} onClick={openPeople} icon={<Users className="size-(--icon-nav)" />} label={t("people.title")} shortcut="g p" />
+        <NavItem testId="nav-people" active={inPeople && !searching} to={{ people: true }} onClick={openPeople} icon={<Users className="size-(--icon-nav)" />} label={t("people.title")} shortcut="g p" />
       )}
       {VIEWS.slice(1, PINNED).map(folder)}
       <FavoriteRows />
@@ -1699,7 +1709,7 @@ export function Sidebar() {
           <NavItem
             testId="nav-reminders"
             active={inReminders && !searching}
-            onClick={() => navigate({ reminders: true })}
+            to={{ reminders: true }}
             icon={<AlarmClock className="size-(--icon-nav)" />}
             label={t("view.reminders")}
             count={remindersShown}
@@ -1713,7 +1723,7 @@ export function Sidebar() {
             <NavItem
               testId="nav-followups"
               active={inFollowups && !searching}
-              onClick={() => navigate({ followups: true })}
+              to={{ followups: true }}
               icon={<ListChecks className="size-(--icon-nav)" />}
               label={t("followups.title")}
               count={followupsShown}
@@ -1727,7 +1737,7 @@ export function Sidebar() {
         }
         putAway={
           // no count: nothing here asks for attention (the Inbox's line does, when someone you write to is in it)
-          <NavItem testId="nav-put-away" active={inPutAway && !searching} onClick={() => navigate({ putAway: true })} icon={<FolderInput className="size-(--icon-nav)" />} label={t("putAway.title")} />
+          <NavItem testId="nav-put-away" active={inPutAway && !searching} to={{ putAway: true }} icon={<FolderInput className="size-(--icon-nav)" />} label={t("putAway.title")} />
         }
       />
 
@@ -1758,7 +1768,7 @@ export function Sidebar() {
                 sortHandle
                 // categories are cross-account: inside an account, a category tab is a filter of its Inbox (plan 67)
                 active={categoryId === c.id && reviewCategoryId === null && accountId === null && !searching}
-                onClick={() => navigate({ categoryId: c.id, accountId: null })}
+                to={{ categoryId: c.id, accountId: null }}
                 icon={<CategoryDot color={c.color as CategoryColor} />}
                 label={c.name}
                 count={counts.categoryUnread[c.id] || undefined}

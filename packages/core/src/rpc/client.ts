@@ -88,6 +88,7 @@ export class RpcClient {
   private readonly translate?: RpcClientOptions["translate"];
   private readonly closeListeners = new Set<() => void>();
   private readonly attachListeners = new Set<() => void>();
+  private readonly anyListeners = new Set<(event: EventName, payload: unknown) => void>();
   private readonly bodies = new BodyCache();
   /** bodies kept for conversations read again (tests) */
   get bodiesKept(): number {
@@ -248,6 +249,12 @@ export class RpcClient {
     return () => set.delete(listener as (payload: unknown) => void);
   }
 
+  /** Every event, by its name, before its own listeners hear it (what read something ahead must know it may have changed). */
+  onAnyEvent(listener: (event: EventName, payload: unknown) => void): () => void {
+    this.anyListeners.add(listener);
+    return () => this.anyListeners.delete(listener);
+  }
+
   private receive(msg: RpcMessage): void {
     if (msg.t === "res") {
       const p = this.pending.get(msg.id);
@@ -262,6 +269,7 @@ export class RpcClient {
         p.reject(new RpcError(msg.e.code, message, msg.e.details, { expected: msg.e.expected !== false, diag: msg.e.diag, i18n }));
       }
     } else if (msg.t === "evt") {
+      for (const l of this.anyListeners) l(msg.e as EventName, msg.p);
       const set = this.listeners.get(msg.e);
       if (set) for (const l of set) l(msg.p);
     }

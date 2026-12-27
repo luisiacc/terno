@@ -7,8 +7,9 @@
 import { reflowRemoval } from "~/lib/flash";
 import { matchesFilter, type ListFilter } from "@terno/core";
 import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, mailboxKey, offersFilter, saveListFilters, withFilter } from "~/lib/unread-filter";
-import { getApp, navigate, setApp, useApp, ownList } from "~/state/app";
-import { patchRows, useList } from "~/state/list";
+import { visit } from "~/lib/going";
+import { getApp, setApp, useApp, ownList } from "~/state/app";
+import { listKey, patchRows, useList } from "~/state/list";
 
 /** The toggle applies: the app is up, nothing modal is open, and the list is a mailbox ("Revisar" and Reminders aren't). */
 export function canToggleUnread(s = getApp()): boolean {
@@ -42,7 +43,7 @@ export function chooseQuick(choice: QuickChoice): void {
 export function setCategoryArchive(on: boolean): void {
   const s = getApp();
   if (!canToggleUnread(s) || !archivable(s) || inCategoryArchive(s) === on) return;
-  navigate({ view: on ? "archive" : "inbox", categoryId: s.categoryId });
+  visit({ view: on ? "archive" : "inbox", categoryId: s.categoryId });
 }
 
 /** The button, the palette and the View menu: unread ↔ everything (another filter on: unread). */
@@ -56,6 +57,8 @@ useApp.subscribe((s, prev) => {
   // a change of filter reloads the list itself (with the open thread kept)
   const filter = activeFilter(s);
   if (!filter || filter !== activeFilter(prev)) return;
+  // (another mailbox's rows, until this one's come: they go by themselves, and an edit now would age its answer: plan 581)
+  if (useList.getState().itemsKey !== listKey(s)) return;
   const leaving = useList
     .getState()
     .items.filter((t) => !matchesFilter(filter, t) && t.id !== s.selectedId && !s.checked.has(t.id))

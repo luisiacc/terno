@@ -11,7 +11,8 @@ import { forgetReturned } from "~/state/put-away";
 import type { ListFilter } from "@terno/core";
 import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, noteTravel, openedByApp, setApp, setAppOpened, travelOf, type AppState, type ScopeSelection, type Travel, ownList } from "~/state/app";
 import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
-import { invalidateThreads, useThreads } from "~/state/threads";
+import { invalidateThreads, keepOpening, loadThread, useThreads } from "~/state/threads";
+import { WAIT_MS } from "~/lib/going";
 import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
 import { listPill, listPlace } from "~/state/inbox-pills";
@@ -73,7 +74,7 @@ export async function act(action: ThreadAction, ids?: number[], options: { quiet
   // (what's been said is read when Undo is asked for, before the action's own answer is awaited)
   // (plan 271: the rows it brings back come back as they left: they arrive, the rest slide down; owed from when the undo
   // itself starts, however long the action's own answer took)
-  const undo = options.quiet ? null : registerUndo(() => { const published = snackPublication(), focus = focusAtUndo(); return undoIds.promise.then((ids) => (ids.length ? (moveNextRows(targets), undoActions(ids, targets.length, () => restoreSelection(before, focus), RESTORES.has(action), published)) : undefined)); });
+  const undo = options.quiet ? null : registerUndo(() => { const published = snackPublication(), focus = focusAtUndo(); return undoIds.promise.then((ids) => (ids.length ? (moveNextRows(targets), undoActions(ids, targets.length, { opens: before.selectedId, run: () => restoreSelection(before, focus) }, RESTORES.has(action), published)) : undefined)); });
   try {
     // the contract takes ≤ 5,000 ids a call (the backend slices each); each call can be undone exactly
     const ids: number[] = [];
@@ -418,7 +419,7 @@ async function actScope(action: ThreadAction, sel: ScopeSelection): Promise<void
   settled(before);
   const progress = trackJob(t(DOING[action], { count: sel.count }));
   const undoId = deferred<{ id: number | null; n: number }>();
-  const undo = registerUndo(() => { const published = snackPublication(), focus = focusAtUndo(); return undoId.promise.then((u) => (u.id === null ? undefined : undoActions([u.id], u.n, () => restoreSelection(before, focus), RESTORES.has(action), published))); });
+  const undo = registerUndo(() => { const published = snackPublication(), focus = focusAtUndo(); return undoId.promise.then((u) => (u.id === null ? undefined : undoActions([u.id], u.n, { opens: before.selectedId, run: () => restoreSelection(before, focus) }, RESTORES.has(action), published))); });
   try {
     const r = await client.call("threads.actScope", { scope: sel.scope, action, jobId: progress.jobId });
     undoId.resolve({ id: r.undoId, n: r.affected });
@@ -485,7 +486,7 @@ export async function markAccountRead(accountId: number, count: number): Promise
  * runs once the list holds those rows again.
  */
 /** `published`: what the dock had said when Undo was asked for; anything said since keeps the dock, and this waits behind it */
-export async function undoActions(undoIds: readonly number[], n: number, restored?: () => void, back = true, published = snackPublication(), said?: (count: number) => string): Promise<void> {
+export async function undoActions(undoIds: readonly number[], n: number, restored?: Restored, back = true, published = snackPublication(), said?: (count: number) => string): Promise<void> {
   const progress = n > 200 ? trackJob(t("actions.undoing", { count: n })) : null;
   let undone = false;
   try {
@@ -501,10 +502,24 @@ export async function undoActions(undoIds: readonly number[], n: number, restore
     throw error;
   } finally {
     progress?.stop();
-    void reloadList({ keepSelection: true }).then(() => {
-      if (undone) restored?.();
+    const opens = undone && !listLayout() ? (restored?.opens ?? null) : null;
+    void Promise.all([reloadList({ keepSelection: true }), opens === null ? null : readBack(opens)]).then(() => {
+      if (undone) restored?.run();
+      if (opens !== null) keepOpening(null, "undo");
     });
   }
+}
+
+/** What an undo puts back once the list holds its rows again: the conversation that opens, and how. */
+export interface Restored {
+  opens: number | null;
+  run: () => void;
+}
+
+/** Plan 581: the conversation Split opens again, read beside its row (kept through the news of the undo itself), so it's never blank on the way. */
+function readBack(id: number): Promise<unknown> {
+  keepOpening(id, "undo");
+  return Promise.race([loadThread(id), new Promise((done) => setTimeout(done, WAIT_MS))]);
 }
 
 /** The rows an action would apply to now, loaded (a scope's are its loaded rows). */

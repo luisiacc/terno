@@ -9,8 +9,9 @@ import { afterEach, beforeEach, expect, it, vi } from "vitest";
 vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => null), on: () => () => {}, connectionVersion: 1 } }));
 
-const { feedScroller, focusFeed, focusFeedItem, focusedFeedItem } = await import("./feed-focus");
+const { feedKeyThread, feedScroller, focusFeed, focusFeedItem, focusedFeedItem } = await import("./feed-focus");
 const { setApp } = await import("~/state/app");
+const { listKey, useList } = await import("~/state/list");
 const { useFeedRow, useToday } = await import("~/state/today");
 
 const ids = ["dated:1", "dated:2", "promise:3"];
@@ -49,4 +50,14 @@ it("after a key the app answered (j/k, Esc), no ring; with none open, the row pu
   useFeedRow.setState({ opened: null, cursor: "dated:1" });
   focusFeed({ quiet: true });
   expect(focusedFeedItem()).toBe("dated:1");
+});
+
+it("plan 581: another list's rows (a space just left) are no one's to act on until this one's come", () => {
+  setApp({ today: true, selectedId: null });
+  useFeedRow.setState({ opened: null, cursor: "dated:1" });
+  useList.setState({ itemsKey: listKey() });
+  expect(feedKeyThread()).toBe(4);
+  useList.setState({ itemsKey: "" });
+  expect(feedKeyThread()).toBeNull();
+  setApp({ today: false });
 });

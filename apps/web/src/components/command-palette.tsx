@@ -2,7 +2,7 @@ import { bodyFocus, chordOf, DIGEST_ROW_ID, rowMatchOf, senderParts, shortcutsFo
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
 import { focusAccount, goToAccount, goToFolder } from "~/lib/account-folders";
-import { spaceKey, switchableSpaces, switchSpace, windowAccountList, windowAccounts } from "~/lib/spaces";
+import { goToSpace, spaceKey, switchableSpaces, windowAccountList, windowAccounts } from "~/lib/spaces";
 import { normalizeText, remindPresets, separatesTabs, snippetPreview, tabsOf, type CategoryColor, type ReminderKind, type Snippet, type Space } from "@terno/core";
 import { t, type TextKey } from "@terno/i18n";
 import { CategoryDot } from "@terno/ui/components/category-dot";
@@ -27,13 +27,14 @@ import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, offersFilter
 import { DESIGNS } from "@terno/ui/designs/index";
 import { designName } from "~/lib/design";
 import { aiFeaturesOffered, aiHidden, aiReady, askOffered, followupsOffered, summariesOffered, todayOffered } from "~/lib/ai";
+import { visit } from "~/lib/going";
 import { openPeople } from "~/lib/people";
 import { useCanDraft } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
 import { checkForUpdates, installUpdate, useHasUpdates, useUpdates } from "~/lib/updates";
 import { englishWords as english } from "~/lib/palette-words";
 import { askExcerpts, bodyLine, excerptsWanted, shownSender } from "~/lib/palette-mail";
-import { getApp, inArchiveList, navigate, setApp, useApp, ownList, shownSurface } from "~/state/app";
+import { getApp, inArchiveList, setApp, useApp, ownList, shownSurface } from "~/state/app";
 import { CalendarAnswers } from "~/calendar/answers";
 import { calendar, calendarCommands } from "~/calendar/state";
 import { addItemToCalendar, calendarItemOf, canMakeEventFromMail, newEventFromMail } from "~/calendar/from-mail";
@@ -578,24 +579,24 @@ export function CommandPalette() {
     folder("go.spam", "view.spam", <OctagonAlert />, () => goToFolder("spam"), undefined, "palette-go-spam");
     folder("go.trash", "view.trash", <Trash2 />, () => goToFolder("trash"), keysOf("go.trash"));
     folder("go.all", "view.all", <Mails />, () => goToFolder("all"), undefined, "palette-go-all");
-    if (todayOn) add({ id: "go.today", group: "goTo", label: t("palette.goToday"), icon: <Sun />, testId: "palette-go-today", keywords: [goTo("palette.goToday"), ...english("palette.goToday")], run: () => navigate({ today: true }) });
-    if (followupsOn) add({ id: "go.followups", group: "goTo", label: t("palette.goFollowups"), icon: <ListChecks />, testId: "palette-go-followups", keywords: [goTo("palette.goFollowups"), ...english("palette.goFollowups")], run: () => navigate({ followups: true }) });
-    add({ id: "go.putAway", group: "goTo", label: t("putAway.title"), icon: <FolderInput />, testId: "palette-go-put-away", keywords: [goTo("putAway.title"), ...english("putAway.title")], run: () => navigate({ putAway: true }) });
+    if (todayOn) add({ id: "go.today", group: "goTo", label: t("palette.goToday"), icon: <Sun />, testId: "palette-go-today", keywords: [goTo("palette.goToday"), ...english("palette.goToday")], run: () => visit({ today: true }) });
+    if (followupsOn) add({ id: "go.followups", group: "goTo", label: t("palette.goFollowups"), icon: <ListChecks />, testId: "palette-go-followups", keywords: [goTo("palette.goFollowups"), ...english("palette.goFollowups")], run: () => visit({ followups: true }) });
+    add({ id: "go.putAway", group: "goTo", label: t("putAway.title"), icon: <FolderInput />, testId: "palette-go-put-away", keywords: [goTo("putAway.title"), ...english("putAway.title")], run: () => visit({ putAway: true }) });
     if (peopleOn) add({ id: "go.people", group: "goTo", label: t("people.title"), icon: <Users />, shortcut: keysOf("go.people"), testId: "palette-go-people", keywords: [`${t("palette.group.goTo")} ${t("people.title")}`, ...english("people.title")], run: openPeople });
-    add({ id: "go.reminders", group: "goTo", label: t("palette.goReminders"), icon: <AlarmClock />, shortcut: keysOf("go.reminders"), testId: "palette-go-reminders", keywords: [goTo("palette.goReminders"), ...english("palette.goReminders")], run: () => navigate({ reminders: true }) });
+    add({ id: "go.reminders", group: "goTo", label: t("palette.goReminders"), icon: <AlarmClock />, shortcut: keysOf("go.reminders"), testId: "palette-go-reminders", keywords: [goTo("palette.goReminders"), ...english("palette.goReminders")], run: () => visit({ reminders: true }) });
     for (const c of categories) {
-      add({ id: `category:${c.id}`, group: "goTo", label: c.name, search: `${t("palette.search.category")} ${c.name}`, icon: <CategoryDot color={c.color as CategoryColor} className="mx-1" />, keywords: english("palette.search.category"), run: () => navigate({ categoryId: c.id, accountId: null }) });
+      add({ id: `category:${c.id}`, group: "goTo", label: c.name, search: `${t("palette.search.category")} ${c.name}`, icon: <CategoryDot color={c.color as CategoryColor} className="mx-1" />, keywords: english("palette.search.category"), run: () => visit({ categoryId: c.id, accountId: null }) });
     }
     // plan 326: each space (and every account) to switch to, the one you're in left out
     if (spaces.length) {
-      if (spaceId !== null) add({ id: "space:all", group: "goTo", label: t("space.switchTo", { name: t("space.all") }), search: `${t("space.switchTo", { name: t("space.all") })}`, icon: <Layers />, shortcut: keysOf("space.all"), testId: "palette-space-all", keywords: english("settings.spaces.title"), run: () => switchSpace(null) });
+      if (spaceId !== null) add({ id: "space:all", group: "goTo", label: t("space.switchTo", { name: t("space.all") }), search: `${t("space.switchTo", { name: t("space.all") })}`, icon: <Layers />, shortcut: keysOf("space.all"), testId: "palette-space-all", keywords: english("settings.spaces.title"), run: () => goToSpace(null) });
       spaces.forEach((space, i) => {
         if (space.id === spaceId) return;
-        add({ id: `space:${space.id}`, group: "goTo", label: t("space.switchTo", { name: space.name }), search: `${t("space.switchTo", { name: space.name })}`, icon: <Layers />, shortcut: i < 9 ? `ctrl+${i + 1}` : undefined, testId: `palette-space-${space.id}`, keywords: english("settings.spaces.title"), run: () => switchSpace(space.id) });
+        add({ id: `space:${space.id}`, group: "goTo", label: t("space.switchTo", { name: space.name }), search: `${t("space.switchTo", { name: space.name })}`, icon: <Layers />, shortcut: i < 9 ? `ctrl+${i + 1}` : undefined, testId: `palette-space-${space.id}`, keywords: english("settings.spaces.title"), run: () => goToSpace(space.id) });
       });
     }
     if (accounts.length > 1) {
-      add({ id: "account:all", group: "goTo", label: t("sidebar.allAccounts"), search: `${t("palette.search.account")} ${t("sidebar.allAccounts")}`, icon: <Layers />, keywords: english("palette.search.account"), run: () => navigate({ view: "inbox", accountId: null }) });
+      add({ id: "account:all", group: "goTo", label: t("sidebar.allAccounts"), search: `${t("palette.search.account")} ${t("sidebar.allAccounts")}`, icon: <Layers />, keywords: english("palette.search.account"), run: () => visit({ view: "inbox", accountId: null }) });
     }
     for (const a of accounts) {
       add({ id: `account:${a.id}`, group: "goTo", label: a.displayName, hint: a.email, search: `${t("palette.search.account")} ${a.displayName} ${a.email}`, icon: <Layers />, keywords: english("palette.search.account"), run: () => goToAccount(a.id) });
@@ -609,7 +610,7 @@ export function CommandPalette() {
     // plan 86: a Gmail account's Promotions and Social; plan 275: an Outlook account's Other
     for (const a of accounts.filter(separatesTabs)) {
       for (const tab of tabsOf(a.kind)) {
-        add({ id: `tab:${a.id}:${tab}`, group: "goTo", label: t(`view.tab.${tab}`), hint: a.displayName, search: `${t(`view.tab.${tab}`)} ${a.displayName} ${a.email}`, icon: tab === "promotions" ? <Tag /> : tab === "social" ? <Users /> : <Mails />, keywords: english(`view.tab.${tab}`), run: () => navigate({ accountId: a.id, gmailTab: tab }) });
+        add({ id: `tab:${a.id}:${tab}`, group: "goTo", label: t(`view.tab.${tab}`), hint: a.displayName, search: `${t(`view.tab.${tab}`)} ${a.displayName} ${a.email}`, icon: tab === "promotions" ? <Tag /> : tab === "social" ? <Users /> : <Mails />, keywords: english(`view.tab.${tab}`), run: () => visit({ accountId: a.id, gmailTab: tab }) });
       }
     }
 

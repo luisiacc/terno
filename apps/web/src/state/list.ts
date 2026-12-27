@@ -7,7 +7,7 @@ import { DIGEST_ROW_ID, matchesFilter } from "@terno/core";
 import { flushSync } from "react-dom";
 import { create } from "zustand";
 import { client } from "~/rpc/connection";
-import { getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, setListAutoSelection, useApp, ownList } from "./app";
+import { type AppState, getApp, getSelectionWriteRevision, inboxShape, inPlainInbox, setApp, setListAutoSelection, useApp, ownList } from "./app";
 import { spaceAccounts, spaceKey } from "./space-scope";
 import { noteRows, useActionRows } from "./action-preview";
 import { forgetReturned, publishPlacements, usePutAway } from "./put-away";
@@ -120,10 +120,11 @@ function rememberPlace(selectedId: number | null): void {
   if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
 }
 
-/** The list opens nothing when it comes, its rows where they were left (`openedOn`; an Inbox pill just chosen). */
+/** A list's place with nothing open, its rows where they were left (`openedOn`; an Inbox pill just chosen). */
+export const barePosition = (key: string): ListPosition => ({ at: 0, scroll: null, rows: 0, ...places.get(placeKey(key) ?? ""), selectedId: null, bare: true });
 function openNothing(key: string): void {
   const k = placeKey(key);
-  if (k !== null) places.set(k, { at: 0, scroll: null, rows: 0, ...places.get(k), selectedId: null, bare: true });
+  if (k !== null) places.set(k, barePosition(key));
 }
 
 /**
@@ -147,11 +148,11 @@ export function seedPosition(key: string, position: ListPosition): void {
 }
 
 /** What a list's first page opens: where it was left, else its nearest row now, else the top. */
-function openedOn(place: Place | undefined, items: readonly ThreadSummary[]): number | null {
+function openedOn(place: Place | undefined, items: readonly ThreadSummary[], s: Pick<AppState, "today" | "people"> = getApp()): number | null {
   // plan 210: What matters, a feed, opens nothing by itself (a conversation comes in beside it when asked for)
-  if ((!place || place.selectedId === null) && getApp().today) return null;
+  if ((!place || place.selectedId === null) && s.today) return null;
   // plan 281: People's list is of people, never a conversation's cursor (one opens from a person's page, when asked)
-  if (getApp().people) return null;
+  if (s.people) return null;
   // plan 578 (the owner): an Inbox pill chosen shows its list alone in Split, and again if left so: looking at
   // Newsletters reads none of them. (List's cursor opens nothing: it's on a row, one on screen)
   if (place?.bare) {
@@ -191,8 +192,8 @@ function indexOf(items: ThreadSummary[]): Map<number, number> {
   return new Map(items.map((t, i) => [t.id, i]));
 }
 
-export function listKey(): string {
-  const s = getApp();
+/** (`s`: the app's, or, plan 581, one it isn't in yet) */
+export function listKey(s: AppState = getApp()): string {
   // the query stays last (the UI perf gate reads it from data-results-for)
   // plan 68: a folder goes before the query, only when there is one (every other list's key is as it was)
   // plan 87: Reminders, only when it's that list (every other list's key is as it was)
@@ -234,6 +235,8 @@ export function soloSearch(s: { soloAccountId: number | null; query: string }): 
 }
 
 let seq = 0;
+/** How many times the list has been asked for: one asked after a change already reads it (plan 581). */
+export const listAsks = (): number => seq;
 /** optimistic edits so far: a reload or page that started before one answers with rows as they were */
 let edits = 0;
 
@@ -291,8 +294,7 @@ export type ListCursor = { lastDate: number; id: number; src?: HistoryKey["src"]
  * The plain Inbox's first page with its top in front (`top` says what it is); the reader of the answer publishes it
  * (`inboxTop`) only if it shows that answer. Later pages come as they are: whoever joins them leaves the top's rows out.
  */
-async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promise<P & { top?: InboxTop }> {
-  const s = getApp();
+async function withTop<P extends Paged>(page: Promise<P>, first: boolean, s: AppState): Promise<P & { top?: InboxTop }> {
   if (!first) return page;
   // plan 576: in the pills the top is Important's alone (as the phone's Inbox pill's)
   const pill = listPill(s);
@@ -303,7 +305,7 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   const pinning = anyPinned() ? client.call("pins.threads", { accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   const due = anyDue() ? client.call("reminders.threads", { dueOnly: true, accountId, ...space }).then((r) => r.items, () => []) : Promise.resolve([]);
   // plan 179: the Inbox's own count for its heading under the top, as "select all N" counts it; asked only when a top may lead
-  const scope = currentScope();
+  const scope = currentScope(s);
   const counting = (anyPinned() || anyDue()) && scope ? client.call("threads.scopeCount", { scope }).then((r) => ({ n: r.count, capped: r.capped }), () => null) : Promise.resolve(null);
   const [p, pinRowsAll, dueRowsAll, total] = await Promise.all([page, pinning, due, counting]);
   // plan 238: the all-accounts Inbox's top leaves out an account that's out of it, as its page does (its own Inbox,
@@ -319,7 +321,7 @@ async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promi
   // a pinned one is in Pinned only, whatever else it has
   const pinnedIds = new Set(pinRows.map((t) => t.id));
   const reminding = dueRows.filter((t) => !pinnedIds.has(t.id));
-  const held = heldInReminders(s.selectedId, pinnedIds);
+  const held = heldInReminders(s, pinnedIds);
   if (held && !outOfInbox?.has(held.row.accountId) && !reminding.some((t) => t.id === held.row.id)) reminding.splice(Math.min(held.at, reminding.length), 0, held.row);
   const rows = [...pinRows, ...reminding];
   const top: InboxTop = { ids: rows.map((t) => t.id), pinned: pinRows.length, total: rows.length ? total : null };
@@ -367,19 +369,20 @@ export function leavingTop(threadIds: readonly number[]): number[] {
  * only on the list on screen (never carried to another account's Inbox), and never once pinned (Pinned has it).
  * A row that left Pinned is never held: unpinning takes it to its place.
  */
-function heldInReminders(selectedId: number | null, pinnedIds: ReadonlySet<number>): { row: ThreadSummary; at: number } | null {
+function heldInReminders(s: AppState, pinnedIds: ReadonlySet<number>): { row: ThreadSummary; at: number } | null {
+  const { selectedId } = s;
   if (selectedId === null || pinnedIds.has(selectedId)) return null;
   if (letGo.id === selectedId) return null;
   const st = useList.getState();
-  if (st.itemsKey !== listKey()) return null;
+  if (st.itemsKey !== listKey(s)) return null;
   const at = inboxTop.ids.indexOf(selectedId);
   if (at < inboxTop.pinned) return null;
   const row = st.items.find((t) => t.id === selectedId);
   return row ? { row, at: at - inboxTop.pinned } : null;
 }
 
-async function fetchPage(cursor?: ListCursor, limit = PAGE) {
-  const s = getApp();
+/** A page of the list `s` leads to: the app's, or (plan 581) one asked for before going there, which holds nothing of this one. */
+async function fetchPage(cursor?: ListCursor, limit = PAGE, s: AppState = getApp(), /** where this visit left it (Back), when that isn't the last time it was seen */ place?: Place) {
   // plan 281: People's list is its own (state/people.ts): the mail list asks the backend nothing while it shows
   if (s.people) return { items: [], nextCursor: null };
   if (s.reminders) {
@@ -404,16 +407,17 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     // plan 210 (iteration 2): the rows the feed holds where they are (the open one, the checked conversations'), by their
     // ids: holding keeps a row you're on, never adds one; the digest's isn't an item, and a history line stays the history's
     const shown = useList.getState();
-    const held = heldRows();
+    const here = shown.itemsKey === listKey(s);
+    const held = here ? heldRows() : [];
     if (cursor) {
       const page = await client.call("today.history", { after: cursorKey(cursor), limit: Math.min(limit, HISTORY_PAGE_MAX), held, ...within(s) });
       return { items: page.items.map((line) => line.thread), nextCursor: historyCursor(page.next), history: page.items };
     }
     // a reload of the list on screen keeps the history as deep as it was loaded (the same key), another starts at its top
-    const through = shown.itemsKey === listKey() ? historyThrough() : null;
+    const through = here ? historyThrough() : null;
     // plan 326: a space's What matters: its rows, numbers, history and digest lines
     const list = await client.call("today.list", { held, ...(finished ? { history: { through } } : {}), ...within(s) });
-    const answer = todayAnswer(list, useList.getState().items);
+    const answer = todayAnswer(list, here ? useList.getState().items : [], here);
     return { items: answer.items, nextCursor: historyCursor(list.history?.next), publish: answer.publish };
   }
   if (s.followups) {
@@ -433,8 +437,8 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     // plan 323: look-alike mail as one row, its threads published with the rows. Kept as rows: the open and checked ones
     // as they are now (read once the answer is here), and the one a return to this Review opens (where it was left: never
     // folded away before it's restored, Codex code review #8)
-    const keep = keptInFold(getApp());
-    const left = places.get(placeKey(listKey()) ?? "")?.selectedId;
+    const keep = keptInFold(listKey(s) === listKey() ? getApp() : s);
+    const left = (place ?? places.get(placeKey(listKey(s)) ?? ""))?.selectedId;
     if (left != null) keep.add(left);
     const folded = foldReview(
       items.map(({ prediction: _p, ...t }) => t),
@@ -442,10 +446,10 @@ async function fetchPage(cursor?: ListCursor, limit = PAGE) {
     );
     return { items: folded.rows, nextCursor: null, publish: () => publishReviewGroups(folded.groups) };
   }
-  const scope = currentScope()!;
+  const scope = currentScope(s)!;
   if (scope.kind === "search") return client.call("threads.search", { query: scope.query, cursor, limit, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, filter: scope.filter });
   const keepIds = scope.filter ? keptIds(s) : [];
-  return withTop(client.call("threads.list", { view: scope.view, cursor, limit, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, part: scope.part, filter: scope.filter, keepIds: keepIds.length ? keepIds : undefined }), !cursor);
+  return withTop(client.call("threads.list", { view: scope.view, cursor, limit, accountId: scope.accountId, accounts: scope.accounts, categoryId: scope.categoryId, folder: scope.folder, tab: scope.tab, part: scope.part, filter: scope.filter, keepIds: keepIds.length ? keepIds : undefined }), !cursor, s);
 }
 
 /**
@@ -501,8 +505,7 @@ function keepSearchRows<P extends { items: ThreadSummary[]; nextCursor: { lastDa
 
 
 /** Every thread the current list shows, as a scope the backend can act on ("select all N"); null for "Revisar". */
-export function currentScope(): ThreadScope | null {
-  const s = getApp();
+export function currentScope(s: AppState = getApp()): ThreadScope | null {
   // Revisar, Reminders: lists of their own, no "select all N"
   if (s.reviewCategoryId !== null || ownList(s) || s.actionPreview) return null;
   const filter = activeFilter(s);
@@ -621,6 +624,64 @@ function pruneSelection(index: Map<number, number>): void {
   if (checked || anchorGone) setApp({ ...(checked ? { checked } : {}), ...(anchorGone ? { anchorId: null } : {}) });
 }
 
+/**
+ * Plan 581: a mailbox's first page read before going there, all of it unpublished: shown by `arriveWith` in the commit that
+ * goes there, or let go.
+ */
+export interface Arrival {
+  readonly key: string;
+  readonly page: FirstPage;
+  /** the conversation it opens there (Split's reader reads it ahead too) */
+  readonly opens: number | null;
+  readonly at: { edits: number; connection: number; shape: number };
+}
+type FirstPage = Awaited<ReturnType<typeof fetchPage>>;
+const now = (): Arrival["at"] => ({ edits, connection: client.connectionVersion, shape: inboxShape.rev });
+
+/** The first page of the list `s` leads to, as deep as it was left up to one request's rows (`left`: this visit's own place). */
+export async function readArrival(s: AppState, left?: ListPosition): Promise<Arrival> {
+  const key = listKey(s), at = now();
+  const place = left ?? leftAt(placeKey(key));
+  const page = await fetchPage(undefined, pageFor(place), s, place);
+  return { key, page, opens: openedOn(place, page.items, s), at };
+}
+
+/**
+ * Whether reading it does nothing but read (asked for before the user went there, a read may not): What matters may ask the
+ * AI about new mail, Reminders ends and announces its own, and so does an Inbox with one due.
+ */
+export const quietToRead = (s: AppState): boolean => currentScope(s)?.kind === "view" && !(inPlainInbox(s) && anyDue());
+
+const pageFor = (place: Place | undefined): number => (place ? Math.min(Math.max(PAGE, place.rows), WINDOW_PAGE) : PAGE);
+/** the rows a mailbox was left on that a page doesn't hold yet */
+const missingFrom = (page: FirstPage, place: Place): boolean => [place.scroll?.id, place.selectedId].some((id) => id != null && !page.items.some((t) => t.id === id));
+/** It still says what the backend would: none of the user's edits, no reconnection, the Inbox's shape as it was. */
+export function arrivalCurrent(a: Arrival): boolean {
+  const { edits, connection, shape } = now();
+  return a.at.edits === edits && a.at.connection === connection && a.at.shape === shape;
+}
+
+/** the arrival `arriveWith` brought, until the reload its write causes takes it; then how that shows it */
+const landing: { arrival: Arrival | null; show: (() => void) | null } = { arrival: null, show: null };
+
+/**
+ * Goes somewhere (`go`, the write to the app's state) with its list in hand: the place, its rows and what's open there are one
+ * commit. A write that leads elsewhere, or an answer that has aged, loads as any other. Whether it was shown.
+ */
+export function arriveWith(arrival: Arrival | null, go: () => void): boolean {
+  landing.arrival = arrival;
+  try {
+    go();
+  } finally {
+    landing.arrival = null;
+  }
+  // (after the write: every listener has heard of the place before its rows and its selection come)
+  const { show } = landing;
+  landing.show = null;
+  show?.();
+  return show !== null;
+}
+
 /** (Re)loads the first page for the current view/search. Latest call wins. */
 export async function reloadList(options: { keepSelection?: boolean; grow?: boolean; window?: boolean; keepWindow?: boolean; /** plan 195: threads live mail just came to (the backend's `changed`), the only rows that may arrive */ arrived?: readonly number[] } = {}): Promise<void> {
   const key = listKey();
@@ -632,6 +693,10 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
   const heldAtStart = getApp().today ? heldRows().join() : "";
   const current = useList.getState();
   const sameView = current.key === key;
+  const place = !sameView && !options.keepSelection ? leftAt(placeKey(key)) : undefined;
+  // plan 581: its answer came with the write that goes there, and holds the rows it was left on
+  const ahead = !sameView && !options.keepSelection ? landing.arrival : null;
+  const arrived = ahead?.key === key && arrivalCurrent(ahead) && !(place && ahead.page.nextCursor && missingFrom(ahead.page, place)) ? ahead : null;
   if (!sameView) {
     // another list: a page still on its way for the last one is no longer anyone's, and the next one may start
     pageSeq++;
@@ -641,63 +706,21 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // and another mailbox's rows go now: Starred never shows What matters' or the Inbox's rows under its title while its
     // own are on their way (the same mailbox searched or filtered keeps them until its answer, so typing doesn't blank it)
     const gone = !samePlace(current.itemsKey, key);
-    useList.setState({ key, loading: true, error: null, loadingMore: false, nextCursor: null, ...(gone ? { itemsKey: "", items: [], index: new Map() } : {}) });
+    // (plan 581: with its own in hand they change for them, below)
+    if (!arrived) useList.setState({ key, loading: true, error: null, loadingMore: false, nextCursor: null, ...(gone ? { itemsKey: "", items: [], index: new Map() } : {}) });
   }
   // keep as many rows as are loaded so a background refresh doesn't shrink the list
-  const placeOf = placeKey(key);
-  const place = !sameView && !options.keepSelection ? leftAt(placeOf) : undefined;
-  const limit = sameView ? Math.min(Math.max(PAGE, current.items.length + (options.grow ? PAGE : 0)), WINDOW_PAGE) : place ? Math.min(Math.max(PAGE, place.rows), WINDOW_PAGE) : PAGE;
+  const limit = sameView ? Math.min(Math.max(PAGE, current.items.length + (options.grow ? PAGE : 0)), WINDOW_PAGE) : pageFor(place);
   const editsAtStart = edits;
   const depthAtStart = historyDepth.moved;
   const scope = currentScope();
   // the filtered mailbox's unread count, alongside the page (a search shows its own result count)
   const counting = scope?.kind === "view" && scope.filter === "unread" ? client.call("threads.scopeCount", { scope }).catch(() => null) : null;
-  try {
-    let page = await fetchPage(undefined, limit);
-    if (mine !== seq || connection !== client.connectionVersion) return;
-    // the top this answer brings (none but the plain Inbox's): published with its rows below, never before. Pages joined to
-    // it leave its rows out as they arrive, so what the window counts is rows it shows (Codex review)
+  const windowed = sameView && (options.window || options.keepWindow || refreshPolicy.keepWindow());
+  /** its answer, published: rows, what they come with, where the list was left and what's open */
+  const show = (page: FirstPage): void => {
     const top = ("top" in page && page.top) || NO_TOP;
     const onTop = new Set(top.ids);
-    const join = (more: Paged) => {
-      // plan 210: a history page's conversations join once each, whatever the rows already hold (Codex code review); its
-      // lines all join (iteration 2: a line per item, whatever else of its conversation is on screen), once each by id
-      const have = more.history ? new Set(page.items.map((t) => t.id)) : null;
-      const rows = (onTop.size ? more.items.filter((t) => !onTop.has(t.id)) : more.items).filter((t) => !have?.has(t.id));
-      const lines = more.history;
-      // plan 282: each joined page's own publishing (Put away's placements) runs after the ones before it, never instead
-      const first = today(page).publish;
-      const then = today(more).publish;
-      const publish = first && then ? () => (first(), then()) : (first ?? then);
-      return { ...page, items: [...page.items, ...rows], nextCursor: more.nextCursor, ...(lines ? { history: [...(today(page).history ?? []), ...lines] } : {}), ...(publish ? { publish } : {}) };
-    };
-    // plan 24, R4: the whole loaded window, however deep, in pieces (a refresh that waited behind a page must not shrink the list
-    // under the cursor). In List every refresh of the same list does it (an undo, a bulk result, new mail); Split keeps its cap,
-    // unless asked to keep it (`keepWindow`: the window, without moving to its anchor)
-    const windowed = sameView && (options.window || options.keepWindow || refreshPolicy.keepWindow());
-    if (windowed) {
-      // (plan 282: the rows Put away holds come from no page: they don't deepen it, Codex review)
-      const want = current.items.length - (getApp().putAway ? usePutAway.getState().returned.size : 0) + (options.grow ? PAGE : 0);
-      // the first row on screen and the cursor must be in it: mail that arrived above them pushed them further down
-      // (plan 282: a row Put away holds after a fix is in no page: never looked for)
-      const held = getApp().putAway ? usePutAway.getState().returned : null;
-      const keep = [listAnchor.firstVisible?.() ?? null, getApp().selectedId].filter((id): id is number => id !== null && current.index.has(id) && !held?.has(id));
-      const missing = () => keep.some((id) => !page.items.some((t) => t.id === id));
-      while ((page.items.length < want || missing()) && page.nextCursor && page.items.length < want + REACH) {
-        const more = await fetchPage(page.nextCursor, page.items.length < want ? Math.min(WINDOW_PAGE, want - page.items.length) : WINDOW_PAGE);
-        if (mine !== seq || connection !== client.connectionVersion) return;
-        page = join(more);
-      }
-    }
-    if (place) {
-      // a mailbox left deep in its rows: as far as they were, and a little past it for mail that arrived above them
-      const left = [place.scroll?.id, place.selectedId].filter((id): id is number => id != null);
-      while (left.some((id) => !page.items.some((t) => t.id === id)) && page.nextCursor && page.items.length < place.rows + REACH) {
-        const more = await fetchPage(page.nextCursor, WINDOW_PAGE);
-        if (mine !== seq || connection !== client.connectionVersion) return;
-        page = join(more);
-      }
-    }
     // plan 210 (Codex code review): a history page taken while this waited went deeper than this asked: ask again, as deep
     if (sameView && historyDepth.moved !== depthAtStart) {
       void reloadList({ ...options, keepSelection: true });
@@ -734,19 +757,25 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // anchor keeps the place: nothing moves), a few rows that weren't there and weren't just removed here, never during a
     // drag, and only with motion on (the commit it flushes is for the animation)
     const shown = current.itemsKey === key && !current.loading && current.items.length > 0;
-    const arrived = options.arrived?.length && sameView && shown && !restore && scope?.kind === "view" && !listAnchor.scrolled?.() && useDrag.getState().phase === "idle" && listArrival.on?.() ? arrivedOnTop(current.index, page.items, onTop, new Set(options.arrived)) : [];
+    const fresh = options.arrived?.length && sameView && shown && !restore && scope?.kind === "view" && !listAnchor.scrolled?.() && useDrag.getState().phase === "idle" && listArrival.on?.() ? arrivedOnTop(current.index, page.items, onTop, new Set(options.arrived)) : [];
     // plan 271: an answer owed motion (an Undo's): the rows it brings arrive and the rest slide, as they left (What matters'
     // feed moves its own rows as they're published; live mail in the same answer arrives with them). A change bigger than
     // a moment just appears
     const change = !getApp().today && sameView && shown && useDrag.getState().phase === "idle" && listArrival.on?.() && movesOwed(key) ? rowsChange(current.index, current.items, page.items) : null;
     const owed = change !== null && takeMoves(key, change);
-    const moving = owed && change.came.length + change.went <= MOVES_MAX ? change.came.filter((id) => !arrived.includes(id)) : null;
+    const moving = owed && change.came.length + change.went <= MOVES_MAX ? change.came.filter((id) => !fresh.includes(id)) : null;
     // plan 352: new mail alone slides in, from where the rows are now (the slide moves every row the commit moves: no
     // reflow window); with an Undo's moves in the same answer, the rows reflow and the new ones arrive as plan 195 had it
-    const slides = arrived.length > 0 && !moving;
+    const slides = fresh.length > 0 && !moving;
     if (slides) listArrival.hold?.();
-    else if (arrived.length || moving) listArrival.arm?.();
-    const commit = (fn: () => void) => (restore || arrives || arrived.length || moving ? flushSync(fn) : fn());
+    else if (fresh.length || moving) listArrival.arm?.();
+    /** another list opens where it was left, unless the user chose meanwhile */
+    const opened = (): boolean => {
+      if (!arrives || mine !== seq || key !== listKey() || selectionRevision !== getSelectionWriteRevision()) return false;
+      setListAutoSelection(openedOn(place, page.items));
+      return true;
+    };
+    const commit = (fn: () => void) => (restore || arrives || fresh.length || moving ? flushSync(fn) : fn());
     commit(() => {
       // Today's maps and the history's lines with the rows they describe, never before (Codex code review of plan 210)
       today(page).publish?.();
@@ -774,14 +803,17 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
         searchMs: "tookMs" in page ? (page.tookMs as number) : null,
         complete: "complete" in page ? (page.complete as boolean) : true,
         ...(counting ? {} : { unreadTotal: null }),
-        ...(replaced ? { loadingMore: false } : {}),
+        // (another list's page still on its way is no one's: plan 581, one adopted never went through "loading")
+        ...(replaced || arrives ? { loadingMore: false } : {}),
       });
+      // (plan 581: Split's reader never draws "nothing open" on the way)
+      if (arrived) opened();
     });
     // (held by its scroll anchor, the list may have scrolled to keep its place: then nothing moved on screen, and a slide
     // would show a movement that never happened)
     const corrected = restore?.() === true;
-    if (slides) listArrival.slide?.(arrived);
-    else if (arrived.length) listArrival.play?.(arrived);
+    if (slides) listArrival.slide?.(fresh);
+    else if (fresh.length) listArrival.play?.(fresh);
     if (moving && corrected) listArrival.stop?.();
     else if (moving?.length) listArrival.play?.(moving);
     if (arrives) listAnchor.scrollTo?.(place?.scroll ?? null);
@@ -793,8 +825,8 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
     // the same for a first page that came back empty with more after it
     if (page.items.length === 0 && page.nextCursor) void loadMore();
     const s = getApp();
-    if (!options.keepSelection && !sameView && mine === seq && key === listKey() && selectionRevision === getSelectionWriteRevision()) setListAutoSelection(openedOn(place, page.items));
-    else if (s.selectedId !== null && !page.items.some((t) => t.id === s.selectedId)) {
+    if (arrived || opened()) return;
+    if (s.selectedId !== null && !page.items.some((t) => t.id === s.selectedId)) {
       // selected thread left this view (archived elsewhere): keep reader stable by not auto-jumping. Review is the
       // exception (plan 325): its open suggestion was withdrawn (the user's "no" to its sender a moment ago), so it moves
       // on to the next one as an answer does, unless the user picked another meanwhile
@@ -805,6 +837,59 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
         setListAutoSelection(next?.id ?? null);
       }
     }
+  };
+  if (arrived) {
+    landing.arrival = null;
+    landing.show = () => {
+      if (mine === seq && connection === client.connectionVersion) show(arrived.page);
+    };
+    return;
+  }
+  try {
+    let page = await fetchPage(undefined, limit);
+    if (mine !== seq || connection !== client.connectionVersion) return;
+    // the top this answer brings (none but the plain Inbox's): published with its rows below, never before. Pages joined to
+    // it leave its rows out as they arrive, so what the window counts is rows it shows (Codex review)
+    const top = ("top" in page && page.top) || NO_TOP;
+    const onTop = new Set(top.ids);
+    const join = (more: Paged) => {
+      // plan 210: a history page's conversations join once each, whatever the rows already hold (Codex code review); its
+      // lines all join (iteration 2: a line per item, whatever else of its conversation is on screen), once each by id
+      const have = more.history ? new Set(page.items.map((t) => t.id)) : null;
+      const rows = (onTop.size ? more.items.filter((t) => !onTop.has(t.id)) : more.items).filter((t) => !have?.has(t.id));
+      const lines = more.history;
+      // plan 282: each joined page's own publishing (Put away's placements) runs after the ones before it, never instead
+      const first = today(page).publish;
+      const then = today(more).publish;
+      const publish = first && then ? () => (first(), then()) : (first ?? then);
+      return { ...page, items: [...page.items, ...rows], nextCursor: more.nextCursor, ...(lines ? { history: [...(today(page).history ?? []), ...lines] } : {}), ...(publish ? { publish } : {}) };
+    };
+    // plan 24, R4: the whole loaded window, however deep, in pieces (a refresh that waited behind a page must not shrink the list
+    // under the cursor). In List every refresh of the same list does it (an undo, a bulk result, new mail); Split keeps its cap,
+    // unless asked to keep it (`keepWindow`: the window, without moving to its anchor)
+    if (windowed) {
+      // (plan 282: the rows Put away holds come from no page: they don't deepen it, Codex review)
+      const want = current.items.length - (getApp().putAway ? usePutAway.getState().returned.size : 0) + (options.grow ? PAGE : 0);
+      // the first row on screen and the cursor must be in it: mail that arrived above them pushed them further down
+      // (plan 282: a row Put away holds after a fix is in no page: never looked for)
+      const held = getApp().putAway ? usePutAway.getState().returned : null;
+      const keep = [listAnchor.firstVisible?.() ?? null, getApp().selectedId].filter((id): id is number => id !== null && current.index.has(id) && !held?.has(id));
+      const missing = () => keep.some((id) => !page.items.some((t) => t.id === id));
+      while ((page.items.length < want || missing()) && page.nextCursor && page.items.length < want + REACH) {
+        const more = await fetchPage(page.nextCursor, page.items.length < want ? Math.min(WINDOW_PAGE, want - page.items.length) : WINDOW_PAGE);
+        if (mine !== seq || connection !== client.connectionVersion) return;
+        page = join(more);
+      }
+    }
+    if (place) {
+      // a mailbox left deep in its rows: as far as they were, and a little past it for mail that arrived above them
+      while (missingFrom(page, place) && page.nextCursor && page.items.length < place.rows + REACH) {
+        const more = await fetchPage(page.nextCursor, WINDOW_PAGE);
+        if (mine !== seq || connection !== client.connectionVersion) return;
+        page = join(more);
+      }
+    }
+    show(page);
   } catch (error) {
     if (error instanceof RpcError && error.code === "CANCELLED") return;
     if (mine !== seq || connection !== client.connectionVersion) return;

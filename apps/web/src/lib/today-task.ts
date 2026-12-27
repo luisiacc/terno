@@ -1,5 +1,5 @@
 import { dayKeyOf, DIGEST_ROW_ID, dueCutoff, promiseDay, type FeedRowId, type FollowupRow, type PartOfDay } from "@terno/core";
-import { feedPlace, focusedFeedItem } from "~/lib/feed-focus";
+import { feedHere, feedPlace, focusedFeedItem } from "~/lib/feed-focus";
 import { dropFeedRows, feedBefore, keysOnTo, restoreFeedRow } from "~/lib/feed-leave";
 import type { LeftRows } from "~/lib/actions";
 import { actOnDated, actOnTask, type Acted, type DatedRef, type TodayTask } from "~/lib/dated";
@@ -141,7 +141,7 @@ export function closeReaderLater(): void {
  */
 function keyTarget(): { row: FeedRow & { task: TodayTask }; next: FeedRowId | undefined } | { threadId: number; item: ReaderItem } | null {
   const s = getApp();
-  if (!s.today) return null;
+  if (!s.today || !feedHere()) return null;
   // plan 210 (Codex code review): in the feed, the row the keyboard is on (Tab to another, D finishes that one), else the
   // open one, else the one a conversation was just put away from
   const focused = focusedFeedItem();

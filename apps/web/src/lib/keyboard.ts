@@ -2,6 +2,7 @@ import { replyReady, useReply } from "~/lib/replies";
 import { simulatePurchase } from "~/lib/dev-purchase";
 import { closePreviewRow, leavePreview } from "~/state/action-preview";
 import { goToFolder } from "~/lib/account-folders";
+import { settleGoing, visit } from "~/lib/going";
 import { switchToNumber } from "~/lib/spaces";
 import { aiFeaturesOffered } from "~/lib/ai";
 import { commandOn, resolveKey, type Command } from "@terno/core";
@@ -11,7 +12,7 @@ import { focusReader, movePane } from "~/lib/pane-focus";
 import { announce } from "~/lib/announce";
 import { clearSelection, extendSelection, isMac, keyThread, selectAll, selectWhere, toggleCurrent } from "~/lib/select";
 import { openFocusedMenu, openMenuForSelection } from "~/components/thread-menu";
-import { chooseOpenThread, getApp, inArchiveList, markSelectionIntent, navigate, noteTravel, setApp, shownSurface } from "~/state/app";
+import { chooseOpenThread, getApp, inArchiveList, markSelectionIntent, noteTravel, setApp, shownSurface } from "~/state/app";
 import { calendarCommands } from "~/calendar/state";
 import { setSurface } from "~/lib/surface";
 import { previewSetup, setupShown } from "~/lib/first-run";
@@ -382,7 +383,7 @@ const HANDLERS: Partial<Record<Command, () => void>> = {
   "go.sent": () => goToFolder("sent"),
   "go.archive": () => goToFolder("archive"),
   "go.trash": () => goToFolder("trash"),
-  "go.reminders": () => navigate({ reminders: true }),
+  "go.reminders": () => visit({ reminders: true }),
   "go.people": () => void (aiFeaturesOffered(getApp()) && openPeople()),
   // plan 326: nothing while spaces are off (switchToNumber finds none to go to)
   "space.all": () => switchToNumber(0),
@@ -571,6 +572,8 @@ export function installKeyboard(): () => void {
     // Calendar: Astra review #2), as its key wouldn't
     if (!commandOn(command, shownSurface(getApp()))) return;
     // (Edit → Find's: the same check as their keys)
+    // plan 581: with no key event of its own, it ends a wait for another list here (it's about to act on what's open)
+    settleGoing();
     if (DECIDES[command]) return void DECIDES[command]();
     HANDLERS[command]?.();
   });

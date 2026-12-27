@@ -3,6 +3,7 @@ import { t } from "@terno/i18n";
 import { useLayoutEffect, useState } from "react";
 import { create } from "zustand";
 import { readStorage, writeStorage } from "~/lib/storage";
+import { visit } from "~/lib/going";
 import { getApp, markVisit, navigate, setApp, useApp, type AppState, ownList } from "~/state/app";
 import { folderRowSteps, type FolderRow } from "@terno/client/folder-tree";
 
@@ -37,14 +38,14 @@ function inside(id: number): boolean {
 /** "Go to this account" (the palette): it opens (any other closes), and you land in its Inbox. */
 export function goToAccount(id: number): void {
   setOpenAccount(id);
-  navigate({ accountId: id, view: "inbox" });
+  visit({ accountId: id, view: "inbox" });
 }
 
 /** An account's row: a closed one opens and lands in its Inbox, unless you're already inside it; an open one closes, and you stay. */
 export function toggleAccount(id: number): void {
   if (useOpenAccount.getState().id === id) return setOpenAccount(null);
   setOpenAccount(id);
-  if (!inside(id)) navigate({ accountId: id, view: "inbox" });
+  if (!inside(id)) visit({ accountId: id, view: "inbox" });
 }
 
 /** How an account's row was pressed: Enter or Space, its chevron, a click, or the second click of a double click. */
@@ -62,13 +63,13 @@ export function pressAccount(id: number, how: AccountPress, selected: boolean): 
   if (how === "double") {
     if (!open) toggleAccount(id);
   } else if (how === "key" || selected) toggleAccount(id);
-  else navigate({ accountId: id, view: "inbox" });
+  else visit({ accountId: id, view: "inbox" });
 }
 
 /** A folder by shortcut or palette: in the scope you're in when the account lists it, otherwise for all accounts. */
 export function goToFolder(view: View): void {
   // plan 108: focused, every folder is the account's (its Starred and All Mail too)
-  navigate(listedByAccount(view) || getApp().soloAccountId !== null ? { view } : { view, accountId: null });
+  visit(listedByAccount(view) || getApp().soloAccountId !== null ? { view } : { view, accountId: null });
 }
 
 /** The account list changed: an account that's gone stops being open, and stops being where you are. */

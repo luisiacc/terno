@@ -13,7 +13,8 @@ import { refreshNotice } from "~/lib/put-away";
 import { useReminders } from "~/lib/reminders";
 import { useFollowups } from "~/state/followups";
 import { create } from "zustand";
-import { getApp, markVisit, navigate, overInbox, setApp, useApp, type AppState } from "~/state/app";
+import { arrivingAt, getApp, markVisit, navigate, overInbox, setApp, useApp, type AppState } from "~/state/app";
+import { go, type Way } from "~/lib/going";
 import { pillAt } from "~/lib/pill-memory";
 import { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccounts as scopeAccounts } from "~/state/space-scope";
 
@@ -53,6 +54,23 @@ export function switchSpace(id: string | null): void {
   // plan 473: one Back step, whatever it writes on the way (its own place, its conversation's page)
   markVisit();
   places.set(s.spaceId ?? "", { place: placeOf(s), members: spaceKey(s) });
+  const place = leftIn(s, id);
+  setApp({ spaceId: id, ...AFRESH });
+  if (place) {
+    // the place first, its conversation's page after: List closes a page when the list under it changes (lib/page)
+    setApp({ ...place, readerOpen: false });
+    if (place.readerOpen) setApp({ readerOpen: true });
+    return;
+  }
+  navigate(SPACE_INBOX);
+}
+
+/** what switching writes before the space's own place */
+const AFRESH = { soloAccountId: null, accountId: null, query: "", checked: new Set<number>(), anchorId: null, scope: null, selectedId: null, readerOpen: false } satisfies Partial<AppState>;
+const SPACE_INBOX = { view: "inbox", accountId: null, categoryId: null } as const;
+
+/** Where a space was left, as it stands now; null: its Inbox. */
+function leftIn(s: AppState, id: string | null): Place | null {
   const ids = id === null ? null : spaceAccounts({ ...s, spaceId: id });
   const saved = places.get(id ?? "");
   const back = saved && validIn(saved.place, s, ids) ? saved.place : null;
@@ -60,16 +78,14 @@ export function switchSpace(id: string | null): void {
   const inboxPill = back && overInbox(back) ? pillAt({ accountId: back.accountId, spaceId: id, inboxPills: s.inboxPills }) : back?.inboxPill;
   // its accounts changed since it was left, or its pill: the place stands, but not the conversation it had open
   const same = saved?.members === spaceKey({ ...s, spaceId: id }) && inboxPill === back?.inboxPill;
-  const place = back && !same ? { ...back, inboxPill: inboxPill!, selectedId: null, readerOpen: false } : back;
-  setApp({ spaceId: id, soloAccountId: null, accountId: null, query: "", checked: new Set(), anchorId: null, scope: null, selectedId: null, readerOpen: false });
-  if (place) {
-    // the place first, its conversation's page after: List closes a page when the list under it changes (lib/page)
-    setApp({ ...place, readerOpen: false });
-    if (place.readerOpen) setApp({ readerOpen: true });
-    return;
-  }
-  navigate({ view: "inbox", accountId: null, categoryId: null });
+  return back && !same ? { ...back, inboxPill: inboxPill!, selectedId: null, readerOpen: false } : back;
 }
+
+/** Plan 581: `switchSpace` by a gesture, its list with it. */
+export function goToSpace(id: string | null): void {
+  go(wayToSpace(id), () => switchSpace(id));
+}
+export const wayToSpace = (id: string | null): Way => ({ writes: (s) => ({ spaceId: id, ...AFRESH, ...(leftIn(s, id) ?? arrivingAt({ ...s, spaceId: id, ...AFRESH }, SPACE_INBOX)) }) });
 
 /** Plan 326: a search in a space, widened to every account: the space left, the query kept. */
 export function searchEveryAccount(): void {
@@ -81,9 +97,9 @@ export function searchEveryAccount(): void {
 
 /** The space at a place in the list (⌃1 is the first), or every account for 0. */
 export function switchToNumber(n: number): void {
-  if (n === 0) return switchSpace(null);
+  if (n === 0) return goToSpace(null);
   const space = switchableSpaces(getApp())[n - 1];
-  if (space) switchSpace(space.id);
+  if (space) goToSpace(space.id);
 }
 
 /**

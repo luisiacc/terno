@@ -94,13 +94,13 @@ test("each pill its own list and unread, Back between them, select-all, Not a ne
   });
 
   await scenario("Important keeps its place while another pill is looked at", async () => {
-    await pill(page, "main").click();
+    await choosePill(page, "main");
     const listbox = page.locator("[data-testid=thread-list] [role=listbox]");
     await listbox.evaluate((el) => (el.scrollTop = 600));
     await expect.poll(() => listbox.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
-    await pill(page, "newsletters").click();
-    await expect.poll(() => lists().at(-1)).toMatchObject({ part: "newsletters" });
-    await pill(page, "main").click();
+    await choosePill(page, "newsletters");
+    expect(await listbox.evaluate((el) => el.scrollTop)).toBe(0);
+    await choosePill(page, "main");
     await expect.poll(() => listbox.evaluate((el) => el.scrollTop)).toBeGreaterThan(500);
   });
 

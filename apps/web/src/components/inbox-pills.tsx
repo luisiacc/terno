@@ -6,15 +6,21 @@ import { ChevronDown } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fitStrip } from "~/lib/fit-strip";
+import { go, goes, type Way } from "~/lib/going";
 import { useHoldsKeys } from "~/lib/holds-keys";
 import { usePage } from "~/lib/page";
 import { useStripRoom } from "~/lib/strip-room";
 import { shownSurface, useApp } from "~/state/app";
-import { choosePill, listPill, pillLabel, shownPills, useScopeParts, watchInboxParts } from "~/state/inbox-pills";
+import { barePosition, refreshPolicy } from "~/state/list";
+import { choosePill, listPill, pillLabel, pillWrites, shownPills, useScopeParts, watchInboxParts } from "~/state/inbox-pills";
 
 const GAP = 2;
 
 const countText = (n: number): string => (n > 999 ? "999+" : formatNumber(n));
+
+/** Plan 581: a pill's list (in Split it opens nothing, plan 578), so it's there with the pill. */
+const pillWay = (pill: InboxPill): Way => ({ writes: (s) => pillWrites(s, pill), left: (key) => (refreshPolicy.cursor() ? undefined : barePosition(key)) });
+const goToPill = (pill: InboxPill): void => go(pillWay(pill), () => choosePill(pill));
 
 /** The Inbox's pills (plans 576 §4, 578), from the store: where they show, the chosen one, their unread. */
 export function InboxPills({ className }: { className?: string }) {
@@ -35,7 +41,7 @@ export function InboxPills({ className }: { className?: string }) {
   const [moreOpen, setMoreOpen] = useState(false);
   useHoldsKeys(moreOpen);
   if (chosen === null) return null;
-  return <PillStrip pills={pills} chosen={chosen} counts={parts} onChoose={choosePill} onMoreOpenChange={setMoreOpen} className={className} />;
+  return <PillStrip pills={pills} chosen={chosen} counts={parts} onChoose={goToPill} wayOf={pillWay} onMoreOpenChange={setMoreOpen} className={className} />;
 }
 
 /**
@@ -45,7 +51,7 @@ export function InboxPills({ className }: { className?: string }) {
  * pill always shown. No motion: a pill is a peer list. Its fill starts where a row's selection does (8 px) and its text on
  * the title's line (20 px).
  */
-export function PillStrip({ pills, chosen, counts, onChoose, onMoreOpenChange, className }: { pills: readonly InboxPill[]; chosen: InboxPill; counts: Partial<Record<InboxPill, number>> | null; onChoose: (pill: InboxPill) => void; onMoreOpenChange?: (open: boolean) => void; className?: string }) {
+export function PillStrip({ pills, chosen, counts, onChoose, wayOf, onMoreOpenChange, className }: { pills: readonly InboxPill[]; chosen: InboxPill; counts: Partial<Record<InboxPill, number>> | null; onChoose: (pill: InboxPill) => void; /** where each leads (a picture of the pills leads nowhere) */ wayOf?: (pill: InboxPill) => Way; onMoreOpenChange?: (open: boolean) => void; className?: string }) {
   const stripRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const room = useStripRoom(stripRef, mirrorRef, [pills, counts]);
@@ -79,7 +85,7 @@ export function PillStrip({ pills, chosen, counts, onChoose, onMoreOpenChange, c
     <div ref={stripRef} data-testid="inbox-pills" className={cn("no-drag relative flex min-w-0 items-center", className)}>
       <ToggleGroup aria-label={t("list.pills.label")} value={[chosen]} onValueChange={(v: string[]) => onChoose((v[0] as InboxPill | undefined) ?? chosen)} spacing={0.5} className="flex w-auto">
         {visible.map((p) => (
-          <ToggleGroupItem key={p} value={p} data-testid={`inbox-pill-${p}`} className={pill}>
+          <ToggleGroupItem key={p} value={p} data-testid={`inbox-pill-${p}`} className={pill} {...(wayOf && goes(wayOf(p)))}>
             {face(p)}
           </ToggleGroupItem>
         ))}

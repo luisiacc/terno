@@ -175,9 +175,9 @@ export function loadThread(id: number, force = false): Promise<ThreadDetail | nu
  * once: kept through a change as the open one is, until it's open or let go (null). The backend's news of the new
  * conversation comes just after it's read, and would drop it (Codex critique #7).
  */
-let opening: number | null = null;
-export function keepOpening(id: number | null): void {
-  opening = id;
+const opening: { pane: number | null; /** plan 581: the one an Undo is putting back */ undo: number | null } = { pane: null, undo: null };
+export function keepOpening(id: number | null, by: keyof typeof opening = "pane"): void {
+  opening[by] = id;
 }
 
 /**
@@ -188,7 +188,7 @@ export function keepOpening(id: number | null): void {
 export function invalidateThreads(ids: readonly number[]): void {
   const selected = getApp().selectedId;
   // (plan 271: and the one a pane is about to open, read for it to draw at once)
-  const open = (id: number) => id === selected || id === opening;
+  const open = (id: number) => id === selected || id === opening.pane || id === opening.undo;
   const details = useThreads.getState().details;
   const at = ++seq;
   // a fetch already on its way may have read the thread before this change; a dropped one needs no mark

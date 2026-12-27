@@ -456,13 +456,11 @@ export function takeVisit(): boolean {
   return true;
 }
 
-/**
- * Where to go. `how`: "visit" (the user's: a Back step, plan 473), or "auto": the app correcting where it is (a folder,
- * an account or a category gone, a feature turned off) or returning where a place was entered from (Esc out of Review,
- * out of People): the step you're on becomes it.
- */
-export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null; /** plan 576: the Inbox's pill; not said, the one it was left on (plan 579) */ inboxPill?: InboxPill }, how: "visit" | "auto" = "visit"): void {
-  if (how === "visit") markVisit();
+/** Where `navigate` can go: what isn't said is as `arrivingAt` has it. */
+export interface Destination { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null; /** plan 576: the Inbox's pill; not said, the one it was left on (plan 579) */ inboxPill?: InboxPill }
+
+/** What going there writes (plan 581: also asked before going, `projected`). */
+export function arrivingAt(s: AppState, to: Destination): Partial<AppState> {
   // plan 68: a folder is its account's, alone (no category, no review), its view "all"; anywhere else leaves it
   const folder = to.folder ?? null;
   // plan 87: Reminders is a list of its own, of every account
@@ -477,38 +475,53 @@ export function navigate(to: { view?: View; accountId?: number | null; categoryI
   const own = reminders || followups || putAway || today || people;
   // plan 86: a Gmail tab likewise, its view "inbox"
   const gmailTab = folder || own ? null : (to.gmailTab ?? null);
-  setApp((s) => {
-    const place = {
-      reviewCategoryId: folder || own || gmailTab ? null : (to.reviewCategoryId ?? null),
-      reminders,
-      followups,
-      putAway,
-      today,
-      people,
-      // plan 483: a category is its Inbox, or its Archived when asked for (never All Mail: archiving there takes it away)
-      view: folder || own ? ("all" as const) : gmailTab ? ("inbox" as const) : to.categoryId ? (to.view === "archive" ? ("archive" as const) : ("inbox" as const)) : (to.view ?? s.view),
-      // (plan 287: People in a focused account is that account's; the other lists are every account's, leaving the focus)
-      accountId: people ? s.soloAccountId : own ? null : to.accountId === undefined ? s.accountId : to.accountId,
-      categoryId: folder || own || gmailTab || to.categoryId === undefined ? null : to.categoryId,
-      folder,
-      gmailTab,
-      ...(to.inboxPill && { inboxPill: to.inboxPill }),
-    };
-    // plan 158: already there (g i in the Inbox): the cursor, the conversation and the checks stay; List's page still closes
-    const here = !s.query && !s.actionPreview && (Object.keys(place) as (keyof typeof place)[]).every((k) => s[k] === place[k]);
-    if (here) return { readerOpen: false };
-    return {
-      ...place,
-      actionPreview: null,
-      query: "",
-      selectedId: null,
-      checked: new Set(),
-      anchorId: null,
-      scope: null,
-      // another mailbox is the list (List layout); Split ignores it
-      readerOpen: false,
-    };
-  });
+  const place = {
+    reviewCategoryId: folder || own || gmailTab ? null : (to.reviewCategoryId ?? null),
+    reminders,
+    followups,
+    putAway,
+    today,
+    people,
+    // plan 483: a category is its Inbox, or its Archived when asked for (never All Mail: archiving there takes it away)
+    view: folder || own ? ("all" as const) : gmailTab ? ("inbox" as const) : to.categoryId ? (to.view === "archive" ? ("archive" as const) : ("inbox" as const)) : (to.view ?? s.view),
+    // (plan 287: People in a focused account is that account's; the other lists are every account's, leaving the focus)
+    accountId: people ? s.soloAccountId : own ? null : to.accountId === undefined ? s.accountId : to.accountId,
+    categoryId: folder || own || gmailTab || to.categoryId === undefined ? null : to.categoryId,
+    folder,
+    gmailTab,
+    ...(to.inboxPill && { inboxPill: to.inboxPill }),
+  };
+  // plan 158: already there (g i in the Inbox): the cursor, the conversation and the checks stay; List's page still closes
+  const here = !s.query && !s.actionPreview && (Object.keys(place) as (keyof typeof place)[]).every((k) => s[k] === place[k]);
+  if (here) return { readerOpen: false };
+  return {
+    ...place,
+    actionPreview: null,
+    query: "",
+    selectedId: null,
+    checked: new Set(),
+    anchorId: null,
+    scope: null,
+    // another mailbox is the list (List layout); Split ignores it
+    readerOpen: false,
+  };
+}
+
+/** Plan 581: the state a write would leave, by the rules `setApp` holds every write to; nothing is written. */
+export function projected(write: (s: AppState) => Partial<AppState>, s: AppState = getApp()): AppState {
+  return { ...s, ...keepFolderValid(s, write(s)) };
+}
+
+/**
+ * Where to go. `how`: "visit" (the user's: a Back step, plan 473), or "auto": the app correcting where it is (a folder,
+ * an account or a category gone, a feature turned off) or returning where a place was entered from (Esc out of Review,
+ * out of People): the step you're on becomes it.
+ *
+ * It goes at once, its list loading after; a gesture's way there is `lib/going` (plan 581), which brings the list with it.
+ */
+export function navigate(to: Destination, how: "visit" | "auto" = "visit"): void {
+  if (how === "visit") markVisit();
+  setApp((s) => arrivingAt(s, to));
 }
 
 /** plan 68: the folder list changed: a folder you're in that's gone sends you to its account's Inbox. */

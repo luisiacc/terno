@@ -114,5 +114,40 @@ for (const layout of ["split", "list"] as const) {
         await active(page, "nav-sent");
       });
     });
+
+    test("plan 581: a key right after ⌘[ or g i never acts on the mail of the place being left, however late the backend", async ({ app: page, server }) => {
+      const acted: number[] = [];
+      await page.routeWebSocket(/.*/, (ws) => {
+        const s = ws.connectToServer();
+        ws.onMessage((m) => {
+          const call = JSON.parse(String(m)) as { m?: string; p?: { threadIds?: number[] } };
+          if (call.m === "threads.act") acted.push(...(call.p?.threadIds ?? []));
+          s.send(m);
+        });
+        s.onMessage((m) => void setTimeout(() => ws.send(m), 60));
+      });
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      const viajes = `nav-category-${categoryId(server, "Viajes")}`;
+      const ways: [string, () => Promise<void>][] = [["⌘[", () => back(page)], ["g i", async () => (await page.keyboard.press("g"), page.keyboard.press("i"))]];
+      for (const [name, go] of ways)
+        await scenario(`${name}, then e at once: the category's mail stays; e again, once there, archives the Inbox's`, async () => {
+          await page.getByTestId(viajes).click();
+          await active(page, viajes);
+          await rows(page).first().waitFor();
+          const left = Number(await cursorOn(page, 0));
+          await focusList(page);
+          acted.length = 0;
+          await go();
+          await page.keyboard.press("e");
+          await active(page, "nav-inbox");
+          await expect(selectedRow(page)).toBeVisible();
+          await page.waitForTimeout(200);
+          expect(acted).not.toContain(left);
+          const now = Number(await selectedRow(page).getAttribute("data-thread-id"));
+          await page.keyboard.press("e");
+          await expect.poll(() => acted).toContain(now);
+        });
+    });
   });
 }

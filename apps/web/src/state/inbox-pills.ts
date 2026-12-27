@@ -62,18 +62,25 @@ export const pillChoice = { now: false };
  */
 export function choosePill(pill: InboxPill): void {
   const s = getApp();
+  const next = pillWrites(s, pill);
+  if (next.listFilters && next.listFilters !== s.listFilters) saveListFilters(next.listFilters);
+  if (s.inboxPill === pill) return next.inboxPills === s.inboxPills && !next.listFilters ? undefined : setApp(next);
+  markVisit();
+  pillChoice.now = true;
+  setApp(next);
+  pillChoice.now = false;
+}
+
+/** What choosing a pill writes (plan 581: also asked before it's chosen). */
+export function pillWrites(s: AppState, pill: InboxPill): Partial<AppState> {
   const here = s.inboxPill === pill;
   const clears = pill === "all" && activeFilter(s) !== undefined;
   // plan 579: remembered as this Inbox's, also when it's the one shown already (a notice went to Important by itself)
   const inboxPills = withPill(s.inboxPills, s, pill);
-  if (here && !clears) return inboxPills === s.inboxPills ? undefined : setApp({ inboxPills });
+  if (here && !clears) return { inboxPills };
   const listFilters = clears ? withFilter(s.listFilters, mailboxKey(s), undefined) : s.listFilters;
-  if (clears) saveListFilters(listFilters);
-  if (here) return setApp({ inboxPills, listFilters, checked: new Set(), anchorId: null, scope: null });
-  markVisit();
-  pillChoice.now = true;
-  setApp({ inboxPill: pill, inboxPills, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false, heldView: null });
-  pillChoice.now = false;
+  const afresh = { inboxPills, listFilters, checked: new Set<number>(), anchorId: null, scope: null };
+  return here ? afresh : { ...afresh, inboxPill: pill, selectedId: null, readerOpen: false, heldView: null };
 }
 
 /** Plan 579: a place Back or Forward brings (a page reloaded on the way too): that Inbox is left on the pill it shows. */

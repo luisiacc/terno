@@ -12,6 +12,7 @@ import { flushSync } from "react-dom";
 import { useAppearance } from "~/lib/appearance";
 import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
 import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
+import { go, landAhead, stopGoing } from "~/lib/going";
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
 import { getApp, mailHidden, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
 import { leftOnPill } from "~/state/inbox-pills";
@@ -120,7 +121,7 @@ function focusList() {
   el?.focus({ preventScroll: true });
 }
 
-let history: NavHistory | null = null;
+let history: NavHistory<ListPosition> | null = null;
 /** the place a search or a preview was started from (typing may clear What matters, Review or People): it stays the place */
 const searchOrigin: { place: Place | null; list: string } = { place: null, list: "" };
 
@@ -190,13 +191,24 @@ export function goBack(): void {
     return closePage({ focus: true });
   }
   // plan 473: the place before (a search stays put: Esc is its way out)
-  if (!searching()) history?.back();
+  if (!searching()) traverse(-1);
+}
+
+/** Plan 581: the place's list is asked for first, then it's shown (a page's entry, or one it can't name: the browser goes there). */
+function traverse(dir: -1 | 1): void {
+  const to = history?.neighbour(dir);
+  const step = () => {
+    if (!history?.step(dir)) void (dir < 0 ? history?.back() : history?.forward());
+  };
+  if (!to) return step();
+  // (`restorePlace` lands it)
+  go({ writes: (s) => placeWrites(s, to.place), left: () => to.position ?? undefined }, step, { lands: false });
 }
 
 /** ⌘] / the menu's Forward / the mouse's forward button / a swipe: the browser's own Forward (a page or a place). */
 export function goForward(): void {
   if (shownSurface(getApp()) === "calendar") return;
-  if (!searching()) history?.forward();
+  if (!searching()) traverse(1);
 }
 
 /**
@@ -235,8 +247,9 @@ export function installPage(): () => void {
     history: window.history,
     mailbox: mailboxOf(),
     hash: () => location.hash,
-    open: (id) => openThread(id),
-    close: () => { markSelectionIntent(); closePage({ focus: true }); },
+    // (plan 581: the browser's own Back or Forward, over a visit still waiting for its list: that visit is off)
+    open: (id) => { stopGoing(); openThread(id); },
+    close: () => { stopGoing(); markSelectionIntent(); closePage({ focus: true }); },
     restore: restorePlace,
     valid: (p) => placeValid(p, getApp()),
     pages: listLayout,
@@ -345,16 +358,24 @@ export function bootPage(): number | null {
  * and a preview end). The app state's own rules then hold it to what's valid.
  */
 function restorePlace(place: Place, list: string, position: ListPosition | null): void {
+  // (plan 581: a visit still waiting is off, whatever place this is; a step's own wait is over by now, its list kept)
+  stopGoing();
   if (position) seedPosition(list, position);
   markSelectionIntent();
   supersedeCompose();
   if (getApp().compose) leaveNewDraft();
-  // the same list (only the focus differs; a search or preview never comes here): what's open and checked stays, as
-  // nothing else moves (Codex code review #6). One write: a second selection write would read as the user's own, and
-  // the list's first page would no longer open where the visit was left
-  const s = getApp();
+  // (one write: a second selection write would read as the user's own, and the list's first page would no longer open
+  // where the visit was left)
+  landAhead(() => setApp(placeWrites(getApp(), place)));
+}
+
+/**
+ * What coming back to a place writes. The same list (only the focus differs; a search or preview never comes here): what's
+ * open and checked stays, as nothing else moves (Codex code review #6).
+ */
+function placeWrites(s: AppState, place: Place): Partial<AppState> {
   const sameList = PLACE_KEYS.every((k) => k === "soloAccountId" || s[k] === place[k]);
-  setApp({ ...place, ...leftOnPill(s, place), actionPreview: null, query: "", readerOpen: false, heldView: null, draftFocus: null, ...(sameList ? {} : { selectedId: null, checked: new Set<number>(), anchorId: null, scope: null }) });
+  return { ...place, ...leftOnPill(s, place), actionPreview: null, query: "", readerOpen: false, heldView: null, draftFocus: null, ...(sameList ? {} : { selectedId: null, checked: new Set<number>(), anchorId: null, scope: null }) };
 }
 
 /**

@@ -387,6 +387,7 @@ test.describe("Part A: More", () => {
       await focusList(page);
       await page.keyboard.press("g");
       await page.keyboard.press("#");
+      await expect(page.getByTestId("nav-trash")).toBeVisible();
       await page.getByTestId("nav-trash").focus();
       await page.keyboard.press("g");
       await page.keyboard.press("i");

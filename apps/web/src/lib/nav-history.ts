@@ -132,7 +132,7 @@ export function entryOf(state: unknown, mailbox: string): EntryState | null {
   return place ? { ...(e as EntryState), place } : null;
 }
 
-export interface NavHistory {
+export interface NavHistory<P = unknown> {
   /** the app changed (called on every change; transitions are worked out against what was last shown). `visit`: the user went there */
   sync(next: Shown, visit?: boolean): void;
   /** the window's popstate */
@@ -140,6 +140,16 @@ export interface NavHistory {
   /** ⌘[ and its kin on the list (a page's Back closes the page instead): the place before, if this tab has one */
   back(): boolean;
   forward(): void;
+  /**
+   * Plan 581: where Back or Forward would lead, for its list to be asked for first: another place this document wrote or came
+   * by; null where it can't say (a page's entry, one from before a reload, a traversal of the browser's on its way).
+   */
+  neighbour(dir: -1 | 1): { place: Place; list: string; position: P | null } | null;
+  /**
+   * Plan 581: goes to that place now, and the browser after it (its popstate, some ms later, is ours): a key pressed next
+   * never acts on the place being left. False where `neighbour` can't say: `back` and `forward` then.
+   */
+  step(dir: -1 | 1): boolean;
   /**
    * At boot, before the first list load: the entry the app opens on becomes this place's (a reload keeps its position
    * in the stack). The conversation to reopen (a reload on one of this mailbox's, `pages`: List), or null.
@@ -153,7 +163,7 @@ export interface NavHistory {
   inspect(): { shown: Shown; idx: number; traversing: boolean; pendingReplace: number | null; visits: number };
 }
 
-export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHistory {
+export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHistory<P> {
   const { history, mailbox } = deps;
   // plan 107: renames while this document lives, in order: a list's (the one shown) and a folder's (shown or not).
   // An entry follows only those after it was written (round 21 #3, #4: chained renames compose; a folder made
@@ -190,12 +200,14 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
    * traversal a search holds); else a traversal to apply when it lands (the user's Back or Forward, a skip past gone or
    * repeated places, `count` of them so far). Meanwhile what the app shows waits in `queued`.
    */
-  let inflight: { absorb: boolean; expect: number | null; count: number; timer: unknown } | null = null;
+  let inflight: { absorb: boolean; expect: number | null; count: number; timer: unknown; /** plan 581: the app is there already */ stepped?: boolean } | null = null;
   let queued: { next: Shown; visit: boolean } | null = null;
   /** a page's entry is written above the place's (its push may have been held back: then the browser is on the place) */
   let paged = false;
   let replace: { id: number; list: string; timer: unknown } | null = null;
   const visits = new Map<string, P>();
+  /** plan 581: the entries written or landed on, by their place in the stack (what `history` won't say until it's there) */
+  const seen = new Map<number, EntryState>();
   const writes: number[] = [];
   /** the budget's timer: the entry a held-back write was for, written once there's room (if it's still on top) */
   let owedTimer: unknown = null;
@@ -214,6 +226,12 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
     if (map.size > VISITS_MAX) map.delete(map.keys().next().value!);
   }
 
+  function note(e: EntryState) {
+    seen.delete(e.idx);
+    seen.set(e.idx, e);
+    cap(seen);
+  }
+
   /** Every write goes through the budget; false: none was made (over it, or the browser refused: its own limit, a SecurityError). */
   function write(kind: "push" | "replace", e: EntryState): boolean {
     const now = deps.now();
@@ -223,6 +241,9 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
     try {
       if (kind === "push") history.pushState(e, "", urlOf(e));
       else history.replaceState(e, "", urlOf(e));
+      // (a push drops what was ahead of it)
+      if (kind === "push") for (const idx of seen.keys()) if (idx > e.idx) seen.delete(idx);
+      note(e);
       return true;
     } catch {
       return false;
@@ -373,13 +394,34 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
     travel({ absorb: false, count, onFallback: settle }, () => (dir < 0 ? history.back() : history.forward()));
   }
 
+  /** the known entry a step that way, if it's another place still there, and nothing else is on its way */
+  function beside(dir: -1 | 1): EntryState | null {
+    if ((inflight && !inflight.stepped) || queued?.visit || !shown || shown.page !== "list" || deps.held()) return null;
+    const e = seen.get(at.idx + dir);
+    if (e?.kind !== "place") return null;
+    const { place } = translated(e);
+    return !samePlace(place, shown.place) && deps.valid(place) ? e : null;
+  }
+  /** the browser follows the app to the entry it stepped to (several quick steps: the rest once it has landed on the first) */
+  function follow(from: number): void {
+    travel({ absorb: true, expect: at.idx }, () => history.go(at.idx - from));
+    inflight!.stepped = true;
+  }
+
   function onPop(state: unknown): void {
     flushReplace(false);
     const was = inflight;
     endInflight();
     const e = entryOf(state, mailbox);
+    if (e) note(e);
     if (was?.absorb && (!e || was.expect === null || e.idx === was.expect)) {
       // the back() we asked for (or the step putting a traversal back): it changes nothing in the app
+      if (was.stepped && e) {
+        if (e.idx !== at.idx) return follow(e.idx);
+        // (renamed since it was written, or held back by the budget: written as it is now)
+        const { list, place } = translated(e);
+        if (list !== e.list || !samePlace(place, e.place)) replacePlace({ ...shown!, list, place, placeList: list });
+      }
       return drain();
     }
     if (!shown) return;
@@ -412,6 +454,8 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
     }
     const { list, place } = translated(e);
     const here = samePlace(place, shown.place);
+    // (a step's own popstate, later than its fallback: the app is there)
+    if (here && e.key === at.key && e.kind === "place" && shown.page === "list" && !paged) return drain();
     if (e.kind !== "place" && e.kind !== "compose" && here && list === deps.list() && deps.pages()) {
       // Forward onto the page over this list: it opens again
       at = { idx: e.idx - 1, key: e.key };
@@ -474,6 +518,23 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
     forward() {
       if (inflight) return;
       travel({ absorb: false }, () => history.forward());
+    },
+    neighbour(dir) {
+      const e = beside(dir);
+      return e && { ...translated(e), position: visits.get(e.key) ?? null };
+    },
+    step(dir) {
+      const e = beside(dir);
+      if (!e) return false;
+      flushReplace(false);
+      const { list, place } = translated(e), from = at.idx;
+      remember(at.key, deps.position(shown!.placeList, true));
+      at = { idx: e.idx, key: e.key };
+      paged = false;
+      shown = { page: "list", id: null, list, place, placeList: list };
+      if (!inflight) follow(from);
+      deps.restore(place, list, visits.get(e.key) ?? null);
+      return true;
     },
     boot(s, pages) {
       const e = top();

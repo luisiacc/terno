@@ -23,7 +23,8 @@ const { useDrawnAhead } = await import("~/state/drawn-ahead");
 const { useAppearance } = await import("~/lib/appearance");
 const { useHeldSends } = await import("./held-sends");
 const { invalidateThreadConnection, invalidateThreads, useThreads } = await import("~/state/threads");
-const { INTENT_MS, resetWarmForTests, warmAfter, warmNext, warmNothing, warmOnScreen, warmPointer } = await import("./warm");
+const { INTENT_MS } = await import("./intent");
+const { resetWarmForTests, warmAfter, warmNext, warmNothing, warmOnScreen, warmPointer } = await import("./warm");
 
 const detail = (id: number) => ({ thread: { id, starred: false, unread: false, categoryIds: [] }, messages: [] }) as unknown as ThreadDetail;
 async function answer(id: number): Promise<void> {

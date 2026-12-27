@@ -1,3 +1,4 @@
+import { goingPolicy } from "~/lib/going";
 import { discoverSenders } from "@terno/client/boot";
 import { installActionPreview } from "~/lib/action-preview";
 import { applyPlan } from "~/lib/pro-account";
@@ -22,7 +23,7 @@ import { installQueryRecovery } from "~/rpc/reconnect";
 import { client, connectBackend } from "~/rpc/connection";
 import { removeFromCategory } from "~/lib/categorize";
 import { getApp, navigate, setAccounts, setApp, setCategories, setFolders, type AppState } from "~/state/app";
-import { refreshList, reloadList, useList } from "~/state/list";
+import { listAsks, refreshList, reloadList, useList } from "~/state/list";
 import { leftOnPill } from "~/state/inbox-pills";
 import { bootPage, installPage, listCovered, readerShown, reloadedPlace, reloadsConversation } from "~/lib/page";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
@@ -151,6 +152,8 @@ export async function boot(): Promise<void> {
 
     let refreshQueued = false;
     const arrivedNow = new Set<number>();
+    /** the list's asks when the last change was heard of */
+    const heardAt = { asks: 0 };
     client.on("changed", ({ threadIds, arrived }) => {
       // plan 195: live mail that came meanwhile, for the frame's one refresh
       for (const id of arrived ?? []) arrivedNow.add(id);
@@ -159,6 +162,7 @@ export async function boot(): Promise<void> {
       // the conversation on screen refetches now; in List's list page the cursor is only a row (plan 24, R12)
       // (its row follows the refetched detail: loadThread)
       if (selected !== null && threadIds.includes(selected) && readerShown()) void loadThread(selected, true);
+      heardAt.asks = listAsks();
       // coalesce bursts (imports) into one refresh per frame
       if (refreshQueued) return;
       refreshQueued = true;
@@ -166,6 +170,9 @@ export async function boot(): Promise<void> {
         refreshQueued = false;
         const arrivedIds = [...arrivedNow];
         arrivedNow.clear();
+        // plan 581: an Undo (or a visit) asked for the list since, after the change: that answer has it, and a second read
+        // would only throw it away
+        if (!arrivedIds.length && listAsks() !== heardAt.asks) return;
         // a page covering the list: one refresh when it shows again (plan 24, R4); new mail in it arrives (plan 195)
         refreshList(listCovered(), { arrived: arrivedIds });
       });
@@ -266,6 +273,8 @@ export async function boot(): Promise<void> {
     });
     // plan 24: history and pages; a reload on a conversation (List) reopens it before the list's first answer can pick row 0
     installPage();
+    // plan 581: from here on a gesture brings its list with it
+    goingPolicy.waits = true;
     const reopened = bootPage();
     // (the Inbox's top is pins and due reminders: follow-ups load beside the first list, plan 350)
     await Promise.all([reminders, pins]);

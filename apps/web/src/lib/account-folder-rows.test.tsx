@@ -9,6 +9,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 
 vi.mock("~/state/app", () => ({ getApp: () => ({}), navigate: () => {} }));
+vi.mock("./going", () => ({ visit: () => {} }));
 const { useFolderRows } = await import("./account-folders");
 
 const f = (key: string, path: string[]): Folder => ({ accountId: 2, key, path, selectable: true });

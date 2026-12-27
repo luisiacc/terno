@@ -638,14 +638,14 @@ export function heldRows(): FeedRowId[] {
  * its rows published only when asked (Codex code review of plan 210): the list publishes them with its threads, in the
  * commit that shows them, so an answer it drops changes nothing.
  */
-export function todayAnswer(list: TodayList, before: readonly ThreadSummary[]): { items: ThreadSummary[]; publish: () => void } {
+export function todayAnswer(list: TodayList, before: readonly ThreadSummary[], here = true): { items: ThreadSummary[]; publish: () => void } {
   const open = useToday.getState().comingUpOpen;
   const comingUp = comingUpCount(list);
   // plan 249: a held row the user's words now hide lets go, but for the one open in the reader (its place is kept while read)
-  const reading = list.hidden?.length ? feedRow(useFeedRow.getState().opened)?.id : undefined;
+  const reading = here && list.hidden?.length ? feedRow(useFeedRow.getState().opened)?.id : undefined;
   // plan 166: the digest without the senders left out here, so its row is drawn from what the row will count
   const digest = list.digest && withoutSenders(list.digest, useToday.getState().notNewsletters);
-  const rows = feedRows({ ...list, digest }, { comingUpOpen: open, prior: useToday.getState().rows, held: new Set(heldRows()), reading });
+  const rows = feedRows({ ...list, digest }, { comingUpOpen: open, prior: here ? useToday.getState().rows : [], held: new Set(here ? heldRows() : []), reading });
   // the list's threads: each once, in the rows' order, as the backend or the list had them
   const threads = new Map<number, ThreadSummary>();
   const had = new Map(before.map((t) => [t.id, t]));

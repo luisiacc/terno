@@ -630,6 +630,8 @@ export async function navTo(page: Page, view: "inbox" | "starred" | "sent" | "ar
     if ((await more.getAttribute("aria-expanded")) !== "true") await more.click();
   }
   await item.click();
+  // (plan 581: the place left stays whole until this one's rows land, so rows on screen don't say it's here)
+  await expect(item).toHaveAttribute("aria-current", "page");
 }
 
 /**

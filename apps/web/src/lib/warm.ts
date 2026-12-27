@@ -2,6 +2,7 @@ import type { ThreadDetail } from "@terno/core";
 import { getApp, mailHidden } from "~/state/app";
 import { drawAhead, letGoOfDrawn, useDrawnAhead } from "~/state/drawn-ahead";
 import { loadThread, threadCached } from "~/state/threads";
+import { INTENT_MS } from "./intent";
 import { listCovered, listLayout, readerShown } from "./page";
 
 /**
@@ -22,8 +23,6 @@ const SCREEN_MAX = 48;
 /** the keyboard looks two ahead */
 const NEXT_MAX = 2;
 const IN_FLIGHT_MAX = 2;
-/** a row the pointer rests on this long is aimed at; a sweep across rows warms none */
-export const INTENT_MS = 100;
 
 const work = {
   /** the rows on screen, in the order they're warmed; empty until the list rests */

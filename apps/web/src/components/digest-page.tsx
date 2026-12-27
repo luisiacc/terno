@@ -550,7 +550,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         const reopen = () => {
           if (moving !== null && movedTo !== null && getApp().selectedId === movedTo.id && getSelectionWriteRevision() === movedTo.revision) reopenFromDigest(moving);
         };
-        await undoActions([u.id], u.n, reopen, true, snackPublication(), (count) => t(automated ? "actions.restored" : "today.digest.restored", { count }));
+        await undoActions([u.id], u.n, { opens: moving, run: reopen }, true, snackPublication(), (count) => t(automated ? "actions.restored" : "today.digest.restored", { count }));
         // only this Archive's rows come back (Codex review): an earlier one stays done. And only on its own day's page: a
         // later day's (or automated mail's) choices aren't this one's to touch
         const pick = useToday.getState().pick;

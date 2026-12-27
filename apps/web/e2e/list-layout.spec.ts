@@ -900,7 +900,9 @@ test.describe("the List layout: what stays put", () => {
       await fresh();
       await openRow(page, rows(page).first());
       await page.keyboard.press("Escape");
-      await page.getByTestId(`nav-category-${categoryId(server, "Viajes")}`).click();
+      const viajes = page.getByTestId(`nav-category-${categoryId(server, "Viajes")}`);
+      await viajes.click();
+      await expect(viajes).toHaveAttribute("aria-current", "page");
       await page.goForward();
       await page.waitForTimeout(300);
       await expect(listPage(page)).toHaveCount(0);

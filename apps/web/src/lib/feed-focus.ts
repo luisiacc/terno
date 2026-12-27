@@ -2,6 +2,7 @@ import { DIGEST_ROW_ID, type FeedRowId } from "@terno/core";
 import { hideFocusRing } from "~/lib/focus-ring";
 import { focusQuietly } from "~/lib/quiet-focus";
 import { getApp, setApp } from "~/state/app";
+import { listKey, useList } from "~/state/list";
 import { digestKeys, digestListBeside, feedRow, openFeedRow, useFeedRow, useToday, type FeedRow } from "~/state/today";
 
 /**
@@ -80,6 +81,9 @@ export function focusedFeedItem(): FeedRowId | null {
   return el?.getAttribute("data-row-id") ?? null;
 }
 
+/** The feed drawn is the one you're in: another space's, until this one's comes, has no row for the keys to act on. */
+export const feedHere = (): boolean => useList.getState().itemsKey === listKey();
+
 /**
  * The row What matters' keys act on with nothing open (e, #, s, u, l, r…): the feed's place, the row the keys were put on
  * (Tab, j's way back, Esc). With a conversation open, that one is the target, as the Inbox's open row is, wherever focus
@@ -88,6 +92,7 @@ export function focusedFeedItem(): FeedRowId | null {
 function keyRow(): FeedRow | undefined {
   const s = getApp();
   if (!s.today || s.selectedId !== null) return undefined;
+  if (!feedHere()) return undefined;
   const row = feedRow(useFeedRow.getState().cursor);
   return row && row.threadId !== DIGEST_ROW_ID ? row : undefined;
 }

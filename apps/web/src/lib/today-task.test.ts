@@ -25,7 +25,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const { actOnThreadItem, actOnThreadPromise, actOnTodayRow, doneOnSelected, handOnSelected, laterFromPicker, laterOnSelected, remindLimit, removeOnSelected } = await import("./today-task");
 const { getApp, openedByApp, setApp } = await import("~/state/app");
-const { reloadList } = await import("~/state/list");
+const { reloadList, useList } = await import("~/state/list");
 const { feedRow, installToday, openFeedRow, readerHeld, useFeedRow, useReaderChoice, useToday } = await import("~/state/today");
 const { resetSnacks, runUndo, useSnack } = await import("~/lib/snack");
 installToday();
@@ -436,4 +436,14 @@ describe("plan 210 (iteration 5, R7): how far Remind me may go for the item in h
     expect(remindLimit(reader({ kind: "respond", dated: true, dueDay: "2026-11-14", dueAt: at(14, 13), timed: false, partOfDay: "afternoon" }, "dated"), now)).toBe(at(14, 18));
     expect(remindLimit(reader({ id: 3, kind: "promise", state: "open", dated: true, dueAt: at(13, 9), timed: false, partOfDay: "morning", sentAt: at(11, 9) }, "promise"), now)).toBe(at(13, 12));
   });
+});
+
+it("plan 581: D does nothing while another list's feed is still drawn (a space just left), and is this one's once it comes", () => {
+  setApp({ selectedId: null });
+  useFeedRow.setState({ opened: null, cursor: "dated:20" });
+  const { itemsKey } = useList.getState();
+  useList.setState({ itemsKey: "" });
+  expect(doneOnSelected()).toBe(false);
+  useList.setState({ itemsKey });
+  expect(doneOnSelected()).toBe(true);
 });

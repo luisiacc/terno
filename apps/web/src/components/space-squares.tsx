@@ -15,8 +15,9 @@ import { Layers, Plus } from "@terno/ui/icons";
 import { useLayoutEffect, useRef, useState } from "react";
 import { announce } from "~/lib/announce";
 import { DRAG_THRESHOLD } from "~/lib/drag";
+import { goes } from "~/lib/going";
 import { openSettings } from "~/lib/settings-place";
-import { activeSpace, deleteSpace, editSpace, switchableSpaces, switchSpace } from "~/lib/spaces";
+import { activeSpace, deleteSpace, editSpace, goToSpace, switchableSpaces, switchSpace, wayToSpace } from "~/lib/spaces";
 import { getApp, useApp } from "~/state/app";
 import { NewSpaceForm } from "./settings/spaces-tab";
 
@@ -162,7 +163,7 @@ export function SpaceSquares() {
       }}
     >
       {spaces.length > 0 && (
-        <Square label={t("space.all")} shortcut="ctrl+0" pressed={current === null} testId="space-square-all" onClick={() => switchSpace(null)}>
+        <Square label={t("space.all")} shortcut="ctrl+0" pressed={current === null} testId="space-square-all" onClick={() => goToSpace(null)} {...goes(wayToSpace(null))}>
           <Layers className="size-3.5" />
         </Square>
       )}
@@ -181,10 +182,14 @@ export function SpaceSquares() {
                 data-space-index={i}
                 className={cn(SQUARE, DROP)}
                 aria-keyshortcuts="Alt+ArrowLeft Alt+ArrowRight"
+                {...goes(wayToSpace(space.id))}
                 onClick={() => {
-                  if (!drag.current?.moving) switchSpace(space.id);
+                  if (!drag.current?.moving) goToSpace(space.id);
                 }}
-                onPointerDown={(e) => press(e, space, i)}
+                onPointerDown={(e) => {
+                  press(e, space, i);
+                  goes(wayToSpace(space.id)).onPointerDown(e);
+                }}
                 onPointerMove={follow}
                 onPointerUp={() => drop(space)}
                 onPointerCancel={() => {

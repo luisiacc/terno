@@ -9,7 +9,7 @@ import type { Place } from "./place";
 const MAILBOX = "/?mailbox=a";
 const BASE: Place = { view: "inbox", accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, inboxPill: "main", reminders: false, followups: false, putAway: false, today: false, people: false, soloAccountId: null, spaceId: null };
 /** a category's place (n) or the Inbox (0) */
-const P = (n = 0): Place => (n ? { ...BASE, view: "all", categoryId: n } : BASE);
+const P = (n = 0): Place => (n ? { ...BASE, categoryId: n } : BASE);
 const F = (folder: string): Place => ({ ...BASE, view: "all", accountId: 2, folder });
 const key = (p: Place) => JSON.stringify([p.view, p.accountId, p.categoryId, null, null, ...(p.folder ? [p.folder] : []), ""]);
 
@@ -730,5 +730,89 @@ describe("boot (plan 24, plan 473)", () => {
     }
     // a new message's entry: its step, as the place's
     expect(boot(thread12({ kind: "compose", id: undefined }), true, "#/compose").entry).toMatchObject({ kind: "place", idx: 3 });
+  });
+});
+
+describe("plan 581: a step the app takes first, the browser after it", () => {
+  const three = () => {
+    const t = harness();
+    t.visit(P(1));
+    t.visit(P(2));
+    t.calls.length = 0;
+    return t;
+  };
+
+  it("Back is there at once, where that visit was left; its popstate changes nothing more", () => {
+    const t = harness();
+    t.positions.set(key(P(1)), "row 7");
+    t.visit(P(1));
+    t.visit(P(2));
+    t.calls.length = 0;
+    expect(t.h.neighbour(-1)).toEqual({ place: P(1), list: key(P(1)), position: "row 7" });
+    expect(t.h.step(-1)).toBe(true);
+    expect([t.app.place, t.calls, t.restored]).toEqual([P(1), ["go -1"], [{ place: P(1), list: key(P(1)), position: "row 7" }]]);
+    t.deliver();
+    expect([t.restored.length, t.at, t.top()?.place, t.h.inspect().traversing]).toEqual([1, 1, P(1), false]);
+    // Forward again: the entry ahead is still there
+    expect(t.h.step(1)).toBe(true);
+    t.deliver();
+    expect([t.app.place, t.at, t.entries.length]).toEqual([P(2), 2, 3]);
+  });
+
+  it("two quick Backs are two places back, before the browser has landed on the first; Back and Forward are none", () => {
+    const t = three();
+    expect([t.h.step(-1), t.h.step(-1), t.app.place]).toEqual([true, true, P(0)]);
+    t.deliver();
+    expect(t.calls).toEqual(["go -1", "go -1"]);
+    t.deliver();
+    expect([t.at, t.app.place, t.h.inspect().traversing]).toEqual([0, P(0), false]);
+    t.h.step(1);
+    t.h.step(-1);
+    t.deliver();
+    t.deliver();
+    expect([t.at, t.app.place, t.h.inspect().traversing]).toEqual([0, P(0), false]);
+  });
+
+  it("a visit made before the browser lands goes on from the place stepped to", () => {
+    const t = three();
+    t.h.step(-1);
+    t.visit(P(3));
+    // (nowhere to step from until it's written)
+    expect(t.h.step(-1)).toBe(false);
+    t.deliver();
+    expect(t.entries.map((e) => entryOf(e.state, MAILBOX)?.place)).toEqual([P(0), P(1), P(3)]);
+    expect([t.at, t.app.place]).toEqual([2, P(3)]);
+  });
+
+  it("a popstate later than its fallback takes the app no further", () => {
+    const t = three();
+    t.h.step(-1);
+    t.advance(TRAVERSAL_FALLBACK_MS);
+    t.deliver();
+    expect([t.app.place, t.at, t.pending, t.restored.length]).toEqual([P(1), 1, false, 1]);
+  });
+
+  it("says nothing of a page's entry, a place gone, or under a search: the browser's own way then", () => {
+    const t = three();
+    t.gone.add(1);
+    expect([t.h.neighbour(-1), t.h.step(-1)]).toEqual([null, false]);
+    t.gone.clear();
+    t.hold(true);
+    expect(t.h.step(-1)).toBe(false);
+    t.hold(false);
+    t.thread(9);
+    expect([t.h.neighbour(-1), t.h.step(-1)]).toEqual([null, false]);
+    expect(t.calls.filter((c) => c.startsWith("go"))).toEqual([]);
+  });
+
+  it("a folder renamed since its entry was written: the entry stepped to says its name now, for a reload to read", () => {
+    const t = harness();
+    t.visit(F("Old"));
+    t.visit(P(1));
+    t.h.refolder(2, "Old", "New");
+    expect(t.h.step(-1)).toBe(true);
+    expect(t.app.place).toEqual(F("New"));
+    t.deliver();
+    expect(t.top()).toMatchObject({ place: F("New"), list: key(F("New")) });
   });
 });

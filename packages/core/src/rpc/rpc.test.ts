@@ -167,6 +167,18 @@ describe("rpc", () => {
     expect(b).toHaveBeenCalledOnce();
   });
 
+  it("plan 581: every event is heard by its name, before its own listeners, until let go", async () => {
+    const { server, client } = setup();
+    const heard: string[] = [];
+    client.on("changed", () => heard.push("own"));
+    const off = client.onAnyEvent((event) => heard.push(event));
+    server.emit("changed", { threadIds: [1], views: true });
+    await vi.waitFor(() => expect(heard).toEqual(["changed", "own"]));
+    off();
+    server.emit("changed", { threadIds: [2], views: true });
+    await vi.waitFor(() => expect(heard).toEqual(["changed", "own", "own"]));
+  });
+
   it("enforces the authorize hook per connection origin", async () => {
     const server = new RpcServer({ "counts.get": () => ({}) } as unknown as Handlers, {
       authorize: (method, ctx) => !(ctx.origin === "mcp" && method === "counts.get"),

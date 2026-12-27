@@ -235,6 +235,7 @@ test.describe("everything about X and Y", () => {
       const { facturas, target } = uberSetup(server);
       const account = sqlDb(server.backend.store).get<{ account_id: number }>("SELECT account_id FROM threads WHERE id = ?", target)!.account_id;
       await page.getByTestId(`nav-account-${account}`).click();
+      await expect(page.getByTestId(`nav-account-${account}`)).toHaveAttribute("aria-current", "page");
       await selectThread(page, target, "in:inbox from:uber.receipts@uber.com");
       await fileWithPicker(page, facturas);
       const snack = page.getByTestId("category-snackbar");

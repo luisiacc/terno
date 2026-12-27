@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState, type RefObject } from "react";
+import { stillGoing } from "~/lib/going";
 import { useApp, type AppState } from "~/state/app";
 
 const NONE: never[] = [];
@@ -35,9 +36,10 @@ export function useHeldSlots<T>(anchorRef: RefObject<HTMLElement | null>, groupR
       armed = slotOf(useApp.getState());
     };
     // the click's dispatch is over (the window hears it last): one that went nowhere (the row's own, the + of
-    // Categories) holds nothing. A key or a press disarms too, in case a handler stopped the click on its way up
-    const disarm = () => (armed = null);
-    // the click navigated (synchronously, inside its handler): the hold joins that render
+    // Categories) holds nothing; one whose place is still on its way (plan 581) holds as it comes, or
+    // as a key brings it at once. A key or a press disarms too, in case a handler stopped the click on its way up
+    const disarm = () => void (stillGoing() || (armed = null));
+    // the click navigated (inside its handler, or as its list came): the hold joins that render
     const unsubscribe = useApp.subscribe((s) => {
       if (armed === null || slotOf(s) === armed) return;
       const left = armed;
@@ -52,6 +54,8 @@ export function useHeldSlots<T>(anchorRef: RefObject<HTMLElement | null>, groupR
     // a row a click focused isn't the keyboard's (plan 443: a click on another account of the group kept the hold)
     const leave = () => {
       over = false;
+      // (gone before the place it picked came: nothing is under it to keep still)
+      armed = null;
       const active = document.activeElement;
       if (!active || !group.contains(active) || !active.matches(":focus-visible")) drop();
     };
