@@ -1,7 +1,8 @@
 import type { Account, Address } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useState, type ReactNode } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, View, type AccessibilityActionEvent } from "react-native";
+import { useCopied } from "../lib/copy";
 import { markOf, metrics, usePalette } from "../theme";
 import { ripple, showsPressed } from "./kit";
 import { type } from "./type";
@@ -30,18 +31,19 @@ const named = (a: { name?: string | null; email: string }) => !!a.name?.trim() &
 
 /** the rows, To then Cc, each knowing its list (`role`), its label shown on the list's first; past `shown`, "N more" */
 export function recipientRows(d: Pick<Delivered, "to" | "cc">, shown: number) {
-  const rows = [
-    ...d.to.map((a, i) => ({ role: t("reader.to"), first: i === 0, a })),
-    ...d.cc.map((a, i) => ({ role: t("reader.cc"), first: i === 0, a })),
-  ];
-  return { rows: rows.slice(0, shown), more: Math.max(0, rows.length - shown) };
+  const total = d.to.length + d.cc.length;
+  // only what's shown is made into rows (Codex's code review, 5)
+  const to = d.to.slice(0, shown);
+  const cc = d.cc.slice(0, Math.max(0, shown - to.length));
+  const rows = [...to.map((a, i) => ({ role: t("reader.to"), first: i === 0, a })), ...cc.map((a, i) => ({ role: t("reader.cc"), first: i === 0, a }))];
+  return { rows, more: total - rows.length };
 }
 
 /**
  * Plan 577: in a sender's card, who the message went to, under who sent it: the account it came to first (its diamond in
  * the label column, where `deliveredOf` says it), then To and Cc, a person a row (their name, their address after it: a
  * phone has no hover, so the card is where addresses show). An empty list has no row. VoiceOver reads a row whole, its
- * list with it (Codex's critique, 7).
+ * list with it (Codex's critique, 7); a long press on one copies its address (`Person`).
  */
 export function CardRecipients({ to, cc, account }: Delivered) {
   const p = usePalette();
@@ -55,28 +57,21 @@ export function CardRecipients({ to, cc, account }: Delivered) {
       {account && (
         <View accessible accessibilityLabel={t("mobile.card.receivedIn", { account: accountName === account.email ? accountName : `${accountName}, ${account.email}` })}>
           <Line label={<View style={[styles.diamond, { backgroundColor: markOf(p, account.color) }]} />}>
-            <Text numberOfLines={2} style={[type.subhead, { color: p.ink2 }]}>
-              <Text style={{ color: p.ink }}>{accountName}</Text>
-              {accountName !== account.email ? ` ${account.email}` : ""}
-            </Text>
+            <View style={styles.person}>
+              <Text numberOfLines={1} style={[type.subhead, accountName !== account.email ? styles.name : styles.email, { color: p.ink }]}>
+                {accountName}
+              </Text>
+              {accountName !== account.email ? (
+                <Text numberOfLines={1} ellipsizeMode="middle" style={[type.subhead, styles.email, { color: p.ink2 }]}>
+                  {account.email}
+                </Text>
+              ) : null}
+            </View>
           </Line>
         </View>
       )}
       {rows.map(({ role, first, a }, i) => (
-        <View key={i} accessible accessibilityLabel={[role, named(a) ? a.name!.trim() : null, a.email].filter(Boolean).join(" ")}>
-          <Line label={<Text style={[type.footnote, { color: p.ink2 }]}>{first ? role : ""}</Text>}>
-            {/* two lines: a long name never hides the address, which is what's asked (Codex's critique, 2) */}
-            <Text selectable numberOfLines={2} style={[type.subhead, { color: p.ink2 }]}>
-              {named(a) ? (
-                <>
-                  <Text style={{ color: p.ink }}>{a.name!.trim()}</Text> {a.email}
-                </>
-              ) : (
-                <Text style={{ color: p.ink }}>{a.email}</Text>
-              )}
-            </Text>
-          </Line>
-        </View>
+        <Person key={i} role={role} first={first} a={a} />
       ))}
       {more > 0 && (
         <Pressable {...ripple(p)} accessibilityRole="button" accessibilityLabel={t("mobile.card.showMorePeople", { count: step })} onPress={() => setShown((n) => n + RECIPIENTS_STEP)} style={({ pressed }) => [styles.more, showsPressed(pressed) && { backgroundColor: p.fill }]}>
@@ -86,6 +81,39 @@ export function CardRecipients({ to, cc, account }: Delivered) {
         </Pressable>
       )}
     </View>
+  );
+}
+
+/**
+ * A person a message went to: their name and their address on one line, the name never taking more than about half of it
+ * so the address always shows (Codex's code review, 2), shortened in the middle where it must. A long press (or VoiceOver's
+ * action) copies the address through the clipboard helper, kept on this phone, "Copied" in its place; never the system's
+ * text selection, which would copy the name too and reach other devices (Codex's code review, 1).
+ */
+function Person({ role, first, a }: { role: string; first: boolean; a: Address }) {
+  const p = usePalette();
+  const { said, copy } = useCopied();
+  const name = named(a) ? a.name!.trim() : null;
+  return (
+    <Pressable
+      accessibilityLabel={[role, name, a.email].filter(Boolean).join(" ")}
+      accessibilityActions={[{ name: "copy", label: t("people.copyAddress") }]}
+      onAccessibilityAction={(e: AccessibilityActionEvent) => e.nativeEvent.actionName === "copy" && copy(a.email)}
+      onLongPress={() => copy(a.email)}
+    >
+      <Line label={<Text style={[type.footnote, { color: p.ink2 }]}>{first ? role : ""}</Text>}>
+        <View style={styles.person}>
+          {name && !said ? (
+            <Text numberOfLines={1} style={[type.subhead, styles.name, { color: p.ink }]}>
+              {name}
+            </Text>
+          ) : null}
+          <Text numberOfLines={1} ellipsizeMode="middle" style={[type.subhead, styles.email, { color: name && !said ? p.ink2 : p.ink }]}>
+            {said ?? a.email}
+          </Text>
+        </View>
+      </Line>
+    </Pressable>
   );
 }
 
@@ -105,6 +133,9 @@ const styles = StyleSheet.create({
   // the card's face is 44 pt: the words start where its name does (its 12 pt gap), so the column reads as one
   label: { width: 44, minHeight: 20, alignItems: "flex-start", justifyContent: "center" },
   words: { flex: 1, minWidth: 0 },
+  person: { flexDirection: "row", gap: 5, minWidth: 0 },
+  name: { flexShrink: 1, maxWidth: "50%" },
+  email: { flexShrink: 1 },
   more: { minHeight: 44, justifyContent: "center" },
   diamond: { width: 8, height: 8, marginStart: 2, transform: [{ rotate: "45deg" }], borderRadius: 1.5 },
 });

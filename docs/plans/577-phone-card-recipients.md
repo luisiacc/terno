@@ -77,3 +77,26 @@ Codex's critique of the plan (12 points):
 11. *Test the account through the opener.* Taken: `deliveredOf` is tested (two accounts, one, a missing id, Bcc'd)
     and the header's test reads what the opened card carries.
 12. *Look at it.* See Verification.
+
+## Revisions after the Codex code review
+
+Codex's review of the commit (6 points), each fixed with a test:
+
+1. *Selectable rows copy the name too, onto the general pasteboard (Universal Clipboard).* Fixed: the rows aren't
+   selectable text; a long press on one, or VoiceOver's "Copy address", copies its address through `copyText`
+   (local-only), "Copied" in its place.
+2. *A long name can take both lines and hide the address.* Fixed: name and address are two texts on one line, the name at
+   most half of it, the address shortened in the middle where it must. The account row the same.
+3. *The opener's closure kept the whole message (its body) alive in the menu.* Fixed: `deliveredOf` runs before the
+   opener is made, from the account id, To and Cc alone.
+4. *Selectable text inside an accessible row is a second stop on Android.* Gone with 1.
+5. *Rows were made for everyone, then sliced.* Fixed: `recipientRows` slices first. Virtualizing an expanded list isn't
+   taken: twenty more a press, inside a sheet the person opened.
+6. *The phone's generated workers bundle was stale.* Regenerated (`pnpm --filter @terno/mobile workers`).
+
+## Verification
+
+The JS of this change in the last Release simulator build (Dec 21's native code, re-signed ad hoc) with the sample
+mailbox: a tap on Natasha's and Hamish's addresses opens their cards with the account row ("Acme Studio
+luis@acme.example", "Personal luis.cordero@gmail.com") and To; light and dark checked.
+

@@ -70,6 +70,9 @@ export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "
   const name = given || email;
   const accounts = boot?.accounts ?? [];
   const offered = !!boot && aiFeaturesOffered(aiOffer(boot));
+  // read here, never inside the opener: its closure keeps what it names, and the message's body isn't for the menu to hold
+  // (Codex's code review, 3)
+  const delivered = deliveredOf({ accountId, to: message.to, cc: message.cc }, accounts);
   // a long press is felt; a plain tap (`felt` false: plan 436, Neon's critique, 2) isn't, as iOS's own menus
   return (felt?: unknown) => {
     if (felt !== false) haptic.held();
@@ -82,7 +85,7 @@ export function usePersonMenu(message: Pick<MessageDetail, "id" | "threadId" | "
         ...(offered ? [{ key: "page", label: t("people.openIn"), icon: "person" as const, after: true, onPress: () => router.push(personHref(email, given, tab)) }] : []),
       ],
       undefined,
-      <PersonCard email={email} name={given} filter={people} except={threadId} tab={tab} reads={offered} delivered={deliveredOf(message, accounts)} />,
+      <PersonCard email={email} name={given} filter={people} except={threadId} tab={tab} reads={offered} delivered={delivered} />,
     );
   };
 }
