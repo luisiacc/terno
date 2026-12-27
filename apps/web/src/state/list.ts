@@ -98,6 +98,15 @@ function samePlace(a: string, b: string): boolean {
   return place(x) === place(y);
 }
 
+/**
+ * Where a mailbox was left. Plan 579: Newsletters or Promotions not looked at yet (a launch on the pill remembered) is as
+ * the pill just chosen (plan 578): nothing open in Split.
+ */
+function leftAt(key: string | null): Place | undefined {
+  if (key === null) return undefined;
+  return places.get(key) ?? (/^\["inbox",.*"~pill:(newsletters|promotions)"/.test(key) ? { selectedId: null, at: 0, scroll: null, rows: 0, bare: true } : undefined);
+}
+
 function rememberPlace(selectedId: number | null): void {
   const st = useList.getState();
   if (!st.key || st.itemsKey !== st.key) return;
@@ -105,7 +114,7 @@ function rememberPlace(selectedId: number | null): void {
   if (key === null) return;
   // (left empty: its place stands, but what comes to it next opens as anywhere)
   if (st.items.length === 0) return void delete places.get(key)?.bare;
-  const bare = selectedId === null && places.get(key)?.bare === true;
+  const bare = selectedId === null && leftAt(key)?.bare === true;
   places.delete(key);
   places.set(key, { ...(bare ? { bare } : {}), selectedId, at: selectedId === null ? 0 : (st.index.get(selectedId) ?? 0), scroll: listAnchor.scrollAt?.() ?? null, rows: st.items.length });
   if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
@@ -636,7 +645,7 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
   }
   // keep as many rows as are loaded so a background refresh doesn't shrink the list
   const placeOf = placeKey(key);
-  const place = !sameView && !options.keepSelection && placeOf !== null ? places.get(placeOf) : undefined;
+  const place = !sameView && !options.keepSelection ? leftAt(placeOf) : undefined;
   const limit = sameView ? Math.min(Math.max(PAGE, current.items.length + (options.grow ? PAGE : 0)), WINDOW_PAGE) : place ? Math.min(Math.max(PAGE, place.rows), WINDOW_PAGE) : PAGE;
   const editsAtStart = edits;
   const depthAtStart = historyDepth.moved;
@@ -1084,5 +1093,5 @@ export function landCursor(): void {
   // nothing was open (an Inbox pill chosen in Split): on a row that's on screen
   const seen = s.selectedId === null ? listAnchor.firstVisible?.() : undefined;
   if (seen != null && index.has(seen)) return setListAutoSelection(seen);
-  setListAutoSelection(openedOn(places.get(placeKey(key) ?? ""), items));
+  setListAutoSelection(openedOn(leftAt(placeKey(key)), items));
 }

@@ -334,6 +334,34 @@ test.describe("Split", () => {
     });
   });
 
+  test("each Inbox comes back on the pill it was left on, also after a reload and after Back (plan 579)", async ({ app: page, server }) => {
+    const personal = page.getByTestId(`nav-account-${accountOf(server, "Personal")}`), inbox = page.getByTestId("nav-inbox");
+    const on = (p: string) => expect(pill(page, p)).toHaveAttribute("aria-pressed", "true");
+    await choosePill(page, "newsletters");
+    await personal.click();
+    await on("main");
+    await choosePill(page, "all");
+    await inbox.click();
+    await on("newsletters");
+    await page.getByTestId("nav-sent").click();
+    await inbox.click();
+    await on("newsletters");
+    // a launch on Newsletters reads none of them
+    await page.reload();
+    await on("newsletters");
+    await expect(rows(page).first()).toBeVisible();
+    await expect(selectedRow(page)).toHaveCount(0);
+    await personal.click();
+    await on("all");
+    await inbox.click();
+    await choosePill(page, "main");
+    await page.goBack();
+    await on("newsletters");
+    await page.getByTestId("nav-sent").click();
+    await inbox.click();
+    await on("newsletters");
+  });
+
   test.describe("Lumen", () => {
     test.use({ design: "lumen" });
     test("its chips have no All, on the pills' text line; one pressed again is off; To reply to is one of them", async ({ app: page }) => {

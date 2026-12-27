@@ -14,6 +14,7 @@ import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
 import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
 import { getApp, mailHidden, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
+import { leftOnPill } from "~/state/inbox-pills";
 import { setSurface } from "~/lib/surface";
 import { flushDeferredRefresh, followedRename, landCursor, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
 import { noteOpen } from "~/lib/reminders";
@@ -353,7 +354,7 @@ function restorePlace(place: Place, list: string, position: ListPosition | null)
   // the list's first page would no longer open where the visit was left
   const s = getApp();
   const sameList = PLACE_KEYS.every((k) => k === "soloAccountId" || s[k] === place[k]);
-  setApp({ ...place, actionPreview: null, query: "", readerOpen: false, heldView: null, draftFocus: null, ...(sameList ? {} : { selectedId: null, checked: new Set<number>(), anchorId: null, scope: null }) });
+  setApp({ ...place, ...leftOnPill(s, place), actionPreview: null, query: "", readerOpen: false, heldView: null, draftFocus: null, ...(sameList ? {} : { selectedId: null, checked: new Set<number>(), anchorId: null, scope: null }) });
 }
 
 /**

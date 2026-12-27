@@ -2,6 +2,7 @@ import { pillPlace, tabAccountsIn, type InboxPill } from "@terno/client/inbox-pi
 import type { InboxPart, InboxPartsResult } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
+import { savePills, withPill } from "~/lib/pill-memory";
 import { activeFilter, mailboxKey, saveListFilters, withFilter } from "~/lib/unread-filter";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, markVisit, ownList, setApp, useApp, type AppState } from "./app";
@@ -63,25 +64,36 @@ export function choosePill(pill: InboxPill): void {
   const s = getApp();
   const here = s.inboxPill === pill;
   const clears = pill === "all" && activeFilter(s) !== undefined;
-  if (here && !clears) return;
+  // plan 579: remembered as this Inbox's, also when it's the one shown already (a notice went to Important by itself)
+  const inboxPills = withPill(s.inboxPills, s, pill);
+  if (here && !clears) return inboxPills === s.inboxPills ? undefined : setApp({ inboxPills });
   const listFilters = clears ? withFilter(s.listFilters, mailboxKey(s), undefined) : s.listFilters;
   if (clears) saveListFilters(listFilters);
-  if (here) return setApp({ listFilters, checked: new Set(), anchorId: null, scope: null });
+  if (here) return setApp({ inboxPills, listFilters, checked: new Set(), anchorId: null, scope: null });
   markVisit();
   pillChoice.now = true;
-  setApp({ inboxPill: pill, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false, heldView: null });
+  setApp({ inboxPill: pill, inboxPills, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false, heldView: null });
   pillChoice.now = false;
 }
 
+/** Plan 579: a place Back or Forward brings (a page reloaded on the way too): that Inbox is left on the pill it shows. */
+export function leftOnPill(s: PillInput & Pick<AppState, "inboxPills">, place: Partial<PillInput>): Partial<Pick<AppState, "inboxPills">> {
+  const m = { ...s, ...place, actionPreview: null, query: "" };
+  const pill = listPill(m);
+  return pill ? { inboxPills: withPill(s.inboxPills, m, pill) } : {};
+}
+
 /**
- * Promotions gone from the pills (no account in scope keeps it apart any more) gives way to Important and is forgotten,
+ * Promotions gone from the pills (no account in scope keeps it apart any more) gives way to Important and is forgotten there,
  * as the phone's (plan 419's review, 6): it never comes back by itself. The app's correction, not a Back step.
  */
-export function settlePill(s: PillInput = getApp()): void {
-  if (s.inboxPill === "promotions" && listPill(s) === "main") setApp({ inboxPill: "main" });
+export function settlePill(s: PillInput & Pick<AppState, "inboxPills"> = getApp()): void {
+  if (s.inboxPill === "promotions" && listPill(s) === "main") setApp({ inboxPill: "main", inboxPills: withPill(s.inboxPills, s, null) });
 }
 useApp.subscribe((s, prev) => {
-  if (s.accounts !== prev.accounts || s.accountId !== prev.accountId || s.spaceId !== prev.spaceId || s.spaces !== prev.spaces || s.inboxPill !== prev.inboxPill || s.view !== prev.view) settlePill(s);
+  // (however its Inbox is come back to: an unavailable Promotions left there would return by itself)
+  settlePill(s);
+  if (s.inboxPills !== prev.inboxPills) savePills(s.inboxPills);
 });
 
 /** The read's scope: the account, or the space's accounts (none: every account's) */

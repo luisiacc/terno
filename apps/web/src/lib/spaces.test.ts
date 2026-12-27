@@ -31,6 +31,7 @@ const { applySpaces, installSpaces, noticeSpace, rememberSpace, restoredSpace, s
 const { useFollowups } = await import("~/state/followups");
 const { useReminders } = await import("~/lib/reminders");
 const { effectivePeopleFilter, NO_PEOPLE_FILTER } = await import("./people-filter");
+const { choosePill } = await import("~/state/inbox-pills");
 
 const account = (id: number) => ({ id, displayName: `A${id}`, email: `a${id}@x.test` }) as Account;
 const WORK: Space = { id: "w", name: "Work", accounts: [1, 2] };
@@ -67,13 +68,26 @@ it("a space's reads name its accounts; a list of it is another list; with none, 
 
 it("a space's place has its Inbox's pill, the conversation open there being of it (plan 578, Codex code review #4)", () => {
   switchSpace("w");
-  setApp({ inboxPill: "newsletters" });
+  choosePill("newsletters");
   setApp({ selectedId: 40 });
   switchSpace("h");
-  setApp({ inboxPill: "main" });
+  expect(getApp().inboxPill).toBe("main");
   switchSpace("w");
   expect(getApp()).toMatchObject({ spaceId: "w", inboxPill: "newsletters", selectedId: 40 });
-  setApp({ inboxPill: "main" });
+  choosePill("main");
+});
+
+it("a space comes back on the pill its Inbox has now, and without a conversation of another (plan 579, Codex's critique, 4)", () => {
+  switchSpace("w");
+  navigate({ view: "inbox", accountId: 1 });
+  choosePill("newsletters");
+  setApp({ selectedId: 40, readerOpen: true });
+  switchSpace(null);
+  navigate({ view: "inbox", accountId: 1 });
+  choosePill("all");
+  switchSpace("w");
+  expect(getApp()).toMatchObject({ spaceId: "w", accountId: 1, inboxPill: "all", selectedId: null, readerOpen: false });
+  choosePill("main");
 });
 
 it("each space keeps the place it was left at; another starts on its Inbox", () => {

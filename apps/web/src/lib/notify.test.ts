@@ -92,7 +92,14 @@ describe("a notification's click (plan 41)", () => {
     setApp({ inboxPill: "all" });
     openFromNotice(null);
     expect(getApp().inboxPill).toBe("all");
-    setApp({ inboxPill: "main" });
+    // plan 579: from elsewhere, one conversation opens over that Inbox's own pill, never the one of where you were
+    setApp({ view: "archive", inboxPills: new Map([["all", "all"]]), inboxPill: "newsletters" });
+    openFromNotice(4);
+    expect(getApp()).toMatchObject({ view: "inbox", inboxPill: "all", selectedId: 4 });
+    setApp({ view: "archive", inboxPill: "newsletters" });
+    openFromNotice(null);
+    expect(getApp()).toMatchObject({ view: "inbox", inboxPill: "all" });
+    setApp({ inboxPill: "main", inboxPills: new Map() });
   });
 
   it("plan 578: from elsewhere it asks for Important's list alone, never the pill's last chosen first (Codex code review #10)", () => {

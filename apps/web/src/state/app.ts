@@ -5,6 +5,7 @@ import type { InboxPill } from "@terno/client/inbox-pills";
 import { inPlainInbox, inSeparateTab } from "@terno/client/thread-actions";
 import { create } from "zustand";
 import type { PrintTarget } from "~/lib/print-open";
+import { loadPills, pillAt, pillKey, type InboxPills } from "~/lib/pill-memory";
 import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
 import { spaceAccounts } from "~/state/space-scope";
 
@@ -64,10 +65,12 @@ export interface AppState {
   /** plan 86: a Gmail account's Promotions or Social (with accountId; its view "inbox") */
   gmailTab: Tab | null;
   /**
-   * plan 576: the Inbox's pill chosen (Important, Newsletters, Promotions, All), the window's for the
-   * session. It narrows the list only where the pills show: read it through `state/inbox-pills`'s `listPill`, never raw.
+   * plan 576: the Inbox's pill shown (Important, Newsletters, Promotions, All). It narrows the list only where the
+   * pills show: read it through `state/inbox-pills`'s `listPill`, never raw.
    */
   inboxPill: InboxPill;
+  /** plan 579: the pill each Inbox was left on, taken on the way into it (`keepPillOfInbox`) */
+  inboxPills: InboxPills;
   /** "Revisar": the engine's pending suggestions for this category */
   reviewCategoryId: number | null;
   /** plan 87: the Reminders list (view "all", no account, category, folder or review) */
@@ -189,6 +192,7 @@ export const useApp = create<AppState>(() => ({
   folders: [],
   gmailTab: null,
   inboxPill: "main",
+  inboxPills: loadPills(),
   reviewCategoryId: null,
   reminders: false,
   followups: false,
@@ -297,7 +301,22 @@ function keepFolderValid(state: AppState, next: AppState | Partial<AppState>): A
   const m = { ...state, ...next };
   const out = m.folder !== null && (m.accountId === null || m.categoryId !== null || m.reviewCategoryId !== null || ownList(m) || m.view !== "all") ? { ...next, folder: null } : next;
   // plan 86: a Gmail tab is its account's Inbox, alone, likewise
-  return m.gmailTab !== null && (m.accountId === null || m.categoryId !== null || m.reviewCategoryId !== null || ownList(m) || m.folder !== null || m.view !== "inbox") ? { ...out, gmailTab: null } : out;
+  return keepPillOfInbox(state, m.gmailTab !== null && (m.accountId === null || m.categoryId !== null || m.reviewCategoryId !== null || ownList(m) || m.folder !== null || m.view !== "inbox") ? { ...out, gmailTab: null } : out);
+}
+
+/** The Inbox itself, or a search over it: where the pills are, or come back to. */
+export const overInbox = (s: Omit<Parameters<typeof inPlainInbox>[0], "query"> & Parameters<typeof ownList>[0]): boolean => inPlainInbox({ ...s, query: "" }) && !ownList(s);
+
+/**
+ * Plan 579: a write that arrives in an Inbox (from elsewhere, from another account's or space's, a launch) and names no
+ * pill shows the one that Inbox was left on: every way there is a write, so none can miss it. A search over it, and an
+ * Inbox you're already in, keep the pill shown.
+ */
+function keepPillOfInbox(state: AppState, next: AppState | Partial<AppState>): AppState | Partial<AppState> {
+  if (Object.hasOwn(next, "inboxPill")) return next;
+  const m = { ...state, ...next };
+  if (!overInbox(m) || (overInbox(state) && pillKey(m) === pillKey(state) && state.ready === m.ready)) return next;
+  return { ...next, inboxPill: pillAt(m) };
 }
 
 /**
@@ -442,7 +461,7 @@ export function takeVisit(): boolean {
  * an account or a category gone, a feature turned off) or returning where a place was entered from (Esc out of Review,
  * out of People): the step you're on becomes it.
  */
-export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null; /** plan 576: the Inbox's pill, kept as it is when not said */ inboxPill?: InboxPill }, how: "visit" | "auto" = "visit"): void {
+export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null; /** plan 576: the Inbox's pill; not said, the one it was left on (plan 579) */ inboxPill?: InboxPill }, how: "visit" | "auto" = "visit"): void {
   if (how === "visit") markVisit();
   // plan 68: a folder is its account's, alone (no category, no review), its view "all"; anywhere else leaves it
   const folder = to.folder ?? null;
@@ -473,7 +492,7 @@ export function navigate(to: { view?: View; accountId?: number | null; categoryI
       categoryId: folder || own || gmailTab || to.categoryId === undefined ? null : to.categoryId,
       folder,
       gmailTab,
-      inboxPill: to.inboxPill ?? s.inboxPill,
+      ...(to.inboxPill && { inboxPill: to.inboxPill }),
     };
     // plan 158: already there (g i in the Inbox): the cursor, the conversation and the checks stay; List's page still closes
     const here = !s.query && !s.actionPreview && (Object.keys(place) as (keyof typeof place)[]).every((k) => s[k] === place[k]);

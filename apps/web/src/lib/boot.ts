@@ -23,6 +23,7 @@ import { client, connectBackend } from "~/rpc/connection";
 import { removeFromCategory } from "~/lib/categorize";
 import { getApp, navigate, setAccounts, setApp, setCategories, setFolders, type AppState } from "~/state/app";
 import { refreshList, reloadList, useList } from "~/state/list";
+import { leftOnPill } from "~/state/inbox-pills";
 import { bootPage, installPage, listCovered, readerShown, reloadedPlace, reloadsConversation } from "~/lib/page";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { snack } from "~/lib/snack";
@@ -87,6 +88,7 @@ export async function boot(): Promise<void> {
     const space = kept ? {} : restoredSpace({ settings, spaces: settings.spaces, accounts: initialAccounts });
     const place: Partial<AppState> = kept ?? (launch ? { today: true, view: "all", accountId: null } : restoredFocus(initialAccounts));
     setApp({ ready: true, accounts: initialAccounts, categories: b.categories, folders: b.folders ?? [], counts: b.counts, wholeCounts: b.counts, settings, owner: b.owner, demo: b.demo, devAi: b.devAi ?? null, plan: b.plan ?? FREE_PLAN, version: b.version, host: b.host, supportedFilters: supportedFilters(b.filters), spaces: settings.spaces, ...space, ...(space.spaceId ? withinSpace(place, space.spaceId, settings, initialAccounts) : place) });
+    if (kept) setApp((s) => leftOnPill(s, kept));
     // plan 108: focus on an account is remembered however it changes (the menu, the back arrow, leaving for another)
     rememberFocus();
     // plan 443: Accounts collapsed and the accounts kept in view, from the settings as they change; a new account opens it

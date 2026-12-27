@@ -13,7 +13,8 @@ import { refreshNotice } from "~/lib/put-away";
 import { useReminders } from "~/lib/reminders";
 import { useFollowups } from "~/state/followups";
 import { create } from "zustand";
-import { getApp, markVisit, navigate, setApp, useApp, type AppState } from "~/state/app";
+import { getApp, markVisit, navigate, overInbox, setApp, useApp, type AppState } from "~/state/app";
+import { pillAt } from "~/lib/pill-memory";
 import { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccounts as scopeAccounts } from "~/state/space-scope";
 
 export { activeSpace, inWindow, spaceAccounts, spaceKey, switchableSpaces, windowAccountList } from "~/state/space-scope";
@@ -55,9 +56,11 @@ export function switchSpace(id: string | null): void {
   const ids = id === null ? null : spaceAccounts({ ...s, spaceId: id });
   const saved = places.get(id ?? "");
   const back = saved && validIn(saved.place, s, ids) ? saved.place : null;
-  // its accounts changed since it was left: the place stands, but not the conversation it had open
-  const same = saved?.members === spaceKey({ ...s, spaceId: id });
-  const place = back && !same ? { ...back, selectedId: null, readerOpen: false } : back;
+  // plan 579: its Inbox on the pill that Inbox has now (an account's may have changed out of the space)
+  const inboxPill = back && overInbox(back) ? pillAt({ accountId: back.accountId, spaceId: id, inboxPills: s.inboxPills }) : back?.inboxPill;
+  // its accounts changed since it was left, or its pill: the place stands, but not the conversation it had open
+  const same = saved?.members === spaceKey({ ...s, spaceId: id }) && inboxPill === back?.inboxPill;
+  const place = back && !same ? { ...back, inboxPill: inboxPill!, selectedId: null, readerOpen: false } : back;
   setApp({ spaceId: id, soloAccountId: null, accountId: null, query: "", checked: new Set(), anchorId: null, scope: null, selectedId: null, readerOpen: false });
   if (place) {
     // the place first, its conversation's page after: List closes a page when the list under it changes (lib/page)

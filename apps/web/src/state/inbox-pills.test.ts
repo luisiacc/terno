@@ -32,9 +32,12 @@ vi.mock("~/rpc/connection", () => ({
 const emit = (event: string) => listeners.get(event)?.forEach((fn) => fn({}));
 
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
-const { setApp, getApp, takeVisit, useApp } = await import("~/state/app");
+const stored = new Map<string, string>();
+vi.stubGlobal("localStorage", { getItem: (k: string) => stored.get(k) ?? null, setItem: (k: string, v: string) => void stored.set(k, v), removeItem: (k: string) => void stored.delete(k) });
+
+const { setApp, getApp, navigate, takeVisit, useApp } = await import("~/state/app");
 const { useList, reloadList, currentScope, listKey, landCursor, inboxTop, listAnchor, refreshPolicy, retryList } = await import("~/state/list");
-const { listPill, pillScopeName, listPlace, shownPills, choosePill, useInboxParts, watchInboxParts } = await import("~/state/inbox-pills");
+const { leftOnPill, listPill, pillScopeName, listPlace, shownPills, choosePill, useInboxParts, watchInboxParts } = await import("~/state/inbox-pills");
 const { activeFilter, mailboxKey, withFilter } = await import("~/lib/unread-filter");
 const { usePins } = await import("~/state/pins");
 const { useReminders } = await import("~/state/reminders");
@@ -42,6 +45,7 @@ const { act, fitting } = await import("~/lib/actions");
 const { isMac, pressRow, selectScope } = await import("~/lib/select");
 const { notNewsletterFromList } = await import("~/lib/not-newsletter");
 const { undoLast, useSnack } = await import("~/lib/snack");
+const { loadPills } = await import("~/lib/pill-memory");
 const { parsePlace, placeOf } = await import("~/lib/place");
 
 const gmail = (id: number, over: Partial<Account> = {}) => ({ id, kind: "gmail", email: `g${id}@x.com`, displayName: `G${id}`, separateTabs: true, ...over }) as unknown as Account;
@@ -58,7 +62,7 @@ beforeEach(() => {
   usePins.setState({ ids: new Set(), loaded: true });
   useReminders.setState({ byThread: new Map(), due: 0, loaded: true });
   answer = async (_p, method) => (method === "threads.list" ? { items: [row(1), row(2)], nextCursor: null } : method === "threads.scopeCount" ? { count: 2, capped: false } : {});
-  setApp({ ...INBOX, ready: true, accounts: [gmail(1), imap(2)], inboxPill: "main", listFilters: new Map(), spaces: [], spaceId: null });
+  setApp({ ...INBOX, ready: true, accounts: [gmail(1), imap(2)], inboxPill: "main", inboxPills: new Map(), listFilters: new Map(), spaces: [], spaceId: null });
 });
 
 describe("where a pill applies", () => {
@@ -517,5 +521,120 @@ describe("the counts (plan 576 §5, Codex's critique, 12)", () => {
     release!();
     await new Promise((r) => setTimeout(r, 0));
     expect(reads()).toHaveLength(1);
+  });
+});
+
+describe("each Inbox remembers its pill (plan 579)", () => {
+  const inbox = (accountId: number | null) => navigate({ view: "inbox", accountId });
+
+  it("an account's apart from the all-accounts Inbox's; one never chosen is Important; elsewhere and a search between change nothing", () => {
+    choosePill("newsletters");
+    inbox(1);
+    expect(listPill(getApp())).toBe("main");
+    choosePill("promotions");
+    navigate({ view: "sent" });
+    inbox(null);
+    expect(listPill(getApp())).toBe("newsletters");
+    // (an account with no Promotions sends no other Inbox back to Important)
+    inbox(2);
+    expect(listPill(getApp())).toBe("main");
+    inbox(1);
+    expect(listPill(getApp())).toBe("promotions");
+    choosePill("main");
+    setApp({ query: "invoice" });
+    setApp({ query: "" });
+    expect(listPill(getApp())).toBe("main");
+    navigate({ reminders: true });
+    inbox(1);
+    expect(listPill(getApp())).toBe("main");
+  });
+
+  it("a launch opens on it, whichever Inbox that is (Codex's critique, 2), and it's stored as chosen", () => {
+    choosePill("newsletters");
+    inbox(1);
+    choosePill("all");
+    expect(loadPills()).toEqual(new Map([["all", "newsletters"], ["account:1", "all"]]));
+    setApp({ ...INBOX, ready: false, inboxPill: "main" });
+    setApp({ ready: true });
+    expect(listPill(getApp())).toBe("newsletters");
+    setApp({ ...INBOX, ready: false, inboxPill: "main" });
+    setApp({ ready: true, accountId: 1, view: "inbox" });
+    expect(listPill(getApp())).toBe("all");
+    // Back into the page: the entry's own
+    setApp({ ...INBOX, ready: false, inboxPill: "main" });
+    setApp({ ready: true, inboxPill: "all" });
+    expect(listPill(getApp())).toBe("all");
+  });
+
+  it("a notice's Important isn't remembered, until its pill is pressed (Codex's critique, 6)", () => {
+    choosePill("newsletters");
+    navigate({ view: "inbox", accountId: null, inboxPill: "main" });
+    expect(listPill(getApp())).toBe("main");
+    navigate({ view: "inbox" });
+    expect(listPill(getApp())).toBe("main");
+    navigate({ view: "sent" });
+    inbox(null);
+    expect(listPill(getApp())).toBe("newsletters");
+    navigate({ view: "inbox", accountId: null, inboxPill: "main" });
+    setApp({ selectedId: 2 });
+    choosePill("main");
+    expect(getApp().selectedId).toBe(2);
+    navigate({ view: "sent" });
+    inbox(null);
+    expect(listPill(getApp())).toBe("main");
+  });
+
+  it("Promotions gone is forgotten there alone, also when it went during a search (Codex's critique, 8)", () => {
+    setApp({ accounts: [gmail(1), gmail(3)] });
+    inbox(3);
+    choosePill("promotions");
+    inbox(1);
+    choosePill("promotions");
+    setApp({ query: "sale" });
+    setApp({ accounts: [gmail(1, { separateTabs: false }), gmail(3)] });
+    setApp({ query: "" });
+    setApp({ accounts: [gmail(1), gmail(3)] });
+    expect(listPill(getApp())).toBe("main");
+    navigate({ view: "sent" });
+    inbox(1);
+    expect(listPill(getApp())).toBe("main");
+    inbox(3);
+    expect(listPill(getApp())).toBe("promotions");
+  });
+
+  it("Promotions gone while in a category is forgotten too, and a preview left comes back on its pill (Codex's review, 1 and 6)", async () => {
+    choosePill("promotions");
+    navigate({ categoryId: 3 });
+    setApp({ accounts: [gmail(1, { separateTabs: false })] });
+    navigate({ view: "inbox", accountId: null, categoryId: null });
+    setApp({ accounts: [gmail(1)] });
+    expect(listPill(getApp())).toBe("main");
+    // Important by a notice, Newsletters remembered: the conversation it comes back to is Important's
+    choosePill("newsletters");
+    navigate({ view: "inbox", accountId: null, inboxPill: "main" });
+    const { enterPreview, leavePreview } = await import("~/state/action-preview");
+    enterPreview("rule:1");
+    leavePreview();
+    expect(listPill(getApp())).toBe("main");
+  });
+
+  it("the place Back brings is that Inbox's from then on, a page reloaded on the way too (Codex's review, 4); one that isn't an Inbox changes none", () => {
+    choosePill("all");
+    const place = placeOf({ ...getApp(), inboxPill: "newsletters" });
+    expect(leftOnPill(getApp(), place).inboxPills!.get("all")).toBe("newsletters");
+    expect(leftOnPill(getApp(), { ...place, view: "sent" })).toEqual({});
+  });
+
+  it("Newsletters not looked at yet (a launch on it) opens nothing in Split, nor on coming back (Codex's critique, 3); Important opens its first", async () => {
+    setApp({ accounts: [gmail(21), gmail(22)], inboxPills: new Map([["account:21", "newsletters"]]) });
+    inbox(21);
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(listPill(getApp())).toBe("newsletters");
+    expect(getApp().selectedId).toBeNull();
+    inbox(22);
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+    inbox(21);
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBeNull();
   });
 });
