@@ -512,7 +512,7 @@ describe("mail landmarks", () => {
       expect(document.activeElement).toBe(draft);
       expect(mains()[0]).toBe(list);
       for (const page of ["thread", "compose"] as const) {
-        await act(async () => h.app.setApp({ readerOpen: true, compose: page === "compose" ? { key: h.key, seq: 0 } : null }));
+        await act(async () => h.app.setApp({ selectedId: 7, readerOpen: true, compose: page === "compose" ? { key: h.key, seq: 0 } : null }));
         sameList(page !== "compose");
         expect(section.hasAttribute("inert")).toBe(true);
         expect(mains()[0]!.contains(h.host.querySelector('[data-testid="list-page"]'))).toBe(true);

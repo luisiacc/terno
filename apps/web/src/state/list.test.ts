@@ -60,7 +60,7 @@ it("the unread filter: a filtered mailbox asks for unread threads, keeping the o
   await vi.waitFor(() => expect(useList.getState().unreadTotal?.n).toBe(1234));
   const list = calls.find((c) => c.method === "threads.list")!;
   expect(list.params).toMatchObject({ filter: "unread", keepIds: [2] });
-  expect(calls.find((c) => c.method === "threads.scopeCount")!.params.scope).toEqual({ kind: "view", view: "inbox", filter: "unread" });
+  expect(calls.find((c) => c.method === "threads.scopeCount")!.params.scope).toEqual({ kind: "view", view: "inbox", filter: "unread", part: "main" });
   const { getApp } = await import("~/state/app");
   expect(getApp().selectedId).toBe(2);
 

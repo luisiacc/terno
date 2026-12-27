@@ -26,10 +26,10 @@ export const windowAccounts = (s: Parameters<typeof spaceAccounts>[0] = getApp()
 // ── switching
 
 /** Where a space was left: enough to go back there (the reader's conversation too), for this session. */
-type Place = Pick<AppState, "view" | "accountId" | "categoryId" | "folder" | "gmailTab" | "reviewCategoryId" | "reminders" | "followups" | "putAway" | "today" | "people" | "soloAccountId" | "selectedId" | "readerOpen">;
+type Place = Pick<AppState, "view" | "accountId" | "categoryId" | "folder" | "gmailTab" | "inboxPill" | "reviewCategoryId" | "reminders" | "followups" | "putAway" | "today" | "people" | "soloAccountId" | "selectedId" | "readerOpen">;
 /** (with the accounts the space had then: another membership since, and the conversation it held may be another's) */
 const places = new Map<string, { place: Place; members: string }>();
-const placeOf = (s: AppState): Place => ({ view: s.view, accountId: s.accountId, categoryId: s.categoryId, folder: s.folder, gmailTab: s.gmailTab, reviewCategoryId: s.reviewCategoryId, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today, people: s.people, soloAccountId: s.soloAccountId, selectedId: s.selectedId, readerOpen: s.readerOpen });
+const placeOf = (s: AppState): Place => ({ view: s.view, accountId: s.accountId, categoryId: s.categoryId, folder: s.folder, gmailTab: s.gmailTab, inboxPill: s.inboxPill, reviewCategoryId: s.reviewCategoryId, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today, people: s.people, soloAccountId: s.soloAccountId, selectedId: s.selectedId, readerOpen: s.readerOpen });
 
 /** A place still valid in a space: its account in it, its category and folder still there. */
 function validIn(place: Place, s: AppState, ids: readonly number[] | null): boolean {

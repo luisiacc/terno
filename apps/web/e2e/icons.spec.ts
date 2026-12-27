@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import { DESIGNS } from "../../../packages/ui/src/designs/index";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { expect, focusList, fresh, navTo, rows, search, test } from "./fixtures";
+import { expect, focusList, fresh, navTo, rows, search, test, choosePill } from "./fixtures";
 import { message } from "./helpers/today";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
@@ -37,6 +37,8 @@ test.describe("sender icons", () => {
     const d = await design(page);
     await server.backend.server.invoke("settings.update", { senderIcons: true }, ctx);
     await reload(page);
+    // (companies' mail is mostly newsletters: All holds them, plan 578)
+    await choosePill(page, "all");
     if (d.variants.row !== "classic") {
       const withIcon = page.locator("[data-testid=thread-row]:has([data-testid=sender-icon])").first();
       await expect(withIcon).toBeVisible();

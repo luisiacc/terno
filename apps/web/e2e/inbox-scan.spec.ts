@@ -8,11 +8,12 @@ import { sqlDb } from "../../backend-dev/src/server";
 import { expect, focusList, forgetOffer, fresh, freshNoDrafts, pickFilter, rows, scenario, searchBox, test, expectFilter, openRules } from "./fixtures";
 
 /** Whole rows at 1440x900 with a suggestion and no drafts, the plan's bar. */
-// Lumen and Atelier trade a row for more air in each (the owner's call): 76 px rows; Graphite too, at 84 (plan 174)
-const WHOLE_ROWS = { lumen: 9, atelier: 9, macos: 12, graphite: 9, luma: 10, relief: 9 } as const;
+// Lumen and Atelier trade a row for more air in each (the owner's call): 76 px rows; Graphite too, at 84 (plan 174).
+// Plan 578 (the owner: the pills in Split too): their line costs a row in macOS, Graphite and Relief, and Luma's eighth in a small window
+const WHOLE_ROWS = { lumen: 9, atelier: 9, macos: 11, graphite: 8, luma: 10, relief: 8 } as const;
 /** And at 1100x700 (plan 158: the header gives its spare room to the rows there; the offer is the list's first item).
  *  Plan 250: the carded shell keeps 8 px above and below the panes, and macOS's ninth row there is the one it costs */
-const SMALL_ROWS = { lumen: 7, atelier: 7, macos: 8, graphite: 6, luma: 8, relief: 6 } as const;
+const SMALL_ROWS = { lumen: 7, atelier: 7, macos: 8, graphite: 6, luma: 7, relief: 6 } as const;
 const box = async (l: Locator) => (await l.boundingBox())!;
 const weight = (l: Locator) => l.evaluate((el) => Number(getComputedStyle(el).fontWeight));
 
@@ -185,7 +186,7 @@ test.describe("the filters and the suggestions", () => {
     const open = page.locator(`[data-thread-id="${id}"]`);
     await expect(open.getByTestId("row-kept")).toHaveText("Opened");
     await expect(page.locator("[data-testid=row-kept]")).toHaveCount(1);
-    await page.getByTestId("filter-segment-all").click();
+    await pickFilter(page, "all");
     await expect(page.locator("[data-testid=row-kept]")).toHaveCount(0);
   });
 
@@ -193,9 +194,11 @@ test.describe("the filters and the suggestions", () => {
     test.skip(design === "lumen", "Lumen's filters are chips");
     const header = page.getByTestId("list-header");
     const list = page.locator("[data-testid=thread-list] [data-keep-scroll=list]");
-    const segments = page.getByTestId("filter-segments");
+    // plan 578: by the Inbox's pills, whose last is All, Unread alone
+    const unread = page.getByTestId("filter-segment-unread");
+    await expect(page.getByTestId("filter-segment-all")).toHaveCount(0);
     const more = page.getByTestId("filter-menu");
-    const shape = async () => [await box(segments), await box(more), await box(page.getByTestId("list-title")), await box(list)].map((b) => [b.x, b.y, b.width, b.height].join()).join("|");
+    const shape = async () => [await box(unread), await box(more), await box(page.getByTestId("list-title")), await box(list)].map((b) => [b.x, b.y, b.width, b.height].join()).join("|");
     const before = await shape();
     await expectFilter(page, "all");
     for (const l of [page.getByTestId("filter-segment-unread"), more]) expect((await box(l)).height).toBeGreaterThanOrEqual(24);
@@ -226,7 +229,7 @@ test.describe("the filters and the suggestions", () => {
     expect(await shape()).toBe(before);
     // plan 158: named where the place is, not only by the icon's fill
     await expect(page.getByTestId("list-title-filter")).toHaveText("· With attachments");
-    await page.getByTestId("filter-segment-all").click();
+    await pickFilter(page, "all");
     await expectFilter(page, "all");
     await expect(page.getByTestId("list-title-filter")).toHaveCount(0);
     expect(await shape()).toBe(before);
@@ -458,13 +461,17 @@ test.describe("the filters and the suggestions", () => {
       await page.getByRole("menuitemradio", { name: "Starred" }).click();
       const starred = page.getByTestId("quick-filter-starred");
       await expect(starred).toHaveAttribute("aria-pressed", "true");
-      await page.getByTestId("quick-filter-all").click();
-      await expect(page.getByTestId("quick-filter-all")).toHaveAttribute("aria-pressed", "true");
+      // plan 578: pressed again it's off (the one All is the pills')
+      await starred.click();
+      await expect(page.getByTestId("quick-filters").locator("[aria-pressed=true]")).toHaveCount(0);
       await page.setViewportSize({ width: 1440, height: 900 });
     });
-    test("the title names the mailbox; the line under it says only what acts, each count its filter (plan 158)", async ({ app: page }) => {
+    test("the title names the mailbox; the line under a category's says what's unread, which shows it (plan 158); the Inbox's pills say it there", async ({ app: page, server }) => {
       await expect(page.getByTestId("list-title")).toHaveText("Inbox");
-      await expect(page.getByTestId("list-subtitle")).not.toContainText(/Good (morning|afternoon|evening)/);
+      await expect(page.getByTestId("list-subtitle")).toHaveCount(0);
+      await expect(page.getByTestId("inbox-pill-main")).toHaveText(/^Important\d+ unread$/);
+      const cat = sqlDb(server.backend.store).get<{ id: number }>("SELECT tc.category_id AS id FROM thread_categories tc JOIN threads t ON t.id = tc.thread_id WHERE t.in_inbox = 1 AND t.unread_count > 0 GROUP BY 1 ORDER BY count(*) DESC LIMIT 1")!.id;
+      await page.getByTestId(`nav-category-${cat}`).click();
       const unread = page.getByTestId("unread-count");
       await expect(unread).toHaveText(/^\d+ unread$/);
       await unread.click();

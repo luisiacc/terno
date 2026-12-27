@@ -65,6 +65,17 @@ it("a space's reads name its accounts; a list of it is another list; with none, 
   expect(currentScope()).not.toHaveProperty("accounts");
 });
 
+it("a space's place has its Inbox's pill, the conversation open there being of it (plan 578, Codex code review #4)", () => {
+  switchSpace("w");
+  setApp({ inboxPill: "newsletters" });
+  setApp({ selectedId: 40 });
+  switchSpace("h");
+  setApp({ inboxPill: "main" });
+  switchSpace("w");
+  expect(getApp()).toMatchObject({ spaceId: "w", inboxPill: "newsletters", selectedId: 40 });
+  setApp({ inboxPill: "main" });
+});
+
 it("each space keeps the place it was left at; another starts on its Inbox", () => {
   switchSpace("w");
   navigate({ categoryId: 7 });

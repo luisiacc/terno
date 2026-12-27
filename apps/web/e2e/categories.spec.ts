@@ -1,4 +1,4 @@
-import { axeBothModes, expect, rows, test, scenario, freshStart, search } from "./fixtures";
+import { axeBothModes, expect, rows, test, scenario, freshStart, search, choosePill } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 test.describe("categories", () => {
@@ -161,6 +161,8 @@ test.describe("a category hidden from the Inbox (plan 83)", () => {
     const inboxCount = page.getByTestId("nav-inbox").locator("[data-slot=nav-count]");
     await expect(inboxCount).toHaveText(String(hiddenUnread()));
     const inCat = page.locator(`[data-testid=thread-row]:has([data-cat-dot="${cat}"])`);
+    // (its mail is newsletters: All holds them, plan 578)
+    await choosePill(page, "all");
     await expect(inCat.first()).toBeVisible();
 
     await page.getByTestId(`nav-category-${cat}`).click({ button: "right" });

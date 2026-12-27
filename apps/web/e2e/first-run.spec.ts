@@ -2,6 +2,7 @@
  * Plan 98: a fresh install's setup. Plan 501: what Terno is, on a sample morning that can be tried, then "What matters" on
  * the same one (where Pro is sold); the look, previewed as the whole app; Pro's offer; the first account.
  */
+import { loadLocale } from "@terno/i18n";
 import type { Locator, Page } from "@playwright/test";
 import { sampleMailbox } from "@terno/client/first-run-sample";
 import type { IncomingMessage } from "@terno/store";
@@ -379,6 +380,8 @@ test.describe("first-run setup", () => {
       await expect(preview(page)).toHaveAttribute("data-layout", layout);
       await page.getByTestId(`first-run-design-${design}`).click();
       await expect(preview(page)).toHaveAttribute("data-design", design);
+      // (in the window's language: another spec in this worker may have left its own)
+      await loadLocale("en");
       const sample = sampleMailbox(E2E_NOW);
       /** each part as what's seen in it, in order: glyphs (their drawing and size), colored marks and words, with their ink, and where they stand. What Pro adds and what shows only on hover aside */
       const parts = (root: string, at: Record<string, string>) =>
@@ -440,6 +443,9 @@ test.describe("first-run setup", () => {
         return { accountId: account.id, providerMsgId: `s${x.id}`, providerThreadId: `s${x.id}`, rfcMessageId: `<s${x.id}@e2e.test>`, inReplyTo: null, references: [], from: { name: x.fromName, email: x.fromEmail }, to: [{ name: sample.open.to, email: sample.account.email }], cc: [], bcc: [], subject: x.subject, date: x.lastDate, snippet: x.snippet, bodyText, bodyHtml: null, bodyState: "full", listId: null, bulk: !x.person, isRead: x.id !== sample.unread, isStarred: x.starred, inInbox: true, isSent: false, isDraft: false, isTrash: false, isSpam: false, hasAttachments: false, size: 1200 } as unknown as IncomingMessage;
       });
       await server.backend.store.sync.ingest(emails, { applyFilters: false, now: E2E_NOW, classifier: null });
+      // none of the picture's mail is a newsletter's: it's all in Important, where the Inbox opens (plan 578)
+      const senders = sample.threads.filter((x) => !x.person).map((x) => ({ email: x.fromEmail, name: x.fromName }));
+      for (let i = 0; i < senders.length; i += 40) await invoke("today.notNewsletter", { senders: senders.slice(i, i + 40) }, ctx);
       // the picture's own size, so what depends on room (the toolbar's words, the chips) is compared like for like
       await page.setViewportSize({ width: 1280, height });
       await page.reload();
@@ -464,17 +470,6 @@ test.describe("first-run setup", () => {
       expect(moved).toEqual([]);
     });
   }
-
-  test("plan 500 (Codex): a short picture drops its counts, as a short window does", async ({ app: page }) => {
-    await page.setViewportSize({ width: 1440, height: 1000 });
-    await open(page);
-    await goTo(page, "look");
-    const counts = page.getByTestId("preview-list-header").getByText("1 unread", { exact: true });
-    await expect(counts).toBeVisible();
-    await page.setViewportSize({ width: 1440, height: 600 });
-    await expect.poll(() => preview(page).evaluate((el) => (el as HTMLElement).offsetHeight)).toBeLessThanOrEqual(760);
-    await expect(counts).toBeHidden();
-  });
 
   test("the look step's preview is a picture: nothing in it is focusable, announced or fetched", async ({ app: page }) => {
     await open(page);
@@ -607,7 +602,8 @@ test.describe("after the setup: an empty Inbox", () => {
     server.net.hold = null;
     release();
     await expect(empty).toContainText("Inbox is empty");
-    await expect(page.getByTestId("list-subtitle")).toHaveText("You’re all caught up.");
+    // plan 578: the pills where the subtitle was, with nothing to count
+    await expect(page.getByTestId("inbox-pill-main")).toHaveText("Important");
   });
 
   test("a first download that fails says the mail isn't here, with a way to why", async ({ app: page, server }) => {

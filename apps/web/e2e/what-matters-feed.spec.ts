@@ -1648,7 +1648,7 @@ test("plan 215: Done and Later on Waiting on you's rows: Done leaves with its sn
     await page.getByTestId("nav-inbox").click();
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByTestId("palette-filter-waiting").click();
-    await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /,"waiting","[^"]*"\]$/);
+    await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /,"waiting","~pill:main",""\]$/);
     await expect(page.locator(`[data-testid="thread-row"][data-thread-id="${ben}"]`)).toHaveCount(1);
     await expect(page.locator(`[data-testid="thread-row"][data-thread-id="${tomas}"]`)).toHaveCount(0);
     await page.getByTestId("nav-today").click();
@@ -1745,7 +1745,7 @@ test("plan 216: Remove on Waiting on you's rows (the right-click menu, ⇧D), th
     await page.getByTestId("nav-inbox").click();
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByTestId("palette-filter-waiting").click();
-    await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /,"waiting","[^"]*"\]$/);
+    await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", /,"waiting","~pill:main",""\]$/);
     await expect(page.locator(`[data-testid="thread-row"][data-thread-id="${lucas}"]`)).toHaveCount(1);
     await expect(page.locator(`[data-testid="thread-row"][data-thread-id="${ben}"]`)).toHaveCount(1);
     await page.getByTestId("nav-today").click();

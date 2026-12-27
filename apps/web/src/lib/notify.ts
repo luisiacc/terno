@@ -96,8 +96,10 @@ function openNotice(threadId: number | null, accountId?: number): void {
   const account = accountId === undefined ? undefined : s.accounts.find((a) => a.id === accountId);
   // (in a space, its Inbox holds every one of its accounts: plan 326)
   const inbox = account && !inAllInbox(account) && s.spaceId === null ? account.id : null;
+  // plan 578: several new messages open on Important, not on the newsletters or promotions last looked at (All holds them too)
+  const inboxPill = threadId === null && (s.inboxPill === "newsletters" || s.inboxPill === "promotions") ? "main" : s.inboxPill;
   // a Gmail tab, a folder or a list of its own is not the Inbox either (Codex code review of plan 238, round 2)
-  if (s.view !== "inbox" || s.accountId !== inbox || s.categoryId !== null || s.reviewCategoryId !== null || s.query !== "" || s.gmailTab !== null || s.folder !== null || ownList(s)) navigate({ view: "inbox", accountId: inbox, categoryId: null, reviewCategoryId: null });
+  if (s.view !== "inbox" || s.accountId !== inbox || s.categoryId !== null || s.reviewCategoryId !== null || s.query !== "" || s.gmailTab !== null || s.folder !== null || ownList(s) || inboxPill !== s.inboxPill) navigate({ view: "inbox", accountId: inbox, categoryId: null, reviewCategoryId: null, inboxPill });
   // a selection (Split shows its bar in the reader) ends: the conversation is what was asked for (Codex code review #7)
   else if (s.checked.size || s.scope) setApp({ checked: new Set(), scope: null });
   if (threadId === null) {

@@ -9,7 +9,7 @@ import { builtinTheme, THEMES } from "../../../packages/ui/src/themes/registry";
 import type { Page } from "@playwright/test";
 import { crc32, deflateSync } from "node:zlib";
 import AxeBuilder from "@axe-core/playwright";
-import { expect, openRow, stabilize, test, fresh, scenario } from "./fixtures";
+import { expect, openRow, stabilize, test, fresh, scenario, choosePill } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 // baselines are at twice the pixels; everything else draws at one (plan 139)
@@ -500,6 +500,8 @@ test.describe("visual: a palette from each family, the Appearance tab", () => {
         await server.backend.server.invoke("settings.update", mode === "light" ? { theme: "light", lightTheme: id } : { theme: "dark", darkTheme: id }, ctx);
         await page.reload();
         await page.locator("[data-ready]").waitFor();
+        // (an HTML newsletter: All holds them, plan 578)
+        await choosePill(page, "all");
         await openRow(page, 2);
         await expect(page.frameLocator("iframe[title^='Message']").locator("h1")).toBeVisible();
         await page.evaluate(() => document.fonts.ready);

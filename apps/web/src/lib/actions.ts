@@ -112,7 +112,7 @@ const FITS = { archive: "archive", trash: "trash", spam: "spam", notSpam: "notSp
 
 /**
  * In a search, the rows a place action fits (Restore the trashed ones…); elsewhere, all of them (the view's own rule).
- * Plan 576 (Codex's critique, 3): List's Newsletters and Everything mix the Inbox's rows with a tab's, so Move to Inbox
+ * Plan 576 (Codex's critique, 3): the Newsletters and All pills mix the Inbox's rows with a tab's, so Move to Inbox
  * takes only those in a tab there.
  */
 export function fitting(action: ThreadAction, ids: number[]): number[] {
@@ -185,7 +185,9 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
   if (listKey() !== before.key) return;
   // a row opened since and the cursor back on the same one is still a newer choice, as is a check made and taken off
   if (getSelectionWriteRevision() !== before.revision || s.checked !== before.leftChecked || s.scope !== before.leftScope || s.selectedId !== before.left || useFeedRow.getState().moves !== before.feedMoves) return;
-  const checks = () => setApp({ checked: before.checked, scope: before.scope, anchorId: before.anchorId });
+  // (List: only rows it shows: one Split's filter kept while open may not be, and the next action would hit it unseen)
+  const shown = (id: number) => !listLayout() || s.today || s.people || useList.getState().index.has(id);
+  const checks = () => setApp({ checked: new Set([...before.checked].filter(shown)), scope: before.scope, anchorId: before.anchorId !== null && shown(before.anchorId) ? before.anchorId : null });
   // the keyboard goes back to the list only from where Undo was asked (or from nowhere, the snack's button gone), never
   // out of a draft, its recipients, or anything being typed in
   const keysBack = (feed = false) => {
@@ -208,6 +210,8 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
   checks();
   // only an action that went back to the digest: a star undone on the open newsletter leaves it as it is (Codex review)
   if (fromDigest && before.selectedId !== null) reopenFromDigest(before.selectedId, before.byApp);
+  // plan 578 (Codex code review): it was open over Split's list, and List shows since: the cursor stays on its row
+  else if (before.selectedId !== null && !s.readerOpen && !shown(before.selectedId)) return keysBack();
   else if (before.byApp) setAppOpened(before.selectedId);
   else setApp({ selectedId: before.selectedId });
   noteTravel(before.selectedId, before.travel);
@@ -243,7 +247,10 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   // plan 282 (the owner): what Put away brings back stays in its place, saying so (one or several alike; nothing opens and
   // reads the next): its rows go once you leave Put away
   const leaving = !(s.putAway && action === "moveToInbox") && (reading || (s.query ? false : !staysInView(listPlace(s), action)));
-  const stays = reading ? s.selectedId : null;
+  // plan 578 (Codex code review): one open over a pill's list (a notice's) isn't of it, so only what takes it from the Inbox
+  // takes it away (a star takes a newsletter off its pill, not this)
+  const over = s.selectedId !== null && listPill(s) !== null && !useList.getState().index.has(s.selectedId) && staysInView(s, action);
+  const stays = reading || over ? s.selectedId : null;
   // plan 145 (owner's decisions 2): the newsletter the digest opened, taken away: back to the digest, on whatever page it is
   // (only while the reader shows it: List's Back keeps the selection with the reader closed, and an action there is the list's, Codex review)
   const backToDigest = !options.quiet && toDigest(action) && readerShown() && leaveToDigest(targets);
@@ -259,7 +266,7 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   if (backToList) closePage({ focus: true });
   if (s.today && !backToDigest) leaveFeed(action, targets);
   else {
-    if (!backToDigest && leaving && !reading) stepPast(targets);
+    if (!backToDigest && leaving && stays === null) stepPast(targets);
     if (leaving) reflowRemoval(targets.filter((id) => id !== stays));
     patchRows(targets, (t): ThreadSummary | null => (leaving && t.id !== stays ? null : patched(t, action)));
   }

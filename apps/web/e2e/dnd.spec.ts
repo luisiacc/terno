@@ -7,7 +7,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
-import { expect, focusList, rows, selectRows, stabilize, test, scenario, freshStart } from "./fixtures";
+import { expect, focusList, rows, selectRows, stabilize, test, scenario, freshStart, choosePill } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 
 // baselines are at twice the pixels; everything else draws at one (plan 139)
@@ -150,6 +150,8 @@ test.describe("drag and drop to a category", () => {
     const lecturas = categoryId(server, "Lecturas");
     const row = page.locator(`[data-testid=thread-row]:has([data-cat-dot="${lecturas}"]):not(:has([data-cat-dot]:not([data-cat-dot="${lecturas}"])))`).first();
     const target = page.getByTestId(`nav-category-${lecturas}`);
+    // (Lecturas' mail is newsletters: All holds them, plan 578)
+    await choosePill(page, "all");
     await dragTo(page, row, target);
     await expect(target).toHaveAttribute("data-drop-state", "already");
     await expect(target.getByLabel("Already here")).toBeVisible();

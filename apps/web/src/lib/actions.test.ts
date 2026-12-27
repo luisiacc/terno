@@ -486,6 +486,8 @@ describe("Gmail's Promotions and Social (plan 86)", () => {
   it("Move to Inbox on a mix of rows in a tab and others is one action, one snack and one Undo (the backend takes them out of the tab)", async () => {
     const undone: number[] = [];
     fake.handlers["threads.undo"] = async (p) => (undone.push((p as { undoId: number }).undoId), { restored: 3 });
+    // (a category's list: the Inbox's pills take only the rows in a tab, `inbox-pills.test.ts`)
+    setApp({ categoryId: 7 });
     await act("moveToInbox", [1, 2, 3]);
     expect(sent).toEqual([{ action: "moveToInbox", threadIds: [1, 2, 3] }]);
     expect(useSnack.getState().current?.message).toBe("Moved to Inbox · 3 conversations");

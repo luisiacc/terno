@@ -4,7 +4,7 @@
  */
 import type { Page } from "@playwright/test";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
-import { expect, focusList, search, test, scenario, freshStart } from "./fixtures";
+import { expect, focusList, search, test, scenario, freshStart, listFor } from "./fixtures";
 
 const accountOf = (server: DevServer, name: string) => sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts WHERE display_name = ?", name)!.id;
 async function accountIds(page: Page): Promise<number[]> {
@@ -12,8 +12,6 @@ async function accountIds(page: Page): Promise<number[]> {
   expect(ids.length).toBeGreaterThan(1);
   return ids;
 }
-/** what the list shows: [view, accountId, categoryId, …, query] */
-const listFor = (page: Page) => page.getByTestId("thread-list").getAttribute("data-results-for").then((k) => JSON.parse(k!) as unknown[]);
 const rowIds = (page: Page) => page.locator("[data-testid=thread-row]").evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))));
 const accountOfThread = (server: DevServer, id: number) => sqlDb(server.backend.store).get<{ account_id: number }>("SELECT account_id FROM threads WHERE id = ?", id)!.account_id;
 

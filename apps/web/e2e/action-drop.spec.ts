@@ -5,7 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
-import { expect, freshStart, rows, scenario, selectRows, test } from "./fixtures";
+import { choosePill, expect, freshStart, rows, scenario, selectRows, test } from "./fixtures";
 
 test.use({ reducedMotion: "no-preference" });
 
@@ -92,6 +92,8 @@ test.describe("dragging mail onto a place does its action", () => {
     // its places open, the list every account's
     await page.getByTestId(`nav-account-${freelance}`).dblclick();
     await page.getByTestId("nav-inbox").click();
+    // (enough of Freelance's rows in reach of the pointer: All, plan 578)
+    await choosePill(page, "all");
     const trash = page.getByTestId(`nav-folder-${freelance}-trash`);
     await expect(trash).toBeVisible();
     const accountOfThread = (x: string) => sqlDb(server.backend.store).get<{ account_id: number }>("SELECT account_id FROM threads WHERE id = ?", Number(x))!.account_id;

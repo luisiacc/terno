@@ -247,12 +247,6 @@ describe("what the Codex code review found", () => {
     limits.length = 0;
     await vi.waitFor(() => expect(useList.getState().items).toHaveLength(1200));
     layout("split");
-    // plan 576: Split's Inbox is another list than List's Important (it has no pills): it's loaded first (the app does it
-    // on the switch, `layoutChanged`, once ready)
-    void reloadList({ keepSelection: true });
-    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
-    useList.setState({ items: many, index: new Map(many.map((t, i) => [t.id, i])) });
-    limits.length = 0;
     refreshList(false);
     await vi.waitFor(() => expect(limits).toEqual([500]));
   });
@@ -504,6 +498,98 @@ describe("plan 395: a removal steps on the way the cursor was moving", () => {
     setApp({ selectedId: 99 });
     await act("archive", [99]);
     expect(getApp().selectedId).toBe(1);
+  });
+});
+
+describe("plan 578: the same Inbox list in Split and List (Codex code review)", () => {
+  it("#1 one row checked in List with the cursor elsewhere: Split shows the cursor's, so the check, which its buttons would act on, goes; several stay, with their bar", () => {
+    pickRow(3, false);
+    layout("split");
+    expect(getApp()).toMatchObject({ selectedId: 1, checked: new Set() });
+    layout("list");
+    pickRow(3, false);
+    pickRow(4, false);
+    layout("split");
+    expect(getApp()).toMatchObject({ selectedId: 1, checked: new Set([3, 4]) });
+    // the open one's own check is what the reader shows
+    layout("list");
+    setApp({ checked: new Set([1]) });
+    layout("split");
+    expect(getApp().checked).toEqual(new Set([1]));
+  });
+
+  it("#2 x checks a row of the list, never a conversation open over it (its check would be nowhere to see)", () => {
+    layout("split");
+    setApp({ selectedId: 77 });
+    toggleCurrent();
+    expect(getApp().checked.size).toBe(0);
+    setApp({ selectedId: 2 });
+    toggleCurrent();
+    expect(getApp().checked).toEqual(new Set([2]));
+  });
+
+  it("#3 a conversation open over Split's list archived, List shown, then undone: the cursor is a row of the list", async () => {
+    const { undoLast } = await import("./snack");
+    fake.handlers["threads.list"] = async () => ({ items: [row(1), row(2), row(3), row(4)], nextCursor: null });
+    fake.handlers["threads.act"] = async () => ({ undoId: 5 });
+    setApp({ ready: true });
+    layout("split");
+    setApp({ selectedId: 77 });
+    await act("archive");
+    expect(getApp().selectedId).toBe(1);
+    layout("list");
+    fake.calls = [];
+    undoLast();
+    await vi.waitFor(() => expect(fake.calls).toContain("threads.list"));
+    await new Promise((r) => setTimeout(r, 5));
+    expect(getApp().selectedId).toBe(1);
+    setApp({ ready: false });
+  });
+});
+
+describe("plan 578: the Codex re-check", () => {
+  const toggle = { meta: true, ctrl: true, shift: false };
+  it("⌘-click with a conversation open over Split's list shows the row it checks: the reader's buttons act on what's shown", () => {
+    layout("split");
+    setApp({ selectedId: 77, readerOpen: true });
+    pressRow(2, toggle);
+    expect(getApp()).toMatchObject({ selectedId: 2, checked: new Set([2]) });
+    // from a row of the list, it stays open and both are checked
+    setApp({ selectedId: 1, checked: new Set() });
+    pressRow(2, toggle);
+    expect(getApp()).toMatchObject({ selectedId: 1, checked: new Set([1, 2]) });
+  });
+
+  it("Undo in List checks again only rows it shows", async () => {
+    const { undoLast } = await import("./snack");
+    setApp({ ready: true });
+    // read, and gone from the unread list by the time it's undone
+    fake.handlers["threads.list"] = async () => ({ items: [row(1), row(3)], nextCursor: null });
+    fake.handlers["threads.act"] = async () => ({ undoId: 5 });
+    layout("split");
+    setApp({ selectedId: 2, checked: new Set([2, 3]), anchorId: 2 });
+    await act("archive");
+    layout("list");
+    undoLast();
+    await vi.waitFor(() => expect(getApp().checked).toEqual(new Set([3])));
+    expect(getApp().anchorId).toBeNull();
+    setApp({ ready: false });
+  });
+
+  it("List's page of a conversation that isn't in the list closes onto a row of it (Esc, or g i): e never acts on one unseen", () => {
+    setApp({ ready: true });
+    setApp({ selectedId: 77, readerOpen: true });
+    closePage();
+    expect(useList.getState().index.has(getApp().selectedId!)).toBe(true);
+    setApp({ selectedId: 77, readerOpen: true });
+    navigate({ view: "inbox" });
+    expect(currentPage()).toBe("list");
+    expect(useList.getState().index.has(getApp().selectedId!)).toBe(true);
+    // one of its rows stays the cursor
+    setApp({ selectedId: 3, readerOpen: true });
+    closePage();
+    expect(getApp().selectedId).toBe(3);
+    setApp({ ready: false });
   });
 });
 

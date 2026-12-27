@@ -5,14 +5,13 @@
  */
 import type { Page } from "@playwright/test";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
-import { expect, test, scenario, freshStart } from "./fixtures";
+import { expect, test, scenario, freshStart, listFor } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 const accountOf = (server: DevServer, name: string) => sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts WHERE display_name = ?", name)!.id;
 const membersOf = (server: DevServer, accountId: number, folder: string) =>
   sqlDb(server.backend.store).all<{ thread_id: number }>("SELECT thread_id FROM thread_folders WHERE account_id = ? AND folder = ?", accountId, folder).map((r) => r.thread_id);
 const own = (page: Page, accountId: number, key: string) => page.getByTestId(`nav-own-${accountId}-${key}`);
-const listFor = (page: Page) => page.getByTestId("thread-list").getAttribute("data-results-for").then((k) => JSON.parse(k!) as unknown[]);
 const rowIds = (page: Page) => page.locator("[data-testid=thread-row]").evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))));
 
 test.describe("an account's own folders", () => {

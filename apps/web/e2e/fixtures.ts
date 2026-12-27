@@ -314,14 +314,25 @@ export const test = base.extend<Fixtures>({
 /** Where a design keeps its filters in a menu: the header's one control, a choice in it. */
 export async function pickFilter(page: Page, filter: "all" | "unread" | "people" | "waiting" | "attachments" | "starred"): Promise<void> {
   // plan 158: All and Unread are one click, on the header's segmented control; the rest are in More filters
-  if (filter === "all" || filter === "unread") return page.getByTestId(`filter-segment-${filter}`).click();
+  if (filter === "unread") return page.getByTestId("filter-segment-unread").click();
+  if (filter === "all") {
+    // plan 578: the Inbox's All is a pill; its Unread is a switch, turned off as it's turned on, and another filter is cleared in the menu
+    const all = page.getByTestId("filter-segment-all"), unread = page.getByTestId("filter-segment-unread");
+    if (await all.count()) return all.click();
+    if ((await unread.getAttribute("aria-pressed")) === "true") return unread.click();
+    await page.getByTestId("filter-menu").click();
+    return page.getByTestId("filter-option-clear").click();
+  }
   await page.getByTestId("filter-menu").click();
   await page.getByTestId(`filter-option-${filter}`).click();
 }
 
 /** The header's filter state where filters are a menu: All, Unread, or the More filter that's on. */
 export async function expectFilter(page: Page, filter: "all" | "unread" | "people" | "waiting" | "attachments" | "starred", name?: string): Promise<void> {
-  for (const f of ["all", "unread"] as const) await expect(page.getByTestId(`filter-segment-${f}`)).toHaveAttribute("aria-pressed", String(f === filter));
+  await expect(page.getByTestId("filter-segment-unread")).toHaveAttribute("aria-pressed", String(filter === "unread"));
+  // (plan 578: under the Inbox's pills there's no All segment)
+  const all = page.getByTestId("filter-segment-all");
+  if (await all.count()) await expect(all).toHaveAttribute("aria-pressed", String(filter === "all"));
   const more = page.getByTestId("filter-menu");
   if (filter === "all" || filter === "unread") await expect(more).not.toHaveAttribute("data-active");
   else {
@@ -329,6 +340,28 @@ export async function expectFilter(page: Page, filter: "all" | "unread" | "peopl
     if (name) await expect(more).toHaveAccessibleName(`More filters: ${name} is on`);
   }
 }
+
+/** Plan 578: one of the Inbox's pills chosen, and its rows here (All is what the Inbox was before the pills) */
+export async function choosePill(page: Page, pill: "main" | "newsletters" | "promotions" | "all"): Promise<void> {
+  const button = page.getByTestId(`inbox-pill-${pill}`);
+  await expect(page.getByTestId("inbox-pills")).toBeVisible();
+  // (a narrow column keeps what doesn't fit under More)
+  if (!(await button.isVisible())) await page.getByTestId("inbox-pill-more").click();
+  await button.click();
+  await expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", new RegExp(`~pill:${pill}`));
+}
+
+/** What the list is of (`listKey`, its rows' own): its parts, less the Inbox's pill (which test says it by `choosePill`). */
+export const listFor = async (page: Page): Promise<unknown[] | null> =>
+  // (null until its rows come)
+  (JSON.parse((await page.getByTestId("thread-list").getAttribute("data-results-for"))!) as unknown[] | null)?.filter((p) => typeof p !== "string" || !p.startsWith("~pill:")) ?? null;
+
+/** The list shows that filter's rows (null: none), in whichever mailbox (the header changes before they arrive). */
+export const showingFilter = (page: Page, filter: string | null): Promise<void> =>
+  expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", new RegExp(`,${filter ? `"${filter}"` : "null"},("~pill:[a-z]+",)?"[^"]*"\\]$`));
+
+/** Plan 578: what the Inbox opens on, Important, in SQL: not Gmail's tabs, not a newsletter (plan 419's rule). */
+export const IMPORTANT = "in_inbox = 1 AND tab = 0 AND (newsletter IS NOT 1 OR is_starred = 1 OR has_sent = 1)";
 
 /** A filing's or an archive's snack is one line: what could follow from it opens here (the keys stay the list's). */
 export async function openOffers(page: Page): Promise<void> {

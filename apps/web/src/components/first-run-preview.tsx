@@ -9,13 +9,14 @@ import { ButtonGroup, ButtonGroupItem } from "@terno/ui/components/button-group"
 import { AccountMark, CategoryDot } from "@terno/ui/components/category-dot";
 import { SearchField } from "@terno/ui/components/search-field";
 import { Shortcut } from "@terno/ui/components/shortcut";
-import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
+import { Toggle } from "@terno/ui/components/toggle";
 import { cn } from "@terno/ui/lib/utils";
 import { AiMark, AlarmClock, Archive, Ellipsis, Inbox, ListFilter, OctagonAlert, PinTop, Search, Send, Settings2, SquarePen, Star, Sun, Trash2, Users } from "@terno/ui/icons";
 import { t } from "@terno/i18n";
 import { useVirtualizer } from "@tanstack/react-virtual";
 import { useEffect, useMemo, useRef } from "react";
 import type { ReplyAnswerKind, ThreadSummary } from "@terno/core";
+import type { InboxPill } from "@terno/client/inbox-pills";
 import type { SampleMailbox } from "@terno/client/first-run-sample";
 import type { Tour, TourPress } from "~/lib/setup-tour";
 import type { Shown } from "~/lib/replies";
@@ -33,7 +34,8 @@ import { ReplyReadyView } from "./reply-ready";
 import { ThreadAccount } from "./reader";
 import { SenderAvatar } from "./sender-avatar";
 import { ADD_ACCOUNT_ROW, AddAccountFace, ComposeOutline, ComposePill, ComposeRow, MORE_ROW, MoreFace, NavItem, SectionTitle } from "./sidebar";
-import { ChipStrip } from "./thread-list";
+import { PillStrip } from "./inbox-pills";
+import { ChipStrip, UNREAD_SWITCH } from "./thread-list";
 import { ThreadRowView } from "./thread-row";
 
 /**
@@ -164,6 +166,7 @@ function Sidebar({ design, sample, ask, tour }: { design: DesignDefinition; samp
 function List({ design, sample, wide, compact, lines, selected, onOpen }: { design: DesignDefinition; sample: SampleMailbox; wide: boolean; compact: boolean; lines: RowLines; selected: number | null; onOpen?: (id: number) => void }) {
   const v = design.variants;
   const quick = v.quickFilters;
+  const oneRow = wide;
   const kind = v.listHeader;
   const behindButton = v.search === "button";
   const unread = sample.threads.filter((x) => x.unread).length;
@@ -171,10 +174,7 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
   const rows: RowsProps = { design, threads: sample.threads, categories: sample.categories, height, wide, compact, lines, selected };
   const filters = quick === "menu" && (
     <div className="flex shrink-0 items-center gap-1">
-      <ToggleGroup variant="segmented" value={["all"]}>
-        <ToggleGroupItem value="all" className="h-6 px-2.5 text-xs">{t("list.filter.all")}</ToggleGroupItem>
-        <ToggleGroupItem value="unread" className="h-6 px-2.5 text-xs">{t("list.filter.unread")}</ToggleGroupItem>
-      </ToggleGroup>
+      <Toggle size="sm" pressed={false} className={UNREAD_SWITCH}>{t("list.filter.unread")}</Toggle>
       <Button variant="ghost" size="icon-sm" className="text-muted-foreground"><ListFilter /></Button>
     </div>
   );
@@ -191,28 +191,19 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
     </>
   );
   const field = !behindButton && <SearchField value="" onValueChange={nothing} placeholder={t("list.search.placeholder")} hint={<Shortcut keys="/" />} fieldClassName="h-[30px] bg-tint text-sm dark:bg-tint" />;
-  // as thread-list.tsx's Subtitle: what's unread; the greeting's adds what waits for a reply
-  const subtitle = (
-    <p className="type-list-subtitle flex min-w-0 items-center gap-1 text-muted-foreground tabular">
-      <span className="min-w-0 truncate">
-        <span>{t("list.unreadCount", { count: unread })}</span>
-        {kind === "greeting" && <><span> · </span><span>{t("list.waitingCount", { count: sample.threads.filter((x) => x.person).length })}</span></>}
-      </span>
-    </p>
-  );
+  // the Inbox's pills: what came this morning is Important, none of it a newsletter's (one account, no Gmail tabs yet)
+  const counts = useMemo(() => ({ main: unread, all: unread }), [unread]);
+  const pills = (className: string) => <PillStrip pills={PILLS} chosen="main" counts={counts} onChoose={nothing} className={className} />;
   const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
-  // List's full-width list keeps its chrome on one line (thread-list.tsx's Header)
-  const oneRow = wide;
   return (
     <section data-setup-morph="list" className="pane-card relative min-h-0">
       <div className="pane-card-clip relative flex h-full min-h-0 flex-col bg-pane">
         <div data-testid="preview-list-header" inert={!!onOpen} className="@container shrink-0 pr-4 pb-1.5 pl-2">
           {oneRow ? (
-            // the title, then what the row leaves empty: the controls keep the right edge
+            // the title, then the pills in what the row leaves: the controls keep the right edge
             <div className="flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3">
               {title("max-w-[40cqw]")}
-              {kind !== "title" && subtitle}
-              <div className="min-w-0 flex-1" />
+              {pills("flex-1")}
               {filters}
               {field && <div className="w-[clamp(14.5rem,24cqw,20rem)] shrink-0">{field}</div>}
               <div className="flex shrink-0 items-center gap-2 empty:hidden">{actions}</div>
@@ -224,19 +215,17 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
               {actions}
             </div>
           ) : (
-            <>
-              <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
-                {title("flex-1")}
-                {filters}
-                <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
-              </div>
-              <div className="-mt-1.5 pb-2 pl-3 [@container_shell_(max-height:760px)]:hidden">{subtitle}</div>
-            </>
+            <div className="flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3">
+              {title("flex-1")}
+              {filters}
+              <div className="flex shrink-0 items-center gap-0.5 empty:hidden">{actions}</div>
+            </div>
           )}
           {!oneRow && field}
+          {!oneRow && pills(cn("pb-0.5", field ? "pt-1.5" : "pt-0.5"))}
           {quick === "chips" && (
-            <div data-testid="first-run-preview-chips" className="mt-1 flex min-w-0 items-center pl-3">
-              <ChipStrip filter={undefined} offered={LIST_FILTERS} archived={NO_ARCHIVED} />
+            <div data-testid="first-run-preview-chips" className="mt-1 flex min-w-0 items-center pl-0.5">
+              <ChipStrip pills waiting={sample.threads.filter((x) => x.person).length} filter={undefined} offered={LIST_FILTERS} archived={NO_ARCHIVED} />
             </div>
           )}
         </div>
@@ -331,6 +320,7 @@ function LiveRows({ onOpen, ...props }: RowsProps & { onOpen: (id: number) => vo
     </div>
   );
 }
+const PILLS: readonly InboxPill[] = ["main", "newsletters", "all"];
 const NO_ARCHIVED = { offered: false, on: false };
 
 /** The toolbar's controls in the reader's order, its groups apart (what Pro adds isn't here) */

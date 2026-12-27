@@ -5,7 +5,7 @@
  */
 import type { Page } from "@playwright/test";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
-import { expect, test, scenario, freshStart } from "./fixtures";
+import { expect, test, scenario, freshStart, listFor } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 type Handlers = Record<string, (...a: unknown[]) => Promise<unknown>>;
@@ -13,7 +13,6 @@ const accountOf = (server: DevServer, name: string) => sqlDb(server.backend.stor
 const own = (page: Page, accountId: number, key: string) => page.getByTestId(`nav-own-${accountId}-${key}`);
 const keyOf = async (server: DevServer, accountId: number, ...path: string[]) =>
   (await server.backend.store.folders.list()).find((f) => f.accountId === accountId && f.path.join("/") === path.join("/"))?.key;
-const listFor = (page: Page) => page.getByTestId("thread-list").getAttribute("data-results-for").then((k) => JSON.parse(k!) as unknown[]);
 
 async function openAccount(page: Page, id: number) {
   const row = page.getByTestId(`nav-account-${id}`);

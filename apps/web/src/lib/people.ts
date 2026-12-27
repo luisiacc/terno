@@ -667,7 +667,7 @@ export function openInPeople(email: string): void {
       ? s.selectedId !== null && at
         ? { person: key, selectedId: s.selectedId, within: { person: at.key, email: at.email, query: usePeople.getState().query } }
         : null
-      : { person: key, selectedId: s.selectedId, mailbox: { query: s.query, solo: s.soloAccountId, place: { view: s.view, accountId: s.accountId, categoryId: s.categoryId, reviewCategoryId: s.reviewCategoryId, folder: s.folder, gmailTab: s.gmailTab, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today } } };
+      : { person: key, selectedId: s.selectedId, mailbox: { query: s.query, solo: s.soloAccountId, place: { view: s.view, accountId: s.accountId, categoryId: s.categoryId, reviewCategoryId: s.reviewCategoryId, folder: s.folder, gmailTab: s.gmailTab, inboxPill: s.inboxPill, reminders: s.reminders, followups: s.followups, putAway: s.putAway, today: s.today } } };
   if (!s.people) openPeople();
   if (usePeople.getState().query) searchPeople("");
   enterPerson(key, email);

@@ -1,5 +1,7 @@
 # 576 · List's Inbox pills: Important, Newsletters, Promotions, Everything
 
+> Plan 578 (the owner, the same day) replaced two decisions here: Split has the pills too, and the fourth is All.
+
 ## The request (owner, 2026-12-26, verbatim)
 
 > i thin kwe need the pills for 'improtant' 'news' 'promotions' that google has, like we do on mobile, for the list view

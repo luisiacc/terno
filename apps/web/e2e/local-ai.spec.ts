@@ -1,5 +1,5 @@
 import { E2E_NOW } from "./constants";
-import { expect, openRow, selectThread, test, fresh, scenario, openRules } from "./fixtures";
+import { expect, openRow, selectThread, test, fresh, scenario, openRules, choosePill } from "./fixtures";
 import { startOllamaStub } from "./ollama-stub";
 import type { Route } from "@playwright/test";
 
@@ -135,6 +135,8 @@ test.describe("local mode and AI providers", () => {
       const hits: string[] = [];
       const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
       await page.route(remote, (route) => (hits.push(route.request().url()), route.fulfill({ contentType: "image/png", body: png })));
+      // (an HTML newsletter: All holds them, plan 578)
+      await choosePill(page, "all");
       await openRow(page, 2);
       const row = page.getByTestId("remote-blocked");
       await expect(row).toHaveText(/Remote content blocked to protect your privacy\./);
@@ -153,6 +155,7 @@ test.describe("local mode and AI providers", () => {
     });
     await scenario("an HTML mail fits its frame with no inner scroll, and the frame follows the content when the pane resizes", async () => {
       await fresh(page);
+      await choosePill(page, "all");
       await openRow(page, 2);
       const frame = page.locator("iframe[title^='Message']");
       await expect(page.frameLocator("iframe[title^='Message']").locator("h1")).toBeVisible();
@@ -174,6 +177,7 @@ test.describe("local mode and AI providers", () => {
     });
     await scenario("plan 37: in local mode “Always load remote images” loads them without a click", async () => {
       await fresh(page);
+      await choosePill(page, "all");
       const hits: string[] = [];
       await page.route(remote, (route) => (hits.push(route.request().url()), route.abort()));
       await page.getByTestId("open-settings").click();
@@ -198,6 +202,7 @@ test.describe("local mode and AI providers", () => {
       await page.route(remote, (route) => { pending.push(route); });
       await page.reload();
       await page.locator("[data-ready]").waitFor();
+      await choosePill(page, "all");
       // every state the frame is shown in, from its mount (reload: no height remembered)
       await page.evaluate(() => {
         const seen: { visible: boolean; height: number }[] = [];

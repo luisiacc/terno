@@ -83,6 +83,29 @@ describe("a notification's click (plan 41)", () => {
     expect(currentPage()).toBe("list");
   });
 
+  it("plan 578: several new messages show Important, not the Newsletters or Promotions pill last chosen; All stays; one conversation leaves the pill alone", () => {
+    setApp({ view: "inbox", accountId: null, inboxPill: "newsletters" });
+    openFromNotice(4);
+    expect(getApp()).toMatchObject({ inboxPill: "newsletters", selectedId: 4 });
+    openFromNotice(null);
+    expect(getApp().inboxPill).toBe("main");
+    setApp({ inboxPill: "all" });
+    openFromNotice(null);
+    expect(getApp().inboxPill).toBe("all");
+    setApp({ inboxPill: "main" });
+  });
+
+  it("plan 578: from elsewhere it asks for Important's list alone, never the pill's last chosen first (Codex code review #10)", () => {
+    const asked: unknown[] = [];
+    fake.handlers["threads.list"] = async (params) => (asked.push((params as { part?: string }).part), { items: [], nextCursor: null });
+    setApp({ view: "archive", inboxPill: "newsletters" });
+    asked.length = 0;
+    openFromNotice(null);
+    expect(getApp()).toMatchObject({ view: "inbox", inboxPill: "main" });
+    expect(asked).toEqual(["main"]);
+    delete fake.handlers["threads.list"];
+  });
+
   it("plan 350: follow-ups of several conversations open Follow-ups; with follow-ups off, the Inbox", () => {
     const keys = { anthropic: true, openai: false, jev: false };
     setApp({ devAi: keys, settings: { followups: { enabled: true }, devAi: true } as never, dialog: "settings" });

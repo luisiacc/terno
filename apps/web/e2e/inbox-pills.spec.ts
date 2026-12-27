@@ -1,22 +1,24 @@
 /**
- * Plan 576: List's Inbox pills (Important, Newsletters, Promotions, Everything), the phone's (plan 419) on the desktop:
- * on the plain Inbox in List alone, each pill its own list with its unread, its select-all, Back between them, Not a
- * newsletter with Undo, and nothing in Split. On the demo mailbox plus newsletters and promotions each test adds to
+ * Plans 576, 578: the Inbox's pills (Important, Newsletters, Promotions, All), the phone's (plan 419) on the desktop, in
+ * List and in Split: each pill its own list with its unread, its select-all, Back between them, Not a newsletter with
+ * Undo, and one All (the header's filters lose theirs). On the demo mailbox plus newsletters and promotions each test adds to
  * Personal (newest of all, so the virtualized list draws them).
  */
 import type { Page } from "@playwright/test";
 import { msg } from "@terno/store/conformance";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, expect, rows, scenario, test } from "./fixtures";
-
-test.use({ layout: "list" });
+import { axeBothModes, choosePill, expect, focusList, pickFilter, rows, scenario, selectedRow, showingFilter, test } from "./fixtures";
 
 const accountOf = (server: DevServer, name: string) => sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts WHERE display_name = ?", name)!.id;
 const threadOf = (server: DevServer, providerMsgId: string) => sqlDb(server.backend.store).get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE provider_msg_id = ?", providerMsgId)!.thread_id;
 const rowIds = (page: Page) => rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))));
 const pill = (page: Page, p: string) => page.getByTestId(`inbox-pill-${p}`);
 const shots = process.env.PILL_SHOTS;
+const setLayout = async (page: Page, layout: "split" | "list") => {
+  await page.evaluate((layout) => (window as unknown as { __terno: { updateAppearance(p: object): Promise<unknown> } }).__terno.updateAppearance({ layout }), layout);
+  await expect(page.locator("html")).toHaveAttribute("data-layout", layout);
+};
 
 /** RPC calls the page sends, with their input */
 function rpcSent(page: Page): { m: string; p: Record<string, unknown> }[] {
@@ -50,7 +52,10 @@ async function seed(page: Page, server: DevServer) {
   return { weekly: [threadOf(server, "weekly-1"), threadOf(server, "weekly-2")], letter: threadOf(server, "letter-1"), promos: [threadOf(server, "promo-1"), threadOf(server, "promo-2")] };
 }
 
-test("List's Inbox pills: each its own list and unread, Back between them, select-all, Not a newsletter with Undo; none in Split", async ({ app: page, server }) => {
+test.describe("List", () => {
+test.use({ layout: "list" });
+
+test("each pill its own list and unread, Back between them, select-all, Not a newsletter with Undo; the switch to Split keeps the pill", async ({ app: page, server }) => {
   // (listening before the seed's reload opens the socket the calls go through)
   const sent = rpcSent(page);
   const t = await seed(page, server);
@@ -71,7 +76,7 @@ test("List's Inbox pills: each its own list and unread, Back between them, selec
     }
   });
 
-  await scenario("Newsletters lists them, Promotions across the accounts, Everything all of it; ⌘[ goes back a pill", async () => {
+  await scenario("Newsletters lists them, Promotions across the accounts, All all of it; ⌘[ goes back a pill", async () => {
     await pill(page, "newsletters").click();
     await expect(pill(page, "newsletters")).toHaveAttribute("aria-pressed", "true");
     await expect.poll(() => lists().at(-1)).toMatchObject({ view: "inbox", part: "newsletters" });
@@ -201,15 +206,129 @@ test("List's Inbox pills: each its own list and unread, Back between them, selec
     await page.getByTestId("reader-back").click();
   });
 
-  await scenario("Split has no pills: the switch reloads its Inbox as today's plain one", async () => {
-    await pill(page, "main").click();
-    const before = lists().length;
-    await page.evaluate(() => (window as unknown as { __terno: { updateAppearance(p: object): Promise<unknown> } }).__terno.updateAppearance({ layout: "split" }));
-    await expect(page.locator("html")).toHaveAttribute("data-layout", "split");
-    await expect(page.getByTestId("inbox-pills")).toHaveCount(0);
-    await expect.poll(() => lists().length).toBeGreaterThan(before);
-    expect(lists().at(-1)!.part).toBeUndefined();
-    // the newsletters are in Split's Inbox, as before the pills
+  await scenario("to Split and back: the pill and its list stay, nothing asked again; a cursor the list doesn't hold lands on a row of it", async () => {
+    await pill(page, "newsletters").click();
     await expect.poll(async () => (await rowIds(page)).slice(0, 3)).toEqual([t.letter, t.weekly[1], t.weekly[0]]);
+    const before = lists().length;
+    await setLayout(page, "split");
+    await expect(pill(page, "newsletters")).toHaveAttribute("aria-pressed", "true");
+    expect((await rowIds(page)).slice(0, 3)).toEqual([t.letter, t.weekly[1], t.weekly[0]]);
+    await setLayout(page, "list");
+    await expect(pill(page, "newsletters")).toHaveAttribute("aria-pressed", "true");
+    expect(lists().length).toBe(before);
+    // Split shows a notice's conversation over the list; List has no cursor on what isn't in it
+    await setLayout(page, "split");
+    await page.evaluate((id) => (window as unknown as { __terno: { openFromNotice(id: number): void } }).__terno.openFromNotice(id), t.promos[0]!);
+    await expect(page.getByTestId("reader-subject")).toHaveText("promo-1 subject");
+    await setLayout(page, "list");
+    const selected = await page.evaluate(() => (window as unknown as { __terno: { getApp(): { selectedId: number | null } } }).__terno.getApp().selectedId);
+    expect(await rowIds(page)).toContain(selected);
+  });
+});
+});
+
+test.describe("Split", () => {
+  test("the pills under the search field, the first row opened, one All in the header, Unread a switch, More in a narrow column", async ({ app: page, server }) => {
+    const t = await seed(page, server);
+
+    await scenario("Important first, without the newsletters and promotions; each pill opens its first conversation", async () => {
+      await expect(pill(page, "main")).toHaveAttribute("aria-pressed", "true");
+      const ids = await rowIds(page);
+      for (const id of [...t.weekly, t.letter, ...t.promos]) expect(ids).not.toContain(id);
+      await choosePill(page, "newsletters");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(t.letter));
+      await expect(page.getByTestId("reader-subject")).toHaveText("letter-1 subject");
+      await choosePill(page, "promotions");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(t.promos[1]));
+      await choosePill(page, "all");
+      await expect.poll(async () => (await rowIds(page)).slice(0, 5)).toEqual([t.promos[1], t.promos[0], t.letter, t.weekly[1], t.weekly[0]]);
+    });
+
+    await scenario("one All: Unread is on or off, and All turns any filter off", async () => {
+      const unread = page.getByTestId("filter-segment-unread");
+      await expect(page.getByTestId("filter-segment-all")).toHaveCount(0);
+      await expect(page.getByRole("button", { name: /^All\b/ })).toHaveCount(1);
+      await unread.click();
+      await expect(unread).toHaveAttribute("aria-pressed", "true");
+      await showingFilter(page, "unread");
+      // the filter goes with the pills, then All ends it
+      await choosePill(page, "newsletters");
+      await showingFilter(page, "unread");
+      await choosePill(page, "all");
+      await showingFilter(page, null);
+      await expect(unread).toHaveAttribute("aria-pressed", "false");
+      // from All itself, pressed again: the conversation being read stays
+      await pickFilter(page, "starred");
+      await showingFilter(page, "starred");
+      const reading = (await selectedRow(page).getAttribute("data-thread-id"))!;
+      await choosePill(page, "all");
+      await showingFilter(page, null);
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", reading);
+      // and Clear filter in the filters' menu, there only while one is on
+      await pickFilter(page, "starred");
+      await showingFilter(page, "starred");
+      await pickFilter(page, "all");
+      await showingFilter(page, null);
+      await page.getByTestId("filter-menu").click();
+      await expect(page.getByTestId("filter-option-starred")).toBeVisible();
+      await expect(page.getByTestId("filter-option-clear")).toHaveCount(0);
+      await page.keyboard.press("Escape");
+      await axeBothModes(page, "[data-testid=list-header]");
+    });
+
+    await scenario("elsewhere there are no pills: All | Unread as before", async () => {
+      await page.keyboard.press("Escape");
+      await focusList(page);
+      await page.keyboard.press("g");
+      await page.keyboard.press("a");
+      await expect(page.getByTestId("list-title")).toHaveText("Archive");
+      await expect(page.getByTestId("inbox-pills")).toHaveCount(0);
+      await expect(page.getByTestId("filter-segment-all")).toHaveAttribute("aria-pressed", "true");
+      await page.getByTestId("nav-inbox").click();
+    });
+
+    await scenario("a narrow column keeps the chosen pill and puts the rest behind More, on the title's line", async () => {
+      await choosePill(page, "newsletters");
+      await page.setViewportSize({ width: 900, height: 800 });
+      await expect(pill(page, "newsletters")).toBeVisible();
+      const strip = page.getByTestId("inbox-pills"), more = page.getByTestId("inbox-pill-more");
+      await expect.poll(async () => {
+        const s = (await strip.boundingBox())!, last = (await strip.locator("button:visible").last().boundingBox())!;
+        return last.x + last.width <= s.x + s.width + 1;
+      }).toBe(true);
+      // every pill is somewhere, and one behind More is chosen from there: its list, and its place on the strip
+      await expect(more).toBeVisible();
+      await expect(pill(page, "all")).toHaveCount(0);
+      await choosePill(page, "all");
+      await expect(pill(page, "all")).toHaveAttribute("aria-pressed", "true");
+      // widened with More open until all fit: the menu goes, and its hold on the keys with it (Codex's re-check)
+      await more.click();
+      await expect(page.getByRole("menu")).toBeVisible();
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await expect(more).toHaveCount(0);
+      await focusList(page);
+      const at = await selectedRow(page).getAttribute("data-thread-id");
+      await page.keyboard.press("j");
+      await expect(selectedRow(page)).not.toHaveAttribute("data-thread-id", at!);
+      await choosePill(page, "main");
+      const text = (id: string) => page.getByTestId(id).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.firstChild!); return r.getBoundingClientRect().x; });
+      expect(Math.abs((await text("list-title")) - (await text("inbox-pill-main")))).toBeLessThanOrEqual(1);
+    });
+  });
+
+  test.describe("Lumen", () => {
+    test.use({ design: "lumen" });
+    test("its chips have no All, on the pills' text line; one pressed again is off; To reply to is one of them", async ({ app: page }) => {
+      await expect(page.getByTestId("inbox-pills")).toBeVisible();
+      await expect(page.getByTestId("quick-filter-all")).toHaveCount(0);
+      const unread = page.getByTestId("quick-filter-unread");
+      await unread.click();
+      await showingFilter(page, "unread");
+      await unread.click();
+      await showingFilter(page, null);
+      await expect(page.getByTestId("quick-filter-waiting")).toBeVisible();
+      const text = (id: string) => page.getByTestId(id).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.firstChild!); return r.getBoundingClientRect().x; });
+      expect(Math.abs((await text("inbox-pill-main")) - (await text("quick-filter-unread")))).toBeLessThanOrEqual(1);
+    });
   });
 });

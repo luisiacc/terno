@@ -197,7 +197,7 @@ describe("an account's own folders (plan 68)", () => {
     expect(folderName(getApp())).toBe("Clients");
     expect(JSON.parse(listKey())).toEqual(["all", 2, null, null, null, "Label_3", ""]);
     at({ view: "inbox" });
-    expect(JSON.parse(listKey())).toEqual(["inbox", null, null, null, null, ""]);
+    expect(JSON.parse(listKey())).toEqual(["inbox", null, null, null, null, "~pill:main", ""]);
   });
 
   it("the list's scope is the folder; a search from it looks everywhere, as any search does (Codex R8, plan 64)", () => {

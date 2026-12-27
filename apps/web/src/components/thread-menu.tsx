@@ -752,7 +752,7 @@ function MenuItems() {
   // a search's explicit rows: each action for the rows it fits ("select all N" acts on the scope: the view's actions)
   const searching = useApp((s) => s.query.trim() !== "");
   const searchPlaces = searching && !scope ? placeActions(rows, tabbedTest()) : null;
-  // plan 86: Gmail's tabs. Out of one into the Inbox; into one, for rows of accounts that keep them apart (plan 576: List's
+  // plan 86: Gmail's tabs. Out of one into the Inbox; into one, for rows of accounts that keep them apart (plan 576: the
   // Promotions pill is that tab's list)
   const gmailTab = useApp((s) => listPlace(s).gmailTab ?? null);
   // plan 483: a category's list is its Inbox, but the Inbox's tab moves are the plain Inbox's (and a Gmail tab's) alone

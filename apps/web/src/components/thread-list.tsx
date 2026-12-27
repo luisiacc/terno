@@ -9,7 +9,7 @@ import { LIST_BAR_ROOM } from "~/lib/pane-lines";
 import { activeFilter, archivable, inCategoryArchive, offeredFilters } from "~/lib/unread-filter";
 import { chooseQuick, setCategoryArchive, setListFilter, type QuickChoice } from "~/lib/unread";
 import { ASK_QUESTION_MAX, matchesFilter, rowMatchOf, savesRuleOnly, separatesTabs, tabRef, type ListFilter as QuickFilter } from "@terno/core";
-import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
+import { DropdownMenu, DropdownMenuCheckboxItem, DropdownMenuContent, DropdownMenuItem, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuSeparator, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Toggle } from "@terno/ui/components/toggle";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
 import { Button } from "@terno/ui/components/button";
@@ -91,7 +91,7 @@ const TOP_HEADING_ID = { pinned: "inbox-pinned-label", reminders: "inbox-reminde
 
 /**
  * Plans 87, 179: what the Inbox's rows under it are: Pinned, Reminders and, once either leads, the rest of the Inbox
- * under its own name (the account's, in one account's Inbox). Words only, at the rows' size in the softer ink (the owner), and how many in
+ * under its pill's name (plan 578). Words only, at the rows' size in the softer ink (the owner), and how many in
  * the quiet ink (the owner). Each row says what it is to a screen reader itself.
  */
 function TopHeading({ kind, top, name, hint, count }: { kind: TopSectionKind; top: number; name: string; hint?: string; count: string | null }) {
@@ -194,8 +194,11 @@ function ArchivedItem({ archived, separate, testId }: { archived: { offered: boo
  * Where a design keeps its filters in a menu (plan 158): the one that's used most is one click, on a segmented All |
  * Unread, and the rest are in a small More filters menu beside it, which is filled while one of them is on (its name on
  * hover and in its own). Nothing changes shape with a filter; ⇧U and ⇧A still work from anywhere, and All clears any.
+ * Plan 578 (the owner: one All): by the Inbox's pills, whose last is All, Unread is a switch of its own.
  */
-function FilterControl({ filter, search }: { filter: QuickFilter | undefined; search: boolean }) {
+/** Its look, setup's picture of it too */
+export const UNREAD_SWITCH = "text-xs text-muted-foreground aria-pressed:bg-accent aria-pressed:text-accent-foreground";
+function FilterControl({ filter, search, pills }: { filter: QuickFilter | undefined; search: boolean; pills: boolean }) {
   const offered = useOfferedFilters();
   const archived = useArchivedChoice(search);
   // on, Unread says how many it shows (the mailbox's unread threads; a search counts its own)
@@ -204,12 +207,36 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
   const more = useMemo(() => offered.filter(MORE_FILTERS), [offered]);
   const other = filter && filter !== "unread" ? filter : undefined;
   // plan 395: where Unread means nothing (Sent) there's no All | Unread: the menu is the filters, All first in it
-  const segments = offered.includes("unread");
+  const unread = offered.includes("unread");
+  const segments = unread && !pills;
   // what the menu holds that's on: its filter, and a category's Archived (plan 483)
   const onNames = [...(other ? [filterName(other)] : []), ...(archived.on ? [t("list.filter.archived")] : [])].join(", ");
-  const moreName = segments ? (onNames ? t("list.filter.moreOn", { name: onNames }) : t("list.filter.more")) : onNames ? t("list.filter.menuOn", { name: onNames }) : t("list.filter.menu");
+  const moreName = unread ? (onNames ? t("list.filter.moreOn", { name: onNames }) : t("list.filter.more")) : onNames ? t("list.filter.menuOn", { name: onNames }) : t("list.filter.menu");
   return (
     <div data-testid="filter-control" className="no-drag flex shrink-0 items-center gap-1">
+      {unread && pills && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Toggle
+                ref={(el: HTMLButtonElement | null) => {
+                  unreadFilterButton.current = el;
+                }}
+                size="sm"
+                pressed={filter === "unread"}
+                onPressedChange={(on) => chooseQuick(on ? "unread" : "all")}
+                data-testid="filter-segment-unread"
+                className={UNREAD_SWITCH}
+              >
+                {filterName("unread")}
+              </Toggle>
+            }
+          />
+          <TooltipContent>
+            {n ? t("list.filter.onCount", { name: filterName("unread"), n }) : t("list.filter.unreadHelp")} <Shortcut keys="shift+u" />
+          </TooltipContent>
+        </Tooltip>
+      )}
       {segments && <ToggleGroup
         data-testid="filter-segments"
         aria-label={t("list.filter.label")}
@@ -268,8 +295,8 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
             <TooltipContent>{moreName}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="min-w-48">
-            <DropdownMenuRadioGroup value={other ?? (segments ? "" : "all")} onValueChange={(v) => chooseQuick(v === other || v === "all" ? "all" : (v as QuickFilter))}>
-              {!segments && (
+            <DropdownMenuRadioGroup value={other ?? (unread ? "" : "all")} onValueChange={(v) => chooseQuick(v === other || v === "all" ? "all" : (v as QuickFilter))}>
+              {!unread && (
                 <DropdownMenuRadioItem value="all" closeOnClick data-testid="filter-option-all">
                   <span className="min-w-0 flex-1 truncate">{t("list.filter.all")}</span>
                 </DropdownMenuRadioItem>
@@ -280,7 +307,13 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
                 </DropdownMenuRadioItem>
               ))}
             </DropdownMenuRadioGroup>
-            <ArchivedItem archived={archived} separate={more.length > 0 || !segments} testId="filter-option-archived" />
+            <ArchivedItem archived={archived} separate={more.length > 0 || !unread} testId="filter-option-archived" />
+            {pills && other && (
+              <>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem data-testid="filter-option-clear" onClick={() => chooseQuick("all")}>{t("list.unreadEmpty.clear")}</DropdownMenuItem>
+              </>
+            )}
           </DropdownMenuContent>
         </DropdownMenu>
       )}
@@ -291,56 +324,78 @@ function FilterControl({ filter, search }: { filter: QuickFilter | undefined; se
 const CHIP_GAP = 6;
 
 /**
- * Lumen: the filters as chips under the header, in Split and List alike (one choice is always on; arrow keys move
- * between them). All is quiet; a filter that hides mail is on the accent. What doesn't fit
- * goes behind More, never a clipped label; the chip that's on always shows. Waiting has a chip only while it is on: it
- * is reached from the subtitle's count (or the palette). Widths come from a hidden copy, each observed (no polling).
+ * Lumen: the filters as chips under the header, in Split and List alike (one choice is on; arrow keys move between
+ * them). All is quiet; a filter that hides mail is on the accent. What doesn't fit goes behind More, never a clipped
+ * label; the chip that's on always shows. Waiting has a chip only while it is on (it is reached from the palette). Plan
+ * 578: by the Inbox's pills, whose last is All, there's no All chip (the one that's on is pressed again to turn it off),
+ * and Waiting is a chip as the rest, with its count. Widths come from a hidden copy, each observed (no polling).
  */
-function QuickChips({ filter, search }: { filter: QuickFilter | undefined; search: boolean }) {
-  return <ChipStrip filter={filter} offered={useOfferedFilters()} archived={useArchivedChoice(search)} />;
+function QuickChips({ filter, search, pills }: { filter: QuickFilter | undefined; search: boolean; pills: boolean }) {
+  // the count is Important's (no tab kept apart): by another pill it would be another list's
+  const waiting = useWaitingCount(), important = useApp((s) => listPill(s) === "main");
+  return (
+    <>
+      {pills && <CountsClock />}
+      <ChipStrip pills={pills} waiting={important ? (waiting ?? 0) : 0} filter={filter} offered={useOfferedFilters()} archived={useArchivedChoice(search)} />
+    </>
+  );
 }
 
 /** The strip itself, from what it's given (plan 500: setup's picture of the app draws it too) */
-export function ChipStrip({ filter, offered, archived }: { filter: QuickFilter | undefined; offered: readonly QuickFilter[]; /** plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on */ archived: { offered: boolean; on: boolean } }) {
-  const rest = useMemo(() => offered.filter((f) => f !== "waiting" || filter === "waiting"), [offered, filter]);
-  const chosen: QuickChoice = filter ?? "all";
+export function ChipStrip({ filter, offered, archived, pills = false, waiting = 0 }: { /** the Inbox's pills are above: All is theirs */ pills?: boolean; /** what waits for a reply, said on its chip */ waiting?: number; filter: QuickFilter | undefined; offered: readonly QuickFilter[]; /** plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on */ archived: { offered: boolean; on: boolean } }) {
+  const rest = useMemo(() => offered.filter((f) => f !== "waiting" || pills || filter === "waiting"), [offered, filter, pills]);
+  const all: readonly QuickChoice[] = pills ? [] : ["all"];
+  const chosen = filter ?? all[0];
   const stripRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const archivedChipRef = useRef<HTMLButtonElement>(null);
-  // the copy holds All, the filters, Archived's chip and More, in that order
-  const room = useStripRoom(stripRef, mirrorRef, [rest]);
+  // the copy holds All (not by the pills), the filters, Archived's chip and More, in that order
+  const room = useStripRoom(stripRef, mirrorRef, [rest, pills, waiting]);
   const w = room.widths;
-  const m = { available: room.available, all: w[0] ?? 0, widths: w.slice(1, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
+  const m = { available: room.available, all: pills ? 0 : (w[0] ?? 0), widths: w.slice(all.length, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
   // in a category More always shows (Archived is in it): its room is taken first, and Archived's chip's while it's on
   const pinned = m.all + (archived.on ? m.archived + CHIP_GAP : 0) + (archived.offered ? m.more + CHIP_GAP : 0);
   const fit = m.widths.length === rest.length ? fitStrip({ widths: m.widths, available: m.available, pinned, more: archived.offered ? 0 : m.more, gap: CHIP_GAP, selected: filter ? rest.indexOf(filter) : -1 }) : { visible: rest.map((_, i) => i), overflow: [] };
-  const visible: QuickChoice[] = ["all", ...fit.visible.map((i) => rest[i]!)];
+  const visible: QuickChoice[] = [...all, ...fit.visible.map((i) => rest[i]!)];
   const overflow = fit.overflow.map((i) => rest[i]!);
   const chip = "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
-  const label = (f: QuickChoice) => (f === "all" ? t("list.filter.all") : filterName(f));
+  // what counts, in words: on hover, and to a screen reader wherever the count is
+  const counts = (f: QuickChoice) => (f === "waiting" && waiting > 0 ? t("list.waitingCount.tip") : undefined);
+  const label = (f: QuickChoice) =>
+    f === "all" ? t("list.filter.all") : f === "waiting" && waiting > 0 ? <>{filterName(f)} <span className="font-normal tabular">{formatNumber(waiting)}</span></> : filterName(f);
   return (
     <div ref={stripRef} className="no-drag relative flex min-w-0 flex-1 items-center gap-1.5 py-0.5">
       <ToggleGroup
         data-testid="quick-filters"
         aria-label={t("list.filter.label")}
-        value={[chosen]}
-        onValueChange={(v: string[]) => v[0] && chooseQuick(v[0] as QuickChoice)}
+        value={chosen ? [chosen] : []}
+        onValueChange={(v: string[]) => {
+          if (v[0]) return chooseQuick(v[0] as QuickChoice);
+          if (!pills) return;
+          // turned off, a chip may go back behind More: focus it held goes there with it (Codex code review)
+          const held = document.activeElement;
+          chooseQuick("all");
+          requestAnimationFrame(() => {
+            if (held && !held.isConnected && document.activeElement === document.body) moreRef.current?.focus();
+          });
+        }}
         spacing={1.5}
         className="flex w-auto"
       >
         {visible.map((f) => {
           const item = (
-            <ToggleGroupItem key={f} value={f} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
+            <ToggleGroupItem key={f} value={f} aria-description={counts(f)} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
               {label(f)}
             </ToggleGroupItem>
           );
-          const help = f === "all" ? undefined : FILTER_HELP[f];
+          // plan 159: what waits, in words (it can be more than what's unread)
+          const help = f === "all" ? undefined : (counts(f) ?? (FILTER_HELP[f] && t(FILTER_HELP[f])));
           if (!help) return item;
           return (
             <Tooltip key={f}>
               <TooltipTrigger render={item} />
-              <TooltipContent data-testid={`quick-filter-${f}-tip`}>{t(help)}</TooltipContent>
+              <TooltipContent data-testid={`quick-filter-${f}-tip`} className="max-w-72">{help}</TooltipContent>
             </Tooltip>
           );
         })}
@@ -382,7 +437,7 @@ export function ChipStrip({ filter, offered, archived }: { filter: QuickFilter |
             {/* the one that's on always shows above, so nothing here is on */}
             <DropdownMenuRadioGroup value="" onValueChange={(v) => chooseQuick(v as QuickChoice)}>
               {overflow.map((f) => (
-                <DropdownMenuRadioItem key={f} value={f} closeOnClick data-testid={`quick-filter-${f}`}>
+                <DropdownMenuRadioItem key={f} value={f} closeOnClick aria-description={counts(f)} data-testid={`quick-filter-${f}`}>
                   {label(f)}
                 </DropdownMenuRadioItem>
               ))}
@@ -393,7 +448,7 @@ export function ChipStrip({ filter, offered, archived }: { filter: QuickFilter |
       )}
       <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
         <div ref={mirrorRef} className="flex w-max">
-          {(["all", ...rest] as const).map((f) => (
+          {[...all, ...rest].map((f) => (
             <span key={f} className={cn(chip, "flex items-center")}>{label(f)}</span>
           ))}
           <span className={cn(chip, "flex items-center")}><ArchivedChipFace /></span>
@@ -483,7 +538,12 @@ export function focusRows(): void {
     // (every loaded row gone and a page to come: that page's)
     if (l.loading || (!l.items.length && l.nextCursor)) return;
     off();
-    if (document.activeElement === document.body) requestAnimationFrame(() => (l.items.length ? listRows()?.focus({ preventScroll: true }) : leaveEmptyList()));
+    // (looked at once they're drawn, not before: the search field taken again meanwhile keeps the keys)
+    requestAnimationFrame(() => {
+      if (document.activeElement !== document.body) return;
+      if (l.items.length) listRows()?.focus({ preventScroll: true });
+      else leaveEmptyList();
+    });
   });
 }
 
@@ -677,9 +737,8 @@ function CountsClock() {
 }
 
 /**
- * "M waiting for your reply" in the greeting (plan 17): a toggle for the
- * Waiting filter. Absent while the store doesn't know yet (its backfill), or
- * an older backend doesn't say.
+ * What waits for your reply (plan 17), on Lumen's chip for it by the Inbox's pills (plan 578). Absent while the store
+ * doesn't know yet (its backfill), or an older backend doesn't say.
  */
 function useWaitingCount(): number | null {
   return useApp((s) => {
@@ -691,8 +750,8 @@ function useWaitingCount(): number | null {
 /** A count under the title that is also its filter: BoardUI's secondary link button, at the line's own size. */
 const COUNT_LINK = "no-drag align-baseline text-[length:inherit] leading-[inherit] font-normal text-muted-foreground hover:text-foreground aria-pressed:text-foreground aria-pressed:underline";
 
-/** Under a display title: what's unread here; the greeting's adds what waits for your reply. */
-function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greeting: boolean }) {
+/** Under a display title: what's unread here (the Inbox's pills say it there, plan 578). */
+function Subtitle({ filter }: { filter: QuickFilter | undefined }) {
   const unread = useApp((s) =>
     s.reviewCategoryId !== null
       ? null
@@ -710,8 +769,6 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
               : s.counts.inboxUnread
             : null,
   );
-  const counted = useWaitingCount();
-  const waiting = greeting && counted ? counted : 0;
   const pending = useApp(mailAwaited);
   const putAway = useApp((s) => s.putAway && !s.query.trim());
   // plan 282 (the UI rating): how far back Put away looks, said where it shows rather than only in its help
@@ -720,9 +777,8 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
   return (
     <p data-testid="list-subtitle" className="type-list-subtitle flex min-w-0 items-center gap-1 text-muted-foreground tabular">
       <span className="min-w-0 truncate">
-      {greeting && <CountsClock />}
-      {/* plan 158: the line says only what can be acted on, and each count does it: what's unread shows it (Unread), what
-          waits for you shows that (Waiting). The same quiet ink as the rest; on, underlined in the ink */}
+      {/* plan 158: the line says only what can be acted on, and the count does it: what's unread shows it (Unread). The same
+          quiet ink as the rest; on, underlined in the ink */}
       {unread > 0 && (
         <Button
           variant="link-secondary"
@@ -734,30 +790,8 @@ function Subtitle({ filter, greeting }: { filter: QuickFilter | undefined; greet
           {t("list.unreadCount", { count: unread })}
         </Button>
       )}
-      {unread > 0 && waiting > 0 && <span aria-hidden> · </span>}
-      {waiting > 0 && (
-        // a link button (BoardUI's secondary link) that shows what it says: on, it stays underlined in the ink, its chip beside.
-        // Plan 159: what counts, in words, on hover and as its description (it can be more than what's unread)
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <Button
-                variant="link-secondary"
-                data-testid="waiting-count"
-                aria-pressed={filter === "waiting"}
-                aria-description={t("list.waitingCount.tip")}
-                className={COUNT_LINK}
-                onClick={() => setListFilter(filter === "waiting" ? undefined : "waiting")}
-              >
-                {t("list.waitingCount", { count: waiting })}
-              </Button>
-            }
-          />
-          <TooltipContent data-testid="waiting-count-tip" className="max-w-72">{t("list.waitingCount.tip")}</TooltipContent>
-        </Tooltip>
-      )}
       {/* plan 498: not before there's been mail to catch up on (the list's empty state says what's coming) */}
-      {unread === 0 && waiting === 0 && pending === null && t("list.caughtUp")}
+      {unread === 0 && pending === null && t("list.caughtUp")}
       </span>
     </p>
   );
@@ -806,10 +840,8 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const count = useList((s) => (filter ? s.items.reduce((n, t) => n + (matchesFilter(filter, t) ? 1 : 0), 0) : s.items.length));
   // plan 64: a search looks everywhere, so the list is the search's, not the sidebar mailbox's
   const searching = query.trim() !== "" && !review;
-  // plan 576: List's Inbox pills take the subtitle's place (their counts are its, per pill), wherever the header has one
-  // (the layout decides it too: read here so a switch redraws the header)
-  const listLayoutOn = useAppearance((s) => s.layout === "list");
-  const pills = useApp((s) => listLayoutOn && listPill(s) !== null);
+  // plan 576: the Inbox's pills take the subtitle's place (their counts are its, per pill), wherever the header has one
+  const pills = useApp((s) => listPill(s) !== null);
   // plan 159: Review says what it's for; the category in view is its switcher's, under the title
   const title = searching ? t("list.search.title") : review ? t("sidebar.sort") : followups ? t("followups.title") : putAway ? t("putAway.title") : reminders ? t("view.reminders") : (folder ?? category?.name ?? viewLabel(view));
   // plan 282: Put away says what it is for, by its title (the title then takes its own width, the controls keep the right edge)
@@ -831,7 +863,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
     </span>
   );
   // the one filter control sits with the header's actions, in every width and whatever the list holds
-  const filterControl = !review && !reminders && quick === "menu" && <FilterControl filter={filter} search={query.trim() !== ""} />;
+  const filterControl = !review && !reminders && quick === "menu" && <FilterControl filter={filter} search={query.trim() !== ""} pills={pills} />;
   const actions = (
     <>
       {behindButton && (
@@ -916,7 +948,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
             // what the row leaves is the pills': the controls keep the right edge
             <InboxPills className="flex-1" />
           ) : (
-            kind !== "title" && <Subtitle filter={filter} greeting={kind === "greeting"} />
+            kind !== "title" && <Subtitle filter={filter} />
           )}
           {/* what the row leaves stays empty: the controls keep the right edge */}
           {!pills && <div className="min-w-0 flex-1" />}
@@ -969,7 +1001,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
                 {searchAll}
               </p>
             ) : (
-              <Subtitle filter={filter} greeting={kind === "greeting"} />
+              <Subtitle filter={filter} />
             )}
           </div>}
         </>
@@ -989,11 +1021,12 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
           {searchAll}
         </p>
       )}
-      {/* plan 576: under a narrow title, the pills on a line of their own, by the list (they never give way: they're where you are) */}
-      {!oneRow && pills && <InboxPills className="pt-0.5 pb-0.5" />}
+      {/* plans 576, 578: in Split and under a narrow title, the pills on a line of their own, by the list (they never give way: they're where you are) */}
+      {!oneRow && pills && <InboxPills className={cn("pb-0.5", showField ? "pt-1.5" : "pt-0.5")} />}
       {!review && !reminders && quick === "chips" && (
-        <div className="mt-1 flex min-w-0 items-center pl-3">
-          <QuickChips filter={filter} search={query.trim() !== ""} />
+        // (by the pills, on their text's line, the title's)
+        <div className={cn("mt-1 flex min-w-0 items-center", pills ? "pl-0.5" : "pl-3")}>
+          <QuickChips filter={filter} search={query.trim() !== ""} pills={pills} />
         </div>
       )}
     </div>
@@ -1098,8 +1131,8 @@ function UnreadEmptyState({ filter }: { filter: QuickFilter }) {
         className={cn("mt-3", search && "self-start")}
         onClick={() => {
           setListFilter(undefined);
-          // the filter's control stays: the header button, Lumen's "All" chip, or (plan 395: Sent) the filters' menu
-          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filter-all], [data-testid=filter-menu]"))?.focus();
+          // the filter's control stays: the header button, Lumen's first chip, or (plan 395: Sent) the filters' menu
+          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filters] button, [data-testid=filter-menu]"))?.focus();
         }}
       >
         {t("list.unreadEmpty.clear")}
@@ -1338,7 +1371,8 @@ export function ThreadList() {
   const footer = useApp((s) => s.putAway && s.accounts.some(separatesTabs)) && !hasMore ? PUT_AWAY_FOOTER : 0;
   const sections = useMemo(() => (putAway ? { ...putAwaySections(items, placed), total: null } : { ...topSections(items, inboxTop), total: inboxTop.total }), [items, putAway, placed]);
   const { top, pinned: pinnedTop } = sections;
-  const inboxName = useApp((s) => (s.accountId === null ? null : (s.accounts.find((a) => a.id === s.accountId)?.displayName ?? null)));
+  // (what the pins and reminders lead, plan 578: Important, whose count it says; never another pill)
+  const restName = useApp(pillScopeName);
   // plan 158: the rule offer is the list's first item: room above the first row, and it goes up with them
   const learned = useLearnedProposal();
   // plan 159: as tall as it's laid out (it wraps rather than cutting the rule)
@@ -1688,7 +1722,7 @@ export function ThreadList() {
                 kind={h.kind}
                 top={(virtualizer.measurementsCache[h.at]?.start ?? lead + INBOX_LABEL) - INBOX_LABEL}
                 hint={h.hint}
-                name={h.label ?? (h.kind === "pinned" ? t("list.pinned") : h.kind === "reminders" ? t("view.reminders") : (inboxName ?? t("view.inbox")))}
+                name={h.label ?? (h.kind === "pinned" ? t("list.pinned") : h.kind === "reminders" ? t("view.reminders") : (restName ?? t("view.inbox")))}
                 count={h.count !== undefined ? (h.count === null ? null : formatNumber(h.count)) : h.kind === "pinned" ? formatNumber(pinnedTop) : h.kind === "reminders" ? formatNumber(top - pinnedTop) : sections.total ? `${formatNumber(sections.total.n)}${sections.total.capped ? "+" : ""}` : null}
               />
             ))}

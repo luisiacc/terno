@@ -5,7 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
-import { expect, menuPath, navTo, focusList, rows, search, selectedRow, selectRows, stabilize, test, searchBox, fresh, scenario } from "./fixtures";
+import { expect, menuPath, navTo, focusList, rows, search, selectedRow, selectRows, stabilize, test, searchBox, fresh, scenario, IMPORTANT } from "./fixtures";
 import { E2E_NOW, UNDO_KEYS } from "./constants";
 import { sqlDb } from "../../backend-dev/src/server";
 
@@ -652,15 +652,15 @@ test.describe("multi-selection", () => {
     });
     await scenario("plan 238 (Codex code review #1): an account taken out of the all-accounts Inbox while its loaded rows are checked: the offer counts again", async () => {
       await fresh(page);
-      const count = (where = "") => db(server).get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND tab = 0${where}`)!.c;
+      const count = (where = "") => db(server).get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE ${IMPORTANT}${where}`)!.c;
       const total = count();
-      const out = db(server).get<{ a: number }>("SELECT account_id AS a FROM threads WHERE in_inbox = 1 AND tab = 0 GROUP BY account_id ORDER BY count(*) LIMIT 1")!.a;
+      const out = db(server).get<{ a: number }>(`SELECT account_id AS a FROM threads WHERE ${IMPORTANT} GROUP BY account_id ORDER BY count(*) LIMIT 1`)!.a;
       const left = total - count(` AND account_id = ${out}`);
       expect(left).toBeGreaterThan(100);
       await focusList(page);
       await page.keyboard.press("ControlOrMeta+a");
       const offer = page.getByTestId("select-all-scope-button");
-      await expect(offer).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Inbox”`);
+      await expect(offer).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Important”`);
       const dev = { clientId: "setup", origin: "dev" as const };
       try {
         // its rows leave the list (the selection no longer covers what's loaded); ⌘A again offers the Inbox as it is now
@@ -671,20 +671,20 @@ test.describe("multi-selection", () => {
         await expect.poll(async () => (await rows(page).evaluateAll((els) => els.map((el) => Number(el.getAttribute("data-thread-id"))))).map(accountOf).includes(out)).toBe(false);
         await focusList(page);
         await page.keyboard.press("ControlOrMeta+a");
-        await expect(offer).toHaveText(`Select all ${left.toLocaleString("en-US")} conversations in “Inbox”`);
+        await expect(offer).toHaveText(`Select all ${left.toLocaleString("en-US")} conversations in “Important”`);
       } finally {
         await server.backend.server.invoke("accounts.update", { id: out, unified: true }, dev);
       }
       await expect(page.getByTestId(`nav-account-hidden-${out}`)).toHaveCount(0);
       await focusList(page);
       await page.keyboard.press("ControlOrMeta+a");
-      await expect(offer).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Inbox”`);
+      await expect(offer).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Important”`);
       await page.keyboard.press("Escape");
     });
     await scenario("select all N of the view: the banner, a backend archive with progress, and its undo", async () => {
       await fresh(page);
-      // plan 86: what the Inbox shows (Gmail's Promotions and Social live apart)
-      const inboxCount = () => db(server).get<{ c: number }>("SELECT count(*) AS c FROM threads WHERE in_inbox = 1 AND tab = 0")!.c;
+      // plan 578: what the Inbox opens on, Important
+      const inboxCount = () => db(server).get<{ c: number }>(`SELECT count(*) AS c FROM threads WHERE ${IMPORTANT}`)!.c;
       const total = inboxCount();
       const signalsBefore = db(server).get<{ c: number }>("SELECT count(*) AS c FROM user_actions")!.c;
       expect(total).toBeGreaterThan(100); // more than the first page: the banner has something to offer
@@ -692,10 +692,10 @@ test.describe("multi-selection", () => {
       await page.keyboard.press("ControlOrMeta+a");
       const banner = page.getByTestId("select-all-banner");
       await expect(banner).toContainText("100 loaded conversations");
-      await expect(page.getByTestId("select-all-scope-button")).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Inbox”`);
+      await expect(page.getByTestId("select-all-scope-button")).toHaveText(`Select all ${total.toLocaleString("en-US")} conversations in “Important”`);
       await page.getByTestId("select-all-scope-button").click();
-      await expect(page.getByTestId("select-all-scope")).toContainText(`All ${total.toLocaleString("en-US")} conversations in Inbox`);
-      await expect(page.getByTestId("selection-bar")).toContainText(`All ${total.toLocaleString("en-US")} conversations in Inbox`);
+      await expect(page.getByTestId("select-all-scope")).toContainText(`All ${total.toLocaleString("en-US")} conversations in Important`);
+      await expect(page.getByTestId("selection-bar")).toContainText(`All ${total.toLocaleString("en-US")} conversations in Important`);
       // the progress toast shows while the backend works through the slices
       await page.evaluate(() => {
         const w = window as unknown as { __progress: string[] };

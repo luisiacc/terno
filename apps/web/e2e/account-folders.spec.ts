@@ -5,7 +5,7 @@
  */
 import type { Locator, Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, test, scenario, freshStart } from "./fixtures";
+import { expect, test, scenario, freshStart, listFor } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 
@@ -18,8 +18,6 @@ async function accountIds(page: Page): Promise<number[]> {
 const row = (page: Page, id: number) => page.getByTestId(`nav-account-${id}`);
 const child = (page: Page, id: number, view: string) => page.getByTestId(`nav-folder-${id}-${view}`);
 const group = (page: Page, id: number) => page.locator(`#account-folders-${id}`);
-/** what the list shows: [view, accountId, categoryId, …] */
-const listFor = (page: Page) => page.getByTestId("thread-list").getAttribute("data-results-for").then((k) => JSON.parse(k!) as [string, number | null, number | null]);
 const selected = (page: Page) => page.locator("#app-sidebar [aria-current=page]");
 const count = (l: Locator) => l.locator("[data-slot=nav-count]");
 
@@ -115,7 +113,7 @@ test.describe("accounts open into their folders", () => {
       await child(page, a!, "inbox").click();
       const cat = sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM categories ORDER BY id LIMIT 1")!.id;
       await page.getByTestId(`nav-category-${cat}`).click();
-      await expect.poll(() => listFor(page)).toEqual(["all", null, cat, null, null, ""]);
+      await expect.poll(() => listFor(page)).toEqual(["inbox", null, cat, null, null, ""]);
       await expect(page.getByTestId(`nav-category-${cat}`)).toHaveAttribute("aria-current", "page");
       await expect(selected(page)).toHaveCount(1);
     });

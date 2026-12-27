@@ -84,7 +84,7 @@ function placeKey(key: string): string | null {
 function samePlace(a: string, b: string): boolean {
   if (!a.startsWith("[") || !b.startsWith("[")) return a !== "" && a === b;
   const [x, y] = [JSON.parse(a) as unknown[], JSON.parse(b) as unknown[]];
-  // plan 576: a search typed over one of List's Inbox pills is that mailbox's (the search has no pill); two pills never are
+  // plan 576: a search typed over one of the Inbox's pills is that mailbox's (the search has no pill); two pills never are
   const searching = x.at(-1) !== "" || y.at(-1) !== "";
   const place = (all: unknown[]) => {
     const parts = all.slice(0, -1);
@@ -167,7 +167,7 @@ export function listKey(): string {
   // plan 87: Reminders, only when it's that list (every other list's key is as it was)
   // plan 86: a Gmail tab likewise ("~promotions": never a folder's key)
   // plan 108: a search focused on an account looks only in it, so it's another list than the same search everywhere
-  // plan 576: List's Inbox pill likewise (each keeps its own place; List's Important is never Split's plain Inbox)
+  // plan 576: the Inbox's pill likewise (each keeps its own place)
   const pill = listPill(s);
   return JSON.stringify([s.view, s.accountId, s.categoryId, s.reviewCategoryId, activeFilter(s) ?? null, ...(s.folder ? [s.folder] : []), ...(s.gmailTab ? [`~${s.gmailTab}`] : []), ...(pill ? [`~pill:${pill}`] : []), ...(s.reminders ? ["reminders"] : []), ...(s.followups ? ["followups"] : []), ...(s.putAway ? ["putAway"] : []), ...(s.actionPreview ? [`action:${s.actionPreview}`] : []), ...(s.today ? ["today"] : []), ...(s.people ? ["people"] : []), ...(soloSearch(s) ? ["~solo"] : []), ...(spaceKey(s) ? [`~space:${spaceKey(s)}`] : []), s.query.trim()]);
 }
@@ -263,7 +263,7 @@ export type ListCursor = { lastDate: number; id: number; src?: HistoryKey["src"]
 async function withTop<P extends Paged>(page: Promise<P>, first: boolean): Promise<P & { top?: InboxTop }> {
   const s = getApp();
   if (!first) return page;
-  // plan 576: in List's pills the top is Important's alone (as the phone's Inbox pill's)
+  // plan 576: in the pills the top is Important's alone (as the phone's Inbox pill's)
   const pill = listPill(s);
   if (!inPlainInbox(s) || (pill !== null && pill !== "main")) return { ...(await page), top: NO_TOP };
   const accountId = s.accountId ?? undefined;
@@ -482,7 +482,7 @@ export function currentScope(): ThreadScope | null {
   // Inbox or folder too: a search there looks everywhere, which is the space)
   if (q) return { kind: "search", query: q, ...(s.soloAccountId !== null ? { accountId: s.soloAccountId } : within({ ...s, accountId: null })), ...(filter ? { filter } : {}) };
   // plan 68: a folder's list is its own (a search from it looks everywhere, as any search does)
-  // plan 576: List's Inbox pill is a part of the Inbox (Promotions: the tab across the scope's accounts), for its list
+  // plan 576: the Inbox's pill is a part of the Inbox (Promotions: the tab across the scope's accounts), for its list
   // and its select-all alike
   const pill = listPill(s);
   return { kind: "view", view: s.view, accountId: s.accountId ?? undefined, ...within(s), categoryId: s.categoryId ?? undefined, ...(filter ? { filter } : {}), ...(s.folder ? { folder: s.folder } : {}), ...(s.gmailTab ? { tab: s.gmailTab } : {}), ...(pill ? pillWhere(pill) : {}) };
@@ -1050,22 +1050,13 @@ useApp.subscribe((s, prev) => {
 });
 
 /**
- * Plan 576 (Codex's critique, 8): the layout switched (`lib/page` says so). Where that changes the list (List's Inbox
- * pills come or go), the list reloads keeping the cursor, so Split → List still lands on the list with it; checks and a
- * select-all were made in the other list, so they end. The list left keeps its place for the way back.
+ * Plan 578: List shown (from Split): its cursor is a row of it, never a conversation Split's reader had open over the list
+ * (a newsletter from a notice, over Important), which keys would act on unseen. Its nearest place, else its top.
  */
-export function layoutChanged(): void {
-  const s = getApp();
-  if (!s.ready || useList.getState().key === listKey()) return;
-  if (s.scope || s.checked.size > 0) setApp({ scope: null, checked: new Set<number>(), anchorId: null });
-  rememberPlace(s.selectedId);
-  const key = listKey(), revision = getSelectionWriteRevision();
-  void reloadList({ keepSelection: true }).then(() => {
-    // the cursor kept, unless the new list doesn't hold it (a newsletter's, Split → List's Important): never a hidden row
-    // that keys act on (Codex's review, 2), but where this list was left, or its top
-    const now = getApp();
-    if (key !== listKey() || useList.getState().itemsKey !== key || revision !== getSelectionWriteRevision() || now.readerOpen) return;
-    if (now.selectedId === null || useList.getState().index.has(now.selectedId)) return;
-    setListAutoSelection(openedOn(places.get(placeKey(key) ?? ""), useList.getState().items));
-  });
+export function landCursor(): void {
+  const s = getApp(), { items, index, itemsKey, loading } = useList.getState();
+  const key = listKey();
+  // (rows on their way land it themselves)
+  if (!s.ready || s.today || s.people || loading || !items.length || itemsKey !== key || s.selectedId === null || index.has(s.selectedId)) return;
+  setListAutoSelection(openedOn(places.get(placeKey(key) ?? ""), items));
 }

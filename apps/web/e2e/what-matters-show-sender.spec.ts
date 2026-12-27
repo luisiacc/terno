@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/store";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, expect, fresh, menuPath, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, fresh, menuPath, scenario, test, type DevServerFixture, choosePill } from "./fixtures";
 
 test.use({ backendOptions: { network: true }, today: true });
 
@@ -38,6 +38,8 @@ async function senderMenu(page: Page, id: number): Promise<void> {
 test("plan 240: Always show in What matters from a sender's menu, with Undo; Stop from the menu and from Settings", async ({ app: page, server }) => {
   const thread = await seed(server);
   await fresh(page);
+  // (a list's mail is Newsletters', plan 578)
+  await choosePill(page, "all");
   await expect(rowOf(page, thread)).toBeVisible({ timeout: 15_000 });
 
   await scenario("a list's mail isn't in What matters; the sender's menu shows it there, and the snack's Undo takes it back out", async () => {

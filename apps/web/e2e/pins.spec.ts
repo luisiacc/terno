@@ -28,9 +28,9 @@ test.describe("pinned conversations", () => {
       await expect(snackWith(page, "Pinned to the top")).toBeVisible();
       await expect(rows(page).first()).toHaveAttribute("data-thread-id", id);
       await expect(page.getByTestId("inbox-pinned-label")).toHaveText("Pinned(1)");
-      // the rest under the Inbox's name and how many it holds, the pinned one among them
-      const total = (await server.backend.server.invoke("threads.scopeCount", { scope: { kind: "view", view: "inbox" } }, { clientId: "setup", origin: "dev" })).count;
-      await expect(page.getByTestId("inbox-rest-label")).toHaveText(`Inbox(${total})`);
+      // the rest under its pill's name (plan 578) and how many it holds, the pinned one among them
+      const total = (await server.backend.server.invoke("threads.scopeCount", { scope: { kind: "view", view: "inbox", part: "main" } }, { clientId: "setup", origin: "dev" })).count;
+      await expect(page.getByTestId("inbox-rest-label")).toHaveText(`Important(${total})`);
       const restLabel = await page.getByTestId("inbox-rest-label").boundingBox();
       const second = await rows(page).nth(1).boundingBox();
       expect(restLabel!.y + restLabel!.height).toBeLessThanOrEqual(second!.y + 1);
@@ -78,7 +78,7 @@ test.describe("pinned conversations", () => {
       await expect(item).toBeVisible();
       await expect(item).toContainText("Pin to top");
       // beside Star, not under More
-      await expect(page.getByTestId("menu-star").locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-testid", "menu-pin");
+      await expect(page.locator("[data-testid=menu-star], [data-testid=menu-unstar]").locator("xpath=following-sibling::*[1]")).toHaveAttribute("data-testid", "menu-pin");
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/row-menu-light.png` });
       await item.click();
       await expect(snackWith(page, "Pinned to the top")).toBeVisible();
@@ -179,8 +179,8 @@ test.describe("pinned conversations", () => {
       await page.getByTestId(`nav-account-${own.id}`).getByText(own.displayName, { exact: true }).click();
       await expect(rows(page).first()).toHaveAttribute("data-thread-id", String(ownPins[0]!.id));
       await expect(page.getByTestId("inbox-pinned-label")).toHaveText(`Pinned(${ownPins.length})`);
-      const total = (await server.backend.server.invoke("threads.scopeCount", { scope: { kind: "view", view: "inbox", accountId: own.id } }, dev)).count;
-      await expect(page.getByTestId("inbox-rest-label")).toHaveText(`${own.displayName}(${total})`);
+      const total = (await server.backend.server.invoke("threads.scopeCount", { scope: { kind: "view", view: "inbox", accountId: own.id, part: "main" } }, dev)).count;
+      await expect(page.getByTestId("inbox-rest-label")).toHaveText(`Important(${total})`);
       if (SHOTS) await page.screenshot({ path: `${SHOTS}/pinned-account-light.png` });
       const other = accounts.find((a) => !pins.some((t) => t.accountId === a.id));
       if (other) {

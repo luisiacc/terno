@@ -488,7 +488,10 @@ test.describe("What matters and its digest (plan 145)", () => {
     // the owner's case: one automated message left, and nothing else in the Inbox
     const others = db.all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 AND subject <> 'Stratechery weekly'").map((r) => r.id);
     await server.backend.store.threads.act({ threadIds: others, action: "archive", signal: null, now: E2E_NOW });
-    await settingUp(page, server, { ai: { provider: "fake", model: "demo" } });
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+    // (Important is empty: the one left is in Newsletters, plan 578)
+    await page.reload();
+    await expect(page.getByTestId("list-empty")).toBeVisible();
     await page.setViewportSize({ width: 1440, height: 900 });
     await page.getByTestId("nav-today").click();
     await expect(await digestRow(page)).toContainText("1 automated message");

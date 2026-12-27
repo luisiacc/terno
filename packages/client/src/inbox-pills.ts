@@ -1,8 +1,8 @@
 import { hasTab, inAllInbox, separatesTabs, type Account, type InboxPart, type Tab } from "@terno/core";
 
 /**
- * Plans 419, 576: the Inbox's pills, the phone's and the desktop's List: the Inbox less its newsletters (the phone's Inbox,
- * the desktop's Important), Newsletters, Gmail's Promotions, and all of it (the phone's All, the desktop's Everything).
+ * Plans 419, 576: the Inbox's pills, the phone's and the desktop's: the Inbox less its newsletters (the phone's Inbox,
+ * the desktop's Important), Newsletters, Gmail's Promotions, and all of it (All).
  */
 export type InboxPill = "main" | "newsletters" | "promotions" | "all";
 export const INBOX_PILLS = ["main", "newsletters", "promotions", "all"] as const satisfies readonly InboxPill[];

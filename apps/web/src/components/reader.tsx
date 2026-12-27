@@ -184,7 +184,7 @@ function PinButton({ threadId }: { threadId: number }) {
 /** What's done to a whole conversation less often than triage: mark as unread, print, export, copy. Their keys and the palette still reach them. */
 function ToolbarMore({ threadId }: { threadId: number }) {
   const calendarOn = useApp((s) => s.settings?.calendarEnabled === true);
-  // plan 576 §6: opened from List's Newsletters pill (one of its rows: not one opened over it from a link, Codex's review,
+  // plan 576 §6: opened from the Newsletters pill (one of its rows: not one opened over it from a link, Codex's review,
   // 7), its sender can go back to Important
   const listed = useList((l) => l.index.has(threadId));
   const inNewsletters = useApp((s) => listPill(s) === "newsletters") && listed;

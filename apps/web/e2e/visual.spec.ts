@@ -2,7 +2,7 @@
  * Visual regression of the key screens (light + dark). Baselines live in
  * e2e/__screenshots__; regenerate with `pnpm test:e2e --update-snapshots`.
  */
-import { expect, focusList, forgetOffer, imapForm, openRow, search, stabilize, test, freshStart, scenario, openRules } from "./fixtures";
+import { expect, focusList, forgetOffer, imapForm, openRow, search, stabilize, test, freshStart, scenario, openRules, choosePill } from "./fixtures";
 import { startOllamaStub } from "./ollama-stub";
 import type { Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
@@ -126,6 +126,8 @@ test.describe("light", () => {
     });
     await scenario("HTML newsletter with remote content blocked", async () => {
       await forgetOffer(page);
+      // (All holds the newsletters, plan 578)
+      await choosePill(page, "all");
       await openRow(page, 2);
       await expect(page.getByTestId("remote-blocked")).toBeVisible();
       await expect(page.frameLocator("iframe[title^='Message']").locator("h1")).toBeVisible();

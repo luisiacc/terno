@@ -2,31 +2,26 @@ import { pillPlace, tabAccountsIn, type InboxPill } from "@terno/client/inbox-pi
 import type { InboxPart, InboxPartsResult } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
+import { activeFilter, mailboxKey, saveListFilters, withFilter } from "~/lib/unread-filter";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, markVisit, ownList, setApp, useApp, type AppState } from "./app";
 import { spaceAccounts, spaceKey } from "./space-scope";
 
 /**
- * Plan 576: the List layout's Inbox pills (Important, Newsletters, Promotions, Everything), the phone's (plan 419) on the
- * desktop. The pill chosen is `AppState.inboxPill`; it narrows the list only where the pills show, which this module
+ * Plans 576, 578: the Inbox's pills (Important, Newsletters, Promotions, All), the phone's (plan 419) on the desktop, in
+ * Split and List alike. The pill chosen is `AppState.inboxPill`; it narrows the list only where the pills show, which this module
  * decides once for every reader (the list's key, its request and select-all's scope, the shared list rules, the header).
  */
 
 /** A pill's name (Promotions is Gmail's tab's word, as everywhere): its button's, and its select-all's scope's */
 export const pillLabel = (pill: InboxPill): string =>
-  t(pill === "main" ? "list.pills.important" : pill === "newsletters" ? "list.pills.newsletters" : pill === "promotions" ? "view.tab.promotions" : "list.pills.everything");
+  t(pill === "main" ? "list.pills.important" : pill === "newsletters" ? "list.pills.newsletters" : pill === "promotions" ? "view.tab.promotions" : "list.pills.all");
 
-/** What a select-all in a pill is called (its banner, its bar): the pill's name, never the Inbox's (Codex's review, 10) */
+/** What a select-all in a pill is called (its banner, its bar): the pill's name (Codex's review, 10); All is the Inbox itself */
 export const pillScopeName = (s: Parameters<typeof listPill>[0]): string | undefined => {
   const pill = listPill(s);
-  return pill === null ? undefined : pillLabel(pill);
+  return pill === null || pill === "all" ? undefined : pillLabel(pill);
 };
-
-/**
- * Whether the List layout is on: installed by `lib/page` (state stays apart from appearance, as `refreshPolicy` is). Off
- * until then: Split's Inbox, today's plain one.
- */
-export const pillLayout = { list: (): boolean => false };
 
 type PillInput = Pick<AppState, "view" | "accountId" | "categoryId" | "reviewCategoryId" | "folder" | "gmailTab" | "query" | "reminders" | "followups" | "putAway" | "today" | "people" | "actionPreview" | "inboxPill" | "accounts" | "spaces" | "spaceId" | "settings">;
 
@@ -35,12 +30,12 @@ export const promotionsAccounts = (s: Pick<PillInput, "accountId" | "accounts" |
   tabAccountsIn(s.accounts, s.accountId !== null ? [s.accountId] : spaceAccounts(s), "promotions");
 
 /**
- * The pill the list is, or null where there are none: Split, anywhere but the plain Inbox (a category, a folder, a Gmail
+ * The pill the list is, or null where there are none: anywhere but the plain Inbox (a category, a folder, a Gmail
  * tab, Review, an own list, a search), and under an action preview (its own list and header: Codex's critique, 9).
  * Promotions where no account in scope has it reads as Important.
  */
 export function listPill(s: PillInput): InboxPill | null {
-  if (!pillLayout.list() || s.actionPreview !== null || ownList(s) || !inPlainInbox(s)) return null;
+  if (s.actionPreview !== null || ownList(s) || !inPlainInbox(s)) return null;
   return s.inboxPill === "promotions" && promotionsAccounts(s).length === 0 ? "main" : s.inboxPill;
 }
 
@@ -58,11 +53,18 @@ export function listPlace<S extends PillInput>(s: S): S & { inboxPart?: InboxPar
 /**
  * A pill chosen: a Back step (plan 473, Codex's critique, 7), and, in the same write, another list's selection: nothing
  * open, checked or selected all (the pill's own place, if it had one, is restored by the list's reload).
+ * Plan 578: All is all of it, so choosing it also turns off the Inbox's quick filter, already there (what's open stays) or not.
  */
 export function choosePill(pill: InboxPill): void {
-  if (getApp().inboxPill === pill) return;
+  const s = getApp();
+  const here = s.inboxPill === pill;
+  const clears = pill === "all" && activeFilter(s) !== undefined;
+  if (here && !clears) return;
+  const listFilters = clears ? withFilter(s.listFilters, mailboxKey(s), undefined) : s.listFilters;
+  if (clears) saveListFilters(listFilters);
+  if (here) return setApp({ listFilters, checked: new Set(), anchorId: null, scope: null });
   markVisit();
-  setApp({ inboxPill: pill, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
+  setApp({ inboxPill: pill, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
 }
 
 /**

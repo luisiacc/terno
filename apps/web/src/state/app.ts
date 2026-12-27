@@ -64,7 +64,7 @@ export interface AppState {
   /** plan 86: a Gmail account's Promotions or Social (with accountId; its view "inbox") */
   gmailTab: Tab | null;
   /**
-   * plan 576: the List layout's Inbox pill chosen (Important, Newsletters, Promotions, Everything), the window's for the
+   * plan 576: the Inbox's pill chosen (Important, Newsletters, Promotions, All), the window's for the
    * session. It narrows the list only where the pills show: read it through `state/inbox-pills`'s `listPill`, never raw.
    */
   inboxPill: InboxPill;
@@ -442,7 +442,7 @@ export function takeVisit(): boolean {
  * an account or a category gone, a feature turned off) or returning where a place was entered from (Esc out of Review,
  * out of People): the step you're on becomes it.
  */
-export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null }, how: "visit" | "auto" = "visit"): void {
+export function navigate(to: { view?: View; accountId?: number | null; categoryId?: number | null; reviewCategoryId?: number | null; folder?: string | null; reminders?: boolean; followups?: boolean; putAway?: boolean; today?: boolean; people?: boolean; gmailTab?: Tab | null; /** plan 576: the Inbox's pill, kept as it is when not said */ inboxPill?: InboxPill }, how: "visit" | "auto" = "visit"): void {
   if (how === "visit") markVisit();
   // plan 68: a folder is its account's, alone (no category, no review), its view "all"; anywhere else leaves it
   const folder = to.folder ?? null;
@@ -473,6 +473,7 @@ export function navigate(to: { view?: View; accountId?: number | null; categoryI
       categoryId: folder || own || gmailTab || to.categoryId === undefined ? null : to.categoryId,
       folder,
       gmailTab,
+      inboxPill: to.inboxPill ?? s.inboxPill,
     };
     // plan 158: already there (g i in the Inbox): the cursor, the conversation and the checks stay; List's page still closes
     const here = !s.query && !s.actionPreview && (Object.keys(place) as (keyof typeof place)[]).every((k) => s[k] === place[k]);

@@ -2,7 +2,7 @@
 import type { Account, InboxPartsResult, ThreadSummary } from "@terno/core";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-/** Plan 576: List's Inbox pills: where they apply, the list each asks for, its top, a pill chosen, the counts. */
+/** Plans 576, 578: the Inbox's pills: where they apply, the list each asks for, its top, a pill chosen, the counts. */
 
 type Params = Record<string, unknown>;
 const calls: { method: string; params: Params }[] = [];
@@ -32,13 +32,14 @@ vi.mock("~/rpc/connection", () => ({
 const emit = (event: string) => listeners.get(event)?.forEach((fn) => fn({}));
 
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
-const { setApp, getApp, takeVisit } = await import("~/state/app");
-const { useList, reloadList, currentScope, listKey, layoutChanged, inboxTop } = await import("~/state/list");
-const { pillLayout, listPill, listPlace, shownPills, choosePill, useInboxParts, watchInboxParts } = await import("~/state/inbox-pills");
+const { setApp, getApp, takeVisit, useApp } = await import("~/state/app");
+const { useList, reloadList, currentScope, listKey, landCursor, inboxTop } = await import("~/state/list");
+const { listPill, pillScopeName, listPlace, shownPills, choosePill, useInboxParts, watchInboxParts } = await import("~/state/inbox-pills");
+const { activeFilter, mailboxKey, withFilter } = await import("~/lib/unread-filter");
 const { usePins } = await import("~/state/pins");
 const { useReminders } = await import("~/state/reminders");
 const { act, fitting } = await import("~/lib/actions");
-const { selectScope } = await import("~/lib/select");
+const { isMac, pressRow, selectScope } = await import("~/lib/select");
 const { notNewsletterFromList } = await import("~/lib/not-newsletter");
 const { undoLast, useSnack } = await import("~/lib/snack");
 const { parsePlace, placeOf } = await import("~/lib/place");
@@ -49,25 +50,19 @@ const imap = (id: number) => ({ id, kind: "imap", email: `i${id}@x.com`, display
 const row = (id: number, over: Partial<ThreadSummary> = {}) => ({ id, accountId: 1, lastDate: 1e9 - id, unread: false, starred: false, hasAttachments: false, categoryIds: [], fromEmail: `s${id}@x.com`, ...over }) as unknown as ThreadSummary;
 
 const INBOX = { query: "", view: "inbox" as const, accountId: null, categoryId: null, reviewCategoryId: null, folder: null, gmailTab: null, reminders: false, followups: false, putAway: false, today: false, people: false, actionPreview: null, selectedId: null, checked: new Set<number>(), scope: null };
-const layout = { list: true };
-pillLayout.list = () => layout.list;
 const lastList = () => calls.filter((c) => c.method === "threads.list").at(-1)?.params;
 
 beforeEach(() => {
   calls.length = 0;
-  layout.list = true;
   usePins.setState({ ids: new Set(), loaded: true });
   useReminders.setState({ byThread: new Map(), due: 0, loaded: true });
   answer = async (_p, method) => (method === "threads.list" ? { items: [row(1), row(2)], nextCursor: null } : method === "threads.scopeCount" ? { count: 2, capped: false } : {});
-  setApp({ ...INBOX, ready: true, accounts: [gmail(1), imap(2)], inboxPill: "main", spaces: [], spaceId: null });
+  setApp({ ...INBOX, ready: true, accounts: [gmail(1), imap(2)], inboxPill: "main", listFilters: new Map(), spaces: [], spaceId: null });
 });
 
 describe("where a pill applies", () => {
-  it("only on List's plain Inbox: not Split, a category, a folder, a search, an own list or an action preview", () => {
+  it("only on the plain Inbox, in Split and List alike (nothing here asks which): not a category, a folder, a search, an own list or an action preview", () => {
     expect(listPill(getApp())).toBe("main");
-    layout.list = false;
-    expect(listPill(getApp())).toBeNull();
-    layout.list = true;
     expect(listPill({ ...getApp(), categoryId: 3 })).toBeNull();
     expect(listPill({ ...getApp(), view: "all", folder: "Work", accountId: 1 })).toBeNull();
     expect(listPill({ ...getApp(), query: "invoice" })).toBeNull();
@@ -92,13 +87,12 @@ describe("where a pill applies", () => {
   it("the shared rules read a pill's place: Newsletters' part, Promotions' tab", () => {
     expect(listPlace({ ...getApp(), inboxPill: "newsletters" })).toMatchObject({ inboxPart: "newsletters" });
     expect(listPlace({ ...getApp(), inboxPill: "promotions" })).toMatchObject({ gmailTab: "promotions" });
-    layout.list = false;
-    expect(listPlace({ ...getApp(), inboxPill: "newsletters" }).inboxPart).toBeUndefined();
+    expect(listPlace({ ...getApp(), categoryId: 3, inboxPill: "newsletters" }).inboxPart).toBeUndefined();
   });
 });
 
 describe("the list each pill asks for", () => {
-  it("Important, Newsletters, Promotions across accounts, Everything; select-all's scope the same; Split's Inbox as before", async () => {
+  it("Important, Newsletters, Promotions across accounts, All; select-all's scope the same", async () => {
     await reloadList();
     expect(lastList()).toMatchObject({ view: "inbox", part: "main" });
     expect(lastList()!.tab).toBeUndefined();
@@ -111,16 +105,13 @@ describe("the list each pill asks for", () => {
     expect(currentScope()).toMatchObject({ tab: "promotions", part: "main" });
     choosePill("all");
     await vi.waitFor(() => expect(lastList()).toMatchObject({ part: "all" }));
-    // each pill is its own list (its own place), and List's Important is never Split's plain Inbox
+    // each pill is its own list (its own place)
     const keys = new Set<string>();
     for (const p of ["main", "newsletters", "promotions", "all"] as const) {
       setApp({ inboxPill: p });
       keys.add(listKey());
     }
-    layout.list = false;
-    keys.add(listKey());
-    expect(keys.size).toBe(5);
-    expect(currentScope()).not.toHaveProperty("part");
+    expect(keys.size).toBe(4);
   });
 
   it("a page after the first keeps the part (Codex's critique, 1)", async () => {
@@ -177,30 +168,58 @@ describe("choosing a pill", () => {
   });
 });
 
-describe("the layout switched (Codex's critique, 8)", () => {
-  it("Split → List reloads as Important, the cursor kept, checks and select-all ended", async () => {
-    layout.list = false;
+describe("All is all of it (plan 578)", () => {
+  const filtered = () => setApp({ listFilters: withFilter(new Map(), mailboxKey(getApp()), "unread") });
+
+  it("choosing it turns off the Inbox's quick filter, in one write; the other pills keep it", async () => {
+    filtered();
+    choosePill("newsletters");
+    expect(activeFilter(getApp())).toBe("unread");
+    const seen: (string | undefined)[] = [];
+    const off = useApp.subscribe((s) => seen.push(`${s.inboxPill} ${activeFilter(s)}`));
+    choosePill("all");
+    off();
+    expect(seen).toEqual(["all undefined"]);
+    await vi.waitFor(() => expect(lastList()).toMatchObject({ part: "all" }));
+    expect(lastList()!.filter).toBeUndefined();
+  });
+
+  it("chosen again with a filter on: the filter goes, what's open stays, and it's no Back step", () => {
+    setApp({ inboxPill: "all" });
+    filtered();
+    setApp({ selectedId: 2, readerOpen: true, checked: new Set([1]) });
+    takeVisit();
+    choosePill("all");
+    expect(activeFilter(getApp())).toBeUndefined();
+    expect(getApp()).toMatchObject({ inboxPill: "all", selectedId: 2, readerOpen: true, checked: new Set() });
+    expect(takeVisit()).toBe(false);
+  });
+
+  it("its select-all is the Inbox's, the others' are theirs", () => {
+    expect(pillScopeName({ ...getApp(), inboxPill: "all" })).toBeUndefined();
+    expect(pillScopeName({ ...getApp(), inboxPill: "main" })).toBe("Important");
+    expect(pillScopeName({ ...getApp(), categoryId: 3 })).toBeUndefined();
+  });
+});
+
+describe("List shown from Split (plan 578)", () => {
+  it("a cursor over the list that isn't a row of it (a newsletter from a notice, over Important) moves onto it; a row of it stays, and nothing is asked", async () => {
     await reloadList();
-    expect(lastList()!.part).toBeUndefined();
-    setApp({ selectedId: 2, checked: new Set([1]), scope: { scope: currentScope()!, count: 2 } as never });
-    layout.list = true;
-    layoutChanged();
-    await vi.waitFor(() => expect(lastList()).toMatchObject({ part: "main" }));
-    expect(getApp()).toMatchObject({ selectedId: 2, checked: new Set(), scope: null });
-    // nothing changed: nothing asked
+    setApp({ selectedId: 2, checked: new Set([1]) });
     calls.length = 0;
-    layoutChanged();
+    landCursor();
+    expect(getApp()).toMatchObject({ selectedId: 2, checked: new Set([1]) });
+    setApp({ selectedId: 77 });
+    landCursor();
+    expect(getApp().selectedId).toBe(1);
     expect(calls).toEqual([]);
   });
-  it("a cursor the new list doesn't hold (a newsletter's, under Important) moves onto it, never acted on unseen (Codex's review, 2)", async () => {
-    layout.list = false;
-    answer = async (_p, method) => (method === "threads.list" ? { items: [row(1), row(2), row(3)], nextCursor: null } : {});
+
+  it("a list still loading is left to its own landing", async () => {
     await reloadList();
-    setApp({ selectedId: 3 });
-    answer = async (_p, method) => (method === "threads.list" ? { items: [row(1), row(2)], nextCursor: null } : {});
-    layout.list = true;
-    layoutChanged();
-    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+    setApp({ selectedId: 77, inboxPill: "newsletters" });
+    landCursor();
+    expect(getApp().selectedId).toBe(77);
   });
 });
 
@@ -211,8 +230,6 @@ describe("Move to Inbox in a pill (Codex's critique, 3)", () => {
     await reloadList();
     expect(fitting("moveToInbox", [1, 2, 3])).toEqual([1]);
     expect(fitting("archive", [1, 2, 3])).toEqual([1, 2, 3]);
-    layout.list = false;
-    expect(fitting("moveToInbox", [1, 2, 3])).toEqual([1, 2, 3]);
   });
 
   it("a trashed one opened over the pill is still restored, by its own place (Codex's review, 7)", async () => {
@@ -225,14 +242,14 @@ describe("Move to Inbox in a pill (Codex's critique, 3)", () => {
   it("a select-all of a pill never moves to the Inbox by scope: that would restore its conversations' trashed mail (Codex's review, 1)", async () => {
     setApp({ inboxPill: "all" });
     await reloadList();
-    setApp({ scope: { key: listKey(), scope: currentScope()!, label: "Everything", count: 2 } as never });
+    setApp({ scope: { key: listKey(), scope: currentScope()!, label: "Inbox", count: 2 } as never });
     await act("moveToInbox");
     expect(calls.some((c) => c.method === "threads.actScope")).toBe(false);
   });
 });
 
 describe("a pill's select-all and Not a newsletter", () => {
-  it("a select-all is named by its pill, never the Inbox (Codex's review, 10)", async () => {
+  it("a select-all is named by its pill, Codex's review, 10", async () => {
     setApp({ inboxPill: "newsletters" });
     await reloadList();
     selectScope(2);
@@ -252,7 +269,7 @@ describe("a pill's select-all and Not a newsletter", () => {
     const done = notNewsletterFromList(2);
     expect(useSnack.getState().undo).not.toBe(before);
     expect(useList.getState().items.map((r) => r.id)).toEqual([1, 3]);
-    // Everything chosen before the answer: its rows stay
+    // All chosen before the answer: its rows stay
     setApp({ inboxPill: "all" });
     await reloadList();
     reply!({ added: [{ id: 9, email: "news@x.com", name: "News" }], evicted: [] });
@@ -277,6 +294,93 @@ describe("undoing Not a newsletter", () => {
     expect(getApp().selectedId).toBe(3);
     undoLast();
     await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
+  });
+
+  // plan 578's critique, 5: Split opens a row, so the cursor is usually on the newsletter; its next issue may be the next row
+  const issues = () => {
+    let out = false;
+    answer = async (_p, method) => {
+      if (method === "threads.list") return { items: out ? [row(1)] : [row(1), row(2, { fromEmail: "news@x.com" }), row(3, { fromEmail: "news@x.com" })], nextCursor: null };
+      if (method === "today.notNewsletterThreads") { out = true; return { added: [{ id: 9, email: "news@x.com", name: "News" }], evicted: [] }; }
+      if (method === "today.notNewslettersUndo") out = false;
+      return {};
+    };
+    setApp({ inboxPill: "newsletters" });
+    return reloadList();
+  };
+  it("puts it back past the sender's other issues too, which left with it (plan 578)", async () => {
+    await issues();
+    setApp({ selectedId: 2 });
+    await notNewsletterFromList(2);
+    expect(getApp().selectedId).toBe(1);
+    undoLast();
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
+  });
+  it("leaves it where it was when it was another conversation's (a row's menu, plan 578)", async () => {
+    await issues();
+    setApp({ selectedId: 1 });
+    await notNewsletterFromList(2);
+    undoLast();
+    await vi.waitFor(() => expect(useList.getState().items).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getApp().selectedId).toBe(1);
+  });
+
+  it("puts it back on an open issue the sender's others took with them (another's row menu, plan 578's code review, 7)", async () => {
+    await issues();
+    setApp({ selectedId: 3 });
+    await notNewsletterFromList(2);
+    expect(getApp().selectedId).toBe(1);
+    undoLast();
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(3));
+  });
+  it("leaves it on the row it stepped to when that one was chosen since (plan 578's code review, 7)", async () => {
+    await issues();
+    setApp({ selectedId: 2 });
+    await notNewsletterFromList(2);
+    setApp({ selectedId: null });
+    setApp({ selectedId: 1 });
+    undoLast();
+    await vi.waitFor(() => expect(useList.getState().items).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getApp().selectedId).toBe(1);
+  });
+
+  it("leaves the cursor with a row checked since: the reader shows what its buttons act on (plan 578's re-check)", async () => {
+    await issues();
+    setApp({ selectedId: 2 });
+    await notNewsletterFromList(2);
+    setApp({ checked: new Set([1]) });
+    undoLast();
+    await vi.waitFor(() => expect(useList.getState().items).toHaveLength(3));
+    await new Promise((r) => setTimeout(r, 0));
+    expect(getApp()).toMatchObject({ selectedId: 1, checked: new Set([1]) });
+  });
+
+  it("starring a conversation open over Newsletters keeps it open; a newsletter's star takes it to Important (plan 578's code review, 5)", async () => {
+    setApp({ inboxPill: "newsletters" });
+    await reloadList();
+    setApp({ selectedId: 77 });
+    await act("star");
+    expect(getApp().selectedId).toBe(77);
+    setApp({ selectedId: 1 });
+    await act("star");
+    expect(getApp().selectedId).toBe(2);
+    // away from the Inbox, it goes as from any list
+    setApp({ selectedId: 77 });
+    await act("archive");
+    expect(getApp().selectedId).not.toBe(77);
+  });
+
+  it("a multi-selection started with a conversation open over the list holds only the list's rows (plan 578's critique, 2)", async () => {
+    await reloadList();
+    const toggle = { shift: false, meta: isMac, ctrl: !isMac } as never;
+    setApp({ selectedId: 77 });
+    pressRow(2, toggle);
+    expect([...getApp().checked]).toEqual([2]);
+    setApp({ selectedId: 1, checked: new Set() });
+    pressRow(2, toggle);
+    expect([...getApp().checked].sort()).toEqual([1, 2]);
   });
 });
 

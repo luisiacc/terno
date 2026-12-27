@@ -52,9 +52,9 @@ export function useSelection() {
   const searching = useApp((s) => s.query.trim() !== "");
   const accounts = useApp((s) => s.accounts);
   const places = searching && !scope ? placeActions(rows, (r) => inSeparateTab(r, accounts)) : null;
-  // plan 86: Promotions or Social: Move to Inbox takes them out of the tab (plan 576: List's Promotions pill is that tab's)
+  // plan 86: Promotions or Social: Move to Inbox takes them out of the tab (plan 576: the Promotions pill is that tab's)
   const gmailTab = useApp((s) => listPlace(s).gmailTab ?? null);
-  // plan 576: List's Newsletters and Everything hold a tab's rows beside the Inbox's: Move to Inbox for those (only they move)
+  // plan 576: the Newsletters and All pills hold a tab's rows beside the Inbox's: Move to Inbox for those (only they move)
   const pills = useApp((s) => listPill(s) !== null);
   const tabbedChecked = pills && !scope && rows.some((r) => inSeparateTab(r, accounts));
   const putAway = useApp((s) => s.putAway && !s.query.trim());

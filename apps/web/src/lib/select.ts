@@ -64,14 +64,25 @@ export function pressRow(id: number, m: PressModifiers): void {
   const toggleKey = isMac ? m.meta : m.ctrl;
   collapseOnClick = null;
   // the open thread counts as selected when a multi-selection starts from it; on List's list the cursor is only a place, nothing's open
-  const base = (): ReadonlySet<number> => (s.checked.size ? s.checked : !listLayout() && s.selectedId !== null && s.selectedId !== 0 && s.selectedId !== id ? new Set([s.selectedId]) : EMPTY);
+  // (plan 578: a row of this list, not one opened over it, a newsletter's over Important: a selection is of what shows)
+  const base = (): ReadonlySet<number> => (s.checked.size ? s.checked : !listLayout() && s.selectedId !== null && s.selectedId !== 0 && s.selectedId !== id && useList.getState().index.has(s.selectedId) ? new Set([s.selectedId]) : EMPTY);
   // the open thread (the cursor) stays where it is: a toggle re-renders the one row it changes
   if (m.shift) {
     setApp({ checked: addRange(base(), listOrder(), s.anchorId ?? s.selectedId, id), scope: null });
     return;
   }
   if (toggleKey) {
-    setApp({ checked: toggle(base(), id), anchorId: id, scope: null });
+    const from = base();
+    // nothing of the list open or checked (the reader shows one open over it): the row checked is the one it shows, which
+    // is what its buttons act on (plan 578, Codex's re-check)
+    if (!listLayout() && !from.size && s.selectedId !== null && s.selectedId !== id && !useList.getState().index.has(s.selectedId)) {
+      clearRapidSelection();
+      void loadThread(id);
+      noteOpen(id);
+      setApp({ checked: toggle(from, id), selectedId: id, readerOpen: true, anchorId: id, scope: null });
+      return;
+    }
+    setApp({ checked: toggle(from, id), anchorId: id, scope: null });
     return;
   }
   // plan 395: a plain click chooses the row, so a removal steps down from it again (the keys' way up is forgotten)
@@ -120,6 +131,8 @@ export function toggleCurrent(): void {
   // a page covers the list (List): a selection made there would be invisible, and the reader's actions would act on it
   if (s.selectedId === null || s.selectedId === 0 || listCovered()) return;
   if (s.actionPreview) return toggleRow(s.selectedId);
+  // (plan 578: a row of the list, as pressRow's: one open over it, from a notice, has no row to show its check)
+  if (!s.today && !s.people && !s.checked.has(s.selectedId) && !useList.getState().index.has(s.selectedId)) return;
   setApp({ checked: toggle(s.checked, s.selectedId), anchorId: s.selectedId, scope: null });
 }
 

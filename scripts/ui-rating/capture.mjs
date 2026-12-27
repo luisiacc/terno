@@ -75,7 +75,8 @@ async function pass(design, mode, dir) {
     const onChip = await chip.isVisible().catch(() => false);
     if (onChip) await chip.click(); else { await blur(); await page.keyboard.press("Shift+U"); }
     await page.waitForTimeout(500); await settle(); await s("15-filtered-unread");
-    if (onChip) await page.getByTestId("quick-filter-all").click(); else await page.keyboard.press("Shift+A");
+    // (plan 578: the Inbox's chip pressed again is off; the one All is its pill)
+    if (onChip) await chip.click(); else await page.keyboard.press("Shift+A");
     await page.waitForTimeout(400);
 
     // a smaller window

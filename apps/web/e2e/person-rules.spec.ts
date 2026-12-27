@@ -7,7 +7,7 @@ import type { Page } from "@playwright/test";
 import type { IncomingMessage } from "@terno/store";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, expect, fresh, menuPath, scenario, test, type DevServerFixture } from "./fixtures";
+import { axeBothModes, expect, fresh, menuPath, scenario, test, type DevServerFixture, choosePill } from "./fixtures";
 
 test.use({ design: "lumen" });
 
@@ -60,7 +60,8 @@ test("plan 278: Counts as a person from a sender's menu, with Undo; Reset in Set
     await personMenu(page, person);
     await page.getByTestId("menu-sender-person-never").click();
     await expect(rowOf(page, person)).toHaveCount(0);
-    await page.getByTestId("quick-filter-all").click();
+    // (plan 578: All clears the filter, and holds the service's mail too)
+    await choosePill(page, "all");
     await personMenu(page, person);
     await expect(page.getByTestId("menu-sender-person-never")).toHaveAttribute("aria-checked", "true");
     // the menu, More and Counts as a person: one Escape each

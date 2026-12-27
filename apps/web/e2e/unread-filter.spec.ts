@@ -8,22 +8,22 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, focusList, navTo, selectedRow, stabilize, test, scenario, pickFilter } from "./fixtures";
+import { expect, focusList, navTo, selectedRow, stabilize, test, scenario, pickFilter, IMPORTANT, showingFilter } from "./fixtures";
 
 // baselines are at twice the pixels; everything else draws at one (plan 139)
 test.use({ deviceScaleFactor: 2 });
 
 const ctx = { clientId: "setup", origin: "dev" as const };
-/** plan 158: Unread is one click, a segment of the header's All | Unread */
+/** plan 158: Unread is one click: a segment of the header's All | Unread, by the Inbox's pills a switch (plan 578) */
 const button = (page: Page) => page.getByTestId("filter-segment-unread");
 const db = (server: DevServer) => sqlDb(server.backend.store);
-// plan 86: what the Inbox shows (Gmail's Promotions and Social live apart)
-const unreadInbox = (server: DevServer) => db(server).all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 AND tab = 0 AND unread_count > 0").map((r) => r.id);
-const readInbox = (server: DevServer) => db(server).all<{ id: number }>("SELECT id FROM threads WHERE in_inbox = 1 AND tab = 0 AND unread_count = 0").map((r) => r.id);
+// plan 578: what the Inbox opens on (Gmail's Promotions and Social live apart, plan 86, and so do newsletters)
+const unreadInbox = (server: DevServer) => db(server).all<{ id: number }>(`SELECT id FROM threads WHERE ${IMPORTANT} AND unread_count > 0`).map((r) => r.id);
+const readInbox = (server: DevServer) => db(server).all<{ id: number }>(`SELECT id FROM threads WHERE ${IMPORTANT} AND unread_count = 0`).map((r) => r.id);
 const loadedIds = (page: Page) => page.evaluate(() => (window as unknown as { __terno: { loadedIds(): number[] } }).__terno.loadedIds());
 const row = (page: Page, id: number) => page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`);
 /** the list shows the rows of that list key (the header changes before they arrive) */
-const showing = (page: Page, unreadOnly: boolean) => expect(page.getByTestId("thread-list")).toHaveAttribute("data-results-for", new RegExp(`,${unreadOnly ? '"unread"' : "null"},"[^"]*"\\]$`));
+const showing = (page: Page, unreadOnly: boolean) => showingFilter(page, unreadOnly ? "unread" : null);
 const toast = (page: Page, text: string | RegExp) => page.locator("[data-testid=snack]").filter({ hasText: text });
 
 /** a category with nothing in it, opened: nothing is open in it either */
@@ -51,12 +51,13 @@ test.describe("the toggle", () => {
     await scenario("the header's control filters to unread and back: one click each way, the count on hover, only unread rows", async () => {
       await expect(button(page)).toHaveAttribute("aria-pressed", "false");
       expect(await page.locator("[data-testid=thread-row]:not([data-unread])").count()).toBeGreaterThan(0);
+      const off = await button(page).evaluate((b) => getComputedStyle(b).color);
       await filterOn(page);
       const n = unreadInbox(server).length;
       await expect(button(page)).toHaveAccessibleName("Unread");
-      // the chosen segment reads stronger than the other
-      const [on, off] = await button(page).evaluate((b) => [getComputedStyle(b).color, getComputedStyle(document.querySelector("[data-testid=filter-segment-all]")!).color]);
-      expect(on).not.toBe(off);
+      // on, it reads stronger than off; and the one All is the pills'
+      expect(await button(page).evaluate((b) => getComputedStyle(b).color)).not.toBe(off);
+      await expect(page.getByTestId("filter-segment-all")).toHaveCount(0);
       // read rows: only the open one (the app opened the first thread, its dwell read it), kept while it is open
       await expect(page.locator("[data-testid=thread-row]:not([data-unread]):not([data-cursor])")).toHaveCount(0);
       const unread = new Set(unreadInbox(server));
@@ -64,7 +65,7 @@ test.describe("the toggle", () => {
       await page.mouse.move(0, 0);
       await button(page).hover();
       await expect(page.locator("[data-slot=tooltip-content]")).toContainText(`Showing: Unread · ${n.toLocaleString("en-US")}`);
-      await page.getByTestId("filter-segment-all").click();
+      await button(page).click();
       await expect(button(page)).toHaveAttribute("aria-pressed", "false");
       await showing(page, false);
     });
@@ -267,9 +268,9 @@ test.describe("acting on a filtered mailbox", () => {
     expect(stillRead.length).toBeGreaterThan(0);
     await page.keyboard.press("ControlOrMeta+a");
     const banner = page.getByTestId("select-all-scope-button");
-    await expect(banner).toHaveText(`Select all ${unread.length.toLocaleString("en-US")} conversations in “Inbox · Unread”`);
+    await expect(banner).toHaveText(`Select all ${unread.length.toLocaleString("en-US")} conversations in “Important · Unread”`);
     await banner.click();
-    await expect(page.getByTestId("select-all-scope")).toContainText("Inbox · Unread");
+    await expect(page.getByTestId("select-all-scope")).toContainText("Important · Unread");
     await page.keyboard.press("e");
     await expect.poll(() => unreadInbox(server).length).toBe(0);
     expect(readInbox(server)).toEqual(stillRead);
