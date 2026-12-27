@@ -139,3 +139,7 @@ with the keyboard on a chip that then goes behind More leaves the focus on the p
 - Two found on the way and fixed: leaving a search and going straight back into the field could lose the keys to the rows
   (`focusRows` looked at the focus a frame before taking it), and first-run's picture test read its sample in whatever
   language another spec in its worker had left.
+- `pnpm test:ui-perf`: 38 of 43 passed, then the five compared with the commit before, one after the other. The 2,000-draft
+  gate failed for its mailbox alone (its row 5 is in All, not in Important) and chooses All now: its p95 keystroke is
+  5.9–7.7 ms, 4.6–5.4 before, of 16. Dragging rows misses one frame at its p95 on both (0 of 8 runs passed before, 2 of 8
+  now), the two recipients gates pass and fail on both, and "inline reply: keypress…" times out on both.

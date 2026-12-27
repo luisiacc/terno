@@ -8,7 +8,7 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { TEMPLATE_ENV } from "./constants";
-import { expect, focusOn, navTo, ingestConversation, readerShown, rows, scenario, selectThread, test } from "./fixtures";
+import { choosePill, expect, focusOn, navTo, ingestConversation, readerShown, rows, scenario, selectThread, test } from "./fixtures";
 import { sqlDb } from "../../backend-dev/src/server";
 import { DESIGNS } from "../../../packages/ui/src/designs/index";
 import { rowHeight } from "../../../packages/ui/src/designs/rows";
@@ -507,6 +507,8 @@ test("typing in a draft with 2,000 drafts around: each keystroke is handled and 
   await page.locator("[data-ready]").waitFor();
   await rows(page).first().waitFor();
   await expect(page.getByTestId("strip-summary")).toBeVisible();
+  // (of the newest conversations, which have the drafts: the whole Inbox's, plan 578)
+  await choosePill(page, "all");
   await rows(page).nth(5).dispatchEvent("mousedown");
   await expect(page.getByTestId("reader-subject")).toBeVisible();
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur());
