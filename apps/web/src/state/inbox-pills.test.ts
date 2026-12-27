@@ -40,7 +40,7 @@ const { useReminders } = await import("~/state/reminders");
 const { act, fitting } = await import("~/lib/actions");
 const { selectScope } = await import("~/lib/select");
 const { notNewsletterFromList } = await import("~/lib/not-newsletter");
-const { useSnack } = await import("~/lib/snack");
+const { undoLast, useSnack } = await import("~/lib/snack");
 const { parsePlace, placeOf } = await import("~/lib/place");
 
 const gmail = (id: number, over: Partial<Account> = {}) => ({ id, kind: "gmail", email: `g${id}@x.com`, displayName: `G${id}`, separateTabs: true, ...over }) as unknown as Account;
@@ -258,6 +258,25 @@ describe("a pill's select-all and Not a newsletter", () => {
     reply!({ added: [{ id: 9, email: "news@x.com", name: "News" }], evicted: [] });
     await done;
     expect(useList.getState().items.map((r) => r.id)).toEqual([1, 2, 3]);
+  });
+});
+
+describe("undoing Not a newsletter", () => {
+  it("puts the cursor back on the conversation (Codex's review, 6)", async () => {
+    let out = false;
+    answer = async (_p, method) => {
+      if (method === "threads.list") return { items: out ? [row(1), row(3)] : [row(1), row(2), row(3)], nextCursor: null };
+      if (method === "today.notNewsletterThreads") { out = true; return { added: [{ id: 9, email: "s2@x.com", name: "News" }], evicted: [] }; }
+      if (method === "today.notNewslettersUndo") out = false;
+      return {};
+    };
+    setApp({ inboxPill: "newsletters" });
+    await reloadList();
+    setApp({ selectedId: 2 });
+    await notNewsletterFromList(2);
+    expect(getApp().selectedId).toBe(3);
+    undoLast();
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
   });
 });
 

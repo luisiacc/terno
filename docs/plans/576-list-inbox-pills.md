@@ -219,7 +219,7 @@ Codex (`codex exec`, read-only) made 12 points against the code; each changes th
 
 ## What the Codex code review changed
 
-Twelve findings; ten fixed, each with a regression test that fails without its fix (unit tests in
+Twelve findings; nine fixed (not 3, 8 and 9), each with a regression test that fails without its fix (unit tests in
 `state/inbox-pills.test.ts`, e2e scenarios in `e2e/inbox-pills.spec.ts`):
 
 1. **A select-all never moves to the Inbox by scope** from the Inbox's own scope (a pill's included): the backend's Move
@@ -242,3 +242,17 @@ Twelve findings; ten fixed, each with a regression test that fails without its f
     the controls beside them.
 12. **No counts while the list is covered** (a page over it, Calendar): the watch stops and asks once on return; a read
     queued during one is dropped when the pills go.
+
+## UI rating
+
+One whole round on `cc9d66f7e` (everyday set, five styles, both raters). **The bar was not met:** 1,090 cells under 9 across
+all nine screens; `list_layout_inbox` 6 to 6.5 from Claude and 7 to 7.5 from Codex overall, near the other screens. No
+round was run on the commit before the pills, so their own effect on the scores isn't known. What the raters say of the pills:
+
+- **Two layouts, two Inboxes** (all five styles; the lowest cell, 4.5, is this): List opens on Important without the
+  newsletters, Split shows them all and has no pills. The owner asked for List alone; theirs to decide.
+- **"All" beside "Everything"**: All is the read state, Everything the pill, both on one line and in one shape. The names
+  are the owner's choice; theirs to decide.
+- Promotions without a number (none unread) reads as inconsistent beside the others. As designed: none at 0.
+
+No second round: nothing in the app changed since, and an unchanged commit isn't re-rolled.

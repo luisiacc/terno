@@ -180,6 +180,27 @@ test("List's Inbox pills: each its own list and unread, Back between them, selec
     await expect.poll(reads).toBeGreaterThan(before);
   });
 
+  await scenario("the reader offers Not a newsletter for one of Newsletters' own, not for mail opened over it (Codex's review, 7)", async () => {
+    await pill(page, "main").click();
+    await expect.poll(() => lists().at(-1)).toMatchObject({ part: "main" });
+    const other = (await rowIds(page))[0]!;
+    await pill(page, "newsletters").click();
+    await expect.poll(async () => (await rowIds(page))[0]).toBe(t.letter);
+    await rows(page).first().click();
+    await page.getByTestId("action-more").click();
+    await expect(page.getByTestId("action-not-newsletter")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("reader-more-menu")).toHaveCount(0);
+    await page.evaluate((id) => (window as unknown as { __terno: { openFromNotice(id: number): void } }).__terno.openFromNotice(id), other);
+    await expect(page).toHaveURL(new RegExp(`#/thread/${other}$`));
+    await page.getByTestId("action-more").click();
+    await expect(page.getByTestId("action-unread")).toBeVisible();
+    await expect(page.getByTestId("action-not-newsletter")).toHaveCount(0);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("reader-more-menu")).toHaveCount(0);
+    await page.getByTestId("reader-back").click();
+  });
+
   await scenario("Split has no pills: the switch reloads its Inbox as today's plain one", async () => {
     await pill(page, "main").click();
     const before = lists().length;
