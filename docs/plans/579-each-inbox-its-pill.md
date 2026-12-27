@@ -62,3 +62,9 @@ Fixed, with tests that failed first: a preview left comes back on its pill; Back
 Promotions gone while in a category is forgotten. Left: a grouped notice that finds a rule's preview over the right Inbox
 leaves the preview up (as before this plan); a space's folded To sort row of an account kept out of the all-accounts Inbox
 counts as one conversation (`groupOf`, as before); two web tabs each write the whole memory, as the filters do.
+
+## Perf results (2026-12-26)
+
+The gates for j, sustained j, selection, the unread filter, opening an account and the context menu: 9 of 11 passed; the
+two sustained j ones in Lumen had one 67 ms frame each while the machine's load went from 7 to 32. Alternated with the
+commit before on a quiet machine, three rounds each: both commits pass every time.
