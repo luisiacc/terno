@@ -256,3 +256,9 @@ round was run on the commit before the pills, so their own effect on the scores 
 - Promotions without a number (none unread) reads as inconsistent beside the others. As designed: none at 0.
 
 No second round: nothing in the app changed since, and an unchanged commit isn't re-rolled.
+
+## Perf
+
+`pnpm test:ui-perf`: every List layout gate passes. Of five others that failed on a loaded machine, four pass on a rerun
+with less load. The fifth, "inline reply: keypress → first frame", times out waiting for the reply's expansion to end, and
+does the same on the commit before the pills: not this series'.
