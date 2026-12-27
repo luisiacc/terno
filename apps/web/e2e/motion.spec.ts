@@ -940,7 +940,7 @@ test.describe("plan 460, third pass: what a key brings back or opens is there at
 test.describe("plan 460: List's page by a key or a click", () => {
   test.use({ reducedMotion: "no-preference", layout: "list" });
 
-  test("Enter opens the conversation at once; a click on a row still slides it in", async ({ app: page }) => {
+  test("a conversation opens at once, by Enter or a click (plan 580); New message by a click still slides in", async ({ app: page }) => {
     await focusList(page);
     await watchMoves(page);
     await page.keyboard.press("Enter");
@@ -951,6 +951,13 @@ test.describe("plan 460: List's page by a key or a click", () => {
     await watchMoves(page);
     await rows(page).nth(1).click();
     await expect(page.getByTestId("list-page")).toBeVisible();
+    await page.waitForTimeout(200);
+    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page"))).toEqual([]);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    await watchMoves(page);
+    await page.getByTestId("compose-button").locator("visible=true").first().click();
+    await expect(page.getByTestId("list-page")).toHaveAttribute("data-page", "compose");
     expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page")).length).toBeGreaterThan(0);
   });
 });

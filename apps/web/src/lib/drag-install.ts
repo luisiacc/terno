@@ -18,6 +18,7 @@ import { dimRows, flashDrop, motionToken } from "~/lib/flash";
 import { moveToFolder } from "~/lib/folder-move";
 import { factsOf, listingFolder, parseFolderRef, refusalText, refusesFolder, type DragFacts } from "~/lib/folder-rules";
 import { snack } from "~/lib/snack";
+import { warmPointer } from "~/lib/warm";
 import { getApp } from "~/state/app";
 import { useDrag } from "~/state/drag";
 import { inboxTop, listRow, useList } from "~/state/list";
@@ -205,6 +206,8 @@ export function installDragController(list: HTMLElement): () => void {
     start: (ids, at) => {
       dragged = ids;
       readFacts();
+      // plan 580: the press was a drag's: nothing is about to open
+      warmPointer(null);
       html().setAttribute("data-dragging", "");
       dimRows(ids);
       showGhost(ids, at);

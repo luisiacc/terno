@@ -1,5 +1,6 @@
 import { focusIntent } from "~/lib/focus-intent";
 import { getApp } from "~/state/app";
+import { openArticle } from "~/lib/open-article";
 
 /** how long a message may take to draw before its focus is given up */
 const FOCUS_WAIT_MS = 10_000;
@@ -10,7 +11,7 @@ const FOCUS_WAIT_MS = 10_000;
  * to emails (plan 201).
  */
 export function messageFocusTarget(messageId: number): HTMLElement | null {
-  const article = document.querySelector<HTMLElement>(`[data-reader-scroller] article[data-message-id="${messageId}"]`);
+  const article = openArticle(messageId);
   if (!article) return null;
   const el = article.querySelector<HTMLElement>("[data-testid=message-toggle]") ?? article.querySelector<HTMLElement>("h3") ?? article;
   if (el.tagName !== "BUTTON" && !el.hasAttribute("tabindex")) el.tabIndex = -1;

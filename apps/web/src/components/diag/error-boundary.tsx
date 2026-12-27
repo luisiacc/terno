@@ -24,8 +24,14 @@ interface Props {
  * Catches a render error in its area and records it (ui.boundary): one
  * broken mail or settings section can't take the whole window down.
  */
-class Boundary extends Component<Props, { failed: boolean; id: string | null }> {
-  override state = { failed: false, id: null as string | null };
+class Boundary extends Component<Props, { failed: boolean; id: string | null; resetKey: unknown }> {
+  override state = { failed: false, id: null as string | null, resetKey: this.props.resetKey };
+
+  // a failure is its own key's: another one never shows it, nor waits for an update to be rid of it (plan 580: a page that
+  // failed unseen, then another conversation opened in its place, mounts rather than updates)
+  static getDerivedStateFromProps(props: Props, state: { resetKey: unknown }): { failed: boolean; id: null; resetKey: unknown } | null {
+    return props.resetKey === state.resetKey ? null : { failed: false, id: null, resetKey: props.resetKey };
+  }
 
   static getDerivedStateFromError(): { failed: boolean } {
     return { failed: true };

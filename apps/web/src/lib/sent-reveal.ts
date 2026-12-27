@@ -1,3 +1,5 @@
+import { openArticle } from "~/lib/open-article";
+
 /**
  * A reply just sent from a thread: the reader scrolls to its copy, by id (the
  * send names it). The copy may already show (the thread's change can beat the
@@ -16,7 +18,7 @@ export function setSentRevealer(reveal: (id: number) => void): void {
 export function revealSent(messageId: number): void {
   const now = performance.now();
   for (const [id, until] of awaiting) if (until <= now) awaiting.delete(id);
-  if (reader.reveal && typeof document !== "undefined" && document.querySelector(`[data-reader-scroller] article[data-message-id="${messageId}"]`)) reader.reveal(messageId);
+  if (reader.reveal && typeof document !== "undefined" && openArticle(messageId)) reader.reveal(messageId);
   else awaiting.set(messageId, now + WAIT_MS);
 }
 

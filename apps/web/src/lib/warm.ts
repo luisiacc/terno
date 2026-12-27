@@ -1,4 +1,6 @@
-import { getApp } from "~/state/app";
+import type { ThreadDetail } from "@terno/core";
+import { getApp, mailHidden } from "~/state/app";
+import { drawAhead, letGoOfDrawn, useDrawnAhead } from "~/state/drawn-ahead";
 import { loadThread, threadCached } from "~/state/threads";
 import { listCovered, listLayout, readerShown } from "./page";
 
@@ -9,6 +11,8 @@ import { listCovered, listLayout, readerShown } from "./page";
  *
  * Plan 472: the row the pointer rests on (or presses, in List) is the likeliest next of all: it goes first, and it is
  * R12's one exception, on List's list page too (the user is aiming at that row; nothing passive warms there).
+ *
+ * Plan 580: there, once it's read, its page is drawn ahead too (`state/drawn-ahead`), so the click only shows it.
  */
 
 /** a fling or a held scroll warms nothing until the list rests this long */
@@ -33,6 +37,8 @@ const work = {
   /** plan 472: the pointer's row once aimed at (one), and the one its timer waits on */
   pointer: null as number | null,
   aimed: null as number | null,
+  /** plan 580: the row whose aim held (rested on, or pressed): drawn ahead once it's read */
+  held: null as number | null,
   /** where the aimed row stood on screen: a row moving under a still pointer isn't aim any more */
   aimAt: -1,
   /** the rows on screen as last reported, unfiltered */
@@ -58,8 +64,11 @@ export function warmOnScreen(ids: readonly number[], scrolling = false): void {
   const near = at < 0 ? ids : ids.map((id, i) => ({ id, far: Math.abs(i - at) })).sort((a, b) => a.far - b.far).map((r) => r.id);
   work.reported = near.filter((id) => id !== 0 && id !== open).slice(0, SCREEN_MAX);
   // plan 472: a scroll, or rows moving under a still pointer (gone, or shifted by new mail), aren't aim (Codex critique #7, review #4)
-  const aim = work.pointer ?? work.aimed;
+  const aim = work.pointer ?? work.aimed ?? work.held;
   if (aim !== null && (scrolling || ids.indexOf(aim) !== work.aimAt)) dropPointer();
+  // plan 580: the page drawn ahead stays through a scroll and the next aim (building it again costs more), while its row is here
+  const drawn = useDrawnAhead.getState().id;
+  if (drawn !== null && !scrolling && !ids.includes(drawn)) letGoOfDrawn();
   work.shown = ids;
   work.screen = [];
   work.scrolling = scrolling;
@@ -84,10 +93,13 @@ export function warmPointer(id: number | null, now = false): void {
   if (id === 0) id = null;
   if (id !== null && !now && (work.aimed === id || work.pointer === id)) return;
   dropPointer();
-  if (id === null) return quiet();
+  if (id === null) {
+    letGoOfDrawn();
+    return quiet();
+  }
   work.aimAt = work.shown.indexOf(id);
   if (now) {
-    work.pointer = id;
+    work.pointer = work.held = id;
     return pump();
   }
   work.aimed = id;
@@ -96,7 +108,7 @@ export function warmPointer(id: number | null, now = false): void {
     work.aimed = null;
     // (a page came over the list meanwhile: nothing is kept for when it goes, Codex review #2)
     if (listCovered()) return quiet();
-    work.pointer = id;
+    work.pointer = work.held = id;
     pump();
   }, INTENT_MS);
 }
@@ -122,6 +134,12 @@ function dropPointer(): void {
   work.aimed = null;
   work.aimAt = -1;
   work.pointer = null;
+  work.held = null;
+}
+
+/** Plan 580: a conversation just read is drawn ahead if it's still the one aimed at, on List's list page, seen. */
+function drawIfHeld(id: number, detail: ThreadDetail | null): void {
+  if (detail && work.held === id && !work.scrolling && listLayout() && !listCovered() && !mailHidden() && getApp().dialog === null) drawAhead(detail);
 }
 
 function settle(): void {
@@ -144,7 +162,11 @@ function take(): number | undefined {
   if (work.pointer !== null && !work.scrolling) {
     const id = work.pointer;
     work.pointer = null;
-    if (!listCovered() && id !== open && !threadCached(id)) return id;
+    if (!listCovered() && id !== open) {
+      if (!threadCached(id)) return id;
+      // (cached, or already on its way: nothing to read, only to draw)
+      void loadThread(id).then((detail) => drawIfHeld(id, detail));
+    }
   }
   // R12 (plan 24): no other conversation work while List's list page is up; there, the rows on screen never warm either,
   // as opening one covers them
@@ -170,7 +192,7 @@ function pump(): void {
     const id = take();
     if (id === undefined) return;
     work.running++;
-    void loadThread(id).finally(() => {
+    void loadThread(id).then((detail) => drawIfHeld(id, detail)).finally(() => {
       work.running--;
       pump();
     });
@@ -189,5 +211,6 @@ export function resetWarmForTests(): void {
   if (work.timer) clearTimeout(work.timer);
   if (work.aimTimer) clearTimeout(work.aimTimer);
   if (work.waking) document.removeEventListener("visibilitychange", wake);
-  Object.assign(work, { screen: [], reported: [], scrolling: false, next: [], pointer: null, aimed: null, aimAt: -1, shown: [], aimTimer: null, after: [], timer: null, running: 0, waking: false });
+  letGoOfDrawn();
+  Object.assign(work, { screen: [], reported: [], scrolling: false, next: [], pointer: null, aimed: null, held: null, aimAt: -1, shown: [], aimTimer: null, after: [], timer: null, running: 0, waking: false });
 }

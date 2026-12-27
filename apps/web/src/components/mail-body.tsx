@@ -27,6 +27,7 @@ import { forwardPrintKey, ownsLinkMenu, wantsNativeMenu } from "~/lib/print-open
 import { forwardMouseNav, forwardNavKey } from "~/lib/page";
 import { chooseOpenThread } from "~/state/app";
 import { allowRemoteFor, remoteAllowed, useRemoteConsent } from "~/lib/remote-consent";
+import { useUnopened } from "~/state/drawn-ahead";
 import { htmlHolds, MAIL_INTERACTION, markDocument, markTextParts, marksChanged, textHolds, type BodyMatch, type TextPart } from "~/lib/reader-marks";
 import { linkPieces } from "@terno/reader/text-links";
 import { Marked } from "./match-mark";
@@ -234,8 +235,10 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // (themeKey: the painted palette, read by mailLook)
   const look = useMemo(() => lookOf(darkened, appearance, ownColors, mode), [darkened, appearance, ownColors, themeKey, mode]);
   // what a document that loads is converted and painted with (read in its load, outside render)
-  const loadWith = useRef({ work, appearance, ownColors, mode });
-  useLayoutEffect(() => { loadWith.current = { work, appearance, ownColors, mode }; });
+  const loadWith = useRef({ work, appearance, ownColors, mode, themeKey });
+  useLayoutEffect(() => { loadWith.current = { work, appearance, ownColors, mode, themeKey }; });
+  /** what the loaded document was last converted for */
+  const converted = useRef("");
   const darkUndo = useRef<(() => void) | null>(null);
   // the loaded document's measure, for a repaint that changes its geometry (paper's padding, plan 295)
   const measureRef = useRef<(() => void) | null>(null);
@@ -270,10 +273,18 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   }), [sourceId, darkened]);
   // the loaded document follows the colors (and gets them again once a rebuilt one loads)
   const lookRef = useRef(look);
+  const atOnce = useRef(false);
+  // plan 580: drawn ahead of the click, a mail the web is open to gets no document (its pictures would load, which tells
+  // their sender it was opened); any other's is the one it opens with, and can't reach the web (its CSP)
+  const withheld = useUnopened() && allowRemote;
   useEffect(() => {
+    // (set up in this very commit, with its own colors: this render's are from before it was read, plan 580)
+    if (atOnce.current) { atOnce.current = false; return; }
+    const was = lookRef.current;
     lookRef.current = look;
     const root = ref.current?.contentDocument?.documentElement;
-    if (!root) return;
+    // (it was set up in these)
+    if (!root || (was.mail === look.mail && was.style === look.style)) return;
     paint(root, look);
     // paper's padding comes and goes with the look: the frame's height follows (its observer watches a viewport that doesn't change)
     measureRef.current?.();
@@ -289,6 +300,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
     let hydration: AbortController | null = null;
     let setUp: Document | null = null;
     let parsing = 0;
+    let committing = true;
     const onLoad = () => {
       const d = frame.contentDocument;
       const flow = d?.querySelector<HTMLElement>("[data-terno-flow]");
@@ -304,6 +316,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
         // plan 295: converted (or not) before anything is measured or shown, so a darkened mail never flashes its paper
         darkUndo.current = null;
         const now = loadWith.current;
+        converted.current = `${now.work}\0${now.themeKey}`;
         const dark = convert(flow, now.work, darkUndo);
         lookRef.current = lookOf(dark, now.appearance, now.ownColors, now.mode);
         paint(d.documentElement, lookRef.current);
@@ -388,7 +401,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           // (folded only: a frame opens folded, and opening at an unfolded height would shrink as it measures)
           if (!section && !quoteShown) rememberHeight(messageId, h);
           // a document's first height and dark state land together in one paint, so the mail appears whole (plan 360)
-          if (!section && !sized) { sized = true; flushSync(() => { setDarkened(dark); setHeight(h); setShown(true); }); }
+          // (set up inside the commit that shows it, plan 580: its own updates land before that paint, and nothing can flush there)
+          if (!section && !sized) { sized = true; const land = () => { setDarkened(dark); setHeight(h); setShown(true); }; if (committing) land(); else flushSync(land); }
           else { if (section && !sized) { sized = true; setDarkened(dark); } setHeight(h); }
         };
         for (const img of d.images) if (img.complete && !img.naturalWidth && img.getAttribute("src")) holdHeight(img);
@@ -543,7 +557,10 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
       if (d?.querySelector<HTMLElement>("[data-terno-flow]")?.dataset.ternoDocument === sourceId && d.readyState !== "loading") onLoad();
       else parsing = requestAnimationFrame(parsed);
     };
-    parsing = requestAnimationFrame(parsed);
+    // (a page drawn ahead already has its document: it's set up in this commit, so the mail is in its first frame, plan 580)
+    parsed();
+    committing = false;
+    atOnce.current = setUp !== null;
     return () => {
       active = false;
       cancelAnimationFrame(parsing);
@@ -558,7 +575,9 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   useEffect(() => {
     const current = loaded.current;
     const flow = current && current.doc === ref.current?.contentDocument ? current.doc.querySelector<HTMLElement>("[data-terno-flow]") : null;
-    if (!flow) return;
+    const wanted = `${work}\0${themeKey}`;
+    if (!flow || converted.current === wanted) return;
+    converted.current = wanted;
     setDarkened(convert(flow, work, darkUndo));
   }, [work, themeKey]);
 
@@ -595,7 +614,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
           title={label ?? t("reader.mailContent")}
           sandbox="allow-same-origin allow-popups"
           scrolling="no"
-          srcDoc={doc}
+          srcDoc={withheld ? undefined : doc}
           style={{ height, visibility: shown ? undefined : "hidden" }}
           data-mail={look.mail}
           className="block w-full border-0"

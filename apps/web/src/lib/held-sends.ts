@@ -9,6 +9,7 @@ import { standIn } from "~/lib/frame-heights";
 import { useDrafts } from "~/lib/drafts";
 import { usePinned } from "~/lib/pinned-draft-state";
 import { getApp, setApp, useApp } from "~/state/app";
+import { openArticle } from "~/lib/open-article";
 
 /**
  * Plan 182: Send's Undo window, as this window shows it. The backend holds the message (plan 158's `compose.hold`, a
@@ -381,7 +382,7 @@ function openSentView(sent: ScheduledSent): void {
     pane?.letGo?.();
   };
   handingOver.add(draftId);
-  const pair = { name: "sent-message", find: () => document.querySelector<HTMLElement>(`[data-held-send="${draftId}"]`) ?? document.querySelector<HTMLElement>(`[data-reader-scroller] article[data-message-id="${messageId}"]`) };
+  const pair = { name: "sent-message", find: () => document.querySelector<HTMLElement>(`[data-held-send="${draftId}"]`) ?? openArticle(messageId) };
   const timeout = new Promise<boolean>((r) => setTimeout(() => r(false), READY_WAIT_MS));
   void Promise.race([pane?.ready?.(threadId, messageId).catch(() => false) ?? Promise.resolve(false), timeout]).then((ready) => {
     if (!still() || !ready || !pane?.morph) return open();

@@ -36,12 +36,12 @@ async function openRow(page: Page, row: Locator): Promise<string> {
 }
 
 /** RPC calls the page sends, with their input (plan 472: which conversation a read was for). */
-function rpcSent(page: Page): { m: string; p: { threadId?: number } }[] {
-  const sent: { m: string; p: { threadId?: number } }[] = [];
+function rpcSent(page: Page): { m: string; p: { threadId?: number }; at: number }[] {
+  const sent: { m: string; p: { threadId?: number }; at: number }[] = [];
   page.on("websocket", (ws) => ws.on("framesent", (f) => {
     try {
       const msg = JSON.parse(String(f.payload)) as { m?: string; p?: { threadId?: number } };
-      if (msg.m) sent.push({ m: msg.m, p: msg.p ?? {} });
+      if (msg.m) sent.push({ m: msg.m, p: msg.p ?? {}, at: Date.now() });
     } catch { /* not a call */ }
   }));
   return sent;
@@ -808,6 +808,81 @@ test.describe("the List layout: what stays put", () => {
       await expect(page.getByTestId("reader-subject")).toHaveText(subject);
       await page.waitForTimeout(300);
       expect(gets()).toEqual([id]);
+    });
+    await scenario("plan 580: a press draws the page unseen: nothing is read, asked or fetched for it until the click, which shows that very page", async () => {
+      await server.backend.server.invoke("settings.update", { remoteImages: "always", ai: { provider: "fake", model: "demo" } }, ctx);
+      const remote: string[] = [];
+      await page.route(/tracker\.test/, (route) => (remote.push(route.request().url()), route.abort()));
+      const id = await ingestConversation(server, { subject: "Boletin con pixel", count: 3, html: 3, unread: 1, now: E2E_NOW + 2 * 3_600_000,
+        markup: '<p>Hola</p><img src="https://tracker.test/open.gif"><p style="background:url(https://tracker.test/bg.png)">fondo</p><blockquote type="cite"><p>Antes</p><img src="https://tracker.test/quoted.gif"></blockquote>' });
+      await fresh();
+      const sent = rpcSent(page);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      const row = page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`);
+      const ahead = page.getByTestId("list-page-ahead");
+      const b = (await row.boundingBox())!;
+      const [x, y] = [b.x + b.width / 2, b.y + b.height / 2];
+      const before = await scrollTop(page);
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await expect(ahead).toHaveCount(1);
+      await expect(ahead.locator("iframe")).toHaveCount(1);
+      // unseen and out of reach, the list as it was (past the dwell that marks a mail read)
+      await page.waitForTimeout(700);
+      await expect(ahead).toBeHidden();
+      await expect(listPage(page)).toHaveCount(0);
+      await expect(section(page)).not.toHaveAttribute("data-covered", "true");
+      await expect(row).toBeVisible();
+      expect(await scrollTop(page)).toBe(before);
+      expect(sent.filter((c) => /^(reader\.|threads\.(act|markRead)|ai\.)/.test(c.m))).toEqual([]);
+      expect((await server.backend.store.threads.get(id))!.thread.unread).toBe(true);
+      expect(remote).toEqual([]);
+      const made = await ahead.elementHandle();
+      const opened = Date.now();
+      await page.mouse.up();
+      await expect(listPage(page)).toBeVisible();
+      await expect(page.getByTestId("reader-subject")).toHaveText("Boletin con pixel");
+      expect(await listPage(page).evaluate((el, was) => el === was, made)).toBe(true);
+      // opened: now its pictures load, and it's read
+      await expect.poll(() => remote.some((u) => u.endsWith("open.gif"))).toBe(true);
+      await expect.poll(async () => (await server.backend.store.threads.get(id))!.thread.unread).toBe(false);
+      // (by a dwell of its own, from the click: the 700 ms it was held unseen count for nothing)
+      const read = sent.find((c) => /^threads\.(act|markRead)/.test(c.m))!;
+      expect(read.at - opened).toBeGreaterThanOrEqual(400);
+      // the AI's work on it waits for the click too
+      await expect.poll(() => sent.some((c) => c.m.startsWith("ai."))).toBe(true);
+      await server.backend.server.invoke("settings.update", { ai: { provider: "none" } } as never, ctx);
+      await expect(page.locator("[data-testid=list-page] iframe").contentFrame().getByText("Hola", { exact: true })).toBeVisible();
+      // Back leaves nothing behind; a row left before the click neither
+      await page.keyboard.press("Escape");
+      await expect(ahead).toHaveCount(0);
+      await rows(page).nth(2).hover();
+      await expect(ahead).toHaveCount(1);
+      await page.mouse.move(2, 2);
+      await expect(ahead).toHaveCount(0);
+      // a press that becomes a drag opens nothing, and drops what it drew
+      const c = (await rows(page).nth(2).boundingBox())!;
+      await page.mouse.move(c.x + 200, c.y + c.height / 2);
+      await page.mouse.down();
+      await expect(ahead).toHaveCount(1);
+      await page.mouse.move(c.x + 220, c.y + c.height / 2 + 30, { steps: 5 });
+      await expect(ahead).toHaveCount(0);
+      await page.mouse.up();
+      await page.waitForTimeout(200);
+      await expect(listPage(page)).toHaveCount(0);
+      // under "ask" the page has its mail from the start, which still can't reach the web
+      await server.backend.server.invoke("settings.update", { remoteImages: "ask" }, ctx);
+      remote.length = 0;
+      const asked = await ingestConversation(server, { subject: "Otro boletin", count: 3, html: 3, unread: 1, now: E2E_NOW + 3 * 3_600_000, markup: '<p>Hola</p><img src="https://tracker.test/ask.gif"><blockquote type="cite"><img src="https://tracker.test/ask-quoted.gif"></blockquote>' });
+      await fresh();
+      await page.waitForTimeout(400);
+      const d = (await page.locator(`[data-testid=thread-row][data-thread-id="${asked}"]`).boundingBox())!;
+      await page.mouse.move(d.x + d.width / 2, d.y + d.height / 2, { steps: 3 });
+      await expect(ahead.locator("iframe[srcdoc]")).toHaveCount(1);
+      await page.waitForTimeout(300);
+      expect(remote).toEqual([]);
+      await page.unroute(/tracker\.test/);
     });
     await scenario("a drag released over the rows doesn't open a row (R8)", async () => {
       await fresh();

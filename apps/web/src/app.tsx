@@ -1,14 +1,14 @@
 import { t } from "@terno/i18n";
 import { TooltipProvider } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { useEffect, useLayoutEffect, useState } from "react";
+import { Activity, useEffect, useLayoutEffect, useState } from "react";
 import { Announcer } from "~/lib/announce";
 import { installListSpeech } from "~/lib/list-speech";
 import { reviewDrafts, useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { useAppearance } from "~/lib/appearance";
 import { useUiSounds } from "~/lib/ui-sounds";
 import { useSchedulingArrivals } from "~/calendar/mail-scheduling";
-import { usePage } from "~/lib/page";
+import { usePage, type Page } from "~/lib/page";
 import { useSnack } from "~/lib/snack";
 import { regressions } from "~/lib/render-probe";
 import { onFiled, undoFiled } from "~/lib/categorize";
@@ -20,6 +20,7 @@ import { installCategoryTips } from "~/lib/category-tips";
 import { installSnippetsTip } from "~/lib/snippets-tip";
 import { installShortcutNudges } from "~/lib/shortcut-nudge";
 import { shownSurface, useApp } from "~/state/app";
+import { Unopened, useDrawnAhead } from "~/state/drawn-ahead";
 import { CalendarSurface } from "~/calendar/surface";
 import { CategoryPicker } from "./components/category-picker";
 import { showCategorySnackbar } from "./components/category-snackbar";
@@ -118,9 +119,9 @@ function Fatal({ message }: { message: string }) {
 /**
  * List's page (plan 24): the conversation or a new message, over the list,
  * which stays mounted underneath (inert, unpainted) so Back finds it exactly
- * as it was. Keyed by nothing: moving between conversations never remounts it
- * (and never animates); only coming from the list fades it in, and only by a click
- * (plan 460: Enter's page is there at once).
+ * as it was. Keyed by nothing: moving between conversations never remounts it.
+ * A conversation is there at once however it's opened (plan 580); only a new
+ * message coming over the list fades in, and only by a click (plan 460).
  */
 /** List's compose page: the new message, or (plan 182) the one just sent from it, through its Undo window */
 function ComposePage() {
@@ -128,20 +129,35 @@ function ComposePage() {
   return composing ? <NewMessage /> : <HeldNewMessage />;
 }
 
-function PageLayer({ page }: { page: "thread" | "compose" }) {
+function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: drawn unseen, for this conversation (null: the page is open) */ ahead: number | null }) {
   const selectedId = useApp((s) => s.selectedId);
+  const threadId = ahead ?? selectedId;
   // a new message keeps its foot (the format bar) clear of the dock
   const snackInset = useSnack((s) => (page === "compose" ? s.inset : 0));
   // plan 115: and of the pinned draft over it (plan 165: and the pinned answer)
   const pinnedInset = usePinnedInset(page === "compose");
   const inset = bottomInset(snackInset, pinnedInset);
-  const [still] = useState(openedByKey);
+  const [enters] = useState(() => page === "compose" && !openedByKey());
   return (
-    <div data-testid="list-page" data-page={page} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-background", !still && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
-      <PaneBoundary area="reader" resetKey={selectedId} readerThreadId={page === "thread" ? selectedId : null}>
-        {page === "compose" ? <ComposePage /> : <Reader />}
+    <div data-testid={ahead === null ? "list-page" : "list-page-ahead"} data-page={page} data-unopened={ahead !== null || undefined} inert={ahead !== null} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-background", enters && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
+      <PaneBoundary area="reader" resetKey={page === "compose" ? page : threadId} readerThreadId={page === "thread" ? threadId : null}>
+        {page === "compose" ? <ComposePage /> : <Unopened value={ahead !== null}><Reader ahead={ahead} /></Unopened>}
       </PaneBoundary>
     </div>
+  );
+}
+
+/**
+ * Plan 580: List's page, or, on the list, the page of the conversation about to be opened, drawn unseen (hidden, at idle
+ * priority, no effect run) so that opening it only shows it: the same tree, turned visible.
+ */
+function ListPage({ page }: { page: Page }) {
+  const ahead = useDrawnAhead((s) => (page === "list" ? s.id : null));
+  if (page === "list" && ahead === null) return null;
+  return (
+    <Activity mode={page === "list" ? "hidden" : "visible"}>
+      <PageLayer page={page === "list" ? "thread" : page} ahead={ahead} />
+    </Activity>
   );
 }
 
@@ -251,7 +267,7 @@ export function App() {
             key={import.meta.env.VITE_RENDER_PROBE && regressions.remountList ? page : undefined}
             data-list-section
             // plan 250: the list clips itself to the card's corners; what floats over it (a pinned Ask in List) doesn't
-            className="pane-card-clip relative h-full min-h-0 data-covered:invisible"
+            className="pane-card-clip relative h-full min-h-0 data-covered:[content-visibility:hidden]"
             inert={covered}
             data-covered={covered || undefined}
           >
@@ -271,7 +287,7 @@ export function App() {
               </div>
             )}
           </div>
-          {list && page !== "list" && <PageLayer page={page} />}
+          {list && <ListPage page={page} />}
           {/* plan 115: the pinned draft, over the list or its page, kept while other mail is read */}
           {list && pinnedAsk && <PinnedAsk />}
           {list && pinned && <PinnedDraft key={pinned} overList={page === "list"} beside={pinnedAsk} />}

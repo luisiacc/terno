@@ -1304,16 +1304,18 @@ const personFor = (m: MessageDetail, people: boolean) => m.isSent || (people && 
 /** Plan 22: never icons for spam: a thread in Spam, or one with spam mail wherever it is now (trashed spam too). */
 const iconsFor = iconsAllowedForThread;
 
-export function Reader() {
-  const selectedId = useApp((s) => s.selectedId);
+/** The open conversation, or (plan 580) `ahead`, the one List draws before its click. */
+export function Reader({ ahead = null }: { ahead?: number | null }) {
+  const open = useApp((s) => s.selectedId);
+  const selectedId = ahead ?? open;
   const listShown = useAppearance((s) => s.layout === "list");
   const focusRequest = useApp((s) => s.draftFocus?.seq ?? null);
   // plan 281: People's person, while no conversation is open (Split; List draws it in the list's pane)
-  const personPage = useApp((s) => s.people && s.selectedId === null) && !listShown;
+  const personPage = useApp((s) => s.people) && selectedId === null && !listShown;
   // plan 145: the digest's row reads here, and isn't a thread
   if (selectedId === DIGEST_ROW_ID) return <DigestPage />;
   if (personPage) return <PersonPage />;
-  return <MailReaderView identity={selectedId} focusRequest={focusRequest}><OriginalHost><ReaderContent /></OriginalHost></MailReaderView>;
+  return <MailReaderView identity={selectedId} focusRequest={focusRequest}><OriginalHost><ReaderContent selectedId={selectedId} /></OriginalHost></MailReaderView>;
 }
 
 /** One conversation, from its subject to its last message: keyed by thread, so what's open starts afresh with each. */
@@ -1349,8 +1351,7 @@ function Thread({ detail, account, cats, summaryShown }: { detail: ThreadDetail;
   );
 }
 
-function ReaderContent() {
-  const selectedId = useApp((s) => s.selectedId);
+function ReaderContent({ selectedId }: { selectedId: number | null }) {
   const page = useAppearance((s) => s.layout === "list");
   // plan 204, the UI experiment: Split's pane beside Today's feed is the feed's (its toolbar closes it)
   const inToday = useApp((s) => s.today);

@@ -120,6 +120,16 @@ export function threadCached(id: number): boolean {
   return (useThreads.getState().details.has(id) && !staleSince.has(id)) || (pending !== undefined && pending.n > (staleSince.get(id) ?? 0));
 }
 
+/** Plan 580: what's kept of it is as the store last had it: read, and not changed since. */
+export const threadCurrent = (id: number): boolean => useThreads.getState().details.has(id) && !staleSince.has(id);
+
+/** Told the ids that changed, the kept ones too (whose detail stays as it was until the next load: no store update). */
+const changeListeners = new Set<(ids: readonly number[]) => void>();
+export function onThreadsInvalidated(listener: (ids: readonly number[]) => void): () => void {
+  changeListeners.add(listener);
+  return () => void changeListeners.delete(listener);
+}
+
 export function loadThread(id: number, force = false): Promise<ThreadDetail | null> {
   // plan 145: the digest's row isn't a thread
   if (id === 0) return Promise.resolve(null);
@@ -186,6 +196,7 @@ export function invalidateThreads(ids: readonly number[]): void {
     if (inflight.has(id) || (open(id) && details.has(id))) staleSince.set(id, at);
     else staleSince.delete(id);
   }
+  changeListeners.forEach((listener) => listener(ids));
   if (!ids.some((id) => !open(id) && details.has(id))) return;
   const next = new Map(details);
   for (const id of ids) if (!open(id)) next.delete(id);
