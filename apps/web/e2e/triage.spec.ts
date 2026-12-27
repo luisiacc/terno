@@ -91,6 +91,16 @@ test.describe("keyboard triage", () => {
       await navTo(page, "archive");
       for (const id of ids) await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(1);
     });
+    await scenario("one checked and the cursor moved on (x, j): the reader's Delete takes the conversation it shows (plan 579)", async () => {
+      await fresh(page);
+      const [checkedId, shownId] = await rows(page).evaluateAll((els) => els.slice(0, 2).map((e) => e.getAttribute("data-thread-id")!));
+      await page.keyboard.press("x");
+      await page.keyboard.press("j");
+      await page.getByTestId("action-trash").click();
+      await expect(page.locator(`[data-thread-id="${shownId}"]`)).toHaveCount(0);
+      await expect(page.locator(`[data-thread-id="${checkedId}"]`)).toHaveAttribute("aria-selected", "true");
+      await page.keyboard.press("Escape");
+    });
     await scenario("opening an unread thread marks it read after a short dwell (not while flying past)", async () => {
       await fresh(page);
       const unread = page.locator("[data-testid=thread-row][data-unread]").first();

@@ -51,6 +51,7 @@ import { PersonPage } from "./people/person-page";
 import { comingHomeKey, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { answered, ownAddresses, replySender, reachesSeveral, replyName } from "~/lib/compose-fields";
 import { composeFocusPending, composeLanding, registerReaderFocusDestination, returnDraftsTo, subscribeComposeFocus } from "~/lib/compose";
+import { groupsOf } from "~/state/review-groups";
 import { act, openCompose, toggleStar } from "~/lib/actions";
 import { useReadOnShow } from "~/lib/read-on-show";
 import { pinThreads, unpinThreads } from "~/lib/pins";
@@ -133,6 +134,7 @@ function RemindButton({ threadId }: { threadId: number }) {
   const close = () => useRemindPopover.setState({ open: false });
   // plan 460: h's picker is there at once; the bell clicked still pops it
   const still = useOpenedByKey(open);
+  const keysHere = useKeysHere();
   return (
     <Popover open={open} onOpenChange={(o) => useRemindPopover.setState({ open: o })}>
       <Tooltip>
@@ -157,7 +159,7 @@ function RemindButton({ threadId }: { threadId: number }) {
         </TooltipTrigger>
         <TooltipContent className="flex items-center gap-2">
           {label}
-          <Shortcut keys="h" />
+          {keysHere("h") && <Shortcut keys="h" />}
         </TooltipContent>
       </Tooltip>
       <PopoverContent still={still} side="bottom" align="start" sideOffset={6} className="w-72 gap-2 rounded-menu p-1.5" data-testid="remind-popover" aria-label={t("remind.title")}>
@@ -171,11 +173,24 @@ function RemindButton({ threadId }: { threadId: number }) {
 // Plan 160: one width in Split and on List's page, shared with New message, the selection and a toast over the reader
 const COLUMN = READING_COLUMN;
 
+/**
+ * Plan 579: what the reader's buttons act on: the conversation it shows (a folded To sort row's threads, plan 323), never a
+ * row checked beside it (x, then j). The keys are the selection's (`currentTargets`).
+ */
+const shownIds = (threadId: number): number[] => groupsOf([threadId]);
+
+/** A key beside a button says what that key does: nothing said while the keys act on another conversation (a row checked). */
+const useKeysHere = (): ((key: string) => string | undefined) => {
+  const elsewhere = useApp((s) => s.checked.size > 0 && s.selectedId !== null && !s.checked.has(s.selectedId));
+  return (key) => (elsewhere ? undefined : key);
+};
+
 /** Plan 179 (the owner): Pin beside Star, upright; filled in Star's yellow while pinned. One boolean: only this button renders when it changes. */
 function PinButton({ threadId }: { threadId: number }) {
   const pinned = usePins((s) => s.ids.has(threadId));
+  const keysHere = useKeysHere();
   return (
-    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut="p" aria-pressed={pinned} onClick={() => void (pinned ? unpinThreads([threadId]) : pinThreads([threadId]))} data-testid="action-pin" className={cn(tool, "group-data-tighter/tb:hidden", pinned && "text-star hover:text-star")}>
+    <IconButton label={t(pinned ? "actions.unpin" : "actions.pin")} shortcut={keysHere("p")} aria-pressed={pinned} onClick={() => void (pinned ? unpinThreads([threadId]) : pinThreads([threadId]))} data-testid="action-pin" className={cn(tool, "group-data-tighter/tb:hidden", pinned && "text-star hover:text-star")}>
       <PinTop className={cn(pinned && "fill-star")} />
     </IconButton>
   );
@@ -187,6 +202,7 @@ function ToolbarMore({ threadId }: { threadId: number }) {
   // plan 576 §6: opened from the Newsletters pill (one of its rows: not one opened over it from a link, Codex's review,
   // 7), its sender can go back to Important
   const listed = useList((l) => l.index.has(threadId));
+  const keysHere = useKeysHere();
   const inNewsletters = useApp((s) => listPill(s) === "newsletters") && listed;
   return (
     <DropdownMenu onOpenChange={(open) => setApp({ menuOpen: open })}>
@@ -203,10 +219,10 @@ function ToolbarMore({ threadId }: { threadId: number }) {
         <TooltipContent>{t("reader.more")}</TooltipContent>
       </Tooltip>
       <DropdownMenuContent align="start" sideOffset={6} className="w-64" data-testid="reader-more-menu">
-        <DropdownMenuItem data-testid="action-unread" onClick={() => act("markUnread")}>
+        <DropdownMenuItem data-testid="action-unread" onClick={() => act("markUnread", shownIds(threadId))}>
           <Mail />
           <span className="flex-1">{t("actions.markUnread")}</span>
-          <DropdownMenuShortcut><Shortcut keys="mod+shift+u" /></DropdownMenuShortcut>
+          {keysHere("mod+shift+u") && <DropdownMenuShortcut><Shortcut keys="mod+shift+u" /></DropdownMenuShortcut>}
         </DropdownMenuItem>
         {inNewsletters && (
           <DropdownMenuItem data-testid="action-not-newsletter" onClick={() => void notNewsletterFromList(threadId)}>
@@ -1482,6 +1498,7 @@ function ReaderContent() {
   // what the fit itself resizes is skipped
   const toolbarRowRef = useRef<HTMLDivElement>(null);
   const listTitle = useListTitle();
+  const keysHere = useKeysHere();
   const myEmails = ownAddresses(accounts);
   const replyAll = detail ? reachesSeveral(detail, myEmails) : false;
   // plan 209: Reply's chevron comes and goes with Reply all
@@ -1521,32 +1538,32 @@ function ReaderContent() {
         {page && <ToolbarDivider />}
         <div className="flex items-center gap-0.5" role="group" aria-label={t("reader.group.organize")}>
         {thread?.inTrash || thread?.inSpam ? (
-          <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere && !thread.inSpam ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act(thread.inSpam ? "notSpam" : "moveToInbox"))} data-testid="action-inbox">
+          <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere && !thread.inSpam ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act(thread.inSpam ? "notSpam" : "moveToInbox", shownIds(selectedId)))} data-testid="action-inbox">
             <Inbox />
           </IconButton>
         ) : archiveList && thread && !thread.inInbox ? (
           // (the plain move, as the row's menu: Put away's Back to Inbox would also take it out of a hidden category, the
           // list it may be in: Codex code review)
-          <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => act("moveToInbox")} data-testid="action-inbox">
+          <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => act("moveToInbox", shownIds(selectedId))} data-testid="action-inbox">
             <Inbox />
           </IconButton>
         ) : (
           <>
             {/* plan 86: in Promotions or Social, out of the tab into the Inbox (Gmail learns from it) */}
             {tabbed && (
-              <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act("moveToInbox"))} data-testid="action-inbox">
+              <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act("moveToInbox", shownIds(selectedId)))} data-testid="action-inbox">
                 <Inbox />
               </IconButton>
             )}
-            <IconButton className={tool} label={t("actions.archive")} shortcut="e" onClick={() => act("archive")} data-testid="action-archive">
+            <IconButton className={tool} label={t("actions.archive")} shortcut={keysHere("e")} onClick={() => act("archive", shownIds(selectedId))} data-testid="action-archive">
               <Archive />
             </IconButton>
           </>
         )}
-        <IconButton className={tool} label={t("actions.trash")} shortcut="#" onClick={() => act("trash")} data-testid="action-trash">
+        <IconButton className={tool} label={t("actions.trash")} shortcut={keysHere("#")} onClick={() => act("trash", shownIds(selectedId))} data-testid="action-trash">
           <Trash2 />
         </IconButton>
-        <IconButton className={cn(tool, "group-data-tighter/tb:hidden")} label={t("reader.markSpam")} shortcut="!" onClick={() => act("spam")} data-testid="action-spam">
+        <IconButton className={cn(tool, "group-data-tighter/tb:hidden")} label={t("reader.markSpam")} shortcut={keysHere("!")} onClick={() => act("spam", shownIds(selectedId))} data-testid="action-spam">
           <OctagonAlert />
         </IconButton>
         </div>
@@ -1554,7 +1571,7 @@ function ReaderContent() {
         {/* the owner: no Category button here; L, the row menu and the palette file a conversation */}
         <div className="flex items-center gap-0.5" role="group" aria-label={t("reader.group.mark")}>
         {/* keyed by thread: moving to a starred thread swaps the button instead of fading its color (navigation never animates) */}
-        <IconButton key={thread?.id ?? "none"} label={thread?.starred ? t("actions.unstar") : t("actions.star")} shortcut="s" onClick={() => toggleStar()} data-testid="action-star" className={cn(tool, "group-data-tighter/tb:hidden", thread?.starred && "text-star hover:text-star")}>
+        <IconButton key={thread?.id ?? "none"} label={thread?.starred ? t("actions.unstar") : t("actions.star")} shortcut={keysHere("s")} onClick={() => toggleStar(shownIds(selectedId))} data-testid="action-star" className={cn(tool, "group-data-tighter/tb:hidden", thread?.starred && "text-star hover:text-star")}>
           <Star className={cn(thread?.starred && "fill-star")} />
         </IconButton>
         <PinButton threadId={selectedId} />
