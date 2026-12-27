@@ -143,3 +143,23 @@ with the keyboard on a chip that then goes behind More leaves the focus on the p
   gate failed for its mailbox alone (its row 5 is in All, not in Important) and chooses All now: its p95 keystroke is
   5.9–7.7 ms, 4.6–5.4 before, of 16. Dragging rows misses one frame at its p95 on both (0 of 8 runs passed before, 2 of 8
   now), the two recipients gates pass and fail on both, and "inline reply: keypress…" times out on both.
+
+## UI rating
+
+One whole round on `aa089d063` (everyday set, five styles, both raters). **The bar was not met:** 1,082 cells under 9 across
+all nine screens (1,090 in plan 576's round, a difference within what rounds vary). `split_inbox` 6 to 7 overall,
+`list_layout_inbox` 6 to 7.5. The two complaints this plan answers (two Inboxes in two layouts, All beside Everything) are
+gone. What the raters say of the pills now:
+
+- **The counts read as totals**, "All 132" most of all, with nothing seen saying they're unread. The owner asked for
+  the counts and the name; theirs to decide.
+- **A pill opens its first conversation in Split, and reading it marks it read** ("switching tabs marks mail read"), as
+  every mailbox there does.
+- At 1100x700 All is behind More.
+- Unread is a switch in the Inbox and All | Unread elsewhere, as designed (5).
+
+The focus mismatch one rater saw on return from List's reader isn't there: the focus is the listbox's, whose text starts
+with its first row, and its active row is the selected one.
+
+Most of the rest is older than the pills: the Christmas card over the small sidebar, faint placeholders, ⇧I beside ⇧⌘U,
+the two Reply controls.
