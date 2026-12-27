@@ -125,6 +125,8 @@ const searchOrigin: { place: Place | null; list: string } = { place: null, list:
 
 // List's same-list refreshes keep the whole loaded window (an undo, a bulk result, new mail); Split keeps its cap
 refreshPolicy.keepWindow = listLayout;
+// and its cursor is on a row whatever is open
+refreshPolicy.cursor = listLayout;
 
 // Another list under a page (a search from the palette, a sender's "more from", a folder or category while writing):
 // the list shows, with its rows; a new message is left the way Esc leaves it (kept if written).

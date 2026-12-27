@@ -228,18 +228,34 @@ test("each pill its own list and unread, Back between them, select-all, Not a ne
 });
 
 test.describe("Split", () => {
-  test("the pills under the search field, the first row opened, one All in the header, Unread a switch, More in a narrow column", async ({ app: page, server }) => {
+  test("the pills under the search field, a pill opens nothing, one All in the header, Unread a switch, More in a narrow column", async ({ app: page, server }) => {
     const t = await seed(page, server);
 
-    await scenario("Important first, without the newsletters and promotions; each pill opens its first conversation", async () => {
+    await scenario("Important first, without the newsletters and promotions; a pill shows its list and opens nothing (so marks nothing read); j or a click does", async () => {
       await expect(pill(page, "main")).toHaveAttribute("aria-pressed", "true");
       const ids = await rowIds(page);
       for (const id of [...t.weekly, t.letter, ...t.promos]) expect(ids).not.toContain(id);
+      const unreadOf = (id: number) => sqlDb(server.backend.store).get<{ u: number }>("SELECT unread_count AS u FROM threads WHERE id = ?", id)!.u;
+      const before = unreadOf(t.letter);
+      expect(before).toBeGreaterThan(0);
       await choosePill(page, "newsletters");
+      await expect(rows(page).first()).toHaveAttribute("data-thread-id", String(t.letter));
+      await expect(selectedRow(page)).toHaveCount(0);
+      await expect(page.getByTestId("reader-subject")).toHaveCount(0);
+      if (shots) await page.screenshot({ path: `${shots}/split-newsletters.png` });
+      // past the 450 ms a conversation shown is read after
+      await page.waitForTimeout(700);
+      expect(unreadOf(t.letter)).toBe(before);
+      await page.keyboard.press("j");
       await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(t.letter));
       await expect(page.getByTestId("reader-subject")).toHaveText("letter-1 subject");
       await choosePill(page, "promotions");
+      await expect(selectedRow(page)).toHaveCount(0);
+      await rows(page).first().click();
       await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(t.promos[1]));
+      // Back: the pill before, as it was left
+      await page.keyboard.press("ControlOrMeta+BracketLeft");
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", String(t.letter));
       await choosePill(page, "all");
       await expect.poll(async () => (await rowIds(page)).slice(0, 5)).toEqual([t.promos[1], t.promos[0], t.letter, t.weekly[1], t.weekly[0]]);
     });
@@ -247,7 +263,8 @@ test.describe("Split", () => {
     await scenario("one All: Unread is on or off, and All turns any filter off", async () => {
       const unread = page.getByTestId("filter-segment-unread");
       await expect(page.getByTestId("filter-segment-all")).toHaveCount(0);
-      await expect(page.getByRole("button", { name: /^All\b/ })).toHaveCount(1);
+      // by its name alone: its unread would read as all there is (the owner)
+      await expect(page.getByRole("button", { name: "All", exact: true })).toHaveCount(1);
       await unread.click();
       await expect(unread).toHaveAttribute("aria-pressed", "true");
       await showingFilter(page, "unread");
@@ -260,6 +277,7 @@ test.describe("Split", () => {
       // from All itself, pressed again: the conversation being read stays
       await pickFilter(page, "starred");
       await showingFilter(page, "starred");
+      await rows(page).first().click();
       const reading = (await selectedRow(page).getAttribute("data-thread-id"))!;
       await choosePill(page, "all");
       await showingFilter(page, null);
@@ -307,9 +325,9 @@ test.describe("Split", () => {
       await page.setViewportSize({ width: 1440, height: 900 });
       await expect(more).toHaveCount(0);
       await focusList(page);
-      const at = await selectedRow(page).getAttribute("data-thread-id");
+      await expect(selectedRow(page)).toHaveCount(0);
       await page.keyboard.press("j");
-      await expect(selectedRow(page)).not.toHaveAttribute("data-thread-id", at!);
+      await expect(selectedRow(page)).toHaveCount(1);
       await choosePill(page, "main");
       const text = (id: string) => page.getByTestId(id).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.firstChild!); return r.getBoundingClientRect().x; });
       expect(Math.abs((await text("list-title")) - (await text("inbox-pill-main")))).toBeLessThanOrEqual(1);

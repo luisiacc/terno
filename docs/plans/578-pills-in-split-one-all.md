@@ -163,3 +163,25 @@ with its first row, and its active row is the selected one.
 
 Most of the rest is older than the pills: the Christmas card over the small sidebar, faint placeholders, ⇧I beside ⇧⌘U,
 the two Reply controls.
+
+## The owner's two answers (2026-12-26)
+
+Asked after the rating, both yes:
+
+1. **All has no number.** Beside its name the unread reads as all there is; the sidebar's Inbox says it already.
+2. **A pill chosen in Split shows its list and opens nothing**, so a look at Newsletters marks none of them read. The
+   reader shows its resting state (Terno's mark and the main keys); a click, j or k opens one. The rows are where they were
+   left. Such a list is remembered as `bare` (`state/list.ts`): left with nothing opened, it comes back so (Back, the
+   sidebar, a failed load tried again); once something is opened there, it's a mailbox like any other. A launch, the
+   sidebar's other mailboxes open the first conversation, as before; a notice of several messages goes to Important as it
+   was left. In List the cursor is on a row, as in every list: it opens nothing.
+
+**Codex's review of this change** (two passes), fixed with tests that failed first: ⌘-click with nothing open opens the
+row it checks; in List a pill keeps the remembered cursor; List shown from a Split with nothing open has its cursor on the
+first row on screen; `r` with nothing open starts no message; j and k start at the first row on screen; an emptied list
+forgets it was bare; a new message just sent gives up the pane (its conversation would open over the pill's list).
+
+Left: a row checked alone, then j: the reader's buttons act on the checked row, not the one shown (`targetsOf`, plan 06;
+older than the pills, and the same with x). ⇧J from nothing open remembers its last row, which opens on coming back. With
+Pinned above the list and it scrolled exactly to a row, j may start one row off (`firstVisible` doesn't count headings).
+A filter cleared on an emptied, bare list keeps it bare.

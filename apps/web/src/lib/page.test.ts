@@ -31,7 +31,7 @@ const { loadThread, useThreads } = await import("~/state/threads");
 const { openCompose } = await import("./compose");
 const { useDrafts } = await import("./drafts");
 const { getApp, navigate, setApp, setListAutoSelection, travelOf } = await import("~/state/app");
-const { move } = await import("./keyboard");
+const { move, reply } = await import("./keyboard");
 const { editCount, flushDeferredRefresh, listAnchor, listKey, patchRows, refreshList, reloadList, syncRow, useList } = await import("~/state/list");
 
 const row = (id: number): ThreadSummary => ({ id, unread: true, starred: false, categoryIds: [], lastDate: 1000 - id }) as unknown as ThreadSummary;
@@ -544,6 +544,50 @@ describe("plan 578: the same Inbox list in Split and List (Codex code review)", 
     await new Promise((r) => setTimeout(r, 5));
     expect(getApp().selectedId).toBe(1);
     setApp({ ready: false });
+  });
+});
+
+describe("plan 578: nothing open in Split (an Inbox pill just chosen; Codex's review)", () => {
+  const visible = (id: number | null) => (listAnchor.firstVisible = id === null ? undefined : () => id);
+  it("⌘-click opens the row it checks", () => {
+    layout("split");
+    setApp({ selectedId: null });
+    pressRow(3, { meta: true, ctrl: true, shift: false });
+    expect(getApp()).toMatchObject({ selectedId: 3, checked: new Set([3]) });
+  });
+
+  it("j and k open the first row on screen, wherever the list is scrolled", () => {
+    layout("split");
+    for (const delta of [1, -1]) {
+      setApp({ selectedId: null });
+      visible(3);
+      move(delta);
+      expect(getApp().selectedId).toBe(3);
+    }
+    visible(null);
+    setApp({ selectedId: null });
+    move(1);
+    expect(getApp().selectedId).toBe(1);
+  });
+
+  it("List shown then has its cursor on the first row on screen", () => {
+    setApp({ ready: true });
+    layout("split");
+    setApp({ selectedId: null });
+    visible(3);
+    layout("list");
+    expect(getApp().selectedId).toBe(3);
+    visible(null);
+    setApp({ ready: false });
+  });
+
+  it("r has nothing to answer: it starts no message", async () => {
+    layout("split");
+    setApp({ selectedId: null });
+    reply("reply");
+    await new Promise((r) => setTimeout(r, 5));
+    expect(getApp().compose).toBeNull();
+    expect(Object.keys(useDrafts.getState().drafts)).toHaveLength(0);
   });
 });
 

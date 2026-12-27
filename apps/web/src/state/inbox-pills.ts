@@ -50,9 +50,13 @@ export function listPlace<S extends PillInput>(s: S): S & { inboxPart?: InboxPar
   return pill ? { ...s, ...pillPlace(pill) } : s;
 }
 
+/** True while `choosePill` writes (state/list reads it as it's told): the list it brings opens nothing in Split */
+export const pillChoice = { now: false };
+
 /**
  * A pill chosen: a Back step (plan 473, Codex's critique, 7), and, in the same write, another list's selection: nothing
- * open, checked or selected all (the pill's own place, if it had one, is restored by the list's reload).
+ * open, checked or selected all (its rows are where they were left; in Split nothing opens until it's asked for; a new message just sent
+ * leaves the pane, its Undo in the dock).
  * Plan 578: All is all of it, so choosing it also turns off the Inbox's quick filter, already there (what's open stays) or not.
  */
 export function choosePill(pill: InboxPill): void {
@@ -64,7 +68,9 @@ export function choosePill(pill: InboxPill): void {
   if (clears) saveListFilters(listFilters);
   if (here) return setApp({ listFilters, checked: new Set(), anchorId: null, scope: null });
   markVisit();
-  setApp({ inboxPill: pill, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false });
+  pillChoice.now = true;
+  setApp({ inboxPill: pill, listFilters, selectedId: null, checked: new Set(), anchorId: null, scope: null, readerOpen: false, heldView: null });
+  pillChoice.now = false;
 }
 
 /**

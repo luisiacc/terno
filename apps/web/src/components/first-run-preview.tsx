@@ -192,7 +192,7 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
   );
   const field = !behindButton && <SearchField value="" onValueChange={nothing} placeholder={t("list.search.placeholder")} hint={<Shortcut keys="/" />} fieldClassName="h-[30px] bg-tint text-sm dark:bg-tint" />;
   // the Inbox's pills: what came this morning is Important, none of it a newsletter's (one account, no Gmail tabs yet)
-  const counts = useMemo(() => ({ main: unread, all: unread }), [unread]);
+  const counts = useMemo(() => ({ main: unread }), [unread]);
   const pills = (className: string) => <PillStrip pills={PILLS} chosen="main" counts={counts} onChoose={nothing} className={className} />;
   const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
   return (

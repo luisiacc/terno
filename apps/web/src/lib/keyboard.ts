@@ -16,7 +16,7 @@ import { calendarCommands } from "~/calendar/state";
 import { setSurface } from "~/lib/surface";
 import { previewSetup, setupShown } from "~/lib/first-run";
 import { openSettings } from "~/lib/settings-place";
-import { loadMore, useList } from "~/state/list";
+import { listAnchor, loadMore, useList } from "~/state/list";
 import { clearRapidSelection, loadThread, markRapidSelection, useThreads } from "~/state/threads";
 import { warmNext } from "~/lib/warm";
 import { acceptSuggestion, answerReview, rejectSuggestion } from "~/lib/categorize";
@@ -157,7 +157,9 @@ export function move(delta: number, byKey = false, fromPagination = false) {
     });
     return;
   }
-  const next = Math.max(0, Math.min(items.length - 1, current + delta));
+  // nothing open (plan 578: an Inbox pill just chosen): the first row on screen, either way
+  const seen = from === null ? index.get(listAnchor.firstVisible?.() ?? -1) : undefined;
+  const next = seen ?? Math.max(0, Math.min(items.length - 1, current + delta));
   const id = items[next]!.id;
   // plan 87: the user stepped onto it (Split shows it; in List's list page the dwell finds no reader and nothing ends)
   noteOpen(id);
@@ -223,9 +225,11 @@ export function reply(mode: DraftMode) {
   // What matters with nothing open: the conversation of the row the keys are on opens, its reply in it
   if (getApp().selectedId === null) openFeedKeyRow();
   const id = getApp().selectedId;
-  if (listLayout() && currentPage() === "list" && id !== null) openThread(id);
+  // nothing to answer, nothing started: a new message is c's
+  if (id === null) return;
+  if (listLayout() && currentPage() === "list") openThread(id);
   // plan 144: a reply ready here is what reply means. R is Use, so it answers as the card's Reply | Reply all says (owner's decisions 2); `a` is Reply all
-  if (id !== null && mode !== "forward" && replyReady(id)) return void useReply(id, mode === "reply" ? undefined : mode);
+  if (mode !== "forward" && replyReady(id)) return void useReply(id, mode === "reply" ? undefined : mode);
   void openCompose(mode);
 }
 

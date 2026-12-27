@@ -73,9 +73,9 @@ export function pressRow(id: number, m: PressModifiers): void {
   }
   if (toggleKey) {
     const from = base();
-    // nothing of the list open or checked (the reader shows one open over it): the row checked is the one it shows, which
+    // nothing of the list open or checked (the reader shows none, or one open over it): the row checked is the one it shows, which
     // is what its buttons act on (plan 578, Codex's re-check)
-    if (!listLayout() && !from.size && s.selectedId !== null && s.selectedId !== id && !useList.getState().index.has(s.selectedId)) {
+    if (!listLayout() && !from.size && s.selectedId !== id && (s.selectedId === null || !useList.getState().index.has(s.selectedId))) {
       clearRapidSelection();
       void loadThread(id);
       noteOpen(id);

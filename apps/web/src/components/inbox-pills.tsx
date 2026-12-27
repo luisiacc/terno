@@ -41,7 +41,7 @@ export function InboxPills({ className }: { className?: string }) {
 /**
  * The strip itself, from what it's given (setup's picture of the app draws it too), on List's title line, or on a line of
  * its own by the rows (Split, a narrow List). Quiet: no accent and no edge; the chosen one on the muted fill in the text's
- * ink, the others secondary until hover. Each says its unread (none at 0). What doesn't fit goes behind More, the chosen
+ * ink, the others secondary until hover. Each but All says its unread (none at 0). What doesn't fit goes behind More, the chosen
  * pill always shown. No motion: a pill is a peer list. Its fill starts where a row's selection does (8 px) and its text on
  * the title's line (20 px).
  */
@@ -62,7 +62,8 @@ export function PillStrip({ pills, chosen, counts, onChoose, onMoreOpenChange, c
   // widened until all fit, an open More goes without saying it closed: its hold on the keys goes with it (Codex's re-check)
   const hasMore = overflow.length > 0;
   useEffect(() => (hasMore ? () => onMoreOpenChange?.(false) : undefined), [hasMore, onMoreOpenChange]);
-  const count = (p: InboxPill) => counts?.[p] ?? 0;
+  // (All says none: beside its name its unread reads as all there is, and the sidebar's Inbox has it; the owner)
+  const count = (p: InboxPill) => (p === "all" ? 0 : (counts?.[p] ?? 0));
   // (the first pill's text on the title's line; the rest a little closer, so all four fit Split's column at its usual width)
   const pill = "h-7 shrink-0 gap-1 rounded-full px-2.5 first:pl-3 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
   // the name is what shows, then "unread" for a screen reader: never a label that differs from the visible text

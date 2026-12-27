@@ -20,7 +20,7 @@ import { anyDue } from "./reminders";
 import { anyPinned } from "./pins";
 import { useDrag } from "./drag";
 import { pillWhere } from "@terno/client/inbox-pills";
-import { listPill } from "./inbox-pills";
+import { listPill, pillChoice } from "./inbox-pills";
 
 interface ListState {
   key: string;
@@ -65,12 +65,15 @@ interface Place {
   scroll: ListScroll | null;
   /** rows loaded: what the first page must bring back for those rows to be there */
   rows: number;
+  /** nothing open on purpose: it comes back so (`openedOn`; an Inbox pill chosen in Split) */
+  bare?: true;
 }
 const places = new Map<string, Place>();
 const PLACES_MAX = 24;
 
 /** A list's key, the same mailbox with or without its quick filter, or null for a search: results have no place to come back to. */
 function placeKey(key: string): string | null {
+  if (!key.startsWith("[")) return null;
   const parts = JSON.parse(key) as unknown[];
   if (parts.at(-1) !== "") return null;
   parts[4] = null;
@@ -97,12 +100,21 @@ function samePlace(a: string, b: string): boolean {
 
 function rememberPlace(selectedId: number | null): void {
   const st = useList.getState();
-  if (!st.key || st.itemsKey !== st.key || st.items.length === 0) return;
+  if (!st.key || st.itemsKey !== st.key) return;
   const key = placeKey(st.key);
   if (key === null) return;
+  // (left empty: its place stands, but what comes to it next opens as anywhere)
+  if (st.items.length === 0) return void delete places.get(key)?.bare;
+  const bare = selectedId === null && places.get(key)?.bare === true;
   places.delete(key);
-  places.set(key, { selectedId, at: selectedId === null ? 0 : (st.index.get(selectedId) ?? 0), scroll: listAnchor.scrollAt?.() ?? null, rows: st.items.length });
+  places.set(key, { ...(bare ? { bare } : {}), selectedId, at: selectedId === null ? 0 : (st.index.get(selectedId) ?? 0), scroll: listAnchor.scrollAt?.() ?? null, rows: st.items.length });
   if (places.size > PLACES_MAX) places.delete(places.keys().next().value!);
+}
+
+/** The list opens nothing when it comes, its rows where they were left (`openedOn`; an Inbox pill just chosen). */
+function openNothing(key: string): void {
+  const k = placeKey(key);
+  if (k !== null) places.set(k, { at: 0, scroll: null, rows: 0, ...places.get(k), selectedId: null, bare: true });
 }
 
 /**
@@ -131,14 +143,24 @@ function openedOn(place: Place | undefined, items: readonly ThreadSummary[]): nu
   if ((!place || place.selectedId === null) && getApp().today) return null;
   // plan 281: People's list is of people, never a conversation's cursor (one opens from a person's page, when asked)
   if (getApp().people) return null;
+  // plan 578 (the owner): an Inbox pill chosen shows its list alone in Split, and again if left so: looking at
+  // Newsletters reads none of them. (List's cursor opens nothing: it's on a row, one on screen)
+  if (place?.bare) {
+    if (!refreshPolicy.cursor()) return null;
+    const seen = place.scroll?.id;
+    if (seen !== undefined && items.some((t) => t.id === seen)) return seen;
+  }
   // plan 161: Today's first row is the digest's; a list opens on its first conversation, unless that's all there is
   if (!place || place.selectedId === null) return (items.find((t) => t.id !== DIGEST_ROW_ID) ?? items[0])?.id ?? null;
   const id = place.selectedId;
   return items.some((t) => t.id === id) ? id : (items[Math.min(place.at, items.length - 1)]?.id ?? null);
 }
 
-/** Does a same-list refresh keep the whole loaded window? List says yes (lib/page sets it); Split keeps its cap. */
-export const refreshPolicy: { keepWindow: () => boolean } = { keepWindow: () => false };
+/**
+ * What List does its own way (lib/page sets both). `keepWindow`: a same-list refresh keeps the whole loaded window (Split
+ * keeps its cap). `cursor`: the selected row is only a place in the list (in Split it's the conversation open).
+ */
+export const refreshPolicy: { keepWindow: () => boolean; cursor: () => boolean } = { keepWindow: () => false, cursor: () => false };
 /** how far past the loaded count a window refresh may read to find the rows that were on screen (new mail above them) */
 const REACH = 1000;
 
@@ -1041,6 +1063,7 @@ useApp.subscribe((s, prev) => {
     // "all N of that list" means nothing in another one
     if (s.scope) setApp({ scope: null });
     rememberPlace(prev.selectedId);
+    if (pillChoice.now && !refreshPolicy.cursor()) openNothing(listKey());
     void reloadList();
   } else if (activeFilter(s) !== activeFilter(prev)) {
     // the same mailbox, filtered or not: the open thread stays open (and in the list, read or not)
@@ -1051,12 +1074,15 @@ useApp.subscribe((s, prev) => {
 
 /**
  * Plan 578: List shown (from Split): its cursor is a row of it, never a conversation Split's reader had open over the list
- * (a newsletter from a notice, over Important), which keys would act on unseen. Its nearest place, else its top.
+ * (a newsletter from a notice, over Important), which keys would act on unseen, or none. Its nearest place, else its top.
  */
 export function landCursor(): void {
   const s = getApp(), { items, index, itemsKey, loading } = useList.getState();
   const key = listKey();
   // (rows on their way land it themselves)
-  if (!s.ready || s.today || s.people || loading || !items.length || itemsKey !== key || s.selectedId === null || index.has(s.selectedId)) return;
+  if (!s.ready || s.today || s.people || loading || !items.length || itemsKey !== key || (s.selectedId !== null && index.has(s.selectedId))) return;
+  // nothing was open (an Inbox pill chosen in Split): on a row that's on screen
+  const seen = s.selectedId === null ? listAnchor.firstVisible?.() : undefined;
+  if (seen != null && index.has(seen)) return setListAutoSelection(seen);
   setListAutoSelection(openedOn(places.get(placeKey(key) ?? ""), items));
 }

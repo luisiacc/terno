@@ -33,7 +33,7 @@ const emit = (event: string) => listeners.get(event)?.forEach((fn) => fn({}));
 
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
 const { setApp, getApp, takeVisit, useApp } = await import("~/state/app");
-const { useList, reloadList, currentScope, listKey, landCursor, inboxTop } = await import("~/state/list");
+const { useList, reloadList, currentScope, listKey, landCursor, inboxTop, listAnchor, refreshPolicy, retryList } = await import("~/state/list");
 const { listPill, pillScopeName, listPlace, shownPills, choosePill, useInboxParts, watchInboxParts } = await import("~/state/inbox-pills");
 const { activeFilter, mailboxKey, withFilter } = await import("~/lib/unread-filter");
 const { usePins } = await import("~/state/pins");
@@ -54,6 +54,7 @@ const lastList = () => calls.filter((c) => c.method === "threads.list").at(-1)?.
 
 beforeEach(() => {
   calls.length = 0;
+  refreshPolicy.cursor = () => false;
   usePins.setState({ ids: new Set(), loaded: true });
   useReminders.setState({ byThread: new Map(), due: 0, loaded: true });
   answer = async (_p, method) => (method === "threads.list" ? { items: [row(1), row(2)], nextCursor: null } : method === "threads.scopeCount" ? { count: 2, capped: false } : {});
@@ -150,6 +151,95 @@ describe("choosing a pill", () => {
     expect(getApp().selectedId).toBe(2);
   });
 
+  it("in Split it shows the list and opens nothing, here or after a failed load tried again; left so, it comes back so (plan 578, the owner)", async () => {
+    await reloadList();
+    setApp({ selectedId: 2 });
+    choosePill("newsletters");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBeNull();
+    retryList();
+    await vi.waitFor(() => expect(useList.getState().loading).toBe(false));
+    expect(getApp().selectedId).toBeNull();
+    // Important again, by its pill: its list alone, though a conversation was open there
+    choosePill("main");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBeNull();
+    // the app's own way to a list opens its first conversation as ever; back in the Inbox, it's as it was left
+    setApp({ view: "archive" });
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+    setApp({ view: "inbox", selectedId: null });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBeNull();
+    // one opened there since is what it comes back to
+    setApp({ selectedId: 2 });
+    setApp({ view: "archive", selectedId: null });
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+    setApp({ view: "inbox", selectedId: null });
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
+  });
+
+  it("an Inbox left with nothing open for another reason still opens its first conversation", async () => {
+    // (an account's, no pill of which another test chose)
+    setApp({ accountId: 2, inboxPill: "all" });
+    await reloadList();
+    setApp({ selectedId: null });
+    setApp({ view: "archive" });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    setApp({ view: "inbox", selectedId: null });
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+  });
+
+  it("in List the cursor is on a row, as in every list: it opens nothing", async () => {
+    refreshPolicy.cursor = () => true;
+    await reloadList();
+    choosePill("newsletters");
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+    expect(getApp().readerOpen).toBe(false);
+  });
+
+  it("in List a pill keeps the cursor where it was left (Codex's review)", async () => {
+    refreshPolicy.cursor = () => true;
+    setApp({ accountId: 2 });
+    await reloadList();
+    setApp({ selectedId: 2 });
+    choosePill("newsletters");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    choosePill("main");
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(2));
+  });
+
+  it("emptied after something was opened there, it's a mailbox like any other: new mail opens (Codex's review)", async () => {
+    setApp({ accountId: 2 });
+    choosePill("newsletters");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    useList.setState({ items: [], index: new Map() });
+    setApp({ view: "archive" });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    setApp({ view: "inbox", selectedId: null });
+    await vi.waitFor(() => expect(getApp().selectedId).toBe(1));
+  });
+
+  it("left open to nothing in Split and shown next in List, the cursor is on the first row that was on screen (Codex's re-check)", async () => {
+    setApp({ accountId: 3 });
+    choosePill("newsletters");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    listAnchor.scrollAt = () => ({ id: 2, into: 0 });
+    setApp({ view: "archive" });
+    listAnchor.scrollAt = undefined;
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    refreshPolicy.cursor = () => true;
+    setApp({ view: "inbox", selectedId: null });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBe(2);
+  });
+
+  it("a new message just sent leaves the pane to it: its conversation never opens over the pill's list (Codex's re-check)", () => {
+    setApp({ accountId: 3, inboxPill: "all", selectedId: null });
+    setApp({ heldView: 7 });
+    choosePill("newsletters");
+    expect(getApp().heldView).toBeNull();
+  });
+
   it("Promotions gone (no account keeps it apart) gives way to Important and is forgotten", () => {
     setApp({ inboxPill: "promotions" });
     setApp({ accounts: [gmail(1, { separateTabs: false })] });
@@ -203,6 +293,7 @@ describe("All is all of it (plan 578)", () => {
 });
 
 describe("List shown from Split (plan 578)", () => {
+  beforeEach(() => void (refreshPolicy.cursor = () => true));
   it("a cursor over the list that isn't a row of it (a newsletter from a notice, over Important) moves onto it; a row of it stays, and nothing is asked", async () => {
     await reloadList();
     setApp({ selectedId: 2, checked: new Set([1]) });
