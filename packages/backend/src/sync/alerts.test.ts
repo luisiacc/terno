@@ -175,7 +175,7 @@ describe("alerts from a Mac that is awake", () => {
     const rows = await t.phone.store.sync.arrivals(ids);
     const { ids: names, shown } = await t.asker.known(rows);
     expect(shown.size).toBe(0);
-    await t.asker.said([...names.values()]);
+    await t.asker.said([...names.values()], [...names.values()][0]!);
     await t.pass(1);
     await t.advance(ALERT_HOLD_MS);
     await until(() => t.share.calls.some((c) => c.route === "alert"), () => t.share.calls.slice(-5));
@@ -221,10 +221,12 @@ describe("alerts from a Mac that is awake", () => {
     const t = await together();
     await t.asked();
     const [a, b] = ["a", "b"].map((x) => x.repeat(43)) as [string, string];
-    await t.asker.said([a]);
+    await t.asker.said([a], a);
     expect(t.port.covered).toEqual([]);
-    await t.asker.said([a, b]);
-    expect(t.port.covered).toEqual([[a, b]]);
+    await t.asker.said([a, b], "mail-1");
+    // one of two has no Message-ID, so no id to share
+    await t.asker.said([a], "mail-2");
+    expect(t.port.covered).toEqual([[a, b], [a]]);
   });
 
   it("notifications off, on the phone or in iOS, means it asks for none and its extension keeps no key; a moment's doubt changes nothing", async () => {

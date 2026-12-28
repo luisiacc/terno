@@ -375,3 +375,7 @@ kinds of unopened alert open, are swept once read, and don't count as shown.
 newest was; two emails said together left both general alerts beside the summary; the replacement sounded again; a cold
 launch's tap started a second pass where the first would do; every mailbox's end searched them all; an earlier tap still
 being looked for could open over a later one. Not done: alerts the old build left in Notification Center still open the Inbox.
+
+**Its second look (four findings, three fixed):** an answered email past the tenth conversation, an alert left beside a summary
+when its other email has no Message-ID, and a mailbox checked after the tap had opened. Left: a summary of emails that each had
+an alert makes one more sound.

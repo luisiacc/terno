@@ -1817,7 +1817,7 @@ export class BackendCore {
     const brought = async (id: number) => {
       // a pass already under way (the launch's) may bring it: another only when it didn't
       for (const pass of [() => this.syncing.get(id), () => this.syncAccount(id)]) {
-        const running = pass();
+        const running = over ? undefined : pass();
         if (!running) continue;
         await running.catch(() => {});
         if (over) break;
@@ -1826,11 +1826,9 @@ export class BackendCore {
       }
       throw new Error("not here yet");
     };
-    try {
-      return (await within(Promise.any(accounts.map(brought)).catch(() => null), performance.now() + TAP_SYNC_MS, signal)) ?? (await find()) ?? at;
-    } finally {
-      over = true;
-    }
+    const found = await within(Promise.any(accounts.map(brought)).catch(() => null), performance.now() + TAP_SYNC_MS, signal);
+    over = true;
+    return found ?? (await find()) ?? at;
   }
 
   /** plan 381: the ops a background end left quiet run again (a new check, an action, the front) */

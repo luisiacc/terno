@@ -96,8 +96,8 @@ export interface AttentionOptions {
 export interface NoticePeer {
   /** those messages' notices (none: this phone isn't paired), and which of them an alert already showed */
   known(rows: readonly ArrivalRow[]): Promise<{ ids: ReadonlyMap<number, string>; shown: ReadonlySet<string> }>;
-  /** said here: no alert needs to */
-  said(ids: string[]): Promise<void>;
+  /** said here, in the notice `as`: no alert needs to */
+  said(ids: string[], as: string): Promise<void>;
 }
 
 /** Plan 273: what becomes of a message still news: said, waiting for its body, waiting for What matters' reader (absent: nothing). */
@@ -585,7 +585,7 @@ export class Attention {
       const told = unsaid.map((m) => m.id);
       const names = unsaid.flatMap((m) => peer?.ids.get(m.id) ?? []);
       for (const id of told) this.unshown.add(id);
-      return this.o.host.notify(out, undefined, (taken) => this.showed(told, names, taken));
+      return this.o.host.notify(out, undefined, (taken) => this.showed(told, names, out.id, taken));
     }
     // desktop main records it when the banner shows; here it's the page's to show
     log.info("notify.shown", { count: out.count });
@@ -596,13 +596,13 @@ export class Attention {
    * Plan 540: only what the phone took is said: no wake says it again, and no other device's alert. What it couldn't show is
    * news for the next wake, and still the Mac's to say.
    */
-  private async showed(messageIds: readonly number[], names: string[], taken: boolean): Promise<void> {
+  private async showed(messageIds: readonly number[], names: string[], as: string, taken: boolean): Promise<void> {
     if (!taken) {
       for (const id of messageIds) this.mailSaid.delete(id);
       return;
     }
     for (const id of messageIds) this.unshown.delete(id);
-    await Promise.all([this.o.said?.([...messageIds]), names.length ? this.o.peer?.said(names).catch(() => {}) : undefined]);
+    await Promise.all([this.o.said?.([...messageIds]), names.length ? this.o.peer?.said(names, as).catch(() => {}) : undefined]);
   }
 
   /**

@@ -1,5 +1,5 @@
 import { PHONE_PATH, phoneResponse } from "@terno/cloud-protocol";
-import type { ArrivalRow, ThreadSummary } from "@terno/core";
+import type { ArrivalRow } from "@terno/core";
 import { captureError, log } from "@terno/core/diag";
 import type { MailStore } from "@terno/store";
 import { Attention, type AttentionOptions, type NoticePeer } from "../attention";
@@ -93,8 +93,6 @@ export interface PhoneNoticePort {
 const MAILBOXES = "notify:mailboxes";
 /** an alert its extension couldn't open is looked for in this many of each Inbox's newest conversations: it's hours old at most */
 const NAMED_WITHIN = 50;
-/** and message by message in this many conversations */
-const READ_WITHIN = 10;
 
 /** What an alert is known by here: the mailbox and message its opened words named or, unopened, the id it came under. */
 export type AlertName = { holds: string; ref?: string } | { id: string };
@@ -106,7 +104,7 @@ export interface AlertSearch {
 }
 
 export interface AlertedPhoneHost {
-  store: Pick<MailStore, "settings" | "secrets" | "accounts" | "drafts" | "threads" | "links">;
+  store: Pick<MailStore, "settings" | "secrets" | "accounts" | "drafts" | "threads" | "links" | "syncIdentity">;
   port: PhoneNoticePort;
   /** this phone's place among the person's devices; undefined: not known yet (starting, or behind), null: it has none */
   link(): { engine: RecordsEngine; access: ShareAccess } | null | undefined;
@@ -185,9 +183,10 @@ export class AlertedPhone implements NoticePeer {
     return { ids, shown: new Set(await this.host.port.shown()) };
   }
 
-  async said(ids: string[]): Promise<void> {
-    // one alone took its alert's place, under its id
-    if (ids.length > 1) await this.host.port.covered(ids);
+  async said(ids: string[], as: string): Promise<void> {
+    // one said alone took its alert's place, under its id
+    const covered = ids.filter((id) => id !== as);
+    if (covered.length) await this.host.port.covered(covered);
     const link = this.host.link();
     if (!link) return;
     await link.access.client.post(PHONE_PATH, { said: ids.slice(0, 64) }, phoneResponse, { session: link.access.session }, AbortSignal.timeout(1500));
@@ -209,7 +208,7 @@ export class AlertedPhone implements NoticePeer {
 
   /**
    * The message an unopened alert's id names: both devices make the id from the message, so the newest here are asked for
-   * theirs. Most are their conversation's newest; one answered since is looked for inside the latest conversations.
+   * theirs. Most are their conversation's newest; one answered since is looked for inside them.
    */
   private async named(id: string, o: AlertSearch): Promise<{ accountId: number; threadId: number } | null> {
     const engine = this.host.link()?.engine;
@@ -221,20 +220,19 @@ export class AlertedPhone implements NoticePeer {
       return !!account && !!ref && engine.noticeId(engine.installId, account, ref) === id;
     };
     const inside = async (threadIds: readonly number[]) => {
-      for (const threadId of threadIds.slice(0, READ_WITHIN)) {
-        const found = await store.threads.get(threadId);
-        const accountId = found?.thread.accountId;
-        if (accountId !== undefined && found?.messages.some((m) => isIt(accountId, m.rfcMessageId))) return { accountId, threadId };
+      for (const threadId of threadIds.slice(0, NAMED_WITHIN)) {
+        const thread = await store.syncIdentity.thread(threadId);
+        if (thread?.messages.some((m) => isIt(thread.accountId, m.rfcMessageId))) return { accountId: thread.accountId, threadId };
       }
       return null;
     };
     if (o.threads) return inside(o.threads);
-    const longer: ThreadSummary[] = [];
     for (const accountId of o.accounts ?? accounts.keys()) {
       const { items } = await store.threads.list({ view: "inbox", accountId, limit: NAMED_WITHIN });
       for (const [threadId, ref] of await store.links.newest(items.map((t) => t.id))) if (isIt(accountId, ref)) return { accountId, threadId };
-      longer.push(...items.filter((t) => t.messageCount > 1));
+      const at = await inside(items.filter((t) => t.messageCount > 1).map((t) => t.id));
+      if (at) return at;
     }
-    return inside(longer.sort((a, b) => b.lastDate - a.lastDate).map((t) => t.id));
+    return null;
   }
 }
