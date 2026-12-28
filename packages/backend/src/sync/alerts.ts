@@ -1,5 +1,5 @@
 import { PHONE_PATH, phoneResponse } from "@terno/cloud-protocol";
-import type { ArrivalRow } from "@terno/core";
+import type { ArrivalRow, ThreadSummary } from "@terno/core";
 import { captureError, log } from "@terno/core/diag";
 import type { MailStore } from "@terno/store";
 import { Attention, type AttentionOptions, type NoticePeer } from "../attention";
@@ -86,14 +86,24 @@ export interface PhoneNoticePort {
   keep(keys: NoticeKeys | null): Promise<void>;
   /** the ids of alerts already shown here with their words, swiped away or not: one still in general words is the phone's to say */
   shown(): Promise<string[]>;
+  /** the phone said these together under a name of its own: alerts of theirs still in general words go */
+  covered(ids: string[]): Promise<void>;
 }
 
 const MAILBOXES = "notify:mailboxes";
 /** an alert its extension couldn't open is looked for in this many of each Inbox's newest conversations: it's hours old at most */
 const NAMED_WITHIN = 50;
+/** and message by message in this many conversations */
+const READ_WITHIN = 10;
 
 /** What an alert is known by here: the mailbox and message its opened words named or, unopened, the id it came under. */
 export type AlertName = { holds: string; ref?: string } | { id: string };
+
+/** where an unopened alert is looked for: these conversations, or these accounts' Inboxes (every account's) */
+export interface AlertSearch {
+  threads?: readonly number[];
+  accounts?: readonly number[];
+}
 
 export interface AlertedPhoneHost {
   store: Pick<MailStore, "settings" | "secrets" | "accounts" | "drafts" | "threads" | "links">;
@@ -176,14 +186,16 @@ export class AlertedPhone implements NoticePeer {
   }
 
   async said(ids: string[]): Promise<void> {
+    // one alone took its alert's place, under its id
+    if (ids.length > 1) await this.host.port.covered(ids);
     const link = this.host.link();
     if (!link) return;
     await link.access.client.post(PHONE_PATH, { said: ids.slice(0, 64) }, phoneResponse, { session: link.access.session }, AbortSignal.timeout(1500));
   }
 
   /** where an alert's message is now (`threadId` null: its mailbox is here, the message isn't); null: neither is */
-  async where(alert: AlertName): Promise<{ accountId: number; threadId: number | null } | null> {
-    if ("id" in alert) return this.named(alert.id);
+  async where(alert: AlertName, o: AlertSearch = {}): Promise<{ accountId: number; threadId: number | null } | null> {
+    if ("id" in alert) return this.named(alert.id, o);
     const accountId = await this.accountOf(alert.holds);
     if (accountId === null) return null;
     return { accountId, threadId: alert.ref ? ((await this.host.store.drafts.findMessage(accountId, alert.ref))?.threadId ?? null) : null };
@@ -195,16 +207,34 @@ export class AlertedPhone implements NoticePeer {
     return id !== undefined && (await this.host.store.accounts.get(id)) ? id : null;
   }
 
-  /** the message an unopened alert's id names: both devices make the id from the message, so the Inbox's newest are asked for theirs */
-  private async named(id: string): Promise<{ accountId: number; threadId: number } | null> {
+  /**
+   * The message an unopened alert's id names: both devices make the id from the message, so the newest here are asked for
+   * theirs. Most are their conversation's newest; one answered since is looked for inside the latest conversations.
+   */
+  private async named(id: string, o: AlertSearch): Promise<{ accountId: number; threadId: number } | null> {
     const engine = this.host.link()?.engine;
     if (!engine) return null;
-    const { accounts, threads, links } = this.host.store;
-    for (const account of await accounts.list()) {
-      const { items } = await threads.list({ view: "inbox", accountId: account.id, limit: NAMED_WITHIN });
-      for (const [threadId, ref] of await links.newest(items.map((t) => t.id)))
-        if (engine.noticeId(engine.installId, account, ref) === id) return { accountId: account.id, threadId };
+    const { store } = this.host;
+    const accounts = new Map((await store.accounts.list()).map((a) => [a.id, a]));
+    const isIt = (accountId: number, ref: string | null) => {
+      const account = accounts.get(accountId);
+      return !!account && !!ref && engine.noticeId(engine.installId, account, ref) === id;
+    };
+    const inside = async (threadIds: readonly number[]) => {
+      for (const threadId of threadIds.slice(0, READ_WITHIN)) {
+        const found = await store.threads.get(threadId);
+        const accountId = found?.thread.accountId;
+        if (accountId !== undefined && found?.messages.some((m) => isIt(accountId, m.rfcMessageId))) return { accountId, threadId };
+      }
+      return null;
+    };
+    if (o.threads) return inside(o.threads);
+    const longer: ThreadSummary[] = [];
+    for (const accountId of o.accounts ?? accounts.keys()) {
+      const { items } = await store.threads.list({ view: "inbox", accountId, limit: NAMED_WITHIN });
+      for (const [threadId, ref] of await store.links.newest(items.map((t) => t.id))) if (isIt(accountId, ref)) return { accountId, threadId };
+      longer.push(...items.filter((t) => t.messageCount > 1));
     }
-    return null;
+    return inside(longer.sort((a, b) => b.lastDate - a.lastDate).map((t) => t.id));
   }
 }

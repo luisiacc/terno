@@ -88,6 +88,9 @@ export function noticeData({ id, data }: Pick<DeliveredNotice, "id" | "data">): 
   return data === "{}" ? { target: { to: "inbox", accountId: null }, alert: { id } } : parseNoticeData(data);
 }
 
+/** another device's alert still in its general words */
+const unopened = (d: Pick<DeliveredNotice, "id" | "data">): boolean => "id" in (noticeData(d)?.alert ?? {});
+
 /** iOS's group for a notice: one conversation's together, a burst by its account, codes and What matters apart */
 export function threadOf(notice: MailNotice, target: NoticeTarget): string {
   if (notice.kind === "code") return "codes";
@@ -271,6 +274,8 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
     const made = (async (): Promise<PostedNotice> => {
       const ref = await nameOf(notice, target, names).catch(() => null);
       const category = categoryOf(notice, target, code, ref);
+      // it takes the place of an alert that made its sound already
+      const quiet = await port.delivered().then((all) => all.some((d) => d.id === notice.id && unopened(d)), () => false);
       const data: NoticeData = {
         target,
         ...(target.to === "thread" && { threadId: target.threadId }),
@@ -286,6 +291,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
         thread: threadOf(notice, target),
         category,
         data: JSON.stringify(data),
+        ...(quiet && { quiet }),
         ...(category === "code" && code !== undefined && notice.expiresAt !== undefined && { code, expiresAt: notice.expiresAt }),
       };
     })();
@@ -338,7 +344,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
         const alerts = new Set<string>();
         for (const d of await port.delivered()) {
           const alert = noticeData(d)?.alert;
-          const threadId = alert && (await findAlert(alert, false))?.threadId;
+          const threadId = alert && (await findAlert(alert, threadIds))?.threadId;
           if (threadId && ids.has(threadId)) alerts.add(d.id);
         }
         await sweep((thread, data, id) => alerts.has(id) || (data?.threadId !== undefined && ids.has(data.threadId)) || [...ids].some((t) => thread === `thread-${t}`));
@@ -373,11 +379,11 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
 /** where a name points now: the message and its conversation, or null once it's gone */
 export type FindMessage = (ref: MessageRef) => Promise<{ messageId: number; threadId: number } | null>;
 
-/** plan 540 stage 3: an alert's mailbox and conversation here (`threadId` null: not here yet); `sync`: its mailbox may be checked first */
-export type FindAlert = (alert: AlertName, sync: boolean) => Promise<{ accountId: number; threadId: number | null } | null>;
+/** plan 540 stage 3: an alert's mailbox and conversation here (`threadId` null: not here yet); `among`: only whether it's one of these conversations, checking no mailbox */
+export type FindAlert = (alert: AlertName, among?: readonly number[]) => Promise<{ accountId: number; threadId: number | null } | null>;
 
 /** What the backend asks of this phone for other devices' alerts; none in a build from before the extension. */
-export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" | "keepNoticeKeys" | "shownNotices">): PhoneNoticePort | undefined {
+export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" | "remove" | "keepNoticeKeys" | "shownNotices">): PhoneNoticePort | undefined {
   const { keepNoticeKeys, shownNotices } = port;
   if (!keepNoticeKeys || !shownNotices) return undefined;
   return {
@@ -385,8 +391,12 @@ export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" 
     keep: (keys) => keepNoticeKeys.call(port, keys && JSON.stringify({ ...keys, noSubject: t("common.noSubject") })),
     // one still in general words doesn't count: the phone's own notice, with who and what, takes its place under the same id
     shown: async () => {
-      const said = (await port.delivered()).filter((d) => !("id" in (noticeData(d)?.alert ?? {})));
+      const said = (await port.delivered()).filter((d) => !unopened(d));
       return [...new Set([...(await shownNotices.call(port)), ...said.map((d) => d.id)])];
+    },
+    async covered(ids) {
+      const left = (await port.delivered()).filter((d) => ids.includes(d.id) && unopened(d)).map((d) => d.id);
+      if (left.length) port.remove(left);
     },
   };
 }
@@ -397,7 +407,7 @@ export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" 
  */
 export async function tapTarget(data: NoticeData, find: FindMessage, findAlert?: FindAlert): Promise<NoticeTarget> {
   if (data.alert) {
-    const at = await findAlert?.(data.alert, true).catch(() => null);
+    const at = await findAlert?.(data.alert).catch(() => null);
     if (at) return at.threadId === null ? { to: "inbox", accountId: at.accountId } : { to: "thread", threadId: at.threadId, accountId: at.accountId };
   }
   if (data.target.to !== "thread") return data.target;
@@ -453,10 +463,11 @@ export interface PendingTap {
  */
 export function pendingOpen() {
   let tap: PendingTap | null = null;
+  let last: PendingTap | null = null;
   const listeners = new Set<() => void>();
   return {
     set(next: PendingTap) {
-      tap = next;
+      tap = last = next;
       for (const l of listeners) l();
     },
     take(): PendingTap | null {
@@ -465,6 +476,8 @@ export function pendingOpen() {
       return taken;
     },
     peek: () => tap,
+    /** no other tap came since this one */
+    latest: (of: PendingTap) => last === of,
     subscribe(listener: () => void) {
       listeners.add(listener);
       return () => void listeners.delete(listener);

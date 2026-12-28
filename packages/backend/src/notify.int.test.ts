@@ -380,7 +380,7 @@ describe("plan 381: a background check on the phone", () => {
     let come = false;
     const synced: number[] = [];
     const providers: ProviderRegistry = { ...scripted([]), create: ({ account }) => ({ async verify() {}, async sync() { synced.push(account.id); if (account.email === ME) await hanging; else come = true; }, async execute() {}, async close() {} }) };
-    const t = await setup([], undefined, false, undefined, { providers, phoneNotices: { allowed: async () => true, keep: async () => {}, shown: async () => [] } });
+    const t = await setup([], undefined, false, undefined, { providers, phoneNotices: { allowed: async () => true, keep: async () => {}, shown: async () => [], covered: async () => {} } });
     for (const email of [ME, "other@example.com"]) createAccount(sqlDb(t.backend.store), { kind: "imap", email, displayName: "Me", color: "brown" });
     const { alerted } = t.backend as unknown as { alerted: AlertedPhone };
     const where = vi.spyOn(alerted, "where").mockImplementation(async () => (come ? { accountId: 2, threadId: 7 } : null));
@@ -394,7 +394,16 @@ describe("plan 381: a background check on the phone", () => {
     where.mockResolvedValue(null);
     expect(await t.backend.alertTarget({ holds: "gone", ref: "a@x" }, new AbortController().signal)).toBeNull();
     expect(synced).toHaveLength(2);
+    // a pass already under way that brings it is enough: no second one
     release();
+    come = false;
+    await t.backend.syncAccount(1);
+    const before = synced.length;
+    where.mockImplementation(async (_, o) => (come && o?.accounts?.includes(2) ? { accountId: 2, threadId: 7 } : null));
+    const launch = t.backend.syncAccount(2);
+    expect(await go()).toEqual({ accountId: 2, threadId: 7 });
+    await launch;
+    expect(synced.slice(before).filter((id) => id === 2)).toEqual([2]);
   });
 
   it("a pass already running (the launch's) is waited for, not followed by a second", async () => {

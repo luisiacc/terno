@@ -48,7 +48,7 @@ import { SummaryWorker } from "./summaries";
 import { WritingService } from "./writing";
 import { SignatureBook } from "./signatures";
 import { Attention, type AttentionHost, type PassArrivals } from "./attention";
-import { AlertedPhone, PhoneAlerts, type AlertName, type PhoneNoticePort } from "./sync/alerts";
+import { AlertedPhone, PhoneAlerts, type AlertName, type AlertSearch, type PhoneNoticePort } from "./sync/alerts";
 import { FrontGate } from "./front-gate";
 import { LeftForNextWake, WakeReading } from "./wake-reading";
 import { assertGmailSendable, hydrateSendAttachments } from "./attachments";
@@ -1807,19 +1807,30 @@ export class BackendCore {
    * Plan 540 stage 3: where a tapped alert opens: its message, or its mailbox once that was checked; null: neither is here.
    * One known only by its id may be in any mailbox: they're all checked, and the first to have it ends the wait.
    */
-  async alertTarget(alert: AlertName, signal: AbortSignal): Promise<{ accountId: number; threadId: number | null } | null> {
-    const find = async () => (await this.alerted?.where(alert)) ?? null;
-    const at = await find();
+  async alertTarget(alert: AlertName, signal: AbortSignal, threads?: readonly number[]): Promise<{ accountId: number; threadId: number | null } | null> {
+    const find = async (o?: AlertSearch) => (await this.alerted?.where(alert, o)) ?? null;
+    const at = await find({ threads });
     const settled = at ? at.threadId !== null || !("ref" in alert) : "holds" in alert;
     if (settled || signal.aborted) return at;
     const accounts = at ? [at.accountId] : (await this.store.accounts.list()).map((a) => a.id);
-    const arrived = Promise.any(accounts.map(async (id) => {
-      await this.syncAccount(id).catch(() => {});
-      const found = await find();
-      if (!found?.threadId) throw new Error("not here yet");
-      return found;
-    })).catch(() => null);
-    return (await within(arrived, performance.now() + TAP_SYNC_MS, signal)) ?? (await find()) ?? at;
+    let over = false;
+    const brought = async (id: number) => {
+      // a pass already under way (the launch's) may bring it: another only when it didn't
+      for (const pass of [() => this.syncing.get(id), () => this.syncAccount(id)]) {
+        const running = pass();
+        if (!running) continue;
+        await running.catch(() => {});
+        if (over) break;
+        const found = await find({ accounts: [id] });
+        if (found?.threadId) return found;
+      }
+      throw new Error("not here yet");
+    };
+    try {
+      return (await within(Promise.any(accounts.map(brought)).catch(() => null), performance.now() + TAP_SYNC_MS, signal)) ?? (await find()) ?? at;
+    } finally {
+      over = true;
+    }
   }
 
   /** plan 381: the ops a background end left quiet run again (a new check, an action, the front) */

@@ -16,6 +16,8 @@ struct PostedNotice: Record {
   @Field var expiresAt: Double? = nil
   /** plan 475 stage 5: shown at this moment (ms since 1970) rather than now: a calendar alert handed over as the app leaves */
   @Field var at: Double? = nil
+  /** no sound and no banner: it replaces one that had them */
+  @Field var quiet: Bool = false
 }
 
 struct CategoryAction: Record {
@@ -98,7 +100,7 @@ public class TernoLifecycleModule: Module {
       content.body = notice.body
       content.threadIdentifier = notice.thread
       content.categoryIdentifier = notice.category
-      content.sound = .default
+      if notice.quiet { content.interruptionLevel = .passive } else { content.sound = .default }
       var info: [String: Any] = ["data": notice.data]
       if let code = notice.code, let expiresAt = notice.expiresAt {
         info["code"] = code

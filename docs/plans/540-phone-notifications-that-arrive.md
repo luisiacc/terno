@@ -361,7 +361,7 @@ the cure. The key from zeros is not tried as a second one: anybody can make it.
 got yet):
 
 - It no longer counts as shown. The phone's own notice for that email, with sender and subject, takes its place under the
-  same id; before, the general words silenced it.
+  same id, without a second sound; before, the general words silenced it. Said together with others, its alert goes.
 - A tap opens the email. The alert's id is made from the message, so the phone looks among each Inbox's 50 newest
   conversations for the one it names; not here yet, all mailboxes are checked, for 5 s at most, and the first to bring it
   ends the wait. This also holds when iOS never started the extension.
@@ -370,3 +370,8 @@ got yet):
 **Tests.** The extension's own class runs on a Mac against the shared vectors: opened, preview off, another key, no key.
 `alerts.test.ts`: an id alone finds its mail. `notify.int.test.ts`: one slow mailbox holds up no tap. `notices.test.ts`: both
 kinds of unopened alert open, are swept once read, and don't count as shown.
+
+**The Codex review (seven findings, six fixed with a test):** an email answered since wasn't found, only its conversation's
+newest was; two emails said together left both general alerts beside the summary; the replacement sounded again; a cold
+launch's tap started a second pass where the first would do; every mailbox's end searched them all; an earlier tap still
+being looked for could open over a later one. Not done: alerts the old build left in Notification Center still open the Inbox.

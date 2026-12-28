@@ -75,8 +75,8 @@ export function useNoticeOpen(pending: ReturnType<typeof pendingOpen>, which: Wh
     if (welcome) return;
     // where it opens is read in yours now: the message the notification named, wherever it is (plan 381, Astra's review, 1)
     void tap.resolve().then((target) => {
-      // another tap came meanwhile: that one opens
-      if (pending.peek()) return;
+      // another tap came meanwhile: that one opens, or has
+      if (!pending.latest(tap)) return;
       if (router.canDismiss()) router.dismissAll();
       // its account's space first, so what it opens is shown (plan 382, Astra's review, 8)
       const to = noticeSpace(target, space);

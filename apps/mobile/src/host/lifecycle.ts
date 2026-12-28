@@ -38,10 +38,10 @@ export function installLifecycle(): void {
   };
 
   /** plan 540 stage 3: where another device's alert is about, once yours is open; a sweep never opens or checks a mailbox */
-  const findAlert: FindAlert = async (alert, sync) => {
+  const findAlert: FindAlert = async (alert, among) => {
     const { engine, which } = mailbox.get();
-    if (!sync && (engine !== "ready" || which !== "mail")) return null;
-    return (await yours())?.backend.alertTarget(alert, sync ? new AbortController().signal : AbortSignal.abort()) ?? null;
+    if (among && (engine !== "ready" || which !== "mail")) return null;
+    return (await yours())?.backend.alertTarget(alert, among ? AbortSignal.abort() : new AbortController().signal, among) ?? null;
   };
   attention.findAlerts(findAlert);
 

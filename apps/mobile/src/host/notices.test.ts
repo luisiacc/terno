@@ -44,6 +44,15 @@ describe("plan 381 §4: what the phone posts", () => {
     expect(n!.code).toBeUndefined();
   });
 
+  it("in place of an alert that made its sound already it's quiet; any other isn't", async () => {
+    const port = fakePort([{ id: "n-1", thread: "", data: "{}" }, { id: "n-2", thread: "thread-8", data: JSON.stringify({ target: { to: "thread", threadId: 8 } }) }]);
+    const a = host(port, { active: () => false, now: Date.now });
+    for (const id of ["n-1", "n-2", "n-3"]) a.notify(mail({ id }));
+    await a.posted();
+    expect(port.posted.map((n) => n.quiet)).toEqual([true, undefined, undefined]);
+    expect(port.posted[0]).toMatchObject({ title: "Carlos Ruiz", subtitle: "Presupuesto" });
+  });
+
   it("Astra's review, 1: a conversation whose message has no name offers nothing to act on (an id alone could name another later)", async () => {
     const port = fakePort();
     const a = host(port, { active: () => false, now: Date.now });
@@ -307,6 +316,8 @@ describe("plan 381 §4: a tap or an action", () => {
     expect(heard).toHaveBeenCalledTimes(2);
     expect(pending.take()).toBe(second);
     expect(pending.take()).toBeNull();
+    // one still being looked for doesn't open over the one tapped after it
+    expect([pending.latest(first), pending.latest(second)]).toEqual([false, true]);
   });
 
   it("data from elsewhere is checked: a bad target or id is nothing", () => {
@@ -334,7 +345,7 @@ describe("plan 381 §4: a tap or an action", () => {
     await a.sweepThreads([7]);
     expect(port.removed).toEqual([["alert-1"]]);
     // looked up, never fetched: reading mail starts no check
-    expect(find.mock.calls.every((c) => (c as unknown[])[1] === false)).toBe(true);
+    expect(find.mock.calls.every((c) => Array.isArray((c as unknown[])[1]))).toBe(true);
   });
 
   it("an alert that kept its general words is known by its id: a tap opens its conversation, read it goes, and the phone still says it", async () => {
@@ -350,6 +361,9 @@ describe("plan 381 §4: a tap or an action", () => {
     const port = fakePort(delivered);
     const asked = noticePort({ ...port, permission: async () => "granted" as const, keepNoticeKeys: async () => {}, shownNotices: async () => ["n0"] })!;
     expect(await asked.shown()).toEqual(["n0", "n3", "n4"]);
+    // said together under another id, only those still in general words go
+    await asked.covered(["n1", "n3", "n9"]);
+    expect(port.removed.splice(0)).toEqual([["n1"]]);
     const a = phoneAttention(port, { active: () => false, now: () => 0 });
     a.findAlerts(here);
     await a.sweepThreads([7]);

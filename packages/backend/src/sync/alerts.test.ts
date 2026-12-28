@@ -32,10 +32,10 @@ async function together() {
 
   const [macAccount, phoneAccount] = [mac, phone].map((m) => createAccount(sqlDb(m.store), { ...ME, displayName: "Me", color: "blue" }).id) as [number, number];
   const kept: (NoticeKeys | null)[] = [];
-  const port = { allow: true, shown: [] as string[] };
+  const port = { allow: true, shown: [] as string[], covered: [] as string[][] };
   asker = new AlertedPhone({
     store: phone.store,
-    port: { allowed: async () => port.allow, keep: async (k) => void kept.push(k), shown: async () => port.shown },
+    port: { allowed: async () => port.allow, keep: async (k) => void kept.push(k), shown: async () => port.shown, covered: async (ids) => void port.covered.push(ids) },
     link: () => phone.devices.alertLink(),
     changed: () => phone.devices.updateListener(),
   });
@@ -207,6 +207,24 @@ describe("alerts from a Mac that is awake", () => {
     expect(await t.asker.where({ id })).toEqual(here);
     expect(await t.asker.where({ holds, ref: "m1@x" })).toEqual(here);
     expect(await t.asker.where({ id: "another" })).toBeNull();
+    // looked for only where it's asked to be: a mailbox, or the conversations just read
+    expect(await t.asker.where({ id }, { accounts: [] })).toBeNull();
+    expect(await t.asker.where({ id }, { threads: [here.threadId + 1] })).toBeNull();
+    // answered since: it's no longer its conversation's newest
+    const [later] = await t.phone.store.sync.arrivals(ingest(t.phone.store, mail(t.phoneAccount, 3, { subject: "Re: Contract 1", inReplyTo: "<m1@x>", references: ["<m1@x>"] })));
+    expect(later!.threadId).toBe(here.threadId);
+    expect(await t.asker.where({ id })).toEqual(here);
+    expect(await t.asker.where({ id }, { threads: [here.threadId] })).toEqual(here);
+  });
+
+  it("alerts still in general words go once the phone says their emails together; one alone took its alert's place", async () => {
+    const t = await together();
+    await t.asked();
+    const [a, b] = ["a", "b"].map((x) => x.repeat(43)) as [string, string];
+    await t.asker.said([a]);
+    expect(t.port.covered).toEqual([]);
+    await t.asker.said([a, b]);
+    expect(t.port.covered).toEqual([[a, b]]);
   });
 
   it("notifications off, on the phone or in iOS, means it asks for none and its extension keeps no key; a moment's doubt changes nothing", async () => {

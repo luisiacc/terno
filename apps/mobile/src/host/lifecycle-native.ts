@@ -24,6 +24,8 @@ export interface PostedNotice {
   expiresAt?: number;
   /** plan 475 stage 5: shown at this moment (ms since 1970), not now: a calendar alert handed over as the app leaves */
   at?: number;
+  /** no sound and no banner: it replaces one that had them */
+  quiet?: boolean;
 }
 
 export interface DeliveredNotice {
