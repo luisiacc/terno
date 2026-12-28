@@ -1,9 +1,9 @@
 import { noticeTarget, type NoticeTarget } from "@terno/client/notice-target";
-import type { AttentionHost, PhoneNoticePort } from "@terno/backend/portable";
+import type { AlertName, AttentionHost, PhoneNoticePort } from "@terno/backend/portable";
 import { MESSAGE_ID_MAX, noticeText, type MailNotice } from "@terno/core";
 import { t } from "@terno/i18n";
 import type { MailStore } from "@terno/store";
-import type { LifecyclePort, PostedNotice, ResponseEvent } from "./lifecycle-native";
+import type { DeliveredNotice, LifecyclePort, PostedNotice, ResponseEvent } from "./lifecycle-native";
 
 /**
  * Plan 381 §4: the phone's `AttentionHost`, for yours only (the sample mail notifies nothing). The backend decides who
@@ -21,13 +21,6 @@ export interface MessageRef {
   rfcMessageId: string;
 }
 
-/** plan 540 stage 3: what an alert from another device was about, as the extension opened it: the mailbox's handle, and its message */
-export interface AlertRef {
-  holds: string;
-  /** absent: a Message-ID too long to carry */
-  ref?: string;
-}
-
 /** what a notification carries for a tap or an action (JSON in its userInfo; the digits never: Copy is native) */
 export interface NoticeData {
   target: NoticeTarget;
@@ -37,8 +30,8 @@ export interface NoticeData {
   ref?: MessageRef;
   /** a code's end: swept once past it */
   expiresAt?: number;
-  /** another device's alert: where it is is asked of yours, on a tap or a sweep */
-  alert?: AlertRef;
+  /** another device's alert, as its extension opened it (`ref` absent: too long to carry) or left it: where it is is asked of yours, on a tap or a sweep */
+  alert?: AlertName;
 }
 
 const isId = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) > 0;
@@ -50,9 +43,10 @@ function refOf(v: unknown): MessageRef | null {
   return { accountId: o.accountId, rfcMessageId: o.rfcMessageId };
 }
 
-function alertOf(v: unknown): AlertRef | null {
+function alertOf(v: unknown): AlertName | null {
   if (!v || typeof v !== "object") return null;
-  const { holds, ref } = v as Record<string, unknown>;
+  const { holds, ref, id } = v as Record<string, unknown>;
+  if (typeof id === "string" && id) return { id };
   if (typeof holds !== "string" || !holds) return null;
   return { holds, ...(typeof ref === "string" && ref && ref.length <= MESSAGE_ID_MAX && { ref }) };
 }
@@ -84,6 +78,14 @@ export function parseNoticeData(text: string): NoticeData | null {
     ...(Number.isSafeInteger(o.expiresAt) && { expiresAt: o.expiresAt as number }),
     ...(alert && { alert }),
   };
+}
+
+/**
+ * A notification's data, whoever put it there. None at all: another device's alert iOS showed without its extension, so its
+ * own id is all that names it (all Terno posts itself carries a target).
+ */
+export function noticeData({ id, data }: Pick<DeliveredNotice, "id" | "data">): NoticeData | null {
+  return data === "{}" ? { target: { to: "inbox", accountId: null }, alert: { id } } : parseNoticeData(data);
 }
 
 /** iOS's group for a notice: one conversation's together, a burst by its account, codes and What matters apart */
@@ -335,7 +337,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
       try {
         const alerts = new Set<string>();
         for (const d of await port.delivered()) {
-          const alert = parseNoticeData(d.data)?.alert;
+          const alert = noticeData(d)?.alert;
           const threadId = alert && (await findAlert(alert, false))?.threadId;
           if (threadId && ids.has(threadId)) alerts.add(d.id);
         }
@@ -372,7 +374,7 @@ export function phoneAttention(port: Pick<LifecyclePort, "post" | "remove" | "de
 export type FindMessage = (ref: MessageRef) => Promise<{ messageId: number; threadId: number } | null>;
 
 /** plan 540 stage 3: an alert's mailbox and conversation here (`threadId` null: not here yet); `sync`: its mailbox may be checked first */
-export type FindAlert = (alert: AlertRef, sync: boolean) => Promise<{ accountId: number; threadId: number | null } | null>;
+export type FindAlert = (alert: AlertName, sync: boolean) => Promise<{ accountId: number; threadId: number | null } | null>;
 
 /** What the backend asks of this phone for other devices' alerts; none in a build from before the extension. */
 export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" | "keepNoticeKeys" | "shownNotices">): PhoneNoticePort | undefined {
@@ -381,8 +383,11 @@ export function noticePort(port: Pick<LifecyclePort, "permission" | "delivered" 
   return {
     allowed: async () => ["granted", "provisional"].includes(await port.permission()),
     keep: (keys) => keepNoticeKeys.call(port, keys && JSON.stringify({ ...keys, noSubject: t("common.noSubject") })),
-    // one the extension had no time for is still in Notification Center, under the same id
-    shown: async () => [...new Set([...(await shownNotices.call(port)), ...(await port.delivered()).map((d) => d.id)])],
+    // one still in general words doesn't count: the phone's own notice, with who and what, takes its place under the same id
+    shown: async () => {
+      const said = (await port.delivered()).filter((d) => !("id" in (noticeData(d)?.alert ?? {})));
+      return [...new Set([...(await shownNotices.call(port)), ...said.map((d) => d.id)])];
+    },
   };
 }
 
@@ -420,7 +425,7 @@ export interface ResponseDeps {
  * is resolved now, never its old id: Astra's review, 1).
  */
 export async function answerResponse(e: ResponseEvent, port: Pick<LifecyclePort, "responseDone">, deps: ResponseDeps): Promise<void> {
-  const data = parseNoticeData(e.data);
+  const data = noticeData(e);
   try {
     if (!data) return;
     if (e.action === "open") return deps.open(data);

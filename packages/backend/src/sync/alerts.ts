@@ -84,14 +84,19 @@ export interface PhoneNoticePort {
   allowed(): Promise<boolean>;
   /** null: this phone wants none, so the extension keeps nothing */
   keep(keys: NoticeKeys | null): Promise<void>;
-  /** the ids of alerts already shown here, swiped away or not */
+  /** the ids of alerts already shown here with their words, swiped away or not: one still in general words is the phone's to say */
   shown(): Promise<string[]>;
 }
 
 const MAILBOXES = "notify:mailboxes";
+/** an alert its extension couldn't open is looked for in this many of each Inbox's newest conversations: it's hours old at most */
+const NAMED_WITHIN = 50;
+
+/** What an alert is known by here: the mailbox and message its opened words named or, unopened, the id it came under. */
+export type AlertName = { holds: string; ref?: string } | { id: string };
 
 export interface AlertedPhoneHost {
-  store: Pick<MailStore, "settings" | "secrets" | "accounts" | "drafts">;
+  store: Pick<MailStore, "settings" | "secrets" | "accounts" | "drafts" | "threads" | "links">;
   port: PhoneNoticePort;
   /** this phone's place among the person's devices; undefined: not known yet (starting, or behind), null: it has none */
   link(): { engine: RecordsEngine; access: ShareAccess } | null | undefined;
@@ -176,9 +181,30 @@ export class AlertedPhone implements NoticePeer {
     await link.access.client.post(PHONE_PATH, { said: ids.slice(0, 64) }, phoneResponse, { session: link.access.session }, AbortSignal.timeout(1500));
   }
 
+  /** where an alert's message is now (`threadId` null: its mailbox is here, the message isn't); null: neither is */
+  async where(alert: AlertName): Promise<{ accountId: number; threadId: number | null } | null> {
+    if ("id" in alert) return this.named(alert.id);
+    const accountId = await this.accountOf(alert.holds);
+    if (accountId === null) return null;
+    return { accountId, threadId: alert.ref ? ((await this.host.store.drafts.findMessage(accountId, alert.ref))?.threadId ?? null) : null };
+  }
+
   /** the account an alert was about, by the handle it carried; null: it isn't here any more */
-  async accountOf(holds: string): Promise<number | null> {
+  private async accountOf(holds: string): Promise<number | null> {
     const id = (await this.host.store.settings.get<Record<string, number>>(MAILBOXES, {}))[holds];
     return id !== undefined && (await this.host.store.accounts.get(id)) ? id : null;
+  }
+
+  /** the message an unopened alert's id names: both devices make the id from the message, so the Inbox's newest are asked for theirs */
+  private async named(id: string): Promise<{ accountId: number; threadId: number } | null> {
+    const engine = this.host.link()?.engine;
+    if (!engine) return null;
+    const { accounts, threads, links } = this.host.store;
+    for (const account of await accounts.list()) {
+      const { items } = await threads.list({ view: "inbox", accountId: account.id, limit: NAMED_WITHIN });
+      for (const [threadId, ref] of await links.newest(items.map((t) => t.id)))
+        if (engine.noticeId(engine.installId, account, ref) === id) return { accountId: account.id, threadId };
+    }
+    return null;
   }
 }

@@ -94,8 +94,8 @@ describe("alerts from a Mac that is awake", () => {
     expect(JSON.stringify(a)).not.toMatch(/Dana|Contract|example/);
     const keys = t.kept.at(-1)!;
     expect(await openNotice(fromBase64Url(keys.key)!, { install: keys.install, epoch: keys.epoch, id: a!.id }, fromBase64Url(a!.ct)!)).toEqual({ sender: "Dana Whitfield", subject: "Contract 2", holds: t.asker.wants[0], ref: "m2@x" });
-    expect(await t.asker.accountOf(a!.holds)).toBe(t.phoneAccount);
-    expect(await t.asker.accountOf("another")).toBeNull();
+    expect(await t.asker.where({ holds: a!.holds })).toEqual({ accountId: t.phoneAccount, threadId: null });
+    expect(await t.asker.where({ holds: "another" })).toBeNull();
   });
 
   it("each email has its own half minute, and one read, archived or done at the Mac meanwhile is never sent", async () => {
@@ -189,6 +189,24 @@ describe("alerts from a Mac that is awake", () => {
     const second = await t.phone.store.sync.arrivals(ingest(t.phone.store, mail(t.phoneAccount, 2)));
     const known = await t.asker.known(second);
     expect(known.shown.has(known.ids.get(second[0]!.id)!)).toBe(true);
+  });
+
+  it("where an alert's mail is on the phone: by the message its words named, or, unopened, by its id alone", async () => {
+    const t = await together();
+    await t.asked();
+    await t.pass(1);
+    await t.advance(ALERT_HOLD_MS);
+    await until(() => t.share.alerts.length === 1, () => t.share.alerts.length);
+    const { id, holds } = t.share.alerts[0]!;
+    // its mail isn't on the phone yet
+    ingest(t.phone.store, mail(t.phoneAccount, 2));
+    expect(await t.asker.where({ id })).toBeNull();
+    expect(await t.asker.where({ holds, ref: "m1@x" })).toEqual({ accountId: t.phoneAccount, threadId: null });
+    const [row] = await t.phone.store.sync.arrivals(ingest(t.phone.store, mail(t.phoneAccount, 1)));
+    const here = { accountId: t.phoneAccount, threadId: row!.threadId };
+    expect(await t.asker.where({ id })).toEqual(here);
+    expect(await t.asker.where({ holds, ref: "m1@x" })).toEqual(here);
+    expect(await t.asker.where({ id: "another" })).toBeNull();
   });
 
   it("notifications off, on the phone or in iOS, means it asks for none and its extension keeps no key; a moment's doubt changes nothing", async () => {

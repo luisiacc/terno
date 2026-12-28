@@ -14,6 +14,7 @@ import type { ProviderRegistry } from "@terno/mail";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { Backend, plaintextCipher } from "./backend";
 import { BACKGROUND_DRAIN_MS, BACKGROUND_IMAP_ACCOUNTS, BACKGROUND_SETTLE_MS } from "./core";
+import type { AlertedPhone, PhoneNoticePort } from "./sync/alerts";
 
 const cleanups: (() => Promise<void> | void)[] = [];
 afterEach(async () => {
@@ -58,7 +59,7 @@ function mail(accountId: number, over: Partial<IncomingMessage> = {}): IncomingM
 /** you wrote to Carlos once: he is someone you have written to */
 const wroteToCarlos = (a: number) => [mail(a, { from: { name: "Me", email: ME }, to: [{ name: "Carlos", email: "carlos@acme.com" }], isSent: true, inInbox: false, isRead: true, date: Date.now() - 86_400_000 * 3 })];
 
-async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { host?: HostInfo; catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean } = {}) {
+async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(join(tmpdir(), "terno-notify-")), keep = false, ai?: { answer(req: CompletionRequest): Promise<Completion> }, extra: { host?: HostInfo; catchUpIsNews?: boolean; providers?: ProviderRegistry; away?: boolean; phone?: boolean; autoSync?: boolean; phoneNotices?: PhoneNoticePort } = {}) {
   const badges: number[] = [];
   const notices: MailNotice[] = [];
   /** plan 335: the digits beside each code notice */
@@ -75,6 +76,7 @@ async function setup(passes: Parameters<typeof scripted>[0], dir = mkdtempSync(j
     ...(extra.catchUpIsNews && { catchUpIsNews: true }),
     ...(extra.away && { away: true }),
     ...(extra.phone && { watchPhone: () => () => {} }),
+    ...(extra.phoneNotices && { phoneNotices: extra.phoneNotices }),
     attention: { badge: (c) => badges.push(c), notify: (x, code) => void (notices.push(x), code !== undefined && codes.push(code)) },
     ...(aiFactory && { demoAi: true, aiFactory }),
   });
@@ -369,6 +371,29 @@ describe("plan 381: a background check on the phone", () => {
     await expect(t.backend.backgroundCheck({ until: until(4300) })).resolves.toEqual({ finished: false });
     // BACKGROUND_SETTLE_MS before the end, not at it
     expect(performance.now() - started).toBeLessThan(2000);
+    release();
+  });
+
+  it("a tapped alert known only by its id opens as soon as one mailbox brings its mail, whatever the others still wait for (plan 540)", async () => {
+    let release!: () => void;
+    const hanging = new Promise<void>((r) => (release = r));
+    let come = false;
+    const synced: number[] = [];
+    const providers: ProviderRegistry = { ...scripted([]), create: ({ account }) => ({ async verify() {}, async sync() { synced.push(account.id); if (account.email === ME) await hanging; else come = true; }, async execute() {}, async close() {} }) };
+    const t = await setup([], undefined, false, undefined, { providers, phoneNotices: { allowed: async () => true, keep: async () => {}, shown: async () => [] } });
+    for (const email of [ME, "other@example.com"]) createAccount(sqlDb(t.backend.store), { kind: "imap", email, displayName: "Me", color: "brown" });
+    const { alerted } = t.backend as unknown as { alerted: AlertedPhone };
+    const where = vi.spyOn(alerted, "where").mockImplementation(async () => (come ? { accountId: 2, threadId: 7 } : null));
+    const go = (signal = new AbortController().signal) => t.backend.alertTarget({ id: "n1" }, signal);
+    // a sweep only looks
+    expect(await go(AbortSignal.abort())).toBeNull();
+    expect(synced).toEqual([]);
+    expect(await go()).toEqual({ accountId: 2, threadId: 7 });
+    expect(synced).toHaveLength(2);
+    // a mailbox that isn't here any more is asked for nothing
+    where.mockResolvedValue(null);
+    expect(await t.backend.alertTarget({ holds: "gone", ref: "a@x" }, new AbortController().signal)).toBeNull();
+    expect(synced).toHaveLength(2);
     release();
   });
 

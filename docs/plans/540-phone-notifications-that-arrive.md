@@ -345,3 +345,28 @@ opened the other tab under it.
 **The keys' and the buzz's (four findings, all fixed with a test):** the key was felt as a finger landed to scroll, now only
 as it acts; one turned off while held still acted; larger text on a small phone hid Not Now; the phone buzzed for someone who
 had already closed the pop-up.
+
+## Alerts that kept their general words (2026-12-28)
+
+> on mobiel app, we have a notification for 'tienes correo nuevo que te necesita', we should show the actual content please,
+> not this vaguemessages, and it goes directly to that notification, instead of to the inbox.
+
+**Why.** A device that loaded its account key from storage wiped it before `K_notice` and `K_notice_id` were derived, so both
+came from zeros. Mac and phone agreed on that wrong key, and alerts opened. `39c6fe3d7` (2026-12-25) derives them from the
+real key; the Mac got it with 1.1.15 while the phone stayed on TestFlight 202612230806. Since then the extension could open
+nothing the Mac sealed: general words, and a tap with nothing but the Inbox to open. A phone build from after that commit is
+the cure. The key from zeros is not tried as a second one: anybody can make it.
+
+**So that one unopened alert doesn't stay that way** (a phone not unlocked since it restarted, no time left, a key it hasn't
+got yet):
+
+- It no longer counts as shown. The phone's own notice for that email, with sender and subject, takes its place under the
+  same id; before, the general words silenced it.
+- A tap opens the email. The alert's id is made from the message, so the phone looks among each Inbox's 50 newest
+  conversations for the one it names; not here yet, all mailboxes are checked, for 5 s at most, and the first to bring it
+  ends the wait. This also holds when iOS never started the extension.
+- With "Show sender and subject" off, the general words stay, as asked, and a tap opens the email.
+
+**Tests.** The extension's own class runs on a Mac against the shared vectors: opened, preview off, another key, no key.
+`alerts.test.ts`: an id alone finds its mail. `notify.int.test.ts`: one slow mailbox holds up no tap. `notices.test.ts`: both
+kinds of unopened alert open, are swept once read, and don't count as shown.

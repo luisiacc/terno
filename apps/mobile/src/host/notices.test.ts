@@ -337,9 +337,28 @@ describe("plan 381 §4: a tap or an action", () => {
     expect(find.mock.calls.every((c) => (c as unknown[])[1] === false)).toBe(true);
   });
 
-  it("plan 540 stage 3: what the backend asks of the extension: iOS's permission, its keys as JSON, what it showed or what still shows", async () => {
+  it("an alert that kept its general words is known by its id: a tap opens its conversation, read it goes, and the phone still says it", async () => {
+    const left = JSON.stringify({ target: { to: "inbox", accountId: null }, alert: { id: "n1" } });
+    const here = async (of: object) => ("id" in of && (of.id === "n1" || of.id === "n2") ? { accountId: 2, threadId: 7 } : null);
+    // left unopened by the extension; or one iOS never started it for, which carries nothing of Terno's
+    for (const e of [{ id: "n1", data: left }, { id: "n2", data: "{}" }]) {
+      const open = vi.fn();
+      await answerResponse({ key: "k", action: "open", ...e }, { responseDone: vi.fn() }, { open, find: async () => null, act: vi.fn(), copied: vi.fn(), sweepThreads: vi.fn() });
+      expect(await tapTarget(open.mock.calls[0]![0], async () => null, here)).toEqual({ to: "thread", threadId: 7, accountId: 2 });
+    }
+    const delivered = [{ id: "n1", thread: "", data: left }, { id: "n2", thread: "", data: "{}" }, { id: "n3", thread: "alert-m", data: JSON.stringify({ target: { to: "inbox", accountId: null }, alert: { holds: "m" } }) }, { id: "n4", thread: "thread-9", data: JSON.stringify({ target: { to: "thread", threadId: 9 } }) }];
+    const port = fakePort(delivered);
+    const asked = noticePort({ ...port, permission: async () => "granted" as const, keepNoticeKeys: async () => {}, shownNotices: async () => ["n0"] })!;
+    expect(await asked.shown()).toEqual(["n0", "n3", "n4"]);
+    const a = phoneAttention(port, { active: () => false, now: () => 0 });
+    a.findAlerts(here);
+    await a.sweepThreads([7]);
+    expect(port.removed).toEqual([["n1", "n2"]]);
+  });
+
+  it("plan 540 stage 3: what the backend asks of the extension: iOS's permission, its keys as JSON, what it showed", async () => {
     const kept: (string | null)[] = [];
-    const port = { ...fakePort([{ id: "b", thread: "", data: "{}" }]), permission: async () => "provisional" as const, keepNoticeKeys: async (json: string | null) => void kept.push(json), shownNotices: async () => ["a", "b"] };
+    const port = { ...fakePort([]), permission: async () => "provisional" as const, keepNoticeKeys: async (json: string | null) => void kept.push(json), shownNotices: async () => ["a", "b"] };
     const asked = noticePort(port)!;
     expect(await asked.allowed()).toBe(true);
     await asked.keep({ install: "i", epoch: 1, key: "k", preview: true });
