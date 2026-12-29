@@ -563,8 +563,8 @@ describe("the privacy policy", () => {
 
   it("plan 363: the website section says downloads are counted, apart and without anything that tells people apart; dated", () => {
     for (const [path, counts, nothing, date] of [
-      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 23, 2026"],
-      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 23 de diciembre de 2026"],
+      ["/privacy/", /counts downloads.*a bot’s.*three separate counts for that file.*not your IP address.*The Terno app itself counts nothing/s, /no analytics/i, "Last updated: December 29, 2026"],
+      ["/es/privacy/", /Cuenta las descargas.*de un bot.*tres cuentas separadas de ese archivo.*ni tu dirección IP.*La app Terno en sí no cuenta nada/s, /ni analítica/i, "Última actualización: 29 de diciembre de 2026"],
     ] as const) {
       const site = page(path).querySelector("section#site")!.textContent!;
       expect(site).toMatch(counts);
@@ -602,6 +602,54 @@ describe("the privacy policy", () => {
     }
     // the owner (2026-11-30): Pro is on sale once this ships, so nothing says it isn't
     for (const lang of ["en", "es"] as const) expect(JSON.stringify([COPY[lang].pro, COPY[lang].pages])).not.toMatch(/on sale|coming soon|Planned:|a la venta|próximamente|Previsto:/i);
+  });
+
+  it("plan 582, Google's review: a section on whom Google user data is shared with, every recipient named, and one on how it's protected, in both languages", () => {
+    for (const [path, never, database, tests] of [
+      ["/privacy/", "never used to create, train or improve general (non-personalized) AI or machine learning models", "Terno doesn’t encrypt that database itself", "private testing"],
+      ["/es/privacy/", "nunca se usan para crear, entrenar o mejorar modelos generales (no personalizados) de IA o de aprendizaje automático", "Terno no cifra esa base de datos por sí mismo", "pruebas privadas"],
+    ] as const) {
+      const doc = page(path);
+      const sharing = doc.querySelector("section#sharing")!.textContent!;
+      for (const who of ["Gmail", "Google Calendar", "Anthropic", "OpenAI", "TypeSafe AI", "cloud.terno.app", "Cloudflare", "Claude", "Apple", "OpenRouter", "SMTP2GO", "Microsoft"]) expect(sharing, `${path} ${who}`).toContain(who);
+      expect(sharing).toContain(never);
+      const security = doc.querySelector("section#security")!.textContent!;
+      for (const what of ["HTTPS", "TLS", "AES-256", "FileVault", "CASA", "TypeSafe AI"]) expect(security, `${path} ${what}`).toContain(what);
+      expect(security).toContain(database);
+      // Google's section points at both
+      for (const id of ["sharing", "security"]) expect(doc.querySelector(`section#google a[href="#${id}"]`), `${path} ${id}`).not.toBeNull();
+      expect(doc.querySelector("section#who")!.textContent).toContain(tests);
+    }
+  });
+
+  it("plan 582: what devices share through our server is said, encrypted, with how long it stays; nothing says the server holds none of it", () => {
+    for (const [path, encrypted, days, old] of [
+      ["/privacy/", /two or more devices.*AI’s answers about your mail.*signatures.*send later, with their attachments.*end to end.*a key our server never gets/s, /35 days.*120 days.*30 days.*180 days/s, /never on our servers|our server keeps none of them|That server never stores your mail\.|No Terno server stores your mail/],
+      ["/es/privacy/", /dos o más dispositivos.*respuestas de la IA sobre tu correo.*firmas.*enviar más tarde, con sus adjuntos.*extremo a extremo.*una clave que nuestro servidor nunca recibe/s, /35 días.*120 días.*30 días.*180 días/s, /nunca en nuestros servidores|no guarda ninguna|Ese servidor nunca guarda tu correo\.|Ningún servidor de Terno guarda tu correo/],
+    ] as const) {
+      const doc = page(path);
+      const pro = doc.querySelector("section#pro")!.textContent!;
+      expect(pro).toMatch(encrypted);
+      expect(pro).toMatch(days);
+      expect(doc.body.textContent).not.toMatch(old);
+    }
+  });
+
+  it("plan 582, Codex's review: what runs on its own or is kept is said: files you're asked for, Ask's tasks, learning on the device, who can see a Pro account, iCloud's backup", () => {
+    for (const [path, files, tasks, learns, staff, backup] of [
+      ["/privacy/", /Files you’re asked for.*up to 20 files.*TypeSafe AI/s, /to OpenAI for what you ask Ask your mail to do.*to TypeSafe AI for sorting into categories and for files/s, "learn from how you file your mail", "can see your Pro account: its email address", "iCloud"],
+      ["/es/privacy/", /Archivos que te piden.*hasta 20 archivos.*TypeSafe AI/s, /a OpenAI para lo que pides hacer a Pregunta a tu correo.*a TypeSafe AI para clasificar en categorías y para los archivos/s, "aprende de cómo ordenas tu correo", "puede ver tu cuenta de Pro: su dirección de correo", "iCloud"],
+    ] as const) {
+      const doc = page(path);
+      const text = (id: string) => doc.querySelector(`section#${id}`)!.textContent!;
+      expect(text("ai")).toMatch(files);
+      expect(text("pro")).toMatch(tasks);
+      expect(text("sharing")).toContain(learns);
+      expect(text("security")).toContain(staff);
+      expect(text("who")).toContain(backup);
+      // a server of your own may be plain http, so encryption isn't promised for it
+      expect(text("security")).toContain("http://");
+    }
   });
 
   it("every in-page link lands on a section, and both languages use the same anchors", () => {
