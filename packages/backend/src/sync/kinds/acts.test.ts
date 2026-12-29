@@ -1466,4 +1466,63 @@ describe("plan 583: a Done finds its item on another email of the conversation (
     await B.pull();
     await vi.waitFor(async () => expect((await B.items("R2"))[0]).toMatchObject({ state: "dismissed" }));
   });
+
+  // Codex's second look
+  it("5 again: the newer Remove pulled before the older Undo, in one page, still wins", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await A.read("R2", [alert()]);
+    await B.read("R2", [alert()]);
+    const { undoId } = await A.backend.today.act([seen((await A.items("R2"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    clock += 2_000;
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "dismiss");
+    await A.flush();
+    clock -= 1_000;
+    const undo = (await B.acts()).find((r) => r.threadId !== null)!;
+    await A.backend.today.undoAct(undoId!);
+    const open = (await A.acts()).find((r) => r.key === undo.key)!;
+    const remove = (await A.acts()).find((r) => r.key !== undo.key)!;
+    // as one pulled page would hand them over: the Remove, then the Undo older than it, then what's left waiting
+    const older = { ...open, hlc: formatHlc({ ...parseHlc(remove.hlc)!, wall: NOW + 1_000 }) };
+    const adapter = B.backend.aiActs.adapter();
+    const ctx = { acct: ACCOUNT } as Parameters<typeof adapter.applyRemote>[1];
+    const writes = [];
+    for (const c of [remove, older]) writes.push({ kind: ACT_KIND, key: c.key, hlc: c.hlc, deleted: false, value: c.value, holds: c.holds, anchors: c.anchors, threadId: (await adapter.applyRemote(c, ctx)).threadId, replace: true });
+    await B.store.syncRecords.put(ACCOUNT, writes, clock);
+    adapter.waited!(writes.filter((w) => w.threadId === null));
+    await vi.waitFor(async () => expect((await B.items("R2"))[0]).toMatchObject({ state: "dismissed" }));
+  });
+
+  it("an act that went to another email's item never takes a different task its own email turns out to ask", async () => {
+    const { A, B } = await pair();
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    await done(A);
+    await B.pull();
+    await B.read("R1", [item({ kind: "respond", text: "Return the registration form", quote: "return the form", dueDay: "2026-12-20" })]);
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "done" });
+    expect((await B.items("R1"))[0]).toMatchObject({ state: "open" });
+  });
+
+  it("one act of an email landing leaves the other's wait: its item, read later from another email, is closed", async () => {
+    const { A, B } = await pair();
+    await two(A, B);
+    const form = item({ kind: "respond", item: 1, text: "Return the registration form", quote: "return the form", dueDay: "2026-12-20" });
+    await A.read("R1", [alert(), form]);
+    await B.read("R1", [form]);
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    await A.backend.today.act([seen((await A.items("R1"))[1]!)], "done");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("R1"))[0]).toMatchObject({ state: "done" });
+    await B.read("R2", [alert()]);
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "done" });
+  });
 });

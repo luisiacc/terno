@@ -18,10 +18,17 @@ const QUOTE_WORDS = 4;
 const telling = (text: string): Set<string> => new Set([...norm(text).split(" ").filter((w) => w.length >= 3 || /\d/u.test(w)), ...[...text.matchAll(/(?<![\p{L}\p{N}])\p{Lu}{2}(?![\p{L}\p{N}])/gu)].map((m) => m[0].toLowerCase())]);
 
 const LINKS = /\bhttps?:\S+/giu;
-/** money, percentages and grouped numbers: a running balance differs in every repeat of one alert (an item's own amount is in its words) */
-const AMOUNTS = /[$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:[$€£%]|(?:usd|eur|gbp)\b)|\b\d{1,3}(?:[.,]\d{3})+\b/giu;
+const CURRENCY = "usd|eur|gbp|mxn|cad|aud|nzd|chf|jpy|cny|inr|brl|cop|ars|clp|pen|uyu|sek|nok|dkk|pln|czk|sgd|hkd";
+/** money, percentages, decimals and grouped numbers: a running balance differs in every repeat of one alert (an item's own amount is in its words) */
+const AMOUNTS = new RegExp(String.raw`(?:[$€£]|\b(?:${CURRENCY}))\s?\d[\d.,]*|\d[\d.,]*\s?(?:[$€£%]|(?:${CURRENCY})\b)|\b\d{1,3}(?:[.,]\d{3})+\b|\b\d+[.,]\d{2}\b`, "giu");
+/** a code in parts ("INV-2026-01"), whole: its parts can be years or too short to count */
+const CODES = /(?<![\p{L}\p{N}])\p{L}+(?:[-/]\p{L}*\d[\p{L}\p{N}]*)+/gu;
 /** an email's reference numbers (an invoice's, an account's, a ticket's): never a link's, an amount or a year */
-const references = (mail: string): Set<string> => new Set(norm(mail.replace(LINKS, " ").replace(AMOUNTS, " ")).split(" ").filter((w) => w.length >= 3 && /\d/u.test(w) && !/^(?:19|20)\d\d$/u.test(w)));
+function references(mail: string): Set<string> {
+  const text = mail.replace(LINKS, " ").replace(AMOUNTS, " ");
+  const numbers = norm(text).split(" ").filter((w) => w.length >= 3 && /\d/u.test(w) && !/^(?:19|20)\d\d$/u.test(w));
+  return new Set([...numbers, ...(text.match(CODES) ?? []).map((c) => c.toLowerCase())]);
+}
 
 /** the email says these very words, in order */
 export function saysQuote(mail: string, quote: string): boolean {

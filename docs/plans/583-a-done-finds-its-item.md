@@ -90,7 +90,7 @@ The first draft also gave every device one shared AI answer per email, keyed by 
 
 ## Revisions after the Codex code review
 
-Eleven findings on the first build, all taken; tests by number in `acts.test.ts`.
+Eleven findings on the first build; tests by number in `acts.test.ts`.
 
 - **1** The fold compares an item's source as well as its id. **2** Reference numbers and short codes. **3** The server's clock.
 - **4** A remembered landing on a row merged since waits. **5** A reopened row lets a newer waiting Done look again.
@@ -98,3 +98,11 @@ Eleven findings on the first build, all taken; tests by number in `acts.test.ts`
 - **8** An email read with no items wakes its acts too. **9** A landing is followed though the act's own email is gone; one whose item is
   gone counts for nothing. **10** Remembered by message, so a merged conversation keeps them. **11** Bounded, only acts that could
   land, sender and date before any body, stopping at the second candidate.
+
+Its second look, on the fixes:
+
+- **Taken:** once an act went to another email, its own email's item is it only by key, or alike in kind and day; waiting is kept by
+  act, not by email; currencies written before an amount; codes in parts ("INV-2026-01"); a Later never lands on a merged row;
+  an Undo or a newer Remove that looked too early looks again once the page is written; sender and date before any body.
+- **Left, as very rare:** a device whose clock is wrong before its first ever pull; an act's own email read while syncing
+  was switched off, after the act had landed on another (that repeat stays open).
