@@ -9,7 +9,7 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { takesReasoningEffort } from "./openai-chat";
 import { relayConfig, relayFetch, type RelayAccess } from "./relay";
 import { createAi, discoverModels, probe, transportFor } from "./tasks";
-import type { FilterGenerationContext, ProviderConfig } from "./types";
+import type { CompletionRequest, FilterGenerationContext, ProviderConfig } from "./types";
 import type { WireFilter } from "./wire";
 
 const ctx: FilterGenerationContext = {
@@ -517,6 +517,8 @@ describeProviderContract({
     openaiAuth("sk-or-test")(req);
     expect(req.headers["http-referer"]).toBe("https://terno.app");
     expect(req.headers["x-title"]).toBe("Terno");
+    // plan 582: never to a service that may keep or train on it
+    expect(req.body.provider).toEqual({ data_collection: "deny" });
     expect(req.body.max_tokens).toBeGreaterThan(0);
     // a model Terno doesn't know may reject it
     expect(req.body.reasoning_effort).toBeUndefined();
@@ -532,6 +534,8 @@ describeProviderContract({
     expect(req.headers["api-key"]).toBe("azure-key");
     expect(req.headers.authorization).toBeUndefined();
     expect(new URL(req.url, "http://x").searchParams.get("api-version")).toBe("2024-10-21");
+    // OpenRouter's own field: another server may refuse it
+    expect(req.body.provider).toBeUndefined();
     expect(req.body.response_format.json_schema).toMatchObject({ name: "filter", strict: true });
   },
 });
@@ -563,6 +567,39 @@ it("asks OpenAI for an effort only on the models Terno routes to, whose docs say
   expect(takesReasoningEffort("gpt-6-sol")).toBe(true);
   expect(takesReasoningEffort("gpt-6.1-terra")).toBe(true);
   expect(takesReasoningEffort("gpt-4o-mini")).toBe(false);
+});
+
+describe("OpenRouter's data rule (plan 582)", () => {
+  const providerAsked = async (config: Partial<ProviderConfig>) => {
+    let body: any;
+    const fetcher = (async (_url: string, init?: RequestInit) => {
+      body = JSON.parse(String(init?.body));
+      return new Response("{}", { status: 400, headers: { "content-type": "application/json" } });
+    }) as typeof fetch;
+    const t = transportFor({ id: "compatible", model: "m", apiKey: "k", fetch: fetcher, timeoutMs: 1000, maxRetries: 0, ...config });
+    const request: CompletionRequest = { system: "s", messages: [{ role: "user", content: "u" }], maxTokens: 10, output: "text", signal: new AbortController().signal };
+    await t.complete(request).catch(() => {});
+    const whole = body;
+    expect(whole?.model).toBe("m");
+    body = undefined;
+    await (async () => { for await (const _ of t.stream!(request)); })().catch(() => {});
+    expect(body?.stream).toBe(true);
+    expect(body.provider).toEqual(whole.provider);
+    return whole.provider;
+  };
+
+  it("goes with every request OpenRouter gets, its address typed as a custom server's included, and to no one else", async () => {
+    const deny = { data_collection: "deny" };
+    expect(await providerAsked({ preset: "openrouter" })).toEqual(deny);
+    expect(await providerAsked({ preset: "custom", baseURL: "https://openrouter.ai/api/v1" })).toEqual(deny);
+    expect(await providerAsked({ preset: "custom", baseURL: "https://eu.openrouter.ai/api/v1" })).toEqual(deny);
+    expect(await providerAsked({ baseURL: "https://OpenRouter.ai/api/v1" })).toEqual(deny);
+    // OpenAI's own choice pointed there
+    expect(await providerAsked({ id: "openai", baseURL: "https://openrouter.ai/api/v1" })).toEqual(deny);
+    expect(await providerAsked({ preset: "custom", baseURL: "https://notopenrouter.ai/v1" })).toBeUndefined();
+    expect(await providerAsked({ preset: "custom", baseURL: "https://openrouter.ai.example.com/v1" })).toBeUndefined();
+    expect(await providerAsked({ preset: "groq" })).toBeUndefined();
+  });
 });
 
 describe("model discovery", () => {

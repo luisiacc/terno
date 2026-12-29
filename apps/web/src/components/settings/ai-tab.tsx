@@ -482,7 +482,7 @@ function AiSetup({ settings, update }: { settings: AppSettings; update: Settings
         </SettingsRow>
 
         {ai.provider === "compatible" && choice === "compatible" && (
-          <SettingsRow find="ai.service" label={t("ai.service")}>
+          <SettingsRow find="ai.service" label={t("ai.service")} hint={t(ai.preset === "openrouter" || !ai.preset ? "ai.service.openrouterHint" : "ai.service.hint")}>
             {({ id: _id, ...a }) => (
               <Select
                 value={ai.preset ?? "openrouter"}

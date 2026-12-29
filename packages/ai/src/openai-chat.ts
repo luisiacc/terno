@@ -3,7 +3,7 @@ import { zodResponseFormat } from "openai/helpers/zod";
 import type { ChatCompletionChunk, ChatCompletionCreateParamsNonStreaming } from "openai/resources/chat/completions";
 import { OPENAI_DEFAULT_MODEL, OPENAI_DRAFT_MODEL } from "@terno/core";
 import { L } from "@terno/i18n";
-import { describeProvider, isLocalProvider, needsKey, PRESETS, resolveBaseURL } from "./providers";
+import { describeProvider, isLocalProvider, isOpenRouterHost, needsKey, PRESETS, resolveBaseURL } from "./providers";
 import { mapNetworkError, mapSdkError, type ErrorInfo } from "./sdk-errors";
 import { AiError, blockTexts, marksCache, promptText, type CompletionRequest, type ModelInfo, type ModelTransport, type PromptBlock, type PromptText, type ProviderConfig, type StreamEvent, type Usage, wellFormedPrompt } from "./types";
 
@@ -39,6 +39,12 @@ export const takesExplicitCache = (model: string) => EXPLICIT_CACHE_MODELS.has(m
 
 /** OpenRouter attributes traffic to the calling app with these. */
 const OPENROUTER_HEADERS = { "HTTP-Referer": "https://terno.app", "X-Title": "Terno" };
+/**
+ * Plan 582: OpenRouter hands a request on to other companies, some of which train on it unless told not to. Mail never
+ * goes to those: Google forbids it for Gmail's, and it's right for everyone's. A model only they run fails instead.
+ * Asked wherever the request goes to OpenRouter: its preset (a proxy to it included), or its address set for any other.
+ */
+const OPENROUTER_ROUTING = { provider: { data_collection: "deny" } } as const;
 
 /**
  * One adapter for every OpenAI Chat Completions server: OpenAI, OpenRouter,
@@ -49,6 +55,7 @@ export function openaiChatTransport(config: ProviderConfig): ModelTransport {
   if (!baseURL) throw new AiError(L("errors.ai.serverUrlMissing"), "not_configured");
   const descriptor = describeProvider(config.id);
   const azure = config.id === "compatible" && config.preset === "azure";
+  const openrouter = (config.id === "compatible" && config.preset === "openrouter") || isOpenRouterHost(new URL(baseURL).hostname);
   const info: ErrorInfo = {
     label: config.id === "compatible" ? PRESETS[config.preset ?? "custom"].label : descriptor.label,
     local: isLocalProvider(config),
@@ -69,7 +76,7 @@ export function openaiChatTransport(config: ProviderConfig): ModelTransport {
     const dangerouslyAllowBrowser = config.browserOrigin !== undefined;
     made = azure
       ? new AzureOpenAI({ apiKey, baseURL: `${baseURL.replace(/\/+$/, "")}/openai`, apiVersion: AZURE_API_VERSION, deployment: config.model, organization: null, project: null, webhookSecret: null, fetch: config.fetch, timeout: config.timeoutMs, maxRetries: config.maxRetries, dangerouslyAllowBrowser })
-      : new OpenAI({ apiKey, adminAPIKey: null, baseURL, organization: null, project: null, webhookSecret: null, defaultHeaders: config.preset === "openrouter" ? OPENROUTER_HEADERS : undefined, fetch: config.fetch, timeout: config.timeoutMs, maxRetries: config.maxRetries, dangerouslyAllowBrowser });
+      : new OpenAI({ apiKey, adminAPIKey: null, baseURL, organization: null, project: null, webhookSecret: null, defaultHeaders: openrouter ? OPENROUTER_HEADERS : undefined, fetch: config.fetch, timeout: config.timeoutMs, maxRetries: config.maxRetries, dangerouslyAllowBrowser });
     return made;
   };
 
@@ -162,6 +169,7 @@ export function openaiChatTransport(config: ProviderConfig): ModelTransport {
         model: config.model,
         messages: [...message("system", req.system, structured), ...req.messages.flatMap((m) => message(m.role, m.content, structured))] as ChatCompletionCreateParamsNonStreaming["messages"],
         ...(explicitCache ? { prompt_cache_options: { mode: "explicit" as const } } : {}),
+        ...(openrouter ? OPENROUTER_ROUTING : {}),
         ...tokenLimit,
         ...(effort && req.reasoningEffort ? { reasoning_effort: req.reasoningEffort } : {}),
         // plan 279: only where reasoning_effort goes, OpenAI's own models that document both

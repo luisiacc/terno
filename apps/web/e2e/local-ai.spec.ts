@@ -15,6 +15,13 @@ test.describe("local mode and AI providers", () => {
       await expect(page.getByTestId("ai-local-banner")).toHaveCount(0);
       await page.getByTestId("ai-provider").click();
       for (const cloud of ["keys", "compatible"]) await expect(page.getByTestId(`ai-choice-${cloud}`)).not.toHaveAttribute("data-disabled", "");
+      // plan 582: a service that hands mail on, or that Terno doesn't know, says how training is kept off it
+      await page.getByTestId("ai-choice-compatible").click();
+      await expect(page.getByText("Terno asks OpenRouter to use only services that don’t collect your data.")).toBeVisible();
+      await page.getByTestId("ai-preset").click();
+      await page.getByRole("option", { name: "Groq" }).click();
+      await expect(page.getByText("Choose one that doesn’t train its AI on what you send.")).toBeVisible();
+      await page.getByTestId("ai-provider").click();
       await page.getByTestId("ai-choice-ollama").click();
       await expect(page.getByTestId("ai-provider")).toContainText("Ollama");
       await expect(page.getByTestId("ai-endpoint")).toHaveValue("http://127.0.0.1:11434/v1");

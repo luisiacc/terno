@@ -1582,6 +1582,8 @@ const es = {
   "ai.group.local": "En este Mac",
   "ai.group.cloud": "En la nube",
   "ai.service": "Servicio",
+  "ai.service.hint": "Elige uno que no entrene su IA con lo que envías.",
+  "ai.service.openrouterHint": "Terno pide a OpenRouter que use solo servicios que no recopilan tus datos. Un modelo que solo ofrezcan los demás no funcionará.",
   "ai.endpoint": "Endpoint",
   "ai.endpoint.azure": "Endpoint de Azure",
   "ai.endpoint.azureHint": "{url} · el modelo es el nombre del deployment.",

@@ -82,6 +82,11 @@ export function isLoopbackHost(hostname: string): boolean {
   return h === "localhost" || h === "::1" || /^127\.\d+\.\d+\.\d+$/.test(h);
 }
 
+/** OpenRouter's own hosts, its regional ones (eu.openrouter.ai) included. */
+export function isOpenRouterHost(hostname: string): boolean {
+  return /(?:^|\.)openrouter\.ai\.?$/i.test(hostname);
+}
+
 export function resolveBaseURL(config: Pick<ProviderConfig, "id" | "baseURL" | "preset">): string | undefined {
   if (config.baseURL) return config.baseURL;
   if (config.id === "compatible") return config.preset ? PRESETS[config.preset].baseURL : undefined;
