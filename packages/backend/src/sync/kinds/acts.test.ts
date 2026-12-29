@@ -1373,4 +1373,97 @@ describe("plan 583: a Done finds its item on another email of the conversation (
     await B.pull();
     for (const id of ["R2", "R3"]) expect((await B.items(id))[0]).toMatchObject({ state: "open" });
   });
+
+  // Codex's review of the first build, by its numbers
+  it("1: an item your words brought never decides a dated item with the same local id", async () => {
+    const items: ItemIdentity[] = [];
+    const { A, B } = await pair();
+    await two(A, B);
+    for (const m of [A, B]) {
+      await m.read("R1", [alert()]);
+      const id = await m.messageId("R1");
+      const threadId = await m.threadOf("R1");
+      await m.store.whatMatters.wanted.marks.add({ messageId: id, threadId, arrivedAt: NOW - DAY, source: "live" }, NOW);
+      await m.store.whatMatters.wanted.finish({ messageId: id, threadId, senderKey: bob.email, arrivedAt: NOW - DAY, rows: [{ kind: "event", text: "Spin class", quote: "Spin at 6 on Friday", dueDay: "2026-12-31", dueAt: NOW + 9 * DAY, timed: false, dated: true, actAt: NOW + DAY, rules: ["r1"] }], now: NOW, model: "m", provider: "p", promptVersion: 1, fromLook: false, revision: 0 });
+      items.push(...(await m.store.today.identities({ messageIds: [id] })));
+    }
+    const wanted = items.filter((i) => i.source === "wanted");
+    expect(wanted.map((w) => w.id)).toEqual(items.filter((i) => i.source === "dated").map((d) => d.id));
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "later", NOW + 5 * DAY);
+    const w = (await A.store.whatMatters.wanted.get(wanted[0]!.id))!;
+    await A.backend.today.act([{ source: "dated", id: -w.id, revision: w.revision }], "dismiss");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("R1"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 5 * DAY });
+  });
+
+  it("3: a fast clock's Done never closes an alert that came after it on the server's time", async () => {
+    const { A, B } = await pair();
+    await two(A, B, {}, { date: NOW + 60_000 });
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    // the act says 12:02; its clock, on the server's time, 12:00
+    await done(A);
+    const [r] = (await B.pull(), await B.store.syncRecords.waiting(ACCOUNT, ["R1"]));
+    const v = JSON.parse(r!.value) as { at: number };
+    await B.store.syncRecords.put(ACCOUNT, [{ kind: ACT_KIND, key: r!.key, hlc: formatHlc({ ...parseHlc(r!.hlc)!, counter: 9 }), deleted: false, value: JSON.stringify({ ...v, at: NOW + 120_000 }), holds: r!.holds, threadId: null, anchors: r!.anchors, replace: true }], NOW);
+    await B.backend.aiActs.extracted([await B.messageId("R1")]);
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open" });
+  });
+
+  it("6: the email the act was made on, read after it closed the other's item, comes finished too; its Undo reopens both", async () => {
+    const { share, A, B } = await pair();
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    const { undoId } = await A.backend.today.act([seen((await A.items("R1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    // nothing open there now, so B's reader lists the alert again
+    await B.read("R1", [alert({ text: "Verify the app or lose access" })]);
+    for (const id of ["R1", "R2"]) expect((await B.items(id))[0]).toMatchObject({ state: "done" });
+    B.syncing(false);
+    B.syncing(true);
+    await B.pull();
+    await B.flush();
+    expect(share.ofKind(ACT_KIND)).toHaveLength(1);
+    await A.backend.today.undoAct(undoId!);
+    await A.flush();
+    await B.pull();
+    for (const id of ["R1", "R2"]) expect((await B.items(id))[0]).toMatchObject({ state: "open" });
+  });
+
+  it("8: an act that came before its email lands once that email is read, though the reading lists nothing new", async () => {
+    const { A, B } = await pair();
+    await A.ingest([mail(A.gmail.id, { providerMsgId: "R1", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 7_200_000 })]);
+    await B.ingest([mail(B.gmail.id, { providerMsgId: "R2", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 3_600_000 })]);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    await done(A);
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open" });
+    await B.ingest([mail(B.gmail.id, { providerMsgId: "R1", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 7_200_000 })]);
+    await B.read("R1", []);
+    await vi.waitFor(async () => expect((await B.items("R2"))[0]).toMatchObject({ state: "done" }));
+  });
+
+  it("5: a newer Remove from another email wins over an older Done's Undo, whatever came first", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await two(A, B);
+    // A reads both emails apart (two rows), B only the second
+    await A.read("R1", [alert()]);
+    await A.read("R2", [alert()]);
+    await B.read("R2", [alert()]);
+    const { undoId } = await A.backend.today.act([seen((await A.items("R2"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    clock += 1_000;
+    await A.backend.today.undoAct(undoId!);
+    clock += 1_000;
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "dismiss");
+    await A.flush();
+    await B.pull();
+    await vi.waitFor(async () => expect((await B.items("R2"))[0]).toMatchObject({ state: "dismissed" }));
+  });
 });

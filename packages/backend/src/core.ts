@@ -808,6 +808,7 @@ export class BackendCore {
         this.today.touched();
         return this.aiActs.extracted(ids);
       },
+      readEmpty: (id) => void this.aiActs.extracted([id]),
     });
     this.followups = new FollowupWorker({
       store: this.store,

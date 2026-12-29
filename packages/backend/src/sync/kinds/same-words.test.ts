@@ -28,4 +28,14 @@ describe("plan 583: two readings of one thing, by what their emails say", () => 
     const alert = "Your app's access ends on December 31";
     expect(toldApart({ words: "App access ends soon", mail: alert }, { words: "Losing app access December 31", mail: alert }, alert)).toBe(false);
   });
+
+  it("reference numbers and short codes tell two emails apart, though neither item says them; a running balance doesn't (Codex's review, 2)", () => {
+    const quote = "Your payment of $50 is due on December 12";
+    const about = (head: string, words = "Pay $50 to Acme") => ({ words, mail: `${head}\n${quote}.` });
+    expect(toldApart(about("Invoice 1001"), about("Invoice 1002"), quote)).toBe(true);
+    expect(toldApart(about("Invoice INV-2207A"), about("Invoice INV-2208A"), quote)).toBe(true);
+    expect(toldApart(about("For the UK office", "Pay the UK office"), about("For the US office", "Pay the US office"), quote)).toBe(true);
+    expect(toldApart(about("Balance: $112.40 of $1,500.00, 12.5% used"), about("Balance: $98.10 of $1,200.00, 71.25% used"), quote)).toBe(false);
+    expect(toldApart(about("See https://acme.test/n/82731"), about("See https://acme.test/n/99120"), quote)).toBe(false);
+  });
 });

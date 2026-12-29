@@ -15,6 +15,8 @@ export class ItemPublication {
   constructor(private readonly host: {
     catchingUp(): Promise<unknown> | null;
     extracted(ids: readonly number[]): Promise<void>;
+    /** read, with no row of its own (plan 583: an act on it may be another email's row); never holds up the reader */
+    readEmpty(id: number): void;
   }) {}
 
   /** One allowance for the whole backlog, even if a pull stalls. Never initiates a request. */
@@ -31,7 +33,11 @@ export class ItemPublication {
   }
 
   async finish<T extends string>(messageId: number, rows: readonly unknown[], signal: AbortSignal, write: () => Promise<T>): Promise<T> {
-    if (!rows.length) return write();
+    if (!rows.length) {
+      const outcome = await write();
+      if (outcome === "written") this.host.readEmpty(messageId);
+      return outcome;
+    }
     const pull = this.host.catchingUp();
     if (pull) await this.wait(pull);
     if (signal.aborted) throw new AiError(L("errors.ai.cancelled"), "cancelled");

@@ -14,8 +14,14 @@ export interface Said {
 /** a quote shorter than this ("due Friday") is said by emails about anything */
 const QUOTE_WORDS = 4;
 
-/** the words that can tell two things apart: three letters or more, or any number */
-const telling = (text: string): Set<string> => new Set(norm(text).split(" ").filter((w) => w.length >= 3 || /\d/u.test(w)));
+/** the words that can tell two things apart: three letters or more, a short code in capitals ("UK"), or any number */
+const telling = (text: string): Set<string> => new Set([...norm(text).split(" ").filter((w) => w.length >= 3 || /\d/u.test(w)), ...[...text.matchAll(/(?<![\p{L}\p{N}])\p{Lu}{2}(?![\p{L}\p{N}])/gu)].map((m) => m[0].toLowerCase())]);
+
+const LINKS = /\bhttps?:\S+/giu;
+/** money, percentages and grouped numbers: a running balance differs in every repeat of one alert (an item's own amount is in its words) */
+const AMOUNTS = /[$€£]\s?\d[\d.,]*|\d[\d.,]*\s?(?:[$€£%]|(?:usd|eur|gbp)\b)|\b\d{1,3}(?:[.,]\d{3})+\b/giu;
+/** an email's reference numbers (an invoice's, an account's, a ticket's): never a link's, an amount or a year */
+const references = (mail: string): Set<string> => new Set(norm(mail.replace(LINKS, " ").replace(AMOUNTS, " ")).split(" ").filter((w) => w.length >= 3 && /\d/u.test(w) && !/^(?:19|20)\d\d$/u.test(w)));
 
 /** the email says these very words, in order */
 export function saysQuote(mail: string, quote: string): boolean {
@@ -27,9 +33,12 @@ export function saysQuote(mail: string, quote: string): boolean {
  * A word tells the act's item (`a`) and the item here (`b`, read from `quote`, which both emails say) apart: one item's that
  * its own email says and the other email doesn't ("water", an invoice's number); or, where both emails say both, one of the
  * act's from outside the quote beside one only the item here has (a digest of both bills, one read on each device). The
- * quote's own words, picked otherwise by each reader, never do.
+ * quote's own words, picked otherwise by each reader, never do. Nor are they one thing where each email has a reference
+ * number the other lacks: the readers leave those out of an item's words (Codex's review, 2).
  */
 export function toldApart(a: Said, b: Said, quote: string): boolean {
+  const [refsA, refsB] = [references(a.mail), references(b.mail)];
+  if ([...refsA].some((r) => !refsB.has(r)) && [...refsB].some((r) => !refsA.has(r))) return true;
   const [wordsA, wordsB, mailA, mailB, shared] = [telling(a.words), telling(b.words), telling(a.mail), telling(b.mail), telling(quote)];
   const onlyA = [...wordsA].filter((w) => !wordsB.has(w) && mailA.has(w));
   const onlyB = [...wordsB].filter((w) => !wordsA.has(w) && mailB.has(w));

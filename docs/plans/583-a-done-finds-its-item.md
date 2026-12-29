@@ -36,22 +36,25 @@ one conversation with the same kind and day, the quote was there verbatim and no
    (`oneKind`, which acts already carry);
 2. its email here has no item of that source, kind and day (absent, not ambiguous);
 3. the candidate is **open**, of the same kind and day as first read, from the same sender, and its email came before
-   the act was made: a later alert always shows;
+   the act was made, by the server's clock: a later alert always shows;
 4. the act's email says the candidate's quote verbatim (`norm`), in its own text, quoted history left out;
 5. **no word tells them apart**: a word of either item that its own email says and the other email doesn't ("water", an
    invoice's number) refuses it; so does, where both emails say everything, one of the act's words from outside the quote
-   beside one only the candidate has (a digest of two bills, one read on each device);
+   beside one only the candidate has (a digest of two bills, one read on each device); and so do reference numbers each
+   email has and the other lacks. Amounts aren't references: the owner's alert carries a running balance;
 6. it's the only such candidate, and a row by itself (nothing merged with it).
 
 Anything else waits, as now. No similarity score decides anything.
 
-**Remembered.** The landing is kept as a local note (`act.landed`, never pushed), written before the change. One resolver
-answers "which item is this act on?" for the fold, the linked rows' guard and the past upload, so newest still wins, the
-closing never goes up again as this device's own, and the act's Undo goes back to the same row. An open state (Undo, Later,
-Change…) lands on another email only through that note.
+**Remembered.** The landing is kept as a local note (`act.landed`, never pushed): the act's key, the item, the moment. The
+act is then on that item *as well as* on its own email's, should that one be read later: a repeat the reader lists again
+once the first is closed arrives finished. The fold, the linked rows' guard and the past upload all ask the same notes, so
+the newest still wins, the closing never goes up as this device's own, and the act's Undo goes back to every row it closed.
+An open state (Undo, Later, Change…) reaches another email's item only through that note.
 
-**Read later.** An act whose email is here but whose item isn't is remembered by its conversation (in memory, bounded; the
-engine's start sweep fills it again). When the reader writes an item in that conversation it looks again.
+**Looked for again.** An act whose email is here but whose item isn't is remembered (in memory, 200 at most; the engine's
+start sweep fills it again). It looks again when any email of its conversation is read, with items or none, and when a row there
+is reopened.
 
 **Seen when it fails.** One log line, its source, kind and state, never mail content.
 
@@ -84,3 +87,14 @@ The first draft also gave every device one shared AI answer per email, keyed by 
 - **Dropped: `seen` and `alone`** (4): neither proves anything the mail's words don't.
 - **Taken:** absent isn't ambiguous (3); one resolver for every ordering check (10); Undo only through a kept binding, and no
   merged rows (11); wake by conversation, bounded (12).
+
+## Revisions after the Codex code review
+
+Eleven findings on the first build, all taken; tests by number in `acts.test.ts`.
+
+- **1** The fold compares an item's source as well as its id. **2** Reference numbers and short codes. **3** The server's clock.
+- **4** A remembered landing on a row merged since waits. **5** A reopened row lets a newer waiting Done look again.
+- **6** An act is on both its own email's item and the one it went to. **7** An Undo that overtakes a delayed Done is looked at again.
+- **8** An email read with no items wakes its acts too. **9** A landing is followed though the act's own email is gone; one whose item is
+  gone counts for nothing. **10** Remembered by message, so a merged conversation keeps them. **11** Bounded, only acts that could
+  land, sender and date before any body, stopping at the second candidate.
