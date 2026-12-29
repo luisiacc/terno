@@ -1,6 +1,7 @@
 import { formatHlc, parseHlc } from "@terno/cloud-protocol";
 import { ANSWERED_WITH_PROMISE, datedScheduleSnapshot, handoffOfTarget, promiseScheduleSnapshot, type DecidedItem, type HandedSync, type ItemChanges, type ItemIdentity, type MailStore, type SyncChange } from "@terno/store";
-import { dayKeyOf, HANDED, refKey, type DatedRow, type FollowupRow, type HandedTo, type ItemRef, type PreparedReply, type ReplyState } from "@terno/core";
+import { dayKeyOf, HANDED, refKey, type DatedRow, type FollowupRow, type HandedTo, type ItemRef, type PreparedReply, type ReplyState, withoutQuotes } from "@terno/core";
+import { DATED_TEXT_CHARS } from "@terno/ai";
 import { RpcError } from "@terno/core/rpc";
 import { joinChanges } from "../changes";
 import type { RecordsEngine } from "../engine";
@@ -8,6 +9,7 @@ import { accountKey, accountOfKey, InvalidRecord, type ApplyResult, type KindAda
 import { recordKey, splitKey, type SyncThreads } from "../threads";
 import { patchesFor, rowItems } from "../../today-rows";
 import { scheduleChanges } from "../../today-schedule";
+import { saysQuote, toldApart } from "./same-words";
 
 /**
  * Plan 320 §6: the person's acts on AI rows follow them to their other devices. Done, Remove, Later, Change…, an Undo that
@@ -47,6 +49,11 @@ import { scheduleChanges } from "../../today-schedule";
  * never goes up as this device's past (Astra's re-check, 1, 2). Only a decision nothing recorded is weighed by its moment on
  * the server's time.
  *
+ * **Another email of the conversation** (plan 583). Two devices can read one repeated alert from two emails of a conversation.
+ * An act that closes a dated item and finds none like it on its own email lands on the conversation's one open item that
+ * the act's own email says word for word (`elsewhere`), and nothing else. Where it went is kept (`ACT_LANDED_KIND`), so every
+ * question of which item an act is on (the fold, a linked row's guard, the past upload, its Undo) has one answer (`landings`).
+ *
  * **Past acts** (plan 420). What the person finished before this device synced (or while no engine ran) goes up once a run,
  * from the rows: Done, Remove and Hand to…, each at its closing time (a historical clock, its expiry from then), so a newer
  * act on any device wins it whichever is pushed first. A Later, a plain Reopen and Reply ready's keep no reliable time: left.
@@ -60,6 +67,11 @@ export const ACT_KIND = "act";
  * it once its thread goes.
  */
 export const ACT_LINK_KIND = "act.link";
+/**
+ * Plan 583: a local note, never pushed (as `ACT_LINK_KIND`): the act of this key is on this item (`refKey`), read from another
+ * email of its conversation. Bound to the thread, anchored to the act's email, written before the act changes the row.
+ */
+export const ACT_LANDED_KIND = "act.landed";
 const DAY = 86_400_000;
 /** plan 320 §6: an act goes 120 days after its last write */
 export const ACT_TTL_MS = 120 * DAY;
@@ -68,6 +80,8 @@ const PAST_SOURCES: readonly ItemSource[] = ["dated", "promise", "wanted"];
 /** acts applied in the current page, remembered at most (and for a minute: the mirror has them after the page's slice) */
 const RECENT_MAX = 10_000;
 const RECENT_MS = 60_000;
+/** conversations whose acts wait for an item, remembered at most (plan 583: the engine's start sweep fills them again) */
+const UNMATCHED_MAX = 1_000;
 const PART = "\u0002";
 
 export type ItemSource = ItemIdentity["source"];
@@ -565,7 +579,7 @@ export interface SyncedAct {
 }
 
 export interface AiActsDeps {
-  store: Pick<MailStore, "today" | "replies" | "syncRecords" | "dated" | "followups" | "whatMatters">;
+  store: Pick<MailStore, "today" | "replies" | "syncRecords" | "dated" | "followups" | "whatMatters" | "aiSummaries">;
   engine(): RecordsEngine | null;
   /**
    * Another device's act on a local item, alone with What matters' matcher: `find` names the item and the act that wins on
@@ -585,6 +599,8 @@ export class AiActsSync {
   /** plan 420 (revision 6): the readers' landings asked so far, and how many had been when each waiting act looked for its row */
   private extractions = 0;
   private readonly lookedAt = new Map<string, number>();
+  /** plan 583: by conversation, the emails whose acts found no item: an item read anywhere in it makes them look again */
+  private readonly unmatched = new Map<number, Set<string>>();
 
   constructor(
     private readonly threads: SyncThreads,
@@ -747,7 +763,9 @@ export class AiActsSync {
     const byThread = new Map<number, DecidedItem[]>();
     for (const r of rows) byThread.set(r.threadId, [...(byThread.get(r.threadId) ?? []), r]);
     for (const [threadId, here] of byThread) {
-      for (const rec of await this.deps.store.syncRecords.byThread(acct, threadId)) {
+      const recs = await this.deps.store.syncRecords.byThread(acct, threadId);
+      const landed = landings(recs);
+      for (const rec of recs) {
         // Astra's re-check, 1: closed here with another row by another device's act (a link here only): never this device's
         if (rec.kind === ACT_LINK_KIND) {
           const n = readNote(rec.value);
@@ -760,7 +778,7 @@ export class AiActsSync {
         if (!k || !v || v.src === "reply" || v.state === "open") continue;
         for (const r of here) {
           const state = stateOf(r.source, { id: r.id, kind: r.kind, state: r.state, closedReason: r.closedReason, deferredUntil: null, dueAt: 0, handedTo: r.handedTo });
-          if (state && v.src === r.source && v.at === r.closedAt && refs.get(r.messageId)?.msgKey === k.msgKey && stateKey(v) === stateKey(state)) out.add(rowRef(r));
+          if (state && v.src === r.source && v.at === r.closedAt && (landed.has(rec.key) ? landed.get(rec.key) === `${r.source}:${r.id}` : refs.get(r.messageId)?.msgKey === k.msgKey) && stateKey(v) === stateKey(state)) out.add(rowRef(r));
         }
       }
     }
@@ -786,7 +804,16 @@ export class AiActsSync {
     // counted first: a pull that looked for these rows before the reader's commit looks again after its write (`waited`)
     this.extractions++;
     if (this.stopped || !this.deps.engine() || !messageIds.length) return this.chain;
-    return this.queue(async () => this.landKeys([...(await this.threads.messageRefs(messageIds)).values()].map((r) => r.msgKey)));
+    return this.queue(async () => {
+      const refs = [...(await this.threads.messageRefs(messageIds)).values()];
+      // plan 583: and those of the conversation's other emails that found none
+      const keys = new Set(refs.map((r) => r.msgKey));
+      for (const { threadId } of refs) {
+        for (const k of this.unmatched.get(threadId) ?? []) keys.add(k);
+        this.unmatched.delete(threadId);
+      }
+      await this.landKeys([...keys]);
+    });
   }
 
   /**
@@ -862,20 +889,30 @@ export class AiActsSync {
     // found and folded inside What matters' matcher (plan 420, revision 4): a command committed meanwhile is in the fold
     const found = await this.deps.applyItem(async () => {
       const items = await this.deps.store.today.identities({ messageIds: [hit.messageId] });
-      const item = matchItem(items, { src: value.src, item: key.item, hash: key.hash }, value);
+      const inThread = await this.deps.store.syncRecords.byThread(acct, hit.threadId);
+      const landed = landings(inThread);
+      const own = matchItem(items, { src: value.src, item: key.item, hash: key.hash }, value);
+      // plan 583: where this act went before, else its own email's item, else the conversation's one that's provably it
+      const before = landed.has(change.key) ? ((await this.deps.store.today.identities({ refs: [refOf(landed.get(change.key)!)] })).find((i) => i.threadId === hit.threadId) ?? null) : null;
+      const item = before ?? own ?? (await this.elsewhere(hit, items, value));
       if (!item) return null;
+      if (!own && !before) await this.noteLanded(acct, change, key.msgKey, item);
+      const far = item.messageId !== hit.messageId;
+      const there = far ? await this.deps.store.today.identities({ messageIds: [item.messageId] }) : items;
+      const thereKey = far ? (await this.threads.messageRefs([item.messageId])).get(item.messageId)?.msgKey : key.msgKey;
       // every act on the item: the mirror's bound to its thread, and those applied this page
       const now = this.now();
       const records: { hlc: string; value: ItemActValue }[] = [{ hlc: change.hlc, value }];
       const notes: ({ hlc: string } & Moment)[] = [];
       const slot = `${item.source}:${item.id}`;
-      for (const r of await this.deps.store.syncRecords.byThread(acct, hit.threadId)) {
+      for (const r of inThread) {
         const n = r.kind === ACT_LINK_KIND && r.key === slot ? readNote(r.value) : null;
         if (n) notes.push({ hlc: r.hlc, ...n });
         if (r.kind !== ACT_KIND || r.deleted || (r.key === change.key && r.hlc === change.hlc) || actExpired(r.hlc, now)) continue;
         const k = parseActKey(r.key);
-        const v = k && k.msgKey === key.msgKey && k.src !== "reply" ? readAct(parse(r.value)) : null;
-        if (v && v.src !== "reply" && matchItem(items, { src: v.src, item: k!.item, hash: k!.hash }, v) === item) records.push({ hlc: r.hlc, value: v });
+        const at = landed.get(r.key);
+        const v = k && k.src !== "reply" && (at === undefined ? k.msgKey === thereKey : at === slot) ? readAct(parse(r.value)) : null;
+        if (v && v.src !== "reply" && (at === slot || matchItem(there, { src: v.src, item: k!.item, hash: k!.hash }, v)?.id === item.id)) records.push({ hlc: r.hlc, value: v });
       }
       const recent = this.fresh(slot);
       if (recent) records.push(recent);
@@ -892,7 +929,48 @@ export class AiActsSync {
       };
       return { item, value: best.value, guard };
     });
-    return found ? { threadId: hit.threadId } : this.waits(change.key, looked);
+    if (found) return { threadId: hit.threadId };
+    // plan 583: its email is here, its item isn't: it looks again when the conversation's next item is read
+    if (!this.unmatched.has(hit.threadId) && this.unmatched.size >= UNMATCHED_MAX) this.unmatched.delete(this.unmatched.keys().next().value!);
+    this.unmatched.set(hit.threadId, (this.unmatched.get(hit.threadId) ?? new Set()).add(key.msgKey));
+    this.deps.log("info", "records sync: an act's email has no item like its own; it waits", { source: value.src, kind: value.kind, state: value.state });
+    return this.waits(change.key, looked);
+  }
+
+  /**
+   * Plan 583: the act's item, read here from another email of the conversation; null unless the emails prove it. Only for an
+   * act that closes a dated item its device read alone of its kind and day, whose email has none of that kind and day here
+   * (absent, never ambiguous); and only the one open item of that kind and day, by itself in its row, whose email is the
+   * same sender's and came before the act, whose quote the act's email says word for word, and no word tells apart.
+   */
+  private async elsewhere(hit: { messageId: number; threadId: number }, items: readonly ItemIdentity[], v: ItemActValue): Promise<ItemIdentity | null> {
+    if (v.src !== "dated" || v.state === "open" || !v.words || !(v.oneKind || v.one)) return null;
+    if (items.some((i) => i.source === "dated" && i.kind === v.kind && i.day === v.day)) return null;
+    const { store } = this.deps;
+    const rows = new Map((await store.dated.ofThread(hit.threadId)).filter((r) => r.state === "open" && r.messageId !== hit.messageId).map((r) => [r.id, r]));
+    if (!rows.size) return null;
+    const ids = (await store.today.identities({ refs: [...rows.keys()].map((id) => ({ source: "dated" as const, id })) })).filter((i) => i.kind === v.kind && i.day === v.day);
+    const acted = ids.length ? await store.dated.source(hit.messageId) : null;
+    if (!acted) return null;
+    const texts = await store.aiSummaries.text([hit.messageId, ...new Set(ids.map((i) => i.messageId))].map((messageId) => ({ messageId, limit: DATED_TEXT_CHARS * 2 })));
+    // as the reader saw it: what it quotes from earlier is another email's
+    const mailOf = (messageId: number, subject: string) => `${subject}\n${withoutQuotes(texts.get(messageId) ?? "")}`;
+    const mail = mailOf(hit.messageId, acted.subject);
+    const same: ItemIdentity[] = [];
+    for (const i of ids) {
+      if (!saysQuote(mail, rows.get(i.id)!.quote)) continue;
+      const from = await store.dated.source(i.messageId);
+      if (!from || from.senderKey !== acted.senderKey || from.date > v.at) continue;
+      if (!toldApart({ words: v.words, mail }, { words: i.text, mail: mailOf(i.messageId, from.subject) }, rows.get(i.id)!.quote)) same.push(i);
+    }
+    const [item] = same;
+    if (!item || same.length > 1) return null;
+    const row = await store.today.members([rows.get(item.id)!.sameAs ?? refKey({ source: "dated", id: item.id })]);
+    return row.dated.length + row.promises.length === 1 ? item : null;
+  }
+
+  private async noteLanded(acct: string, act: Pick<RemoteChange, "key" | "hlc">, msgKey: string, item: ItemIdentity): Promise<void> {
+    await this.deps.store.syncRecords.put(acct, [{ kind: ACT_LANDED_KIND, key: act.key, hlc: act.hlc, deleted: false, value: JSON.stringify(`${item.source}:${item.id}`), holds: "", threadId: item.threadId, anchors: [msgKey], replace: true }], this.deps.now());
   }
 
   /**
@@ -918,7 +996,9 @@ export class AiActsSync {
     const decided = (r: { hlc: string; value: ItemActValue }) => r.hlc > act.hlc && r.value.at !== act.at;
     const now = this.now();
     for (const threadId of new Set(ids.map((i) => i.threadId))) {
-      for (const rec of await this.deps.store.syncRecords.byThread(acct, threadId)) {
+      const recs = await this.deps.store.syncRecords.byThread(acct, threadId);
+      const landed = landings(recs);
+      for (const rec of recs) {
         if (rec.kind === ACT_LINK_KIND) {
           const n = readNote(rec.value);
           const m = moments.get(rec.key);
@@ -930,8 +1010,10 @@ export class AiActsSync {
         const v = k && k.src !== "reply" ? readAct(parse(rec.value)) : null;
         if (!k || !v || v.src === "reply") continue;
         for (const i of ids) {
-          if (i.threadId !== threadId || keys.get(i.messageId)?.msgKey !== k.msgKey) continue;
-          const hit = matchItem(ofMessage.get(i.messageId) ?? [], { src: v.src, item: k.item, hash: k.hash }, v);
+          if (i.threadId !== threadId) continue;
+          const at = landed.get(rec.key);
+          if (at !== undefined ? at !== `${i.source}:${i.id}` : keys.get(i.messageId)?.msgKey !== k.msgKey) continue;
+          const hit = at !== undefined ? i : matchItem(ofMessage.get(i.messageId) ?? [], { src: v.src, item: k.item, hash: k.hash }, v);
           if (!hit || hit.source !== i.source || hit.id !== i.id) continue;
           const ref = refKey({ source: i.source as ItemRef["source"], id: i.id });
           if (decided({ hlc: rec.hlc, value: v })) entry(ref).newer = true;
@@ -994,6 +1076,22 @@ function readNote(raw: string): Moment | null {
   const n = parse(raw);
   return isObject(n) && time(n.at) && (n.on === "closed" || n.on === "changed") ? { at: n.at, on: n.on } : null;
 }
+
+/** plan 583: of a conversation's records, the item (`source:id`) each act read from another of its emails is on, by the act's key */
+function landings(records: readonly { kind: string; key: string; value: string; deleted: boolean }[]): Map<string, string> {
+  const out = new Map<string, string>();
+  for (const r of records) {
+    const at = r.kind === ACT_LANDED_KIND && !r.deleted ? parse(r.value) : null;
+    if (typeof at === "string") out.set(r.key, at);
+  }
+  return out;
+}
+
+/** an item as `landings` names it, to read it by */
+const refOf = (at: string): { source: ItemSource; id: number } => {
+  const [source, id] = at.split(":");
+  return { source: source as ItemSource, id: Number(id) };
+};
 
 /** a past act's page cursor: the source's place in `PAST_SOURCES`, and its last row's closing (none: the source's start) */
 type PastCursor = { s: number; at: number | null; id: number };

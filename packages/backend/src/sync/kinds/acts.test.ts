@@ -1254,3 +1254,123 @@ describe("two promises of one message, worded otherwise on each device (owner, 2
     for (const bad of [{ words: "Pay", others: null }, { words: null, others: [] }, { words: "x".repeat(401), others: [] }, { words: "Pay", others: [1] }, { words: "Pay", others: Array(13).fill("a") }]) expect(readAct({ ...base, ...bad })).not.toHaveProperty("words");
   });
 });
+
+describe("plan 583: a Done finds its item on another email of the conversation (owner, 2026-12-29)", () => {
+  const ALERT = "Your app's access ends on December 31 unless you verify it.";
+  const alert = (over: Partial<DatedWrite> = {}) => item({ kind: "alert", text: "App access ends unless verified", quote: "Your app's access ends on December 31 unless you verify it", dueDay: "2026-12-31", ...over });
+  /** a service's two emails of one conversation, each with these words */
+  const two = async (A: Mac, B: Mac, first: Partial<IncomingMessage> = {}, second: Partial<IncomingMessage> = {}) =>
+    both(A, B, (a) => [
+      mail(a.id, { providerMsgId: "R1", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 7_200_000, ...first }),
+      mail(a.id, { providerMsgId: "R2", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 3_600_000, ...second }),
+    ]);
+  const waits = async (m: Mac) => (await m.store.syncRecords.waiting(ACCOUNT, ["R1", "R2"])).filter((r) => r.kind === ACT_KIND).length;
+  const done = async (m: Mac, id = "R1") => {
+    await m.backend.today.act([seen((await m.items(id))[0]!)], "done");
+    await m.flush();
+  };
+
+  it("lands both ways where each device read the alert from another email, and never goes up again under the other's key", async () => {
+    for (const swap of [false, true]) {
+      const { share, A: a, B: b } = await pair(() => NOW);
+      const [A, B] = swap ? [b, a] : [a, b];
+      await two(A, B);
+      await A.read("R1", [alert()]);
+      await B.read("R2", [alert({ text: "Losing app access December 31" })]);
+      await done(A);
+      await B.pull();
+      expect((await B.items("R2"))[0]).toMatchObject({ state: "done", closedReason: "user" });
+      expect(await waits(B)).toBe(0);
+      // a new engine's past upload reads the row it closed: it's the other device's
+      B.syncing(false);
+      B.syncing(true);
+      await B.pull();
+      await B.flush();
+      expect(share.ofKind(ACT_KIND)).toHaveLength(1);
+    }
+  });
+
+  it("an item read after the act lands too, whichever email it's read from; Remove as Done", async () => {
+    const { A, B } = await pair();
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "dismiss");
+    await A.flush();
+    await B.pull();
+    expect(await waits(B)).toBe(1);
+    await B.read("R2", [alert()]);
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "dismissed", closedReason: "user" });
+    expect(await waits(B)).toBe(0);
+  });
+
+  it("its Undo goes back to the same row, and a newer decision here wins over it, a restart between", async () => {
+    let clock = NOW;
+    const { A, B } = await pair(() => clock);
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    const { undoId } = await A.backend.today.act([seen((await A.items("R1"))[0]!)], "done");
+    await A.flush();
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "done" });
+    B.syncing(false);
+    B.syncing(true);
+    clock += 60_000;
+    await A.backend.today.undoAct(undoId!);
+    await A.flush();
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open" });
+    // A's Done, then B's newer Later under its own key, pushed first: A's older act changes nothing
+    clock += 60_000;
+    await done(A);
+    clock += 60_000;
+    await B.backend.today.act([seen((await B.items("R2"))[0]!)], "later", NOW + 10 * DAY);
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open", deferredUntil: NOW + 10 * DAY });
+  });
+
+  it("an open state never lands on another email's item by itself", async () => {
+    const { A, B } = await pair();
+    await two(A, B);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    await A.backend.today.act([seen((await A.items("R1"))[0]!)], "later", NOW + 10 * DAY);
+    await A.flush();
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open", deferredUntil: null });
+    expect(await waits(B)).toBe(1);
+  });
+
+  const water = "Your water bill of this month is due on December 31.";
+  const power = "Your electricity bill of this month is due on December 31.";
+  it.each<[string, { first?: Partial<IncomingMessage>; second?: Partial<IncomingMessage>; a?: Partial<DatedWrite>; b?: Partial<DatedWrite> }]>([
+    ["another bill, due the same day", { first: { bodyText: water }, second: { bodyText: power }, a: { text: "Pay the water bill", quote: water }, b: { text: "Pay the electricity bill", quote: power } }],
+    ["another bill, both named in both", { first: { bodyText: `${water}\n${power}` }, second: { bodyText: `${water}\n${power}` }, a: { text: "Pay the water bill", quote: water }, b: { text: "Pay the electricity bill", quote: power } }],
+    ["words the act's email only quotes from earlier", { first: { bodyText: `Any news?\n\n> ${ALERT}` } }],
+    ["an alert that came after the act", { second: { date: NOW + 60_000 } }],
+    ["another day", { b: { dueDay: "2026-12-30" } }],
+    ["another kind", { b: { kind: "respond" } }],
+    ["another sender", { second: { from: jess } }],
+  ])("leaves the item open: %s", async (_name, o) => {
+    const { A, B } = await pair();
+    await two(A, B, o.first, o.second);
+    await A.read("R1", [alert(o.a)]);
+    await B.read("R2", [alert(o.b)]);
+    await done(A);
+    await B.pull();
+    expect((await B.items("R2"))[0]).toMatchObject({ state: "open" });
+    expect(await waits(B)).toBe(1);
+  });
+
+  it("leaves two like items of the conversation open", async () => {
+    const { A, B } = await pair();
+    await two(A, B);
+    for (const m of [A, B]) await m.ingest([mail(m.gmail.id, { providerMsgId: "R3", providerThreadId: "TR", subject: "Verify your app", bodyText: ALERT, date: NOW - 1_800_000 })]);
+    await A.read("R1", [alert()]);
+    await B.read("R2", [alert()]);
+    await B.read("R3", [alert()]);
+    await done(A);
+    await B.pull();
+    for (const id of ["R2", "R3"]) expect((await B.items(id))[0]).toMatchObject({ state: "open" });
+  });
+});
