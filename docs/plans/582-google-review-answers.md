@@ -46,7 +46,7 @@ Changing what the server holds; the AI tools on the computer (plan 330).
 
 Codex checked the page against the code (12 findings) before anything was published.
 
-1. **The user's own provider can still be one that trains.** Any OpenAI-compatible address is accepted, so Terno can't promise it for them. The page and Settings ask the user to choose one that doesn't, and the reply to Google says so. Refusing such servers for Google accounts is **the owner's decision**, still open.
+1. **The user's own provider can still be one that trains.** Any OpenAI-compatible address is accepted, so Terno can't promise it for them. The page and Settings ask the user to choose one that doesn't, and the reply to Google says so. Refusing such servers for Google accounts was **the owner's decision**: they stay allowed (2026-12-29), with that advice.
 2. **OpenRouter by its address too:** the field goes wherever the request goes to openrouter.ai or a regional host, a custom address included, and with its preset whatever the address (a proxy to it). The hint says Terno *asks* OpenRouter.
 3. **On-device learning:** "never trains AI" was wrong of the personal categorizer. The page now says general (non-personalized) models, and that what Terno learns from filing stays on the user's devices.
 4. **HTTPS** is promised for the services Terno knows by name. A server on the user's own network may be plain `http` (Ollama on another computer), and the page says so; nothing is refused.
