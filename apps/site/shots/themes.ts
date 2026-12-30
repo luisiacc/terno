@@ -8,6 +8,7 @@ export const THEME_PAIRS = [
   { name: "inbox-luma", design: "luma", palette: { light: "luma-light", dark: "luma-dark" } },
   { name: "inbox-graphite", design: "graphite", palette: { light: "graphite-light", dark: "graphite-dark" } },
   { name: "inbox-relief", design: "relief", palette: { light: "relief-light", dark: "relief-dark" } },
+  { name: "inbox-prism", design: "prism", palette: { light: "prism-light", dark: "prism-dark" } },
   { name: "palette-dracula", design: "macos", palette: { light: "apple-light", dark: "dracula" } },
   { name: "palette-nord", design: "lumen", palette: { light: "terno-light", dark: "nord" } },
   { name: "palette-solarized", design: "macos", palette: { light: "solarized-light", dark: "tokyo-night" } },
@@ -20,7 +21,7 @@ export const THEME_PAIRS = [
 // Alternate bright and dark windows so neighbors stay distinct as the deck wraps.
 const order: BuiltinThemeId[] = [
   "nord", "solarized-light", "dracula", "graphite-light", "tokyo-night", "gruvbox-light",
-  "catppuccin-mocha", "relief-light", "github-dark", "atelier-light", "monokai", "lumen-light",
+  "catppuccin-mocha", "prism-light", "prism-dark", "relief-light", "github-dark", "atelier-light", "monokai", "lumen-light",
   "graphite-dark", "catppuccin-latte", "terno-dark", "apple-light", "luma-dark", "github-light",
   "gruvbox-dark", "terno-light", "relief-dark", "atelier-dark", "lumen-dark", "luma-light",
 ];

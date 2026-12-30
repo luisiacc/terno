@@ -265,7 +265,7 @@ describe("screenshots", () => {
       expect([...pro.querySelectorAll("a")].map((a) => a.getAttribute("href")), lang).toContain(lang === "es" ? "/es/terms/#refunds" : "/terms/#refunds");
       }
     // Codex review: the counts the site gives are the app's (it said twenty-two palettes when there were 24)
-    const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["Twenty-four", "Veinticuatro"] };
+    const words: Record<number, [string, string]> = { 7: ["Seven", "Siete"], 26: ["Twenty-six", "Veintiséis"] };
     for (const [lang, i] of [["en", 0], ["es", 1]] as const) {
       expect(COPY[lang].features.themes.title, lang).toBe(lang === "es" ? `${words[DESIGN_IDS.length]![i]} diseños. ${words[BUILTIN_THEMES.length]![i]} paletas.` : `${words[DESIGN_IDS.length]![i]} designs. ${words[BUILTIN_THEMES.length]![i]} palettes.`);
     }
@@ -1305,7 +1305,7 @@ describe("the calm page (plan 341), in Letter and Lumen", () => {
   });
 
   it("counts the app's designs and palettes as the app has them", () => {
-    const words: Record<number, [string, string]> = { 6: ["Six", "Seis"], 24: ["twenty-four", "veinticuatro"] };
+    const words: Record<number, [string, string]> = { 7: ["Seven", "Siete"], 26: ["twenty-six", "veintiséis"] };
     expect(COPY.en.calm.free.body.toLowerCase()).toContain(`${words[DESIGN_IDS.length]![0]} designs and ${words[BUILTIN_THEMES.length]![0]} color themes`.toLowerCase());
     expect(COPY.es.calm.free.body.toLowerCase()).toContain(`${words[DESIGN_IDS.length]![1]} diseños y ${words[BUILTIN_THEMES.length]![1]} temas de color`.toLowerCase());
     expect(COPY.en.pricing.free.points.looks.toLowerCase()).toContain(`${words[DESIGN_IDS.length]![0]} designs and ${words[BUILTIN_THEMES.length]![0]} color themes`.toLowerCase());
@@ -1653,7 +1653,7 @@ describe("honest about what's free and what's Pro (the owner, plan 341)", () => 
     // the Free card's agents point reads as a connection, not as AI; the lists match what the page shows (the looks,
     // the digest with “What matters”, snippets and shortcuts, promises and follow-ups)
     expect(COPY.en.pricing.free.points.agents).toBe("Connect your AI agents (MCP)");
-    expect(COPY.en.pricing.free.points.looks).toBe("Six designs and twenty-four color themes");
+    expect(COPY.en.pricing.free.points.looks).toBe("Seven designs and twenty-six color themes");
     expect(COPY.en.pricing.free.points.shortcuts).toBe("Snippets and keyboard shortcuts");
     expect(COPY.en.pricing.pro.points.whatMatters).toBe("“What matters”, with an optional newsletter digest");
     expect(COPY.en.pricing.pro.points.followups).toBe("Promises and follow-ups");

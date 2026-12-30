@@ -143,7 +143,7 @@ export const en = {
     /** the free app's break: what it looks like, three of its designs and themes large enough to see */
     free: {
       title: "With AI off, it’s still a full email app.",
-      body: "Make it look the way you like: six designs and twenty-four color themes, light or dark, with snippets and keyboard shortcuts for your everyday mail.",
+      body: "Make it look the way you like: seven designs and twenty-six color themes, light or dark, with snippets and keyboard shortcuts for your everyday mail.",
       looks: { graphite: "The Graphite design, light", nord: "The Lumen design in the Nord theme, dark" },
     },
     links: { agents: "What agents can reach" },
@@ -292,8 +292,8 @@ export const en = {
       points: [],
     },
     themes: {
-      title: "Six designs. Twenty-four palettes.",
-      body: "Warm Lumen, editorial Atelier, Apple-Mail-like macOS, rounded Luma, quiet Graphite or tactile Relief, in any color theme from Solarized to Dracula. Or bring your own.",
+      title: "Seven designs. Twenty-six palettes.",
+      body: "Warm Lumen, editorial Atelier, Apple-Mail-like macOS, rounded Luma, quiet Graphite, tactile Relief or glassy Prism, in any color theme from Solarized to Dracula. Or bring your own.",
       points: ["Light and dark in every one", "All checked for contrast", "Motion you can turn down or off"],
     },
     snippets: {
@@ -402,7 +402,7 @@ export const en = {
         search: "Instant search, even offline",
         local: "Mail stored on your computer",
         archive: "Archive similar mail together",
-        looks: "Six designs and twenty-four color themes",
+        looks: "Seven designs and twenty-six color themes",
         organize: "Categories and rules",
         shortcuts: "Snippets and keyboard shortcuts",
         agents: "Connect your AI agents (MCP)",
@@ -509,7 +509,7 @@ export const en = {
   stats: [
     { value: "Instant", label: "search across every account" },
     { value: "0", label: "Terno servers storing your mail" },
-    { value: "24", label: "color themes, in six designs" },
+    { value: "26", label: "color themes, in seven designs" },
   ],
   closing: {
     title: "Take back your inbox.",
@@ -539,7 +539,7 @@ export const en = {
     copyright: "© 2026 Luisiacc LLC",
   },
   /** the app's designs by name, as its Settings call them */
-  designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Graphite", relief: "Relief" },
+  designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Graphite", relief: "Relief", prism: "Prism" },
   alt: {
     flow: "Terno’s full Inbox with 43 unread conversations. What matters picks out three actions: answer Priya about the headline, reply to Marta about dinner with Alex, and comment on Theo’s Q4 roadmap.",
     hero: "Terno’s Inbox with 43 unread conversations beside “What matters”, which lists only the three that need you, each traced back to its conversation in the Inbox",
@@ -550,6 +550,7 @@ export const en = {
     "inbox-luma": "Terno in the Luma design, between Lumen and macOS: Inter, rounded shapes, a blue accent",
     "inbox-graphite": "Terno in the Graphite design: neutral greys, hairlines and pill buttons",
     "inbox-relief": "Terno in the Relief design, tactile greys: raised pills, recessed tracks and soft shadows",
+    "inbox-prism": "Terno in the Prism design: clear glass panes with long corners over a soft light",
     code: "A verification code shown on its message in the list, with a copy button",
     search: "Search results for “hopper ride”: more than 100 results, instantly",
     palette: "The command palette open, with archive commands matching what was typed",

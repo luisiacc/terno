@@ -450,5 +450,13 @@
   "raycast-connector-light": {
     "width": 568,
     "height": 641
+  },
+  "inbox-prism-dark": {
+    "width": 1280,
+    "height": 800
+  },
+  "inbox-prism-light": {
+    "width": 1280,
+    "height": 800
   }
 }

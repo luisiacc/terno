@@ -411,13 +411,13 @@ export const Midnight: HomeDesign = ({ copy }) => {
               </a>
             </Card>
             <Card f={f.themes} className="md:col-span-2 lg:col-span-6">
-              {/* the six designs, named, above the palettes: one row on wide screens, three by two, then two by three on a phone */}
-              <ul className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+              {/* the designs, named, above the palettes: one row on wide screens (seven) */}
+              <ul className="grid grid-cols-2 gap-x-3 gap-y-4 sm:grid-cols-4 lg:grid-cols-7">
                 {DESIGN_SHOTS.map(([design, s]) => (
                   <li key={s}>
                     <figure>
                       <div className="mn-thumb relative overflow-hidden rounded-lg border border-(--mn-line)">
-                        <Shot name={s} copy={copy} sizes="(min-width: 1024px) 170px, (min-width: 640px) 30vw, 45vw" />
+                        <Shot name={s} copy={copy} sizes="(min-width: 1024px) 145px, (min-width: 640px) 22vw, 45vw" />
                       </div>
                       <figcaption className="mt-2.5 font-mono text-[0.75rem] text-(--mn-muted)">{copy.designs[design]}</figcaption>
                     </figure>

@@ -121,7 +121,7 @@ export const es: SiteCopy = {
     },
     free: {
       title: "Con la IA apagada, sigue siendo una app de correo completa.",
-      body: "Dale el aspecto que quieras: seis diseños y veinticuatro temas de color, claros u oscuros, con plantillas y atajos de teclado para el correo de cada día.",
+      body: "Dale el aspecto que quieras: siete diseños y veintiséis temas de color, claros u oscuros, con plantillas y atajos de teclado para el correo de cada día.",
       looks: { graphite: "El diseño Grafito, claro", nord: "El diseño Lumen con el tema Nord, oscuro" },
     },
     links: { agents: "Qué pueden alcanzar los agentes" },
@@ -248,8 +248,8 @@ export const es: SiteCopy = {
       points: [],
     },
     themes: {
-      title: "Seis diseños. Veinticuatro paletas.",
-      body: "Lumen cálido, Atelier editorial, macOS al estilo de Apple Mail, Luma redondeado, Grafito sobrio o Relieve táctil, con cualquier tema de color, de Solarized a Dracula. O trae el tuyo.",
+      title: "Siete diseños. Veintiséis paletas.",
+      body: "Lumen cálido, Atelier editorial, macOS al estilo de Apple Mail, Luma redondeado, Grafito sobrio, Relieve táctil o Prisma de cristal, con cualquier tema de color, de Solarized a Dracula. O trae el tuyo.",
       points: ["Claro y oscuro en todos", "Todos revisados en contraste", "Animaciones que puedes reducir o quitar"],
     },
     snippets: {
@@ -342,7 +342,7 @@ export const es: SiteCopy = {
         search: "Búsqueda instantánea, incluso sin conexión",
         local: "Correo guardado en tu ordenador",
         archive: "Archiva juntos los correos parecidos",
-        looks: "Seis diseños y veinticuatro temas de color",
+        looks: "Siete diseños y veintiséis temas de color",
         organize: "Categorías y reglas",
         shortcuts: "Plantillas y atajos de teclado",
         agents: "Conecta tus agentes de IA (MCP)",
@@ -440,7 +440,7 @@ export const es: SiteCopy = {
   stats: [
     { value: "Al instante", label: "búsqueda en todas tus cuentas" },
     { value: "0", label: "servidores de Terno que guardan tu correo" },
-    { value: "24", label: "temas de color, en seis diseños" },
+    { value: "26", label: "temas de color, en siete diseños" },
   ],
   closing: {
     title: "Recupera tu bandeja de entrada.",
@@ -470,7 +470,7 @@ export const es: SiteCopy = {
     copyright: "© 2026 Luisiacc LLC",
   },
   /** los diseños de la app por su nombre, como los llaman sus Ajustes */
-  designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Grafito", relief: "Relieve" },
+  designs: { lumen: "Lumen", atelier: "Atelier", macos: "macOS", luma: "Luma", graphite: "Grafito", relief: "Relieve", prism: "Prisma" },
   alt: {
     flow: "La bandeja de entrada de Terno con 43 conversaciones sin leer. Lo importante destaca tres tareas: responder a Priya sobre el titular, contestar a Marta sobre la cena con Alex y comentar el plan trimestral de Theo.",
     hero: "La bandeja de entrada de Terno con 43 conversaciones sin leer junto a «Lo importante», que muestra solo las tres que te necesitan, cada una unida a su conversación en la bandeja",
@@ -481,6 +481,7 @@ export const es: SiteCopy = {
     "inbox-luma": "Terno con el diseño Luma, entre Lumen y macOS: Inter, formas redondeadas, un acento azul",
     "inbox-graphite": "Terno con el diseño Grafito: grises neutros, líneas finas y botones de píldora",
     "inbox-relief": "Terno con el diseño Relieve, grises táctiles: píldoras en relieve, pistas hundidas y sombras suaves",
+    "inbox-prism": "Terno con el diseño Prisma: paneles de cristal de esquinas amplias sobre una luz suave",
     code: "Un código de verificación en su mensaje de la lista, con un botón para copiarlo",
     search: "Resultados de búsqueda de «hopper ride»: más de 100 resultados, al instante",
     palette: "La paleta de comandos abierta, con los comandos de archivar que coinciden con lo escrito",

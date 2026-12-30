@@ -10,6 +10,7 @@ export function ThemeGallery({ copy }: { copy: SiteCopy }) {
     "terno-light": text.ternoLight, "terno-dark": text.ternoDark,
     "graphite-light": copy.designs.graphite, "graphite-dark": copy.designs.graphite,
     "relief-light": copy.designs.relief, "relief-dark": copy.designs.relief,
+    "prism-light": copy.designs.prism, "prism-dark": copy.designs.prism,
   };
   const slides = THEME_SLIDES.map(({ id, mode, design, base }) => {
     const name = names[id] ?? builtinTheme(id)!.name;

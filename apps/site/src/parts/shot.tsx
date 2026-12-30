@@ -6,7 +6,7 @@ import { Maximize, Moon, Sun } from "./icons";
 export type ShotName = keyof SiteCopy["alt"];
 
 /**
- * The app's six designs and their pictures (plan 97), in the app's order (plan 173) but led by Atelier, the design the
+ * The app's seven designs and their pictures (plan 97), in the app's order (plan 173) but led by Atelier, the design the
  * site's pictures show (plan 341); macOS last.
  */
 export const DESIGN_SHOTS = [
@@ -15,6 +15,7 @@ export const DESIGN_SHOTS = [
   ["graphite", "inbox-graphite"],
   ["luma", "inbox-luma"],
   ["relief", "inbox-relief"],
+  ["prism", "inbox-prism"],
   ["macos", "inbox-macos"],
 ] as const satisfies readonly (readonly [keyof SiteCopy["designs"], ShotName])[];
 
