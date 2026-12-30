@@ -4,7 +4,7 @@ import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Stack, usePreventRemove, useRouter } from "expo-router";
 import { useEffect, useRef, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Linking, Platform } from "react-native";
 import { appStore } from "../../../modules/terno-iap";
 import { appleAct, APPLE_OUTCOME_LINE } from "../../lib/apple-purchase";
 import { useBoot, useCounts } from "../../lib/boot";
@@ -14,7 +14,7 @@ import { offerButtons } from "../../lib/pro-offer";
 import { useApplePurchase } from "../../lib/use-apple-purchase";
 import { palettes } from "../../theme";
 import { PrimaryButton } from "../../ui/primary-button";
-import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "../../ui/pro-offer";
+import { OFFER_WAITING, OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "../../ui/pro-offer";
 import { useProWelcome } from "../../ui/pro-welcome";
 import { snack } from "../../ui/snack-store";
 
@@ -107,7 +107,7 @@ export default function ProOffer() {
 
   return (
     <>
-      <Stack.Screen options={{ title: t("mobile.pro.title"), headerTitle: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" }, headerTintColor: palettes.dark.accent, contentStyle: { backgroundColor: palettes.dark.bg }, gestureEnabled: busy === null && !welcoming, headerBackVisible: busy === null && !welcoming }} />
+      <Stack.Screen options={{ title: t("mobile.pro.title"), headerTitle: "", headerTransparent: true, headerStyle: { backgroundColor: "transparent" }, headerTintColor: palettes.dark.ink, headerUserInterfaceStyle: "dark", contentStyle: { backgroundColor: palettes.dark.bg }, gestureEnabled: busy === null && !welcoming, headerBackVisible: busy === null && !welcoming }} />
       <ProOfferPage
         unread={unread}
         sample={sample}
@@ -122,7 +122,7 @@ export default function ProOffer() {
           ) : (
             <>
               {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}
-              {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={styles.waiting} /> : null}
+              {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={OFFER_WAITING} /> : null}
               {why ? <OfferLine text={t(why)} /> : null}
               {said ? <OfferLine text={said} alarm={alarm} alert /> : null}
               <OfferLinks>
@@ -138,7 +138,3 @@ export default function ProOffer() {
     </>
   );
 }
-
-const styles = StyleSheet.create({
-  waiting: { minHeight: 52 },
-});

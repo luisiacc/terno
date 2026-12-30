@@ -103,7 +103,9 @@ describe("plan 386 §3: what the Pro step does with a purchase's result (Astra's
     for (const action of ["buy", "restore"] as const) {
       expect(proStepNext({ outcome: null, error: null }, action)).toEqual({ kind: "stay", line: null });
       expect(proStepNext({ outcome: null, error: "Terno’s server can’t be reached." }, action)).toEqual({ kind: "stay", line: { said: "Terno’s server can’t be reached." } });
-      for (const outcome of ["linked", "ended", "none", "refused"] as const) expect(proStepNext({ outcome, error: null }, action)).toEqual({ kind: "stay", line: { key: `mobile.pro.apple.${outcome}` } });
+      expect(proStepNext({ outcome: "none", error: null }, action)).toEqual({ kind: "stay", line: { key: "mobile.onboarding.pro.none" } });
+      expect(proStepNext({ outcome: "none", error: null }, action, true)).toEqual({ kind: "stay", line: { key: "mobile.pro.apple.none" } });
+      for (const outcome of ["linked", "ended", "refused"] as const) expect(proStepNext({ outcome, error: null }, action)).toEqual({ kind: "stay", line: { key: `mobile.pro.apple.${outcome}` } });
     }
   });
 });

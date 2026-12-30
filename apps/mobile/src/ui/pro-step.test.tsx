@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   boot: null as unknown,
   product: null as null | (() => Promise<{ id: string; displayPrice: string } | null>),
   /** plan 461: StoreKit's yearly product too (none: monthly alone) */
-  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; locale?: string; periodUnit?: string; periodValue?: number },
+  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; periodUnit?: string; periodValue?: number },
   prepared: [] as unknown[],
   purchase: null as null | (() => Promise<unknown>),
   submit: null as null | (() => Promise<Answer>),
@@ -51,7 +51,7 @@ h.client = {
 h.store = {
   products: async (ids: string[]) => {
     h.asked++;
-    const month = await (h.product ? h.product() : Promise.resolve({ id: ids[0]!, displayPrice: "$11.99", price: "11.99", currency: "USD", locale: "en-US", periodUnit: "month", periodValue: 1 }));
+    const month = await (h.product ? h.product() : Promise.resolve({ id: ids[0]!, displayPrice: "$11.99", price: "11.99", currency: "USD", periodUnit: "month", periodValue: 1 }));
     return [...(month ? [month] : []), ...(h.yearly ? [h.yearly] : [])];
   },
   purchase: () => h.purchase!(),
@@ -82,6 +82,7 @@ vi.mock("react-native", () => {
     AccessibilityInfo: { announceForAccessibility: (text: string) => h.announced.push(text) },
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     useColorScheme: () => "light",
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
     View: (p: P & { testID?: string }) => createElement("div", { ...aria(p), "data-testid": p.testID }, p.children),
     Text: (p: P) => createElement("span", aria(p), p.children),
     Pressable: (p: P & { onPress?: () => void; disabled?: boolean }) => createElement("button", { ...aria(p), disabled: p.disabled, onClick: p.onPress }, p.children),
@@ -133,8 +134,6 @@ vi.mock("../lib/haptics", () => ({ successHaptic: h.haptic, haptic: { press() {}
 vi.mock("../client-context", () => ({ useClient: () => h.client }));
 vi.mock("./snack-store", () => ({ snack: { show: (s: string) => h.shown.push(s), error: (s: string) => h.errors.push(s) } }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
-// plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
-vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
 
 const { ProStep } = await import("./pro-step");
 const { WELCOME_HOLD_MS } = await import("./pro-welcome");
@@ -193,10 +192,10 @@ afterEach(() => act(() => root.unmount()));
 describe("plan 386 step 3: what Terno Pro shows", () => {
   it("plan 421: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
-    expect(host.querySelector("[role=heading]")?.textContent).toBe(`${t("mobile.pro.offer.sample")}\n${t("mobile.pro.offer.sample.few")}`);
-    for (const line of [t("mobile.pro.offer.lede"), t("mobile.pro.offer.sampleMail"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$11.99" })]) expect(text()).toContain(line);
+    expect(host.querySelector("[role=heading]")?.getAttribute("aria-label")).toBe(`43 ${t("mobile.pro.offer.sample")} ${t("mobile.pro.offer.sample.few")}`);
+    for (const line of [t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$11.99" })]) expect(text()).toContain(line);
     const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
-    expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.onboarding.pro.already"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
+    expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
     // Terno's plans read as a Pro screen opens
     expect(h.readPlans).toHaveBeenCalledTimes(1);
   });
@@ -218,43 +217,63 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     expect(button(t("mobile.onboarding.pro.skip"))).toBeDefined();
   });
 
-  it("plan 461: with StoreKit's yearly product, Monthly or Yearly above Get Pro (monthly chosen); Yearly buys yearly, its terms say so", async () => {
-    // without it: no choice, monthly as before
+  it("plans 461, 584: with StoreKit's yearly product, Yearly or Monthly above Get Pro, yearly first and chosen; the terms and the purchase follow the choice", async () => {
+    // without it: no choice, monthly with its price on the button
     await render();
     expect(host.querySelector("[role=radiogroup]")).toBeNull();
+    expect(button(GET)!.textContent).toBe(GET);
     await act(() => root.unmount());
     root = createRoot(host);
-    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", locale: "en-US", periodUnit: "year", periodValue: 1 };
+    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", periodUnit: "year", periodValue: 1 };
     await render();
     const radios = [...host.querySelectorAll("[role=radio]")];
-    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual([t("pro.interval.month"), `${t("pro.interval.year")}, ${t("pro.interval.save", { amount: "$48.89" })}`]);
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Yearly, $94.99 a year, Save 34%", "Monthly, $11.99 a month"]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
-    expect(button(GET)).toBeDefined();
-    await act(async () => (radios[1] as HTMLElement).click());
+    // the button is two words; VoiceOver hears what it charges
     const yearly = t("pro.getYearly", { price: "$94.99" });
-    expect(button(yearly)).toBeDefined();
-    expect(text()).toContain(t("mobile.pro.offer.termsYearly", { price: "$94.99", month: "$7.92" }));
+    expect(button(yearly)!.textContent).toBe(t("mobile.pro.offer.get"));
+    expect(text()).toContain(t("mobile.pro.offer.termsYearly", { price: "$94.99" }));
     expect(text()).not.toContain(t("mobile.pro.offer.terms", { price: "$11.99" }));
+    await act(async () => (radios[1] as HTMLElement).click());
+    expect(text()).toContain(t("mobile.pro.offer.terms", { price: "$11.99" }));
+    expect(button(yearly)).toBeUndefined();
+    h.purchase = async () => ({ kind: "cancelled" });
+    await press(GET);
+    await act(async () => (radios[0] as HTMLElement).click());
+    h.purchase = async () => ({ kind: "purchased", transaction: { id: "1", jws: "h.1.s" } });
     await press(yearly);
-    expect(h.prepared).toEqual([{ interval: "year" }]);
+    expect(h.prepared).toEqual([{ interval: "month" }, { interval: "year" }]);
     await welcomeHeld();
     expect(h.replaced).toEqual([ADD_MAIL]);
   });
 
-  it("Already have Pro? and Continue without Pro open Add your mail, Back still to this step", async () => {
+  it("plan 584: Pro already on (Show Setup Again) is said, and the way on is Continue, never \"without Pro\"", async () => {
+    h.boot = { plan: { ...free, plan: { tier: "pro" } }, counts: { inboxUnread: 319 } };
     await render();
-    await press(t("mobile.onboarding.pro.already"));
+    expect(host.querySelector("[role=heading]")?.getAttribute("aria-label")).toBe(`319 ${t("mobile.pro.offer.own")} ${t("mobile.pro.offer.own.few")}`);
+    expect(text()).toContain(t("mobile.onboarding.pro.have"));
+    expect(button(GET)).toBeUndefined();
+    expect(button(t("mobile.onboarding.pro.skip"))).toBeUndefined();
+    // Restore finding nothing on this Apple Account takes neither away, nor asks them to sign in (Codex's code review, 1)
+    await press(t("mobile.pro.apple.restore"));
+    expect(text()).toContain(t("mobile.onboarding.pro.have"));
+    expect(alert()).toBe(t("mobile.pro.apple.none"));
+    await press(t("common.continue"));
+    expect(h.pushed).toEqual([ADD_MAIL]);
+  });
+
+  it("Continue without Pro opens Add your mail, Back still to this step", async () => {
+    await render();
     await press(t("mobile.onboarding.pro.skip"));
-    expect(h.pushed).toEqual([ADD_MAIL, ADD_MAIL]);
+    expect(h.pushed).toEqual([ADD_MAIL]);
     expect(h.replaced).toEqual([]);
   });
 
-  it("notifications unanswered: Continue without Pro and a purchase go by their step; Add your mail first goes where it says (plan 540)", async () => {
+  it("notifications unanswered: Continue without Pro and a purchase go by their step (plan 540)", async () => {
     h.asks = true;
     await render();
-    await press(t("mobile.onboarding.pro.already"));
     await press(t("mobile.onboarding.pro.skip"));
-    expect(h.pushed).toEqual([ADD_MAIL, "/welcome/notify"]);
+    expect(h.pushed).toEqual(["/welcome/notify"]);
     // waiting for approval isn't Pro: no faster checks for it (Codex's review of the step, 1)
     const bought = h.purchase;
     h.purchase = async () => ({ kind: "pending" });
@@ -328,7 +347,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
   it("Restore Purchases that finds a subscription goes on as a purchase; one that finds none says so", async () => {
     await render();
     await press(t("mobile.pro.apple.restore"));
-    expect(alert()).toBe(t("mobile.pro.apple.none"));
+    expect(alert()).toBe(t("mobile.onboarding.pro.none"));
     h.current = [{ id: "3", jws: "h.3.s" }];
     await press(t("mobile.pro.apple.restore"));
     await welcomeHeld();
@@ -362,7 +381,6 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     expect(h.screen).toMatchObject({ gestureEnabled: false, headerBackVisible: false });
     // nothing else can start meanwhile
     expect(button(t("mobile.onboarding.pro.skip"))?.disabled).toBe(true);
-    expect(button(t("mobile.onboarding.pro.already"))?.disabled).toBe(true);
     expect(button(t("mobile.pro.apple.restoring"))).toBeUndefined();
     await answer.release({ finish: true, state: "active" });
     await render();
@@ -377,8 +395,8 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     await render();
     await press(t("mobile.pro.apple.restore"));
     await press(t("mobile.pro.apple.restore"));
-    expect(alert()).toBe(t("mobile.pro.apple.none"));
-    expect(h.announced).toEqual([t("mobile.pro.apple.none"), t("mobile.pro.apple.none")]);
+    expect(alert()).toBe(t("mobile.onboarding.pro.none"));
+    expect(h.announced).toEqual([t("mobile.onboarding.pro.none"), t("mobile.onboarding.pro.none")]);
     h.prepare = async () => {
       throw new Error("Terno’s server can’t be reached. Check your connection and try again.");
     };
@@ -398,7 +416,7 @@ describe("plan 386 step 3: what a purchase comes to (Astra's review, 1 and 3)", 
     h.os = "android";
     await render();
     await press(t("mobile.pro.apple.restore"));
-    expect(alert()).toBe(t("mobile.pro.apple.none"));
+    expect(alert()).toBe(t("mobile.onboarding.pro.none"));
     expect(h.announced).toEqual([]);
   });
 });

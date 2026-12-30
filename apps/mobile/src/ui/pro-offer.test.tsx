@@ -23,6 +23,7 @@ vi.mock("react-native", () => {
     Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios ?? o.default },
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     useColorScheme: () => "light",
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
     View: (p: P) => {
       if (p.testID && p.onLayout) h.layouts[p.testID] = p.onLayout;
       return createElement("div", { "data-testid": p.testID }, p.children);
@@ -40,9 +41,8 @@ vi.mock("expo-router", () => ({ useFocusEffect: (f: () => void | (() => void)) =
 vi.mock("expo-status-bar", () => ({ StatusBar: () => (h.bars++, createElement("i", { "data-testid": "status-bar" })) }));
 // its key and the haptics it feels (primary-button.test.tsx)
 vi.mock("./primary-button", () => ({ PrimaryButton: (p: { label: string; disabled?: boolean; onPress: () => void }) => createElement("button", { "aria-label": p.label, disabled: p.disabled, onClick: p.onPress }, p.label) }));
+vi.mock("./icon", () => ({ Icon: () => null }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
-// plan 445: the avatars' icon layer (Reanimated, the native modules) isn't drawn here
-vi.mock("./sender-icon", () => ({ SenderIcon: () => null }));
 // plan 477 §5: the welcome's dock lays the buttons out (its own test draws it)
 vi.mock("./pro-welcome", () => ({ WelcomeDock: (p: { style: unknown; children: ReactNode }) => ((h.dockStyle = p.style), p.children) }));
 
@@ -51,7 +51,7 @@ const { ProOfferPage } = await import("./pro-offer");
 let root: Root;
 let host: HTMLElement;
 const size = (id: string, height: number) => act(async () => h.layouts[id]!({ nativeEvent: { layout: { height } } }));
-/** the pains on screen: the measuring copies left out */
+/** the benefits on screen: the measuring copies left out */
 const shown = () => {
   const visible = host.cloneNode(true) as HTMLElement;
   visible.querySelector("[data-testid=pro-offer-measure]")?.remove();
@@ -59,7 +59,7 @@ const shown = () => {
 };
 const render = async (dock: ReactNode = createElement("span", null, "dock")) => {
   await act(async () => root.render(createElement(ProOfferPage, { unread: null, sample: false, dock })));
-  for (const i of [0, 1, 2]) await size(`pro-offer-pain-${i}`, 40);
+  for (const i of [0, 1, 2]) await size(`pro-offer-benefit-${i}`, 40);
   await size("pro-offer-top", 300);
 };
 const screen = (height: number) => act(async () => h.scroll.onLayout!({ nativeEvent: { layout: { height } } }));
@@ -72,15 +72,15 @@ beforeEach(() => {
 });
 afterEach(() => act(() => root.unmount()));
 
-describe("plan 421: the offer never scrolls at the default size; the pains give way", () => {
-  it("as many pains as the screen leaves under the title and over the buttons, counted from the screen, not from what shows", async () => {
+describe("plan 421: the offer never scrolls at the default size; the benefits give way", () => {
+  it("as many benefits as the screen leaves under the title and over the buttons, counted from the screen, not from what shows", async () => {
     await render();
     await size("pro-offer-dock", 200);
-    // 800 less the bar (44), the bottom (8), the title block (300), the buttons (200), 12 below and 18 above the pains: 218
+    // 800 less the bar (44), the bottom (8), the title block (300), the buttons (200), 16 below and 20 above the benefits: 212
     await screen(800);
     expect(shown()).toBe(3);
-    // a price, its terms and a line arrive under the buttons: the pains already shown don't keep their room (review, 2)
-    await size("pro-offer-dock", 330);
+    // a price, its terms and a line arrive under the buttons: the benefits already shown don't keep their room (review, 2)
+    await size("pro-offer-dock", 340);
     expect(shown()).toBe(1);
     await size("pro-offer-dock", 400);
     expect(shown()).toBe(0);

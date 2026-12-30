@@ -16,19 +16,18 @@ export function offerTitle(unread: number | null): OfferTitle {
   return unread !== null && unread >= OWN_COUNT_FROM ? { kind: "own", count: unread } : { kind: "sample" };
 }
 
-/** the rest of what hurts, one line each, in the order they give way when the page is short */
-export const OFFER_PAINS = [
-  { pain: "mobile.pro.offer.promise", fix: "mobile.pro.offer.promise.fix" },
-  { pain: "mobile.pro.offer.summary", fix: "mobile.pro.offer.summary.fix" },
-  { pain: "mobile.pro.offer.ask", fix: "mobile.pro.offer.ask.fix" },
-] as const satisfies readonly { pain: Key; fix: Key }[];
+/** the count the sample's title names */
+export const SAMPLE_COUNT = 43;
+
+/** plan 584: what Pro does, a few words each, in the order they give way (the last first) when the page is short */
+export const OFFER_BENEFITS = ["mobile.pro.offer.promise", "mobile.pro.offer.summary", "mobile.pro.offer.ask"] as const satisfies readonly Key[];
 
 /**
- * How many of the pains fit the room left between the picture and the buttons (the page never scrolls at the default text
+ * How many of the benefits fit the room left between the title and the buttons (the page never scrolls at the default text
  * size): the first ones whose heights, with the gap before each after the first, add up within `room`. Unmeasured
  * heights count as not fitting.
  */
-export function painsThatFit(room: number, heights: readonly (number | undefined)[], gap: number): number {
+export function benefitsThatFit(room: number, heights: readonly (number | undefined)[], gap: number): number {
   let used = 0;
   for (let i = 0; i < heights.length; i++) {
     const h = heights[i];
@@ -65,4 +64,13 @@ export function offerButtons(view: { kind: string; missing?: boolean }, price: s
   const why: OfferWhy | null =
     getPro || busy ? null : view.kind === "closed" ? "mobile.pro.closed" : view.kind === "sell" && view.missing ? "mobile.pro.apple.missing" : view.kind === "confirming" ? (place === "setup" ? "mobile.onboarding.pro.received" : "mobile.pro.apple.later") : view.kind === "sample" ? "mobile.pro.sample.note" : null;
   return { getPro, waiting, why };
+}
+
+/**
+ * Plan 584: setup's way on, so the step always has one filled button: quiet under Get Pro (or while its price is read),
+ * filled where there's nothing to buy. Pro already on, or a purchase being confirmed, never reads "without Pro"; while a purchase runs
+ * its words stay as they were.
+ */
+export function setupWayOn(view: { kind: string }, isPro: boolean, { getPro, waiting }: OfferButtons): { label: "common.continue" | "mobile.onboarding.pro.skip"; filled: boolean } {
+  return { label: !getPro && (isPro || view.kind === "confirming") ? "common.continue" : "mobile.onboarding.pro.skip", filled: !getPro && !waiting };
 }

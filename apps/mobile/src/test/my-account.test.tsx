@@ -39,6 +39,7 @@ vi.mock("react-native", () => {
     Platform: { OS: "ios", select: (o: Record<string, unknown>) => o.ios ?? o.default },
     StyleSheet: { create: <T,>(s: T) => s, hairlineWidth: 1 },
     useColorScheme: () => "light",
+    useWindowDimensions: () => ({ width: 390, height: 844 }),
     // a view lays itself out once, 400 pt down the page
     View: (p: P & { onLayout?: (e: unknown) => void }) => {
       const { onLayout } = p;
@@ -154,10 +155,10 @@ describe("Pro's offer from the sample mail (plan 385 §4, plan 421; a demo never
     expect(h.pushed).toEqual(["/settings/my-account", "/settings/pro"]);
 
     await render(ProOffer);
-    // the sample's count, never the mailbox's (it isn't theirs), and the sample said as such
+    // a Monday's count, never the mailbox's (it isn't theirs)
     expect(text()).toContain(t("mobile.pro.offer.sample"));
-    expect(text()).not.toContain(t("mobile.pro.offer.own", { count: 57 }));
-    expect(text()).toContain(t("mobile.pro.offer.sampleMail"));
+    expect(text()).toContain("43");
+    expect(text()).not.toContain("57");
     expect(text()).toContain(t("mobile.pro.sample.note"));
     expect(button(t("mobile.pro.sample.add"))).toBeDefined();
     expect(button(t("pro.get", { price: "$14.99" }))).toBeUndefined();
@@ -194,12 +195,12 @@ describe("Pro's offer with your own mail (plan 421)", () => {
     expect(h.readPlans).toHaveBeenCalled();
   });
 
-  it("leads with your own unread from 20 (the desktop box's count), the sample's below it; the rows are always the sample's", async () => {
+  it("leads with your own unread from 20 (the desktop box's count), a Monday's below it", async () => {
     h.which = "mail";
     await render(ProOffer);
-    expect(text()).toContain(t("mobile.pro.offer.own", { count: 57 }));
+    expect(text()).toContain("57");
+    expect(text()).toContain(t("mobile.pro.offer.own"));
     expect(text()).toContain(t("mobile.pro.offer.own.few"));
-    expect(text()).toContain(t("mobile.pro.offer.sampleMail"));
     await act(() => root.unmount());
     root = createRoot(host);
     h.boot = { ...boot, counts: { inboxUnread: 19 } };

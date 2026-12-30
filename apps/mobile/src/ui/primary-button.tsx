@@ -17,7 +17,7 @@ const UP = { duration: 100, easing: Easing.bezier(0.34, 1.56, 0.64, 1) } as cons
  * of flat … lets make that more fun"): lit from above, standing on a deeper base, it sinks under the finger and springs
  * back, felt as it acts. The same in light and dark, as the brand's blue is.
  */
-export function PrimaryButton({ label, onPress, busy = false, disabled = false, grows }: { label: string; onPress: () => void; busy?: boolean; disabled?: boolean; /** how far the label grows with the system's text; none: all the way */ grows?: number }) {
+export function PrimaryButton({ label, a11y, onPress, busy = false, disabled = false, grows }: { label: string; /** its name to VoiceOver, where the label alone says too little */ a11y?: string; onPress: () => void; busy?: boolean; disabled?: boolean; /** how far the label grows with the system's text; none: all the way */ grows?: number }) {
   const reduced = useReduceMotion();
   const sunk = useSharedValue(0);
   const [held, setHeld] = useState(false);
@@ -29,7 +29,7 @@ export function PrimaryButton({ label, onPress, busy = false, disabled = false, 
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={a11y ?? label}
       accessibilityState={{ disabled: disabled || busy, busy }}
       disabled={disabled || busy}
       onPressIn={() => {

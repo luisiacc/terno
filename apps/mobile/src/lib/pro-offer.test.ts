@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { OWN_COUNT_FROM, offerButtons, offerTitle, painsThatFit } from "./pro-offer";
+import { OWN_COUNT_FROM, benefitsThatFit, offerButtons, offerTitle, setupWayOn } from "./pro-offer";
 
 describe("plan 421: the offer's title", () => {
   it("names your own unread from 20 (the desktop box's threshold), else the sample's", () => {
@@ -11,20 +11,20 @@ describe("plan 421: the offer's title", () => {
   });
 });
 
-describe("plan 421: the pains that fit, so the page never scrolls", () => {
+describe("plan 421: the benefits that fit, so the page never scrolls", () => {
   const heights = [40, 40, 40];
   it("as many as the room holds, the gap counted between them, the last giving way first", () => {
-    expect(painsThatFit(200, heights, 12)).toBe(3);
-    expect(painsThatFit(144, heights, 12)).toBe(3);
-    expect(painsThatFit(143, heights, 12)).toBe(2);
-    expect(painsThatFit(92, heights, 12)).toBe(2);
-    expect(painsThatFit(91, heights, 12)).toBe(1);
-    expect(painsThatFit(39, heights, 12)).toBe(0);
-    expect(painsThatFit(-10, heights, 12)).toBe(0);
+    expect(benefitsThatFit(200, heights, 12)).toBe(3);
+    expect(benefitsThatFit(144, heights, 12)).toBe(3);
+    expect(benefitsThatFit(143, heights, 12)).toBe(2);
+    expect(benefitsThatFit(92, heights, 12)).toBe(2);
+    expect(benefitsThatFit(91, heights, 12)).toBe(1);
+    expect(benefitsThatFit(39, heights, 12)).toBe(0);
+    expect(benefitsThatFit(-10, heights, 12)).toBe(0);
   });
   it("one not measured yet doesn't show, nor any after it", () => {
-    expect(painsThatFit(500, [40, undefined, 40], 12)).toBe(1);
-    expect(painsThatFit(500, [], 12)).toBe(0);
+    expect(benefitsThatFit(500, [40, undefined, 40], 12)).toBe(1);
+    expect(benefitsThatFit(500, [], 12)).toBe(0);
   });
 });
 
@@ -49,5 +49,19 @@ describe("plan 421: what the offer's buttons can do", () => {
     // Settings has mail already: never "Add your mail to start Pro" there (Astra's code review, 6)
     expect(offerButtons({ kind: "confirming" }, null, null, "settings").why).toBe("mobile.pro.apple.later");
     expect(offerButtons({ kind: "sample" }, "$11.99", null, "setup")).toEqual({ getPro: false, waiting: false, why: "mobile.pro.sample.note" });
+  });
+});
+
+describe("plan 584: setup's step always has one filled button", () => {
+  const way = (kind: string, price: string | null, isPro = false, missing = false) => setupWayOn({ kind }, isPro, offerButtons({ kind, missing }, price, null, "setup"));
+  it("quiet under Get Pro and while its price is read; filled where there's nothing to buy", () => {
+    expect(way("sell", "$11.99")).toEqual({ label: "mobile.onboarding.pro.skip", filled: false });
+    expect(way("sell", null)).toEqual({ label: "mobile.onboarding.pro.skip", filled: false });
+    expect(way("sell", null, false, true)).toEqual({ label: "mobile.onboarding.pro.skip", filled: true });
+    for (const kind of ["closed", "noStore", "sample", "none"]) expect(way(kind, "$11.99")).toEqual({ label: "mobile.onboarding.pro.skip", filled: true });
+  });
+  it("never \"without Pro\" to someone who has it, or whose purchase is being confirmed", () => {
+    expect(way("none", "$11.99", true)).toEqual({ label: "common.continue", filled: true });
+    expect(way("confirming", "$11.99")).toEqual({ label: "common.continue", filled: true });
   });
 });

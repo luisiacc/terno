@@ -109,16 +109,19 @@ export const PREVIEW_WAY: OnboardingWay = {
  * - a closed sheet: nothing, the person stays
  * - anything else (another account's, ended, nothing to restore, refused, a failure): its line under the buttons
  */
-export type ProStepNext = { kind: "onward"; line: { [A in keyof typeof ONWARD]: (typeof ONWARD)[A][keyof (typeof ONWARD)[A]] }[keyof typeof ONWARD]; confirmed: boolean } | { kind: "stay"; line: { key: (typeof APPLE_OUTCOME_LINE)[keyof typeof APPLE_OUTCOME_LINE] } | { said: string } | null };
+export type ProStepNext = { kind: "onward"; line: { [A in keyof typeof ONWARD]: (typeof ONWARD)[A][keyof (typeof ONWARD)[A]] }[keyof typeof ONWARD]; confirmed: boolean } | { kind: "stay"; line: { key: (typeof APPLE_OUTCOME_LINE)[keyof typeof APPLE_OUTCOME_LINE] | "mobile.onboarding.pro.none" } | { said: string } | null };
 
 const ONWARD = {
   buy: { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.later", pending: "mobile.onboarding.pro.pending" },
   restore: { pro: "mobile.onboarding.pro.received", later: "mobile.onboarding.pro.restoreLater", pending: "mobile.onboarding.pro.pending" },
 } as const satisfies Record<"buy" | "restore", Partial<Record<AppleOutcome, Key>>>;
 
-export function proStepNext(r: AppleResult, action: "buy" | "restore"): ProStepNext {
+export function proStepNext(r: AppleResult, action: "buy" | "restore", hadPro = false): ProStepNext {
   const { outcome } = r;
   if (outcome === "pro" || outcome === "later" || outcome === "pending") return { kind: "onward", line: ONWARD[action][outcome], confirmed: outcome === "pro" };
+  // plan 584: a subscription bought on terno.app isn't the App Store's to restore, and here is where the person learns it (one who has it here
+  // already hears only what the App Store said)
+  if (outcome === "none" && !hadPro) return { kind: "stay", line: { key: "mobile.onboarding.pro.none" } };
   if (outcome) return { kind: "stay", line: { key: APPLE_OUTCOME_LINE[outcome] } };
   return { kind: "stay", line: r.error ? { said: r.error } : null };
 }

@@ -70,10 +70,9 @@ export interface StoreProduct {
   displayPrice: string;
   periodValue?: number;
   periodUnit?: string;
-  /** plan 461: the price as a plain decimal ("94.99"), its ISO currency, and the storefront's locale (BCP 47) */
+  /** plan 461: the price as a plain decimal ("94.99"), and its ISO currency */
   price?: string;
   currency?: string;
-  locale?: string;
 }
 
 /** StoreKit, as the host's native module gives it */
@@ -173,23 +172,14 @@ function soldAs(sold: StoreProduct[], interval: AppleInterval): StoreProduct | n
 }
 
 /**
- * Plan 461: the yearly product's sums beside the monthly one, in the storefront's own locale and currency (as StoreKit's
- * displayPrice is), each rounded to that currency's own minor unit: a month of the yearly price, and what a year of it
- * saves against twelve months. Null where they can't be worked out (no yearly product, no numbers, two currencies) or
- * where it saves nothing.
+ * Plan 584: what the yearly product saves against twelve months of the monthly one, in whole percent. Null where it can't
+ * be worked out (no yearly product, no numbers, two currencies) or where it saves nothing worth saying.
  */
-export function appleYearlySums(products: Record<AppleInterval, StoreProduct | null>): { perMonth: string; save: string } | null {
-  const { month, year } = products;
+export function appleYearlySaving({ month, year }: Record<AppleInterval, StoreProduct | null>): number | null {
   const m = Number(month?.price), y = Number(year?.price);
-  if (!month || !year || !year.currency || month.currency !== year.currency || !Number.isFinite(m) || !Number.isFinite(y) || m <= 0 || y <= 0) return null;
-  let money: Intl.NumberFormat;
-  try {
-    money = new Intl.NumberFormat(year.locale || undefined, { style: "currency", currency: year.currency });
-  } catch {
-    return null;
-  }
-  const save = m * 12 - y;
-  return save > 0 ? { perMonth: money.format(y / 12), save: money.format(save) } : null;
+  if (!month || !year || !year.currency || month.currency !== year.currency || !(m > 0) || !(y > 0) || !Number.isFinite(m) || !Number.isFinite(y)) return null;
+  const percent = Math.round((1 - y / (m * 12)) * 100);
+  return percent > 0 ? percent : null;
 }
 
 const said = (error: unknown) => (error instanceof Error ? error.message : String(error));

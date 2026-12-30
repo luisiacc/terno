@@ -40,11 +40,11 @@ export function OnboardingStack({ close }: { close?: () => void }) {
 }
 
 /** the preview's way out, from any step: the system's own close glyph */
-export function CloseButton({ onPress }: { onPress: () => void }) {
+export function CloseButton({ onPress, color }: { onPress: () => void; /** none: the accent, as the bar's Back */ color?: string }) {
   const p = usePalette();
   return (
     <Pressable {...ripple(p, "icon")} accessibilityRole="button" accessibilityLabel={t("common.close")} hitSlop={8} onPress={onPress}>
-      <Icon name="close" size={20} color={p.accent} />
+      <Icon name="close" size={20} color={color ?? p.accent} />
     </Pressable>
   );
 }

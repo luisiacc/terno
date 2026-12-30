@@ -4,29 +4,30 @@ import { legalPage } from "@terno/client/terno-links";
 import { getLocale, t } from "@terno/i18n";
 import { Redirect, Stack, usePreventRemove, useRouter, type Href } from "expo-router";
 import { useEffect, useState } from "react";
-import { AccessibilityInfo, ActivityIndicator, Linking, Platform, StyleSheet } from "react-native";
+import { AccessibilityInfo, ActivityIndicator, Linking, Platform } from "react-native";
 import { appStore } from "../../modules/terno-iap";
 import { appleAct } from "../lib/apple-purchase";
 import { useBoot, useCounts } from "../lib/boot";
 import { useMailbox } from "../lib/mailbox-context";
 import { useSetupAsks } from "../lib/notify-turn-on";
 import { proStepNext, type ProStepNext } from "../lib/onboarding";
-import { offerButtons } from "../lib/pro-offer";
+import { offerButtons, setupWayOn } from "../lib/pro-offer";
 import { usePro } from "../lib/pro";
 import { useApplePurchase } from "../lib/use-apple-purchase";
 import { palettes, SchemeLock } from "../theme";
 import { CloseButton } from "./onboarding-stack";
 import { useOnboardingFlow } from "./onboarding-flow";
-import { OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "./pro-offer";
+import { PrimaryButton } from "./primary-button";
+import { OFFER_WAITING, OfferBuy, OfferLine, OfferLinks, OfferTextButton, ProOfferPage } from "./pro-offer";
 import { useProWelcome } from "./pro-welcome";
 import { snack } from "./snack-store";
 
 /**
  * Plan 386 step 3: Terno Pro, before the account, where the App Store offers it (page 2's Continue decided that, once).
- * Plan 421's offer (`ProOfferPage`: the problem, the three that matter, the rest of what hurts) over this step's buttons:
- * Get Pro with StoreKit's price only once StoreKit gave one, its renewal terms under it; Continue without Pro; "Already
- * have Pro?" to Add your mail (Restore can't bring back a terno.app subscription, and a new install has no account to ask);
- * Restore Purchases, Terms and Privacy.
+ * Plan 421's offer (`ProOfferPage`: the count, what Pro does about it) over this step's buttons:
+ * Get Pro with StoreKit's price only once StoreKit gave one, its renewal terms under it; Continue without Pro (the filled
+ * button where there's nothing to buy, "Continue" where Pro is on already: plan 584); Restore Purchases, which says where
+ * a terno.app subscription comes back when it finds none; Terms and Privacy.
  *
  * The purchase is My Account's (`useApplePurchase`), its result handled here once as it ends (`appleAct`, `proStepNext`):
  * a purchase made goes on to Add your mail in place of this step, so Back can't open Get Pro again; a closed sheet says
@@ -42,7 +43,7 @@ export function ProStep() {
   const router = useRouter();
   const onboarding = useOnboardingFlow();
   const addMailRoute = onboarding.way.route("add-mail") as Href;
-  // plan 540: the notifications step while they're unanswered; "Already have Pro? Add your mail first." says where it goes
+  // plan 540: the notifications step while they're unanswered; Add your mail after it
   const asks = useSetupAsks(onboarding.way.preview);
   const nextRoute = onboarding.way.route(asks ? "notify" : "add-mail") as Href;
   const boot = useBoot();
@@ -68,7 +69,7 @@ export function ProStep() {
     setSaid(null);
     const result = await appleAct(flow, action, interval);
     if (!result) return;
-    const next = proStepNext(result, action);
+    const next = proStepNext(result, action, hadPro);
     if (next.kind === "stay") {
       setSaid(next.line);
       // VoiceOver has no live region (Android's says the line as it shows): the line's said once, as its action ends, even
@@ -86,7 +87,6 @@ export function ProStep() {
     if (next.confirmed) welcome(onward);
     else onward();
   };
-  const addMail = () => router.push(addMailRoute);
   const open = (url: string) => void Linking.openURL(url).catch(() => snack.error(t("mobile.settings.linkFailed", { url })));
 
   const view = appleOfferView(boot?.plan, { demo: sample, storeKit: !!appStore }, state);
@@ -94,7 +94,13 @@ export function ProStep() {
   // Get Pro only with StoreKit's price, while it's sold; one running keeps its button whatever the plan says meanwhile
   // plan 461 (Codex review #9): whether Get Pro showed as Restore started, so it stays while Restore runs
   const [shownAtRestore, setShownAtRestore] = useState(false);
-  const { getPro, waiting, why } = offerButtons(view, price, busy, "setup", shownAtRestore);
+  const buttons = offerButtons(view, price, busy, "setup", shownAtRestore);
+  const { getPro, waiting, why } = buttons;
+  const isPro = boot?.plan?.plan.tier === "pro";
+  // plan 584: Pro on already as the step opened (Show Setup Again), said; never the Pro just bought here (its check says it)
+  const [hadPro] = useState(isPro);
+  const on = setupWayOn(view, isPro, buttons);
+  const goOn = () => router.push(nextRoute);
   const line = said ? lineText(said) : null;
   // a failure, or a subscription that can't be taken here, reads as an error (as My Account says them)
   const alarm = !!said && ("said" in said || said.key === "mobile.pro.apple.linked" || said.key === "mobile.pro.apple.refused");
@@ -106,7 +112,7 @@ export function ProStep() {
 
   return (
     <>
-      <Stack.Screen options={{ gestureEnabled: busy === null && !welcomed, headerBackVisible: busy === null && !welcomed, headerTintColor: palettes.dark.accent, headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} /></SchemeLock> : undefined }} />
+      <Stack.Screen options={{ gestureEnabled: busy === null && !welcomed, headerBackVisible: busy === null && !welcomed, headerTintColor: palettes.dark.ink, headerUserInterfaceStyle: "dark", headerRight: close ? () => <SchemeLock scheme="dark"><CloseButton onPress={close} color={palettes.dark.ink} /></SchemeLock> : undefined }} />
       <ProOfferPage
         unread={counts?.inboxUnread ?? null}
         sample={sample}
@@ -114,11 +120,11 @@ export function ProStep() {
         dock={
           <>
             {getPro && state ? <OfferBuy products={state.products} busy={busy} onBuy={(interval) => void act("buy", interval)} /> : null}
-            {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={styles.waiting} /> : null}
+            {waiting ? <ActivityIndicator accessibilityLabel={t("mobile.loading")} style={OFFER_WAITING} /> : null}
             {why ? <OfferLine text={t(why)} /> : null}
-            <OfferTextButton label={t("mobile.onboarding.pro.skip")} onPress={() => router.push(nextRoute)} disabled={busy !== null} strong />
+            {hadPro ? <OfferLine text={t("mobile.onboarding.pro.have")} /> : null}
+            {on.filled ? <PrimaryButton label={t(on.label)} onPress={goOn} disabled={busy !== null} /> : <OfferTextButton quiet label={t(on.label)} onPress={goOn} disabled={busy !== null} />}
             {line ? <OfferLine text={line} alarm={alarm} alert /> : null}
-            <OfferTextButton small label={t("mobile.onboarding.pro.already")} onPress={addMail} disabled={busy !== null} />
             <OfferLinks>
               {[
                 <OfferTextButton key="restore" small label={busy === "restore" ? t("mobile.pro.apple.restoring") : t("mobile.pro.apple.restore")} onPress={() => void act("restore")} disabled={busy !== null || !flow || sample} />,
@@ -135,7 +141,3 @@ export function ProStep() {
 
 /** a result's line under the buttons, in words */
 const lineText = (line: NonNullable<Extract<ProStepNext, { kind: "stay" }>["line"]>) => ("said" in line ? line.said : t(line.key));
-
-const styles = StyleSheet.create({
-  waiting: { minHeight: 52 },
-});
