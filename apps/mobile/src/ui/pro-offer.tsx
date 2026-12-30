@@ -1,16 +1,20 @@
-import { appleYearlySaving, type AppleInterval, type StoreProduct } from "@terno/client/apple-purchase";
+import { appleYearlySums, type AppleInterval, type StoreProduct } from "@terno/client/apple-purchase";
 import { formatNumber, t } from "@terno/i18n";
 import { useFocusEffect } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { useCallback, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, useWindowDimensions, View, type LayoutChangeEvent } from "react-native";
+import Animated, { Easing, ReduceMotion, useAnimatedStyle, useSharedValue, withTiming, type SharedValue } from "react-native-reanimated";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { benefitsThatFit, OFFER_BENEFITS, offerTitle, SAMPLE_COUNT } from "../lib/pro-offer";
-import { metrics, SchemeLock, usePalette, type Palette } from "../theme";
+import { metrics, OnField, PRO_LIGHTS, SchemeLock, usePalette, type Palette } from "../theme";
+import { AiMark } from "./ai-mark";
+import { Ground, Lights } from "./field";
 import { Icon } from "./icon";
 import { ripple, showsPressed } from "./kit";
 import { PrimaryButton } from "./primary-button";
 import { WelcomeDock } from "./pro-welcome";
+import { useReduceMotion, useSolidGrounds } from "./reduce-motion";
 import { type } from "./type";
 
 /** the space between one benefit and the next */
@@ -21,13 +25,15 @@ const BENEFITS_TOP = 20;
 const MIDDLE_BOTTOM = 16;
 /** under this height (an SE) the count and its words are drawn smaller */
 const SHORT = 700;
+/** the light comes up and the AI's mark turns into place, once, inside the phone's 300 ms. Reduce Motion is asked live */
+const OPENING = { duration: 300, easing: Easing.bezier(0.23, 1, 0.32, 1), reduceMotion: ReduceMotion.Never };
 /** the bar's height over the safe area's top: the page starts under the system's Back */
 const BAR = 44;
 
 /**
  * Plan 584 (421's page, made simple): Terno Pro's offer as one thing to read and one to press, on one page that never
  * scrolls at the default text size, always dark. The count is the picture (the person's own unread where it's worth
- * naming, else a Monday's), then what Pro does about it, then its benefits in a few words each, as many as fit above the
+ * naming, else a Monday's) beside Terno AI's mark, in its light, then what the AI does about it, then its benefits in a few words each, as many as fit above the
  * buttons (the last gives way first). Only when the title and the buttons alone don't fit (a large text size) does the
  * page scroll. The buttons are the caller's: setup and Settings do different things once Pro is bought. `welcomed` (plan
  * 477 §5): Pro confirmed, its check in the buttons' place.
@@ -42,15 +48,52 @@ export function ProOfferPage({ unread, sample, dock, welcomed = false }: { unrea
       return () => setFront(false);
     }, []),
   );
+  // plain where the system is asked for solid grounds, as every lit page is
+  const lit = !useSolidGrounds();
+  const reduced = useReduceMotion();
+  const opened = useSharedValue(reduced ? 1 : 0);
+  useEffect(() => {
+    opened.value = reduced ? 1 : withTiming(1, OPENING);
+  }, [opened, reduced]);
   return (
     <SchemeLock scheme="dark">
-      {front ? <StatusBar style="light" /> : null}
-      <Page unread={sample ? null : unread} dock={dock} welcomed={welcomed} />
+      <OnField.Provider value={lit}>
+        {front ? <StatusBar style="light" /> : null}
+        <View style={styles.screen}>
+          <Page unread={sample ? null : unread} dock={dock} welcomed={welcomed} opened={opened} />
+          {lit ? <Glow opened={opened} /> : null}
+        </View>
+      </OnField.Provider>
     </SchemeLock>
   );
 }
 
-function Page({ unread, dock, welcomed }: { unread: number | null; dock: ReactNode; welcomed: boolean }) {
+/** the page's light (plan 584), behind it: up once as the page opens, then still */
+function Glow({ opened }: { opened: SharedValue<number> }) {
+  const up = useAnimatedStyle(() => ({ opacity: opened.value }));
+  return (
+    <Ground>
+      {(size) => (
+        <Animated.View style={[StyleSheet.absoluteFill, up]}>
+          <Lights lights={PRO_LIGHTS} {...size} />
+        </Animated.View>
+      )}
+    </Ground>
+  );
+}
+
+/** Terno AI's mark beside the count, where the light comes from: decoration, the words name it */
+function Mark({ size, opened }: { size: number; opened: SharedValue<number> }) {
+  const p = usePalette();
+  const turn = useAnimatedStyle(() => ({ opacity: opened.value, transform: [{ rotate: `${(opened.value - 1) * 90}deg` }, { scale: 0.8 + opened.value * 0.2 }] }));
+  return (
+    <Animated.View style={turn}>
+      <AiMark size={size} color={p.inkRead} />
+    </Animated.View>
+  );
+}
+
+function Page({ unread, dock, welcomed, opened }: { unread: number | null; dock: ReactNode; welcomed: boolean; opened: SharedValue<number> }) {
   const p = usePalette();
   const insets = useSafeAreaInsets();
   const own = offerTitle(unread);
@@ -85,11 +128,14 @@ function Page({ unread, dock, welcomed }: { unread: number | null; dock: ReactNo
       <View style={styles.middle}>
         <View testID="pro-offer-top" accessible accessibilityRole="header" accessibilityLabel={`${count} ${says} ${few}`} onLayout={(e) => setTop(e.nativeEvent.layout.height)}>
           {/* already as large as it's useful: it grows a little with the system's text, and a long count shrinks to the line */}
-          <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15} style={[styles.count, short && styles.countShort, { color: p.ink }]}>
-            {count}
-          </Text>
+          <View style={styles.lead}>
+            <Text numberOfLines={1} adjustsFontSizeToFit maxFontSizeMultiplier={1.15} style={[styles.count, short && styles.countShort, { color: p.ink }]}>
+              {count}
+            </Text>
+            <Mark size={short ? 44 : 56} opened={opened} />
+          </View>
           <Text style={[type.title, short && styles.titleShort, { color: p.ink }]}>{says}</Text>
-          <Text style={[type.title, short && styles.titleShort, { color: p.ink2 }]}>{few}</Text>
+          <Text style={[type.title, short && styles.titleShort, { color: p.byline }]}>{few}</Text>
         </View>
         {/* no room kept for benefits when none shows (Astra's code review, 3) */}
         <View style={[styles.benefits, shown > 0 && styles.benefitsShown]}>
@@ -140,7 +186,11 @@ export function OfferBuy({ products, busy, onBuy }: { products: Record<AppleInte
   const named = interval === "year" && year ? t("pro.getYearly", { price: year.displayPrice }) : t("pro.get", { price: month.displayPrice });
   return (
     <>
-      {year ? <Plans month={month} year={year} saving={appleYearlySaving(products)} value={interval} onChange={setChosen} disabled={busy !== null} /> : null}
+      {/* what the money is for, before the price (the owner, 2026-12-30) */}
+      <Text style={[type.subhead, styles.what, { color: p.ink2 }]}>
+        <Text style={[styles.strong, { color: p.ink }]}>{t("mobile.pro.offer.what")}</Text> {t("mobile.pro.offer.free")}
+      </Text>
+      {year ? <Plans month={month} year={year} sums={appleYearlySums(products)} value={interval} onChange={setChosen} disabled={busy !== null} /> : null}
       <PrimaryButton
         label={busy === "buy" ? t("mobile.pro.apple.buying") : year ? t("mobile.pro.offer.get") : named}
         a11y={busy === "buy" ? undefined : named}
@@ -164,13 +214,14 @@ export function OfferBuy({ products, busy, onBuy }: { products: Record<AppleInte
  * Yearly and Monthly side by side (a radio group to VoiceOver), the price the App Store charges the largest on each; one
  * under the other at a large text size, so the price never shrinks under what it saves (App Store 3.1.2)
  */
-function Plans({ month, year, saving, value, onChange, disabled }: { month: StoreProduct; year: StoreProduct; saving: number | null; value: AppleInterval; onChange: (interval: AppleInterval) => void; disabled: boolean }) {
+function Plans({ month, year, sums, value, onChange, disabled }: { month: StoreProduct; year: StoreProduct; sums: { perMonth: string; percent: number } | null; value: AppleInterval; onChange: (interval: AppleInterval) => void; disabled: boolean }) {
   const p = usePalette();
   const stacked = useWindowDimensions().fontScale > STACKED_FROM;
-  const save = saving === null ? null : t("mobile.pro.offer.save", { percent: String(saving) });
+  const save = sums && t("mobile.pro.offer.save", { percent: String(sums.percent) });
+  const perMonth = sums && t("mobile.pro.offer.perMonth", { price: sums.perMonth });
   const plans = [
-    { each: "year", name: t("pro.interval.year"), price: year.displayPrice, per: t("mobile.pro.offer.year"), save },
-    { each: "month", name: t("pro.interval.month"), price: month.displayPrice, per: t("mobile.pro.offer.month"), save: null },
+    { each: "year", name: t("pro.interval.year"), price: year.displayPrice, per: t("mobile.pro.offer.year"), save, perMonth },
+    { each: "month", name: t("pro.interval.month"), price: month.displayPrice, per: t("mobile.pro.offer.month"), save: null, perMonth: null },
   ] as const;
   return (
     <View accessibilityRole="radiogroup" accessibilityLabel={t("pro.interval.label")} style={[styles.plans, stacked && styles.plansStacked]}>
@@ -182,20 +233,25 @@ function Plans({ month, year, saving, value, onChange, disabled }: { month: Stor
             key={plan.each}
             testID={`pro-interval-${plan.each}`}
             accessibilityRole="radio"
-            accessibilityLabel={[plan.name, `${plan.price} ${plan.per}`, plan.save].filter(Boolean).join(", ")}
+            accessibilityLabel={[plan.name, `${plan.price} ${plan.per}`, plan.perMonth, plan.save].filter(Boolean).join(", ")}
             accessibilityState={{ checked: on, selected: on, disabled }}
             disabled={disabled}
             onPress={() => onChange(plan.each)}
-            style={({ pressed }) => [styles.plan, !stacked && styles.planHalf, { borderColor: on ? p.brand : p.hair, backgroundColor: on ? `${p.brand}${CHOSEN}` : showsPressed(pressed) ? p.pressed : p.cell }, disabled && styles.dim]}
+            style={({ pressed }) => [styles.plan, !stacked && styles.planHalf, { borderColor: on ? p.brand : p.hair, backgroundColor: on ? `${p.brand}${CHOSEN}` : showsPressed(pressed) ? p.pressed : (p.field?.panel ?? p.cell) }, disabled && styles.dim]}
           >
             <View style={styles.planHead}>
               <Text style={[type.subhead, { color: on ? p.ink : p.ink2 }]}>{plan.name}</Text>
               {plan.save ? <Text style={[type.footnote, styles.strong, { color: p.pop }]}>{plan.save}</Text> : null}
             </View>
-            <Text numberOfLines={1} adjustsFontSizeToFit style={[type.title3, { color: p.ink }]}>
-              {plan.price}
-            </Text>
-            <Text style={[type.footnote, { color: p.ink2 }]}>{plan.per}</Text>
+            {/* beside a long price, or at a larger text size, the period goes under it: the price keeps its size */}
+            <View style={styles.charge}>
+              <Text numberOfLines={1} adjustsFontSizeToFit minimumFontScale={0.8} style={[type.title3, { color: p.ink }]}>
+                {plan.price}
+              </Text>
+              <Text style={[type.footnote, { color: p.ink2 }]}>{plan.per}</Text>
+            </View>
+            {/* never as large as the price charged (App Store 3.1.2) */}
+            {plan.perMonth ? <Text style={[type.footnote, { color: p.ink2 }]}>{plan.perMonth}</Text> : null}
           </Pressable>
         );
       })}
@@ -204,9 +260,9 @@ function Plans({ month, year, saving, value, onChange, disabled }: { month: Stor
 }
 
 /** the text size past which half the page is too narrow for a plan */
-const STACKED_FROM = 1.3;
-/** the chosen plan's fill: the brand's blue at about 13 % */
-const CHOSEN = "21";
+const STACKED_FROM = 1.2;
+/** the chosen plan's fill: the brand's blue at about 8 %, so its words hold AA over the light (theme.test.ts) */
+const CHOSEN = "14";
 
 /** a length's terms (App Store 3.1.2); `shown` false: there for its height only (plan 461), unseen and unheard */
 function OfferTerms({ text, shown, first = false }: { text: string; shown: boolean; first?: boolean }) {
@@ -272,10 +328,12 @@ export function OfferLine({ text, alarm = false, alert = false }: { text: string
 }
 
 const styles = StyleSheet.create({
+  screen: { flex: 1 },
   page: { flexGrow: 1, paddingHorizontal: metrics.gutter },
+  lead: { flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 12, paddingRight: 8 },
   // the glyphs' own side bearing given back, so the count stands on the words' line, and some of the room under them (a
   // shorter line height would cut the digits' tops)
-  count: { fontSize: 112, lineHeight: 120, fontWeight: "700", letterSpacing: -4, marginLeft: -5, marginBottom: -10 },
+  count: { flexShrink: 1, fontSize: 112, lineHeight: 120, fontWeight: "700", letterSpacing: -4, marginLeft: -5, marginBottom: -10 },
   countShort: { fontSize: 80, lineHeight: 88, letterSpacing: -3, marginLeft: -4 },
   titleShort: { fontSize: 24, lineHeight: 29 },
   middle: { flex: 1, justifyContent: "center", paddingBottom: MIDDLE_BOTTOM },
@@ -286,6 +344,8 @@ const styles = StyleSheet.create({
   measure: { position: "absolute", left: 0, right: 0, top: 0, opacity: 0, gap: BENEFIT_GAP },
   dock: { paddingTop: 8 },
   dockItems: { gap: 6 },
+  what: { marginBottom: 4 },
+  charge: { flexDirection: "row", flexWrap: "wrap", alignItems: "baseline", columnGap: 4 },
   plans: { flexDirection: "row", gap: 10, marginBottom: 8 },
   plansStacked: { flexDirection: "column" },
   planHalf: { flex: 1 },
@@ -308,4 +368,4 @@ const styles = StyleSheet.create({
 });
 
 /** while StoreKit's price is read: the room the plans, Get Pro and its terms will take, so nothing moves as they come */
-export const OFFER_WAITING = { minHeight: 222 } as const;
+export const OFFER_WAITING = { minHeight: 250 } as const;

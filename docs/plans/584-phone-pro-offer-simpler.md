@@ -67,3 +67,12 @@ Of the code review (5 findings), all fixed: Restore finding nothing no longer hi
 Today's JavaScript in a Release simulator app, with StoreKit's two products, the plan and the unread count given as fixtures in the test bundle only (never in the source). iPhone 17 (402 × 874) and SE (375 × 667), English and Spanish: own count, the sample, monthly alone with a five-digit count, Pro already on. No scroll on either at the default text size, which closes plan 461's open point about the SE; there one or two benefits fit. A line height under the count's font size cut the digits' tops, so the room is taken back with a margin instead.
 
 Not looked at: a real StoreKit purchase (nothing in how it's made changed), and Android.
+
+## Follow-up (the owner, the same day)
+
+> on the annual, can we show how much is it for month? also we say terno pro, but i want to make it clear terno pro is for ai features so they know they are paying for the ai experience. also can we make it look a bit more magical?
+
+- **A month of the yearly price** on its card: "$94.99 a year", "$7.92 a month" under it, small: the price charged stays the largest (App Store 3.1.2). In the storefront's own money, so `appleYearlySums` and StoreKit's `locale` are back (the code review's fifth finding undone: it has a use again).
+- **What the money is for:** "Terno AI finds the few that need you." and, over the plans, "**Terno Pro is the AI.** The email app stays free."
+- **The light:** Terno AI's own mark (Quadrant), small and pale beside the count, and one faint light behind it on a page left almost black: Fun mode's still field (`Ground`, `Lights`) with this page's one light (`PRO_LIGHTS`), whether Fun mode is on or not. As the page opens the light comes up and the mark turns into place, once, in 300 ms (none with Reduce Motion), then nothing moves. Asked for solid grounds or more contrast, the page is the plain one. A first version (three lights in violet and blue, a large blue mark, the chosen plan glowing) was too much: "it looks too flashy now, i need magical, not flashy".
+- **Codex's code review** (2 findings, both fixed): a long yearly price shrank beside its period while its month kept its size, so the period now wraps under the price; the plans scroll over the light at a large text size, so the contrast test covers the cards everywhere on it.

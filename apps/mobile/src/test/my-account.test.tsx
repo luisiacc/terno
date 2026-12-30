@@ -68,7 +68,10 @@ vi.mock("expo-router", () => {
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("react-native-safe-area-context", () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0, left: 0, right: 0 }) }));
 vi.mock("../ui/icon", () => ({ Icon: () => null }));
-vi.mock("../ui/reduce-motion", () => ({ useReduceMotion: () => false }));
+vi.mock("../ui/reduce-motion", () => ({ useReduceMotion: () => false, useSolidGrounds: () => false }));
+// plan 584: the page's light and the AI's mark are pictures (react-native-svg)
+vi.mock("../ui/field", () => ({ Ground: () => null, Lights: () => null }));
+vi.mock("../ui/ai-mark", () => ({ AiMark: () => null }));
 // plan 477 §5: the welcome's check as plain views (its animations' builders chain to nothing)
 vi.mock("react-native-reanimated", () => {
   const chain: Record<string, () => unknown> = {};
@@ -81,6 +84,7 @@ vi.mock("react-native-reanimated", () => {
       return chain;
     },
     useReducedMotion: () => false,
+    ReduceMotion: { Never: "never" },
     useSharedValue: (v: number) => ({ value: v }),
     useAnimatedStyle: (f: () => object) => f(),
     withTiming: (v: number) => v,

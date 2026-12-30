@@ -25,11 +25,12 @@ export function useFunMode(): boolean {
  */
 export function FieldPage({ glow, children }: { glow: "blue" | "ask"; children: ReactNode }) {
   const fun = useFunMode();
+  const field = fieldOf(usePalette());
   return (
     <OnField.Provider value={fun}>
       <View style={styles.page}>
         {children}
-        {fun && <Ground lights={glow} />}
+        {fun && <Ground lights={field[glow]} />}
       </View>
     </OnField.Provider>
   );
@@ -58,7 +59,7 @@ export const LightField = memo(function LightField({ late, space, moves }: { lat
   const warm = useAnimatedStyle(() => ({ opacity: shown.value }));
   const field = fieldOf(usePalette());
   return (
-    <Ground lights="blue">
+    <Ground lights={field.blue}>
       {(size) => (
         <Animated.View style={[StyleSheet.absoluteFill, warm]}>
           <Lights lights={field.warm} {...size} />
@@ -73,8 +74,8 @@ interface Size {
   height: number;
 }
 
-/** The field itself, behind the page before it: its ground, its still lights, and what `children` draws over them */
-function Ground({ lights, children }: { lights: "blue" | "ask"; children?: (size: Size) => ReactNode }) {
+/** The field itself, behind the page before it: its ground, its still lights (none: `children` draws them), and what `children` draws over them */
+export function Ground({ lights, children }: { lights?: readonly FieldLight[]; children?: (size: Size) => ReactNode }) {
   const field = fieldOf(usePalette());
   // the page's own size, the window's until it's known
   const win = useWindowDimensions();
@@ -87,7 +88,7 @@ function Ground({ lights, children }: { lights: "blue" | "ask"; children?: (size
       onLayout={({ nativeEvent: { layout } }) => setSize((was) => (was.width === layout.width && was.height === layout.height ? was : { width: layout.width, height: layout.height }))}
       style={[StyleSheet.absoluteFill, BEHIND, { backgroundColor: field.base }]}
     >
-      <Lights lights={field[lights]} {...size} />
+      {lights && <Lights lights={lights} {...size} />}
       {children?.(size)}
       {/* a flat bar ends in the ground's own color: the light comes in under it, with no line where it starts */}
       {!GLASS && (
@@ -112,7 +113,7 @@ function Ground({ lights, children }: { lights: "blue" | "ask"; children?: (size
 const BEHIND: ViewStyle = Platform.OS === "ios" ? { transform: [{ matrix: [1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, -1, 1] }] } : { zIndex: -1 };
 
 /** `lights` as one still picture, no taller than they reach (Android keeps its pixels in memory) */
-function Lights({ lights, width, height: page }: { lights: readonly FieldLight[]; width: number; height: number }) {
+export function Lights({ lights, width, height: page }: { lights: readonly FieldLight[]; width: number; height: number }) {
   const id = useId().replace(/[^a-zA-Z0-9]/g, "");
   const long = Math.max(width, page);
   const height = Math.min(page, Math.ceil(Math.max(...lights.map((l) => l.y * page + l.r * long))));

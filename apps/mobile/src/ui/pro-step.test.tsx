@@ -14,7 +14,7 @@ const h = vi.hoisted(() => ({
   boot: null as unknown,
   product: null as null | (() => Promise<{ id: string; displayPrice: string } | null>),
   /** plan 461: StoreKit's yearly product too (none: monthly alone) */
-  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; periodUnit?: string; periodValue?: number },
+  yearly: null as null | { id: string; displayPrice: string; price?: string; currency?: string; locale?: string; periodUnit?: string; periodValue?: number },
   prepared: [] as unknown[],
   purchase: null as null | (() => Promise<unknown>),
   submit: null as null | (() => Promise<Answer>),
@@ -93,7 +93,10 @@ vi.mock("react-native", () => {
 });
 vi.mock("expo-status-bar", () => ({ StatusBar: () => null }));
 vi.mock("./icon", () => ({ Icon: () => null }));
-vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false, useSolidGrounds: () => false }));
+// plan 584: the page's light and the AI's mark are pictures (react-native-svg)
+vi.mock("./field", () => ({ Ground: () => null, Lights: () => null }));
+vi.mock("./ai-mark", () => ({ AiMark: () => null }));
 // plan 477 §5: the welcome's check as plain views (its animations' builders chain to nothing)
 vi.mock("react-native-reanimated", () => {
   const chain: Record<string, () => unknown> = {};
@@ -106,6 +109,7 @@ vi.mock("react-native-reanimated", () => {
       return chain;
     },
     useReducedMotion: () => false,
+    ReduceMotion: { Never: "never" },
     useSharedValue: (v: number) => ({ value: v }),
     useAnimatedStyle: (f: () => object) => f(),
     withTiming: (v: number) => v,
@@ -193,7 +197,7 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
   it("plan 421: the problem first (the sample's count before there's mail), what Pro is and what Terno AI sends; Get Pro, its terms, then the ways on", async () => {
     await render();
     expect(host.querySelector("[role=heading]")?.getAttribute("aria-label")).toBe(`43 ${t("mobile.pro.offer.sample")} ${t("mobile.pro.offer.sample.few")}`);
-    for (const line of [t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$11.99" })]) expect(text()).toContain(line);
+    for (const line of [t("mobile.pro.offer.what"), t("mobile.pro.offer.free"), t("pro.buy.ai"), t("mobile.pro.offer.terms", { price: "$11.99" })]) expect(text()).toContain(line);
     const names = [...host.querySelectorAll("button")].map((b) => b.getAttribute("aria-label"));
     expect(names).toEqual([GET, t("mobile.onboarding.pro.skip"), t("mobile.pro.apple.restore"), t("mobile.settings.terms"), t("mobile.settings.privacy")]);
     // Terno's plans read as a Pro screen opens
@@ -224,10 +228,10 @@ describe("plan 386 step 3: what Terno Pro shows", () => {
     expect(button(GET)!.textContent).toBe(GET);
     await act(() => root.unmount());
     root = createRoot(host);
-    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", periodUnit: "year", periodValue: 1 };
+    h.yearly = { id: "app.terno.pro.yearly", displayPrice: "$94.99", price: "94.99", currency: "USD", locale: "en-US", periodUnit: "year", periodValue: 1 };
     await render();
     const radios = [...host.querySelectorAll("[role=radio]")];
-    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Yearly, $94.99 a year, Save 34%", "Monthly, $11.99 a month"]);
+    expect(radios.map((r) => r.getAttribute("aria-label"))).toEqual(["Yearly, $94.99 a year, $7.92 a month, Save 34%", "Monthly, $11.99 a month"]);
     expect(radios.map((r) => r.getAttribute("aria-checked"))).toEqual(["true", "false"]);
     // the button is two words; VoiceOver hears what it charges
     const yearly = t("pro.getYearly", { price: "$94.99" });

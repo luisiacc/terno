@@ -33,8 +33,8 @@ public final class TernoIapModule: Module {
     }
 
     /// the products as the App Store sells them here, those it has of the ids asked for, in one request (plan 461): each
-    /// one's localized price and period, and its price as a plain decimal with its currency, so JavaScript can work out what
-    /// the yearly price saves
+    /// one's localized price and period, and its price as a plain decimal with its currency and the storefront's locale,
+    /// so JavaScript can work out a month of the yearly price in the same money
     AsyncFunction("products") { (ids: [String]) async throws -> [[String: Any]] in
       try await Product.products(for: ids).map { product in
         var out: [String: Any] = [
@@ -42,6 +42,7 @@ public final class TernoIapModule: Module {
           // never .formatted(): a comma-decimal locale would give JavaScript a number it can't read
           "price": NSDecimalNumber(decimal: product.price).stringValue,
           "currency": product.priceFormatStyle.currencyCode,
+          "locale": product.priceFormatStyle.locale.identifier(.bcp47),
         ]
         if let period = product.subscription?.subscriptionPeriod {
           out["periodValue"] = period.value

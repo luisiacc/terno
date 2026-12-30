@@ -41,6 +41,18 @@ vi.mock("expo-router", () => ({ useFocusEffect: (f: () => void | (() => void)) =
 vi.mock("expo-status-bar", () => ({ StatusBar: () => (h.bars++, createElement("i", { "data-testid": "status-bar" })) }));
 // its key and the haptics it feels (primary-button.test.tsx)
 vi.mock("./primary-button", () => ({ PrimaryButton: (p: { label: string; disabled?: boolean; onPress: () => void }) => createElement("button", { "aria-label": p.label, disabled: p.disabled, onClick: p.onPress }, p.label) }));
+// plan 584: the page's light and the AI's mark are pictures (react-native-svg)
+vi.mock("./field", () => ({ Ground: () => null, Lights: () => null }));
+vi.mock("./ai-mark", () => ({ AiMark: () => null }));
+vi.mock("./reduce-motion", () => ({ useReduceMotion: () => false, useSolidGrounds: () => false }));
+vi.mock("react-native-reanimated", () => ({
+  default: { View: (p: { children?: ReactNode }) => createElement("div", null, p.children) },
+  Easing: { bezier: () => () => 0 },
+  ReduceMotion: { Never: "never" },
+  useSharedValue: (value: number) => ({ value }),
+  useAnimatedStyle: (f: () => object) => f(),
+  withTiming: (v: number) => v,
+}));
 vi.mock("./icon", () => ({ Icon: () => null }));
 vi.mock("./kit", () => ({ ripple: () => ({}), showsPressed: () => false }));
 // plan 477 §5: the welcome's dock lays the buttons out (its own test draws it)

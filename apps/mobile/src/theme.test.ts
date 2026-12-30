@@ -4,7 +4,7 @@ import { expect, it, vi } from "vitest";
 import { falloff, FLAT_BAR_FADE } from "./light-falloff";
 
 vi.mock("react-native", () => ({ Platform: { OS: "ios" }, useColorScheme: () => "light" }));
-const { fields, onField, calendarMark, palettes } = await import("./theme");
+const { fields, onField, calendarMark, palettes, PRO_LIGHTS } = await import("./theme");
 
 it("plan 428: a search's mark holds the ink at AA, and the row's own tones stay apart from it, in both modes", () => {
   for (const p of Object.values(palettes)) {
@@ -102,4 +102,19 @@ it("keeps the 24 calendar colors distinct in each phone palette", () => {
   for (const p of Object.values(palettes)) {
     expect(new Set(CALENDAR_COLORS.map((color) => calendarMark(p, color))).size).toBe(24);
   }
+});
+
+it("plan 584: Terno Pro's offer holds its words at AA over its light, wherever it's brightest, and on both plans' cards", () => {
+  const rgb = (hex: string) => [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16));
+  const over = (top: string, alpha: number, under: string) => "#" + rgb(top).map((c, i) => Math.round(c * alpha + rgb(under)[i]! * (1 - alpha)).toString(16).padStart(2, "0")).join("");
+  const [p, f] = [onField.dark, fields.dark];
+  for (const { w, h } of [{ w: 402, h: 874 }, { w: 375, h: 667 }])
+    for (let i = 0; i < 21 * 41; i++) {
+      const [x, y] = [((i % 21) / 20) * w, (Math.floor(i / 21) / 40) * h];
+      const ground = PRO_LIGHTS.reduce((g, l) => over(l.color, l.strength * falloff(Math.hypot(x - l.x * w, y - l.y * h) / (l.r * h)), g), f.base);
+      for (const name of ["ink", "inkRead", "byline", "ink2"] as const) expect(contrast(p[name], ground), `${name} on ${ground}`).toBeGreaterThanOrEqual(4.5);
+      // anywhere: at a large text size the plans scroll over the light
+      for (const card of [over(p.brand, 0x14 / 255, ground), over(f.panel.slice(0, 7), parseInt(f.panel.slice(7), 16) / 255, ground)])
+        for (const name of ["ink", "ink2", "pop"] as const) expect(contrast(p[name], card), `${name} on card ${card}`).toBeGreaterThanOrEqual(4.5);
+    }
 });

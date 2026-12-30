@@ -248,6 +248,9 @@ export const fields: { light: Field; dark: Field } = {
   },
 };
 
+/** Terno Pro's offer (plan 584, always dark): one faint light behind the AI's mark, the rest of the page left to the dark (the owner: "magical, not flashy") */
+export const PRO_LIGHTS: readonly FieldLight[] = [{ color: "#6a6fd8", x: 0.84, y: 0.2, r: 0.42, strength: 0.27 }];
+
 /**
  * The palettes of a page on the field (plan 530): the page and its fills let the light through, and the inks that were
  * near AA's edge on plain paper take a step toward the ink (theme.test.ts holds them over the light at its brightest). What

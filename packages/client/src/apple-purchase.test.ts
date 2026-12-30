@@ -1,12 +1,12 @@
 /** Plan 372: Terno Pro through StoreKit 2, framework-free (the phone's My Account and its root's transaction listener). */
 import type { AppleSubmitResult } from "@terno/core";
 import { describe, expect, it, vi } from "vitest";
-import { APPLE_PRO_PRODUCT_IDS, appleOffered, appleOfferView, appleVia, appleYearlySaving, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StoreProduct, type StorePurchase, type StoreTransaction } from "./apple-purchase";
+import { APPLE_PRO_PRODUCT_IDS, appleOffered, appleOfferView, appleVia, appleYearlySums, createApplePurchase, followTransactions, type AppleStore, type ApplePurchaseState, type StoreProduct, type StorePurchase, type StoreTransaction } from "./apple-purchase";
 
 const PRODUCT = APPLE_PRO_PRODUCT_IDS.month;
 const YEARLY = APPLE_PRO_PRODUCT_IDS.year;
-const MONTHLY_SOLD: StoreProduct = { id: PRODUCT, displayPrice: "$11.99", periodValue: 1, periodUnit: "month", price: "11.99", currency: "USD" };
-const YEARLY_SOLD: StoreProduct = { id: YEARLY, displayPrice: "$94.99", periodValue: 1, periodUnit: "year", price: "94.99", currency: "USD" };
+const MONTHLY_SOLD: StoreProduct = { id: PRODUCT, displayPrice: "$11.99", periodValue: 1, periodUnit: "month", price: "11.99", currency: "USD", locale: "en-US" };
+const YEARLY_SOLD: StoreProduct = { id: YEARLY, displayPrice: "$94.99", periodValue: 1, periodUnit: "year", price: "94.99", currency: "USD", locale: "en-US" };
 const TOKEN = "6f1c1f4e-4a3e-4c55-9a40-6b1f0e0c9a11";
 const tx = (id: string): StoreTransaction => ({ id, jws: `h.${id}.s` });
 
@@ -145,16 +145,16 @@ describe("plan 372: Get Pro through the App Store", () => {
     expect(wv.prepare).not.toHaveBeenCalled();
   });
 
-  it("plan 584: what a year saves in whole percent, whatever the money; none where it can't be worked out", () => {
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: YEARLY_SOLD })).toBe(34);
-    expect(appleYearlySaving({ month: { ...MONTHLY_SOLD, price: "12.99", currency: "EUR" }, year: { ...YEARLY_SOLD, price: "99.99", currency: "EUR" } })).toBe(36);
-    expect(appleYearlySaving({ month: { ...MONTHLY_SOLD, price: "1800", currency: "JPY" }, year: { ...YEARLY_SOLD, price: "14800", currency: "JPY" } })).toBe(31);
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: null })).toBeNull();
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: undefined } })).toBeNull();
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, currency: "EUR" } })).toBeNull();
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: "200" } })).toBeNull();
+  it("plan 584: a month of the year in the storefront's own money, and what it saves in whole percent; none where they can't be worked out", () => {
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: YEARLY_SOLD })).toEqual({ perMonth: "$7.92", percent: 34 });
+    expect(appleYearlySums({ month: { ...MONTHLY_SOLD, price: "12.99", currency: "EUR" }, year: { ...YEARLY_SOLD, price: "99.99", currency: "EUR", locale: "es-ES" } })).toEqual({ perMonth: "8,33\u00a0€", percent: 36 });
+    expect(appleYearlySums({ month: { ...MONTHLY_SOLD, price: "1800", currency: "JPY" }, year: { ...YEARLY_SOLD, price: "14800", currency: "JPY", locale: "ja-JP" } })).toEqual({ perMonth: "￥1,233", percent: 31 });
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: null })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: undefined } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, currency: "EUR" } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: "200" } })).toBeNull();
     // under half a percent isn't said
-    expect(appleYearlySaving({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: "143.50" } })).toBeNull();
+    expect(appleYearlySums({ month: MONTHLY_SOLD, year: { ...YEARLY_SOLD, price: "143.50" } })).toBeNull();
   });
 
   it("Restore syncs the App Store, sends each subscription as a restore, and says the best news; nothing held is none", async () => {
