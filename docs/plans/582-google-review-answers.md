@@ -1,6 +1,6 @@
 # Plan 582: answering Google's review of the calendar permissions
 
-- **Status:** in progress (2026-12-29).
+- **Status:** built (2026-12-29): the page is live, OpenRouter's rule is in 1.1.16, the film is uploaded. The reply is the owner's to send.
 - **Builds on:** plan 124 (privacy page, verification), 475 (Calendar), 320/321/348/371 (devices), 540 (phone notifications), 501 (TypeSafe's terms).
 
 ## The request
