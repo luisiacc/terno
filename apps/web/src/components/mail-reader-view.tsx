@@ -90,7 +90,7 @@ export function MailReaderView({ identity, focusRequest = null, children }: { id
     <Context.Provider value={{ threadId: typeof identity === "number" ? identity : null, active: active?.lease ?? null, target, peek, open, close, focus: (element) => { if (active?.ticket.valid && (document.activeElement === document.body || document.activeElement === active.trigger || target?.contains(document.activeElement))) element?.focus({ preventScroll: true }); } }}>
       <div className="relative h-full min-h-0" onKeyDown={(event) => escape.current?.(event.nativeEvent)}>
         <div ref={source} inert={Boolean(active)} aria-hidden={active ? true : undefined} className="h-full min-h-0" style={{ visibility: active ? "hidden" : undefined }}>{children}</div>
-        <div ref={setTarget} className={active ? "absolute inset-0 flex min-h-0 flex-col bg-background" : "hidden"} data-full-message-host />
+        <div ref={setTarget} className={active ? "absolute inset-0 flex min-h-0 flex-col bg-(--pane-reader-fill)" : "hidden"} data-full-message-host />
       </div>
     </Context.Provider>
   );

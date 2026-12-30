@@ -907,7 +907,7 @@ function ReaderContext({ scroller, toolbar, subject, draftKey }: { scroller: Rea
   }, [shown]);
   return (
     <div aria-hidden className="pointer-events-none sticky top-0 z-10 h-0">
-      <div data-testid="reader-context" data-shown={shown || undefined} className={cn("hairline-b relative bg-background transition-opacity duration-fast after:pointer-events-none after:absolute after:inset-x-0 after:top-[calc(100%+var(--hairline-w))] after:h-3 after:bg-linear-to-b after:from-background after:to-transparent", shown ? "pointer-events-auto" : "invisible opacity-0")}>
+      <div data-testid="reader-context" data-shown={shown || undefined} className={cn("hairline-b relative pane-cover transition-opacity duration-fast after:pointer-events-none after:absolute after:inset-x-0 after:top-[calc(100%+var(--hairline-w))] after:h-3 after:bg-linear-to-b after:from-background after:to-transparent", shown ? "pointer-events-auto" : "invisible opacity-0")}>
         <div className={cn(COLUMN, "flex items-center gap-2 text-[length:var(--ds-text-control)]")} style={{ height: CONTEXT_H }}>
           <span className="min-w-0 truncate font-medium">{subject}</span>
           {writing && (
@@ -1520,7 +1520,7 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
   const summarize = summarizeOffered && summarizable(thread);
 
   return (
-    <section ref={sectionRef} tabIndex={page ? -1 : undefined} data-page={page ? "" : undefined} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container relative flex h-full min-h-0 flex-col bg-background outline-none" data-testid="reader">
+    <section ref={sectionRef} tabIndex={page ? -1 : undefined} data-page={page ? "" : undefined} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container relative flex h-full min-h-0 flex-col bg-(--pane-reader-fill) outline-none" data-testid="reader">
       {/* the same gutter as the conversation below, so the two columns share their edges */}
       <div ref={toolbarRef} className="drag-region scroll-hairline data-context:after:opacity-0! relative shrink-0 overflow-hidden [scrollbar-gutter:stable]">
         {/* on the conversation's column: the first glyph on its left edge, the last control on its right, whatever the width; words as they fit */}

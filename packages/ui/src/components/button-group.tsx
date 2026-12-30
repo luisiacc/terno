@@ -16,7 +16,7 @@ function ButtonGroup({ className, ...props }: React.ComponentProps<"div">) {
       role="group"
       data-slot="button-group"
       className={cn(
-        "relative inline-flex h-8 shrink-0 items-stretch divide-x divide-border overflow-hidden rounded-[max(var(--cta-floor),var(--ds-radius-lg))] border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) shadow-(--depth-raised-lift) [text-shadow:var(--emboss)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-(--depth-raised)",
+        "relative inline-flex h-8 shrink-0 items-stretch divide-x divide-border overflow-hidden rounded-[max(var(--cta-floor),var(--ds-radius-lg))] border border-(--depth-edge) bg-(--raised-fill) bg-(image:--depth-raised-sheen) shadow-(--depth-raised-lift) [text-shadow:var(--emboss)] after:pointer-events-none after:absolute after:inset-0 after:rounded-[inherit] after:shadow-(--depth-raised)",
         className,
       )}
       {...props}

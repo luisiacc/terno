@@ -91,8 +91,9 @@ interface MailLook {
 /** A mail document's colors, scheme and padding for the painted theme. */
 function mailLook(mail: MailLook["mail"], mode: string): MailLook {
   const paper = mail === "paper";
-  const c = mailColors()[paper ? "paper" : "themed"];
-  const vars = { "--m-bg": c.bg, "--m-fg": c.fg, "--m-quiet": c.quiet, "--m-link": c.link, "--m-mark": c.mark, "--m-scheme": paper ? "light" : mode, "--m-pad": paper ? "16px" : "0" };
+  const { themed, paper: sheet } = mailColors();
+  const c = paper ? sheet : themed;
+  const vars = { "--m-bg": paper ? sheet.bg : themed.page, "--m-fg": c.fg, "--m-quiet": c.quiet, "--m-link": c.link, "--m-mark": c.mark, "--m-scheme": paper ? "light" : mode, "--m-pad": paper ? "16px" : "0" };
   return { mail, vars, style: Object.entries(vars).map(([k, v]) => `${k}:${v}`).join(";") };
 }
 
@@ -174,6 +175,7 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // re-rendered when the painted theme changes (the colors are literals inside the document)
   const themeKey = useAppearance((s) => s.themeKey);
   const mode = useAppearance((s) => s.mode);
+  const design = useAppearance((s) => s.design);
   // plan 360: single DOM parse + bounded LRU cache (sanitize, styles, design, remote check, quote folding)
   const prepared = useMemo(() => prepareMailHtml(html, sanitizeReaderBody, { section, protocolRelative: WEB }), [html, section]);
   // plan 315: the mail's kept layout (a full view's section gets the whole mail's: its own slice has no sheet)
@@ -232,8 +234,8 @@ export function HtmlBody({ marks, html, messageId, remoteImages, spam = false, a
   // a designed mail keeps its own layout; anything else wraps at the reader's measure, while its pictures and fixed tables keep the frame's width
   const measured = !section && !ownColors;
   // the colors, as variables on the document's root: a theme or "HTML mail" change repaints the loaded mail in place
-  // (themeKey: the painted palette, read by mailLook)
-  const look = useMemo(() => lookOf(darkened, appearance, ownColors, mode), [darkened, appearance, ownColors, themeKey, mode]);
+  // (themeKey and design: the painted palette and what the page is made of, read by mailLook)
+  const look = useMemo(() => lookOf(darkened, appearance, ownColors, mode), [darkened, appearance, ownColors, themeKey, design, mode]);
   // what a document that loads is converted and painted with (read in its load, outside render)
   const loadWith = useRef({ work, appearance, ownColors, mode, themeKey });
   useLayoutEffect(() => { loadWith.current = { work, appearance, ownColors, mode, themeKey }; });

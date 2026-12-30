@@ -105,7 +105,7 @@ export function NewMessage() {
       data-testid="composer"
       data-draft-key={key}
       data-mode="new"
-      className={cn("@container flex h-full min-h-0 flex-col bg-background", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
+      className={cn("@container flex h-full min-h-0 flex-col bg-(--pane-reader-fill)", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
       {...drop.handlers}
       onSubmit={(e) => {
         e.preventDefault();

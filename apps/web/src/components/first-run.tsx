@@ -330,8 +330,8 @@ export function FirstRun() {
             // the chosen style chosen again (clicked, or arrowed back onto) cancels a switch still waiting for its faces
             // (Codex code review #2, second pass #3)
             onReselect={(design) => pick({ design: design as AppSettings["design"] })}
-            // plan 208: two rows of three, as six don't fit one row with their names whole, and fewer would leave one alone
-            className="grid grid-cols-3 gap-2"
+            // plans 208, 584: four and three, their names whole and none alone on a row
+            className="grid grid-cols-4 gap-2"
           >
             {DESIGNS.map((d) => (
               <RadioCard key={d.id} value={d.id} data-testid={`first-run-design-${d.id}`} className="h-16 min-w-0 flex-col items-center justify-center gap-1.5 px-1">
@@ -357,7 +357,7 @@ export function FirstRun() {
             <span className="min-w-0 truncate text-xs text-foreground" data-testid="first-run-palette-name">{palette === DESIGN_PALETTE ? t("settings.appearance.styleColors") : themeName(theme)}</span>
           </h3>
           {/* keyed: a group whose choice changed from outside keeps Tab on the one it had (Codex) */}
-          <RadioGroup key={`${systemMode} ${settings.design}`} aria-label={colors} value={palette} onValueChange={pickColors} onReselect={pickColors} className="grid grid-cols-7 gap-1.5" data-testid={`first-run-palettes-${systemMode}`}>
+          <RadioGroup key={`${systemMode} ${settings.design}`} aria-label={colors} value={palette} onValueChange={pickColors} onReselect={pickColors} className="grid grid-cols-8 gap-1.5" data-testid={`first-run-palettes-${systemMode}`}>
             <ThemeSwatch theme={ownColors} base={ownColors.id} name={t("settings.appearance.styleColors")} testId={`theme-card-design-${systemMode}`} value={DESIGN_PALETTE} />
             {palettes.map((p) => <ThemeSwatch key={p.id} theme={p} base={baseId(p, settings)} value={p.id} />)}
           </RadioGroup>

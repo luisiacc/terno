@@ -1678,7 +1678,7 @@ export function ThreadList() {
   }, [last?.index, items.length, itemsKey]);
 
   return (
-    <section ref={sectionRef} className="group/list relative flex h-full min-h-0 flex-col bg-pane" data-testid="thread-list" data-results-for={itemsKey || undefined} data-composing={composing || undefined} data-many={many || undefined}
+    <section ref={sectionRef} className="group/list relative flex h-full min-h-0 flex-col bg-(--pane-list-fill)" data-testid="thread-list" data-results-for={itemsKey || undefined} data-composing={composing || undefined} data-many={many || undefined}
       onPointerDownCapture={() => {
         pressing.current = true;
         delete sectionRef.current?.dataset.keyed;

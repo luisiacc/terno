@@ -10,6 +10,7 @@ import { local } from "~/lib/storage";
  * What matters' feed), behind the one edge and the one variable.
  */
 import { create } from "zustand";
+import type { DesignDefinition } from "@terno/ui/designs/index";
 
 export type Pane = "sidebar" | "list";
 /** what fills the list's column (plan 236): each has its own width */
@@ -67,18 +68,19 @@ export function savePanes(w: PaneWidths, storage: Pick<Storage, "setItem" | "rem
  * reader its room (the sidebar also leaves the list its min). Never below the
  * pane's min (a window narrower than all three mins shrinks the reader).
  */
-/** px: the carded shell's gap between panes and to the window (plan 250); globals.css `--pane-gap` */
-export const SHELL_GAP = 2;
-/** what the shell keeps outside the panes, out of the reader's room: a gap after the sidebar and the list, and the right inset */
-export const SHELL_CHROME = 3 * SHELL_GAP;
+/** what a design says about the room its panes share: the reader's minimum, and the gap between cards (plan 250; `--pane-gap`) */
+export type PaneRoom = Pick<DesignDefinition["layout"], "readerMin" | "paneGap">;
+/** the gaps the shell keeps outside the panes, out of the reader's room: after the sidebar, after the list, and the right inset */
+export const SHELL_GAPS = 3;
+export const shellChrome = (room: Pick<PaneRoom, "paneGap">): number => SHELL_GAPS * room.paneGap;
 
-export function maxWidth(pane: Pane, viewport: number, sidebarNow: number, readerMin: number): number {
-  const room = (pane === "sidebar" ? viewport - readerMin - LIMITS.list.min : viewport - readerMin - sidebarNow) - SHELL_CHROME;
+export function maxWidth(pane: Pane, viewport: number, sidebarNow: number, design: PaneRoom): number {
+  const room = (pane === "sidebar" ? viewport - design.readerMin - LIMITS.list.min : viewport - design.readerMin - sidebarNow) - shellChrome(design);
   return Math.max(LIMITS[pane].min, Math.min(LIMITS[pane].max, Math.floor(room)));
 }
 
-export function clampWidth(pane: Pane, width: number, viewport: number, sidebarNow: number, readerMin: number): number {
-  return Math.round(Math.max(LIMITS[pane].min, Math.min(maxWidth(pane, viewport, sidebarNow, readerMin), width)));
+export function clampWidth(pane: Pane, width: number, viewport: number, sidebarNow: number, design: PaneRoom): number {
+  return Math.round(Math.max(LIMITS[pane].min, Math.min(maxWidth(pane, viewport, sidebarNow, design), width)));
 }
 
 /** A key on a focused handle: the width it asks for, "reset", or null (not ours). */

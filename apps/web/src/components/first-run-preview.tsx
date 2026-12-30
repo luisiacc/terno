@@ -100,8 +100,8 @@ export function FirstRunPreview({ design, theme, base, mode, layout, density, pr
         <Sidebar design={design} sample={shown} ask={ask} tour={tour} />
         {tour && matters ? (
           // as app.tsx: the feed alone takes both panes; an email open, it's the column beside it
-          <section className={cn("pane-card relative min-h-0", !opened && "col-span-2")}>
-            <div className="pane-card-clip h-full overflow-y-auto bg-pane">
+          <section className={cn("pane-card pane-card-list relative min-h-0", !opened && "col-span-2")}>
+            <div className="pane-card-clip h-full overflow-y-auto bg-(--pane-list-fill)">
               <MattersPane design={design} now={tour.now} counts={sample.matters.counts} rows={sample.matters.rows} threads={sample.matters.threads} automated={sample.matters.automated.length} open={open} onOpen={(id) => tour.onPress({ type: "open", id })} onRest={() => tour.onPress({ type: "rest" })} />
             </div>
           </section>
@@ -196,8 +196,8 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
   const pills = (className: string) => <PillStrip pills={PILLS} chosen="main" counts={counts} onChoose={nothing} className={className} />;
   const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
   return (
-    <section data-setup-morph="list" className="pane-card relative min-h-0">
-      <div className="pane-card-clip relative flex h-full min-h-0 flex-col bg-pane">
+    <section data-setup-morph="list" className="pane-card pane-card-list relative min-h-0">
+      <div className="pane-card-clip relative flex h-full min-h-0 flex-col bg-(--pane-list-fill)">
         <div data-testid="preview-list-header" inert={!!onOpen} className="@container shrink-0 pr-4 pb-1.5 pl-2">
           {oneRow ? (
             // the title, then the pills in what the row leaves: the controls keep the right edge
@@ -340,7 +340,7 @@ function Reader({ design, sample, thread, tour }: { design: DesignDefinition; sa
   const date = <span className="ml-auto shrink-0 text-xs text-muted-foreground tabular">{messageDate(thread.lastDate)}</span>;
   return (
     <section data-setup-morph="reader" className="pane-card relative min-h-0">
-      <div className="pane-card-clip @container relative flex h-full min-h-0 flex-col bg-background">
+      <div className="pane-card-clip @container relative flex h-full min-h-0 flex-col bg-(--pane-reader-fill)">
         <div inert={!!tour} className="shrink-0 overflow-hidden [scrollbar-gutter:stable]">
           <div ref={toolbar} data-testid="preview-toolbar" className={cn(READING_COLUMN, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
             {TOOLS.flatMap((group, i) => [

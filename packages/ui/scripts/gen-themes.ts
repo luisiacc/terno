@@ -1,8 +1,10 @@
-// Writes src/styles/themes.generated.css from the registry (checked in; a test fails on drift).
+// Writes src/styles/themes.generated.css and src/themes/glass.generated.ts from the registry (checked in; a test fails on drift).
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { generateThemesCss } from "../src/themes/generate";
+import { generateGlass, generateThemesCss, withGlass } from "../src/themes/generate";
 
-const out = join(import.meta.dirname, "../src/styles/themes.generated.css");
-writeFileSync(out, generateThemesCss());
-console.log(`wrote ${out}`);
+const src = join(import.meta.dirname, "../src");
+for (const [file, text] of [["themes/glass.generated.ts", generateGlass()], ["styles/themes.generated.css", generateThemesCss(withGlass())]] as const) {
+  writeFileSync(join(src, file), text);
+  console.log(`wrote ${join(src, file)}`);
+}

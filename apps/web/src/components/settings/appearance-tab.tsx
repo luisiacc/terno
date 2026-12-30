@@ -33,10 +33,12 @@ const APPLIES_IN = { light: "settings.appearance.appliesLight", dark: "settings.
  */
 function DesignPreview({ design, font, mode }: { design: DesignDefinition; font: StyleFont | null; mode: ThemeMode }) {
   const v = design.variants;
+  // plan 584: a pane floats on the lit ground, as in the app
+  const glass = design.surfaces.material === "glass";
   const title = { fontFamily: "var(--type-list-title-family)", fontWeight: "var(--type-list-title-weight)", fontStyle: "var(--type-list-title-style)", letterSpacing: "var(--type-list-title-tracking)" } as const;
   return (
-    <div data-design={design.id} {...fontPaint(withFont(design, font))} data-theme={design.palette[mode]} aria-hidden className="flex h-[72px] w-full overflow-hidden rounded-md border border-border bg-background font-sans text-foreground">
-      <div className="flex w-[30%] shrink-0 flex-col gap-[3px] bg-sidebar p-1">
+    <div data-design={design.id} {...fontPaint(withFont(design, font))} data-theme={design.palette[mode]} aria-hidden className="flex h-[72px] w-full overflow-hidden rounded-md border border-border bg-sidebar bg-(image:--ground-image) font-sans text-foreground">
+      <div className="flex w-[30%] shrink-0 flex-col gap-[3px] p-1">
         {v.compose === "sidebar-pill" && <span className="h-1.5 rounded-full bg-primary" />}
         {v.compose === "sidebar-outline" && <span className="h-1.5 rounded-[2px] bg-card shadow-hairline" />}
         {v.compose === "sidebar-row" && <span className="h-0.5 w-4/5 rounded-full bg-muted-foreground" />}
@@ -47,7 +49,7 @@ function DesignPreview({ design, font, mode }: { design: DesignDefinition; font:
         <span className="size-1 rounded-full bg-cat-emerald" />
         <span className="size-1 rounded-full bg-cat-violet" />
       </div>
-      <div className="flex min-w-0 flex-1 flex-col gap-[3px] bg-pane p-1">
+      <div className={cn("flex min-w-0 flex-1 flex-col gap-[3px] p-1", glass ? "my-1 mr-1 rounded-sm bg-(--pane-fill)" : "bg-pane")}>
         <div className="flex items-center justify-between gap-0.5">
           <span className="truncate text-[10px] leading-none" style={title}>
             {viewLabel("inbox")}
@@ -318,8 +320,8 @@ export function AppearanceTab({ settings, update }: { settings: AppSettings; upd
                   // the chosen style chosen again (clicked, or arrowed back onto) is a choice too: it cancels a switch still
                   // waiting for its faces (Codex code review #2, second pass #3)
                   onReselect={(id) => void updateAppearance({ design: id as DesignDefinition["id"] })}
-                  // one row of six at Settings' width; narrower, two rows of three, never a style alone on a row (plan 208)
-                  className="grid grid-cols-3 gap-2 @[33rem]:grid-cols-6"
+                  // seven: a row of four and one of three at any width, never a style alone on a row (plans 208, 584)
+                  className="grid grid-cols-4 gap-2"
                   data-testid="design-grid"
                 >
                   {DESIGNS.map((d) => (

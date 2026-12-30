@@ -57,7 +57,7 @@ export default function FullMessage({ html, source, onClose, controls, copyText,
   };
   if (failedLayout || failedPreparation) throw new Error("Mail section layout could not be reflowed");
   return (
-    <section className="relative flex h-full min-h-0 flex-col bg-background" aria-labelledby="full-message-heading" data-testid="full-message" aria-busy={!display || !ready}>
+    <section className="relative flex h-full min-h-0 flex-col" aria-labelledby="full-message-heading" data-testid="full-message" aria-busy={!display || !ready}>
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-3.5 py-3">
         <button ref={back} type="button" onClick={onClose} className="rounded-md text-sm text-muted-foreground hover:text-foreground focus-visible:ring-2">{t("reader.full.back")}</button>
         <h2 id="full-message-heading" className="type-body font-semibold">{t("reader.full.title")}</h2>

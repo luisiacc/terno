@@ -652,7 +652,7 @@ describe("plan 286: nothing left to review is clear skies", () => {
   it("beside, on the column's surface with no ×, and the keys land on its title", async () => {
     await show(null, "column");
     expect(clear()!.dataset.place).toBe("column");
-    expect(clear()!.classList.contains("bg-pane")).toBe(true);
+    expect(clear()!.classList.contains("bg-(--pane-list-fill)")).toBe(true);
     expect(host.querySelector("[data-testid=digest-close]")).toBeNull();
     expect(digestKeys.current!.focus()).toBe(true);
     expect(document.activeElement).toBe(host.querySelector("[data-testid=digest-clear-title]"));

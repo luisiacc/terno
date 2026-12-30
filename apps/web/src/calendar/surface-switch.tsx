@@ -1,4 +1,4 @@
-// Plan 477: one title bar for both surfaces. The shell's 4 px top inset puts the pane bar's center 4 px
+// Plan 477: one title bar for both surfaces. The shell's top inset (4 px, or the style's gap where it's wider) puts the pane bar's center that far
 // below the Mac's window buttons: a row holding the switch is lifted whole, so everything in it is on their line.
 import { isCharacterBinding, shortcutsFor, type Surface } from "@terno/core";
 import { t } from "@terno/i18n";
@@ -15,7 +15,7 @@ import { shownSurface, useApp } from "~/state/app";
 import { setSurface } from "./state";
 
 /** A pane bar that holds the switch: its contents center on the Mac's window buttons. */
-export const WINDOW_BUTTON_LINE = "in-[.is-mac]:pb-2";
+export const WINDOW_BUTTON_LINE = "in-[.is-mac]:pb-[calc(2*max(var(--pane-gap),4px))]";
 
 export function SidebarTitleBar({ children }: { children?: ReactNode }) {
   const enabled = useApp((s) => s.settings?.calendarEnabled === true);
@@ -30,7 +30,7 @@ export function SidebarTitleBar({ children }: { children?: ReactNode }) {
       {children && (
         <div className={cn("flex min-w-0 shrink-0 justify-end", enabled
           ? "px-(--sidebar-pad) pb-2 empty:hidden"
-          : "drag-region h-(--pane-bar) items-center pr-(--sidebar-pad) pl-21")}>
+          : "drag-region h-(--pane-bar) items-center pr-(--sidebar-pad) pl-21 in-[.is-mac]:pb-[calc(2*(max(var(--pane-gap),4px)-4px))]")}>
           {children}
         </div>
       )}

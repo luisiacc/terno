@@ -8,6 +8,7 @@ import { builtinTheme } from "../themes/registry";
 import { DEPTHS, DEPTH_VARS } from "./depth";
 import { designVars, generateDesignsCss, generateTypeRolesCss } from "./generate";
 import { designById, DESIGNS, fontPaint, withFont } from "./index";
+import { GLASS_OPAQUE, MATERIALS, MATERIAL_VARS } from "./material";
 import { TYPEFACES } from "./typefaces";
 import { NO_PREVIEW_GAP, rowHeight } from "./rows";
 import { TEXT_STEPS, TYPE_ROLES } from "./types";
@@ -125,7 +126,7 @@ describe("designs (plan 15)", () => {
 
   it("the values Graphite added leave the other designs as they were", () => {
     // (plan 208: Relief came after, and decides these for itself)
-    for (const d of DESIGNS.filter((x) => x.id !== "graphite" && x.id !== "relief")) {
+    for (const d of DESIGNS.filter((x) => x.id !== "graphite" && x.id !== "relief" && x.id !== "prism")) {
       expect(d.weights, d.id).toEqual({ semibold: 600, bold: 700 });
       expect(d.tracking.base, d.id).toBe("normal");
       expect(d.icon.nav, d.id).toBe(16);
@@ -138,8 +139,8 @@ describe("designs (plan 15)", () => {
   });
 
   describe("depth (plan 208)", () => {
-    it("every design but Relief is flat, and flat is exactly what the controls drew before", () => {
-      expect(DESIGNS.filter((d) => d.surfaces.depth !== "flat").map((d) => d.id)).toEqual(["relief"]);
+    it("every design but Relief and Prism is flat, and flat is exactly what the controls drew before", () => {
+      expect(DESIGNS.filter((d) => d.surfaces.depth !== "flat").map((d) => d.id)).toEqual(["relief", "prism"]);
       const xs = "0 1px 2px 0 color-mix(in oklab, var(--shadow-color) 50%, transparent)";
       expect(DEPTHS.flat).toEqual({
         "--depth-raised": xs,
@@ -194,6 +195,41 @@ describe("designs (plan 15)", () => {
     for (const d of DESIGNS) expect(new Map(designVars(d)).get("--row-read-ink"), d.id).toBe(d.surfaces.readRow === "soft" ? "var(--row-read)" : "var(--foreground)");
     const { rowFrom, rowSubject } = designById("relief").type;
     expect([rowFrom.weight, rowFrom.strong, rowSubject.weight, rowSubject.strong]).toEqual([500, 650, 400, 650]);
+  });
+
+  describe("material (plan 584)", () => {
+    it("Prism alone is glass; solid is exactly what the carded shell drew before, 2 px apart", () => {
+      expect(DESIGNS.filter((d) => d.surfaces.material !== "solid").map((d) => d.id)).toEqual(["prism"]);
+      for (const d of DESIGNS.filter((x) => x.id !== "prism")) expect(d.layout.paneGap, d.id).toBe(2);
+      expect(MATERIALS.solid).toEqual({
+        "--ground-image": "none",
+        "--pane-radius": "calc(var(--ds-radius-sm) + 2px)",
+        "--pane-fill": "var(--background)",
+        "--pane-edge": "var(--hairline)",
+        "--pane-lift": "0 0 transparent",
+        "--pane-list-card": "var(--background)",
+        "--pane-list-fill": "var(--pane)",
+        "--pane-reader-fill": "var(--background)",
+        "--pane-cover": "var(--background)",
+        "--pane-cover-filter": "none",
+        "--pane-patch-light": "transparent",
+        "--raised-fill": "var(--card)",
+        "--dialog-fill": "var(--popover)",
+        "--dialog-filter": "none",
+      });
+    });
+
+    it("no material variable takes a name the shell already uses (--pane-list is the width the user dragged to)", () => {
+      for (const name of MATERIAL_VARS) expect(["--pane-list", "--pane-sidebar", "--pane-gap", "--pane-bar", "--pane-w"]).not.toContain(name);
+    });
+
+    it("glass takes its colours from the palette, and is opaque when the OS asks for less transparency", () => {
+      for (const [name, value] of Object.entries(MATERIALS.glass)) expect(value, name).not.toMatch(/#[0-9a-f]{3,8}\b|oklch\(|rgba?\(|var\(--shadow-(?!color)/i);
+      const css = generateDesignsCss();
+      const at = css.indexOf("@media (prefers-reduced-transparency: reduce) {\n  [data-design=\"prism\"]");
+      expect(at).toBeGreaterThan(css.indexOf('[data-design="prism"] {'));
+      for (const [k, v] of Object.entries(GLASS_OPAQUE)) expect(css.slice(at, css.indexOf("}", at))).toContain(`${k}: ${v};`);
+    });
   });
 
   it("generated CSS is up to date (run `pnpm --filter @terno/ui gen:designs`)", () => {

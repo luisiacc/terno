@@ -11,7 +11,7 @@ describe("SocialButton (BoardUI's, plan 276)", () => {
       host.innerHTML = html;
       const button = host.querySelector("button")!;
       // the outline's card and edge, at lg's 36 px, filling its column
-      for (const c of ["bg-card", "border-(--depth-edge)", "h-9", "w-full"]) expect(button.classList, c).toContain(c);
+      for (const c of ["bg-(--raised-fill)", "border-(--depth-edge)", "h-9", "w-full"]) expect(button.classList, c).toContain(c);
       const mark = button.firstElementChild!;
       expect(mark.getAttribute("data-provider-mark")).toBe(name);
       expect(mark.getAttribute("aria-hidden")).toBe("true");

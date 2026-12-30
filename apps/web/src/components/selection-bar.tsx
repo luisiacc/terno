@@ -32,7 +32,7 @@ export function SelectionBar() {
     // where the reader's column starts, so the actions sit where the eye was, not across an empty pane
     // plan 160: its title on the reader subject's line and column; the container is the pane, not its scroller (whose
     // gutter would make the narrow steps start 8 px early, as the reader's and New message's don't)
-    <section data-testid="selection-bar" className="@container h-full min-h-0 bg-background">
+    <section data-testid="selection-bar" className="@container h-full min-h-0 bg-(--pane-reader-fill)">
       <div className="h-full overflow-y-auto [scrollbar-gutter:stable]">
       <div data-reader-column className={cn(READING_COLUMN, PANE_TITLE_TOP, "flex flex-col items-start gap-5 pb-16")}>
         <div>

@@ -91,6 +91,15 @@ export const THEME_TOKENS = [
   // plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette
   "switch-off",
   "popover-glass",
+  // plan 584: what a glass design (designs/material.ts) lets through in this palette: the ground's three lights, the list's
+  // pane, the reader's, a raised control, a dialog. Each as clear as the palette's own words allow (themes/glass.ts)
+  "glow-start",
+  "glow-end",
+  "glow-top",
+  "list-glass",
+  "pane-glass",
+  "raised-glass",
+  "dialog-glass",
   // plan 08: error and "saved" text that reads on tint groups too
   "destructive-ink",
   "success-ink",
@@ -154,6 +163,7 @@ export const BUILTIN_THEMES = [
   { id: "luma-light", mode: "light" },
   { id: "graphite-light", mode: "light" },
   { id: "relief-light", mode: "light" },
+  { id: "prism-light", mode: "light" },
   // plan 465: the Christmas palettes, light only (each draws a scene in its sidebar)
   { id: "first-snow-light", mode: "light" },
   { id: "glass-bauble-light", mode: "light" },
@@ -170,6 +180,7 @@ export const BUILTIN_THEMES = [
   { id: "luma-dark", mode: "dark" },
   { id: "graphite-dark", mode: "dark" },
   { id: "relief-dark", mode: "dark" },
+  { id: "prism-dark", mode: "dark" },
 ] as const satisfies readonly { id: string; mode: ThemeMode }[];
 export type BuiltinThemeId = (typeof BUILTIN_THEMES)[number]["id"];
 export const BUILTIN_THEME_IDS = BUILTIN_THEMES.map((t) => t.id) as BuiltinThemeId[];
@@ -248,7 +259,7 @@ export const customThemesSchema = z
  * Designs (plan 15): typography, shape, density and component variants; the
  * values live in @terno/ui/designs (a test keeps both lists in sync).
  */
-export const DESIGN_IDS = ["macos", "atelier", "lumen", "luma", "graphite", "relief"] as const;
+export const DESIGN_IDS = ["macos", "atelier", "lumen", "luma", "graphite", "relief", "prism"] as const;
 export type DesignId = (typeof DESIGN_IDS)[number];
 export const DEFAULT_DESIGN: DesignId = "atelier";
 /** lightTheme/darkTheme: "the design's own palette" ("Style colors"), the default */

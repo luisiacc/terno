@@ -50,7 +50,7 @@ export function PersonPage({ inList = false }: { inList?: boolean }) {
       </div>
     );
   return (
-    <section data-testid="person-page" aria-label={page?.name || page?.email} className="@container flex h-full min-h-0 flex-col bg-background data-shield:[&_[data-testid=person-item]]:pointer-events-none">
+    <section data-testid="person-page" aria-label={page?.name || page?.email} className="@container flex h-full min-h-0 flex-col bg-(--pane-reader-fill) data-shield:[&_[data-testid=person-item]]:pointer-events-none">
       {inList && (
         <div className={cn(READING_COLUMN, "flex h-(--pane-bar) shrink-0 items-center")}>
           <Button variant="ghost" size="sm" data-testid="person-back" aria-label={t("people.back")} aria-keyshortcuts="Escape" onClick={() => leavePerson()} className="-ms-2.5 text-muted-foreground hover:text-foreground">

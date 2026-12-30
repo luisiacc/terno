@@ -1,6 +1,11 @@
 import { t } from "@terno/i18n";
 import { DEFAULT_THEME, THEME_TOKENS, type BuiltinThemeId, type CustomTheme, type ThemeMode, type ThemeToken } from "@terno/core";
+import { CAT_NAMES, FIELD_WASH, GLASS_BACKDROPS, GLASS_TEXT, HAIRLINE_FLOOR, TINT_FLOOR } from "./constants";
+import { glassStrength, glassTokens, type GlassStrength } from "./glass";
+import { GLASS } from "./glass.generated";
 import { composite, contrast, formatOklch, mixOklab, oklchToRgb, parseColor, rgbToOklch, withAlpha, type Oklch } from "./color";
+
+export { CAT_NAMES, FIELD_WASH, GLASS_BACKDROPS, GLASS_TEXT, HAIRLINE_FLOOR, TINT_FLOOR };
 
 /** plan 181: the least chroma an accent needs to be the AI colour; under it the AI colour is Terno's indigo */
 export const AI_MIN_CHROMA = 0.1;
@@ -38,7 +43,6 @@ const BASE = [
   "sidebar-accent",
 ] as const satisfies readonly ThemeToken[];
 
-export const CAT_NAMES = ["rose", "amber", "lime", "emerald", "cyan", "brown", "violet", "slate"] as const;
 
 type BaseInput = Record<(typeof BASE)[number], string>;
 
@@ -107,11 +111,6 @@ function stepUntil(color: Oklch, surfaces: string[], ratio: number, base: string
   return fallback;
 }
 
-/** The text tokens drawn on a translucent menu. */
-export const GLASS_TEXT = ["popover-foreground", "muted-foreground", "destructive"] as const;
-/** Worst-case backdrops behind a translucent menu: anything may be under it (HTML mail, images). */
-export const GLASS_BACKDROPS = ["0 0 0", "1 0 0"] as const;
-
 /** The lowest popover alpha in [.88, 1] (.02 steps) at which every glass text pair passes 4.5:1 over both backdrops. */
 export function glassAlpha(popover: Oklch, texts: Oklch[]): number {
   for (let a = 0.88; a < 1; a = Math.round((a + 0.02) * 100) / 100) {
@@ -121,24 +120,14 @@ export function glassAlpha(popover: Oklch, texts: Oklch[]): number {
   return 1;
 }
 
-/** the filled field's wash of ink (plan 118), the same in every palette (the owner's decision in plan 160) */
-export const FIELD_WASH = 0.07;
-/**
- * Plan 160's floors for boundaries that repeat a cue shown another way (contrast.ts BOUNDARY_STEPS): a tint (a
- * selection) and a hairline (a composer's ring and dividers). A field and the segmented control drawn in it are held at
- * contrast.ts FIELD_FLOOR instead (the owner's decision)
- */
-export const TINT_FLOOR = 1.35;
-export const HAIRLINE_FLOOR = 1.5;
-
 /** The least alpha in [from, to] (0.005 steps) at which `ok` holds for the ink at that alpha; `to` if none. */
 function inkAlpha(ink: Oklch, from: number, to: number, ok: (c: Oklch) => boolean): Oklch {
   for (let a = from; a < to; a = Math.round((a + 0.005) * 1000) / 1000) if (ok(withAlpha(ink, a))) return withAlpha(ink, a);
   return withAlpha(ink, to);
 }
 
-/** Fills in every token a theme doesn't declare. */
-export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "overrides">): Record<ThemeToken, string> {
+/** Fills in every token a theme doesn't declare. `glass`: how much a built-in palette lets through, worked out ahead (glass.generated.ts): nobody waits for it at launch */
+export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "overrides">, glass?: GlassStrength): Record<ThemeToken, string> {
   const t = input.tokens;
   const light = input.mode === "light";
   const out: Partial<Record<ThemeToken, Oklch>> = {};
@@ -388,6 +377,8 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   const opaque = (c: Oklch) => (c.alpha < 1 ? rgbToOklch(composite(oklchToRgb(c), { ...oklchToRgb(o("background")), alpha: 1 })) : c);
   const surfaces = (["background", "card", "popover", "pane", "tint", "row-hover", "row-selected", "accent"] as const).map((k) => formatOklch(opaque(o(k))));
   for (const name of CAT_NAMES) def(`cat-${name}-ink`, () => inkFor(o(`cat-${name}`), o("ink-anchor"), surfaces));
+  // plan 584: last and always derived, never a theme's own: they answer for its other colours
+  for (const [k, v] of Object.entries(glassTokens(o, glass ?? glassStrength(o)))) set(k as ThemeToken, v);
 
   return Object.fromEntries(THEME_TOKENS.map((k) => [k, formatOklch(o(k))])) as Record<ThemeToken, string>;
 }
@@ -397,7 +388,7 @@ const BUILTIN_INPUTS = new Map<string, ThemeInput>();
 
 export function defineTheme(input: ThemeInput): Theme {
   BUILTIN_INPUTS.set(input.id, input);
-  const theme: Theme = { id: input.id, name: input.name, mode: input.mode, vibrancy: input.vibrancy, tokens: derive(input) };
+  const theme: Theme = { id: input.id, name: input.name, mode: input.mode, vibrancy: input.vibrancy, tokens: derive(input, GLASS[input.id]) };
   if (input.scene) {
     theme.scene = input.scene.id;
     theme.sceneColors = Object.fromEntries(Object.entries(input.scene.colors).map(([k, v]) => [k, formatOklch(p(v))]));
@@ -815,6 +806,41 @@ export const THEMES: readonly Theme[] = [
   // plan 465 (the owner picked Astra's round-2 pair, light only): First Snow, a deep evergreen sidebar beside a white page,
   // its chosen item a deep crimson (as soft a step off the green as plan 173 holds light selections to), gold counts and
   // ring, and a snowy hillside with a decorated fir drawn at its foot. The sidebar's own inks carry everything on it
+  defineTheme({
+    id: "prism-light",
+    name: "Prism",
+    mode: "light",
+    vibrancy: true,
+    // Prism (plan 584): a cool white, a blue-black ink, the primary in the ink; the colour is in the light, not the controls.
+    // Fills are washes of ink, so a row's state shows the pane's light through it
+    tokens: {
+      background: "0.99 0.004 240",
+      foreground: "0.21 0.022 255",
+      pane: "0.99 0.004 240",
+      card: "0.998 0.001 240",
+      popover: "0.992 0.003 240",
+      sidebar: "0.95 0.013 240",
+      muted: "0.922 0.014 245",
+      "muted-foreground": "0.45 0.025 255",
+      accent: "0.935 0.018 240",
+      "accent-foreground": "0.21 0.022 255",
+      border: "0.3 0.04 250 / 15%",
+      input: "0.3 0.04 250 / 20%",
+      primary: "0.24 0.028 255",
+      "primary-foreground": "0.99 0.004 240",
+      destructive: "0.54 0.21 25",
+      success: "0.495 0.12 160",
+      unread: "0.555 0.16 240",
+      star: "0.58 0.14 60",
+      "row-hover": "0.35 0.06 245 / 5%",
+      "row-selected": "0.35 0.08 245 / 11%",
+      "row-selected-foreground": "0.21 0.022 255",
+      "sidebar-accent": "0.35 0.08 245 / 10%",
+    },
+    cats: cats(".59 .19 16 | .565 .125 62 | .55 .13 131 | .545 .11 163 | .545 .1 203 | .52 .075 50 | .59 .17 300 | .554 .03 257"),
+    // (the sidebar's words are on the lit ground itself, so a step firmer than the panes')
+    overrides: { "sidebar-muted": "0.37 0.027 255", "sidebar-count": "0.36 0.1 250", "sidebar-unread": "0.485 0.15 243", "ink-anchor": "0.1 0.01 255", "feed-sentence": "0.5 0.02 255", link: "0.48 0.17 258", ai: "0.58 0.15 240", "draft-foreground": "0.455 0.165 30", "destructive-ink": "0.455 0.18 25", highlight: "1 0 0 / 75%", "shadow-color": "0.35 0.06 250 / 16%", "control-edge": "0.57 0.02 250", "control-edge-hover": "0.45 0.025 255" },
+  }),
   defineTheme({
     id: "first-snow-light",
     name: "First Snow",
@@ -1301,6 +1327,39 @@ export const THEMES: readonly Theme[] = [
     overrides: { "sidebar-foreground": "#A4A4A4", "sidebar-glyph": "#A4A4A4", "sidebar-accent-foreground": "#EDEDED", "control-edge": "#858585", "control-edge-hover": "#A0A0A0", highlight: "1 0 0 / 9%", "shadow-color": "0 0 0 / 55%",
       overlay: "0 0 0 / 65%" },
   }),
+  defineTheme({
+    id: "prism-dark",
+    name: "Prism",
+    mode: "dark",
+    vibrancy: true,
+    // Prism's dark (plan 584): panes of smoked glass, a step above a blue-black ground, never black
+    tokens: {
+      background: "0.262 0.013 250",
+      foreground: "0.955 0.006 240",
+      pane: "0.262 0.013 250",
+      card: "0.32 0.02 250",
+      popover: "0.32 0.02 250",
+      sidebar: "0.24 0.015 250",
+      muted: "0.39 0.02 250",
+      "muted-foreground": "0.81 0.014 245",
+      accent: "0.41 0.03 245",
+      "accent-foreground": "0.955 0.006 240",
+      border: "0.9 0.03 240 / 17%",
+      input: "0.9 0.03 240 / 19%",
+      primary: "0.94 0.012 235",
+      "primary-foreground": "0.2 0.02 250",
+      destructive: "0.74 0.15 22",
+      success: "0.76 0.13 160",
+      unread: "0.77 0.13 230",
+      star: "0.82 0.14 80",
+      "row-hover": "0.9 0.04 235 / 6%",
+      "row-selected": "0.9 0.05 235 / 12%",
+      "row-selected-foreground": "0.97 0.006 240",
+      "sidebar-accent": "0.9 0.05 235 / 12%",
+    },
+    cats: cats(".72 .14 16 | .8 .13 75 | .78 .14 131 | .75 .12 163 | .77 .1 196 | .74 .07 50 | .74 .14 300 | .74 .03 257"),
+    overrides: { "sidebar-muted": "0.9 0.012 245", "sidebar-count": "0.905 0.055 230", "ink-anchor": "1 0 0", "late-ink": "0.9 0.06 30", "draft-foreground": "0.81 0.11 30", "destructive-ink": "0.8 0.12 22", ai: "0.75 0.13 232", highlight: "0.95 0.03 235 / 13%", "shadow-color": "0.08 0.02 255 / 55%", "control-edge": "0.62 0.02 250", "control-edge-hover": "0.72 0.02 250" },
+  }),
 ];
 
 const BY_ID = new Map(THEMES.map((t) => [t.id, t]));
@@ -1312,6 +1371,7 @@ export function themeName(theme: Pick<Theme, "id" | "name">): string {
   // the style it belongs to has a Spanish name; its colors go by the same one
   if (theme.id === "graphite-light" || theme.id === "graphite-dark") return t("design.graphite");
   if (theme.id === "relief-light" || theme.id === "relief-dark") return t("design.relief");
+  if (theme.id === "prism-light" || theme.id === "prism-dark") return t("design.prism");
   if (theme.id === "first-snow-light") return t("ui.theme.firstSnow");
   if (theme.id === "glass-bauble-light") return t("ui.theme.glassBauble");
   return theme.name;

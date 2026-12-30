@@ -2,13 +2,13 @@ import { t } from "@terno/i18n";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useDesign } from "~/lib/design";
-import { clampWidth, commitWidth, keyWidth, LIMITS, maxWidth, previewWidth, storedWidth, widthKey, type Column, type Pane } from "~/lib/panes";
+import { clampWidth, commitWidth, keyWidth, LIMITS, maxWidth, previewWidth, storedWidth, widthKey, type Column, type Pane, type PaneRoom } from "~/lib/panes";
 
 /** the element whose width each handle sets (and names in aria-controls) */
 const PANE_ID: Record<Pane, string> = { sidebar: "app-sidebar", list: "app-list" };
 const widthOf = (id: string): number => document.getElementById(id)?.getBoundingClientRect().width ?? 0;
 /** the pane's width now and the widest it may be in this window */
-const measure = (pane: Pane, readerMin: number) => ({ now: Math.round(widthOf(PANE_ID[pane])), max: maxWidth(pane, innerWidth, widthOf(PANE_ID.sidebar), readerMin) });
+const measure = (pane: Pane, room: PaneRoom) => ({ now: Math.round(widthOf(PANE_ID[pane])), max: maxWidth(pane, innerWidth, widthOf(PANE_ID.sidebar), room) });
 
 interface Drag {
   pointer: number;
@@ -37,11 +37,11 @@ export function PaneHandle({ pane, column = "list" }: { pane: Pane; column?: Col
   const ref = useRef<HTMLDivElement>(null);
   const drag = useRef<Drag | null>(null);
   const [m, setM] = useState(() => ({ now: 0, max: LIMITS[pane].max }));
-  const readerMin = useDesign().layout.readerMin;
+  const room = useDesign().layout;
 
   useLayoutEffect(() => {
     const read = () => {
-      const next = measure(pane, readerMin);
+      const next = measure(pane, room);
       setM((p) => (p.now === next.now && p.max === next.max ? p : next));
     };
     read();
@@ -50,7 +50,7 @@ export function PaneHandle({ pane, column = "list" }: { pane: Pane; column?: Col
     // the panes, and the window (the grid): the max follows it while the panes keep their widths
     for (const el of [document.getElementById(PANE_ID.sidebar), list, list?.parentElement]) if (el) ro.observe(el);
     return () => ro.disconnect();
-  }, [pane, readerMin]);
+  }, [pane, room]);
 
   const end = (commit: boolean) => {
     const d = drag.current;
@@ -115,7 +115,7 @@ export function PaneHandle({ pane, column = "list" }: { pane: Pane; column?: Col
   const onPointerMove = (e: React.PointerEvent<HTMLDivElement>) => {
     const d = drag.current;
     if (!d || e.pointerId !== d.pointer || widthKey(pane) !== d.key) return;
-    const next = clampWidth(pane, d.start + e.clientX - d.x, innerWidth, d.sidebar, readerMin);
+    const next = clampWidth(pane, d.start + e.clientX - d.x, innerWidth, d.sidebar, room);
     if (next === d.next) return;
     d.next = next;
     d.moved = true;
@@ -129,12 +129,12 @@ export function PaneHandle({ pane, column = "list" }: { pane: Pane; column?: Col
 
   const onKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
     if (e.metaKey || e.ctrlKey || e.altKey || drag.current) return;
-    const now = measure(pane, readerMin);
+    const now = measure(pane, room);
     const next = keyWidth(e.key, e.shiftKey, now.now, now.max, pane);
     if (next === null) return;
     // the window's shortcuts skip a handled key (keyboard.ts: defaultPrevented)
     e.preventDefault();
-    commitWidth(pane, next === "reset" ? null : clampWidth(pane, next, innerWidth, widthOf(PANE_ID.sidebar), readerMin));
+    commitWidth(pane, next === "reset" ? null : clampWidth(pane, next, innerWidth, widthOf(PANE_ID.sidebar), room));
   };
 
   return (

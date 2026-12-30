@@ -124,6 +124,7 @@
   --sidebar-w: 240px;
   --list-min: 340px;
   --list-max: min(390px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 380px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -174,6 +175,20 @@
   --depth-card-sheen: none;
   --depth-nav: 0 0 transparent;
   --emboss: none;
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
 }
 
 [data-design="lumen"] {
@@ -299,6 +314,7 @@
   --sidebar-w: 248px;
   --list-min: 340px;
   --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 380px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -349,6 +365,20 @@
   --depth-card-sheen: none;
   --depth-nav: 0 0 transparent;
   --emboss: none;
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
 }
 
 [data-design="graphite"] {
@@ -474,6 +504,7 @@
   --sidebar-w: 216px;
   --list-min: 340px;
   --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 348px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -524,6 +555,20 @@
   --depth-card-sheen: none;
   --depth-nav: 0 0 transparent;
   --emboss: none;
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
 }
 
 [data-design="relief"] {
@@ -649,6 +694,7 @@
   --sidebar-w: 216px;
   --list-min: 340px;
   --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 348px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -699,6 +745,20 @@
   --depth-card-sheen: linear-gradient(to bottom, color-mix(in oklab, var(--highlight) 25%, transparent), transparent 120px);
   --depth-nav: inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px color-mix(in oklab, var(--shadow-color) 50%, transparent), 0 1px color-mix(in oklab, var(--highlight) 70%, transparent);
   --emboss: 0 1px 0 color-mix(in oklab, var(--highlight) 85%, transparent);
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
 }
 
 [data-design="luma"] {
@@ -824,6 +884,7 @@
   --sidebar-w: 240px;
   --list-min: 340px;
   --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 360px;
   --reader-max: 704px;
   --reader-pad-x: 2rem;
@@ -874,6 +935,20 @@
   --depth-card-sheen: none;
   --depth-nav: 0 0 transparent;
   --emboss: none;
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
 }
 
 [data-design="macos"] {
@@ -999,6 +1074,7 @@
   --sidebar-w: 232px;
   --list-min: 340px;
   --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 2px;
   --reader-min: 348px;
   --reader-max: 696px;
   --reader-pad-x: 1.75rem;
@@ -1049,6 +1125,222 @@
   --depth-card-sheen: none;
   --depth-nav: 0 0 transparent;
   --emboss: none;
+  --ground-image: none;
+  --pane-radius: calc(var(--ds-radius-sm) + 2px);
+  --pane-fill: var(--background);
+  --pane-edge: var(--hairline);
+  --pane-lift: 0 0 transparent;
+  --pane-list-card: var(--background);
+  --pane-list-fill: var(--pane);
+  --pane-reader-fill: var(--background);
+  --pane-cover: var(--background);
+  --pane-cover-filter: none;
+  --pane-patch-light: transparent;
+  --raised-fill: var(--card);
+  --dialog-fill: var(--popover);
+  --dialog-filter: none;
+}
+
+[data-design="prism"] {
+  --ds-font-sans: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-features: "kern";
+  --ds-weight-semibold: 500;
+  --ds-weight-bold: 600;
+  --ds-text-control: 0.8125rem;
+  --ds-text-2xs: 0.6875rem;
+  --ds-text-2xs-leading: 0.9375rem;
+  --ds-text-xs: 0.75rem;
+  --ds-text-xs-leading: 1rem;
+  --ds-text-sm: 0.8125rem;
+  --ds-text-sm-leading: 1.125rem;
+  --ds-text-base: 0.875rem;
+  --ds-text-base-leading: 1.375rem;
+  --ds-text-md: 0.9375rem;
+  --ds-text-md-leading: 1.375rem;
+  --ds-text-lg: 1.0625rem;
+  --ds-text-lg-leading: 1.5rem;
+  --ds-text-xl: 1.5rem;
+  --ds-text-xl-leading: 2rem;
+  --ds-radius-sm: 0.375rem;
+  --ds-radius-md: 0.625rem;
+  --ds-radius-lg: 0.75rem;
+  --ds-radius-xl: 0.875rem;
+  --ds-radius-2xl: 1rem;
+  --ds-radius-3xl: 1.25rem;
+  --ds-radius-4xl: 1.5rem;
+  --radius: 0.75rem;
+  --ds-tracking-tight: -0.015em;
+  --ds-tracking-display: -0.03em;
+  --ds-tracking-base: -0.005em;
+  --ds-tracking-wide: 0.025em;
+  --type-list-title-family: var(--ds-font-sans);
+  --type-list-title-size: 1.25rem;
+  --type-list-title-leading: 1.625rem;
+  --type-list-title-weight: 500;
+  --type-list-title-strong: 500;
+  --type-list-title-tracking: -0.03em;
+  --type-list-title-style: normal;
+  --type-greeting-family: var(--ds-font-sans);
+  --type-greeting-size: 1.25rem;
+  --type-greeting-leading: 1.625rem;
+  --type-greeting-weight: 500;
+  --type-greeting-strong: 500;
+  --type-greeting-tracking: -0.03em;
+  --type-greeting-style: normal;
+  --type-list-subtitle-family: var(--ds-font-sans);
+  --type-list-subtitle-size: 0.75rem;
+  --type-list-subtitle-leading: 1rem;
+  --type-list-subtitle-weight: 400;
+  --type-list-subtitle-strong: 500;
+  --type-list-subtitle-tracking: 0em;
+  --type-list-subtitle-style: normal;
+  --type-section-label-family: var(--ds-font-sans);
+  --type-section-label-size: 0.75rem;
+  --type-section-label-leading: 1rem;
+  --type-section-label-weight: 400;
+  --type-section-label-strong: 400;
+  --type-section-label-tracking: 0em;
+  --type-section-label-style: normal;
+  --type-nav-family: var(--ds-font-sans);
+  --type-nav-size: 0.8125rem;
+  --type-nav-leading: 1.25rem;
+  --type-nav-weight: 400;
+  --type-nav-strong: 500;
+  --type-nav-tracking: -0.01em;
+  --type-nav-style: normal;
+  --type-row-from-family: var(--ds-font-sans);
+  --type-row-from-size: 0.8125rem;
+  --type-row-from-leading: 1.25rem;
+  --type-row-from-weight: 500;
+  --type-row-from-strong: 600;
+  --type-row-from-tracking: -0.01em;
+  --type-row-from-style: normal;
+  --type-row-subject-family: var(--ds-font-sans);
+  --type-row-subject-size: 0.8125rem;
+  --type-row-subject-leading: 1.25rem;
+  --type-row-subject-weight: 400;
+  --type-row-subject-strong: 600;
+  --type-row-subject-tracking: -0.01em;
+  --type-row-subject-style: normal;
+  --type-row-snippet-family: var(--ds-font-sans);
+  --type-row-snippet-size: 0.8125rem;
+  --type-row-snippet-leading: 1.25rem;
+  --type-row-snippet-weight: 400;
+  --type-row-snippet-strong: 400;
+  --type-row-snippet-tracking: -0.005em;
+  --type-row-snippet-style: normal;
+  --type-reader-subject-family: var(--ds-font-sans);
+  --type-reader-subject-size: 1.75rem;
+  --type-reader-subject-leading: 2.125rem;
+  --type-reader-subject-weight: 500;
+  --type-reader-subject-strong: 500;
+  --type-reader-subject-tracking: -0.035em;
+  --type-reader-subject-style: normal;
+  --type-sender-name-family: var(--ds-font-sans);
+  --type-sender-name-size: 0.875rem;
+  --type-sender-name-leading: 1.25rem;
+  --type-sender-name-weight: 500;
+  --type-sender-name-strong: 600;
+  --type-sender-name-tracking: -0.01em;
+  --type-sender-name-style: normal;
+  --type-body-family: var(--ds-font-sans);
+  --type-body-size: 0.9375rem;
+  --type-body-leading: 1.65;
+  --type-body-weight: 400;
+  --type-body-strong: 600;
+  --type-body-tracking: -0.005em;
+  --type-body-style: normal;
+  --type-compose-family: var(--ds-font-sans);
+  --type-compose-size: 0.8125rem;
+  --type-compose-leading: 1.25rem;
+  --type-compose-weight: 500;
+  --type-compose-strong: 500;
+  --type-compose-tracking: -0.01em;
+  --type-compose-style: normal;
+  --icon-stroke: 1.25;
+  --icon-stroke-toolbar: 1.25;
+  --icon-nav: 16px;
+  --sidebar-w: 224px;
+  --list-min: 340px;
+  --list-max: min(400px, 0.32 * var(--shell-w, 100vw));
+  --pane-gap: 8px;
+  --reader-min: 348px;
+  --reader-max: 704px;
+  --reader-pad-x: 2rem;
+  --pane-title-lead: 0px;
+  --row-radius: 0.75rem;
+  --nav-radius: 0.625rem;
+  --nav-h: 2rem;
+  --sidebar-pad: 0.625rem;
+  --nav-section-gap: 1.25rem;
+  --nav-section-h: 1.375rem;
+  --card-radius: 1rem;
+  --command-radius: 0.625rem;
+  --cta-floor: 9999px;
+  --card-bg: transparent;
+  --card-ring: var(--border);
+  --card-ring-dialog: var(--border);
+  --row-read-ink: var(--foreground);
+  --row-h: 82px;
+  --row-h-compact: 34px;
+  --avatar-row: 0px;
+  --avatar-row-compact: 0px;
+  --avatar-row-wide: 0px;
+  --avatar-message: 28px;
+  --avatar-collapsed: 28px;
+  --avatar-sender: 0px;
+  --draft-bg: var(--card);
+  --draft-ring: var(--draft-edge);
+  --format-bg: color-mix(in oklab, var(--foreground) 4.5%, transparent);
+  --format-ring: none;
+  --draft-shadow: 0 1px 2px color-mix(in oklab, var(--shadow-color) 40%, transparent), 0 8px 24px -12px var(--shadow-color);
+  --depth-raised: inset 0 1px var(--highlight), 0 1px 2px color-mix(in oklab, var(--shadow-color) 60%, transparent), 0 6px 16px -8px var(--shadow-color);
+  --depth-raised-sheen: linear-gradient(to bottom, color-mix(in oklab, var(--highlight) 50%, transparent), transparent);
+  --depth-raised-lift: 0 1px 2px color-mix(in oklab, var(--shadow-color) 60%, transparent), 0 6px 16px -8px var(--shadow-color);
+  --depth-edge: var(--border);
+  --depth-edge-firm: var(--input);
+  --depth-segment: 0 0 0 var(--hairline-w) var(--border), inset 0 1px var(--highlight), 0 1px 3px color-mix(in oklab, var(--shadow-color) 70%, transparent);
+  --depth-segment-dark: 0 0 0 var(--hairline-w) var(--border), inset 0 1px var(--highlight), 0 1px 3px var(--shadow-color);
+  --depth-ink: inset 0 1px color-mix(in oklab, var(--highlight) 40%, transparent), 0 1px 2px var(--shadow-color), 0 8px 20px -10px var(--shadow-color);
+  --depth-box: 0 1px 2px 0 color-mix(in oklab, var(--shadow-color) 50%, transparent);
+  --depth-box-on: inset 0 1px var(--highlight);
+  --depth-thumb: 0 1px 3px 0 color-mix(in oklab, var(--shadow-color) 80%, transparent);
+  --depth-thumb-chip: 0;
+  --depth-switch-off: 0 0 transparent;
+  --depth-switch-on: inset 0 1px var(--highlight);
+  --depth-well: inset 0 0 0 var(--hairline-w) var(--hairline);
+  --depth-field: inset 0 0 0 var(--hairline-w) var(--hairline);
+  --depth-card: inset 0 1px var(--highlight);
+  --depth-card-sheen: none;
+  --depth-nav: inset 0 0 0 var(--hairline-w) var(--hairline), inset 0 1px var(--highlight);
+  --emboss: none;
+  --ground-image: radial-gradient(70% 60% at 0% 0%, var(--glow-start), transparent), radial-gradient(60% 70% at 100% 100%, var(--glow-end), transparent), radial-gradient(50% 45% at 62% 0%, var(--glow-top), transparent);
+  --pane-radius: var(--ds-radius-2xl);
+  --pane-fill: var(--pane-glass);
+  --pane-edge: var(--hairline);
+  --pane-lift: inset 0 1px var(--highlight), 0 1px 2px color-mix(in oklab, var(--shadow-color) 50%, transparent), 0 16px 40px -24px var(--shadow-color);
+  --pane-list-card: var(--list-glass);
+  --pane-list-fill: transparent;
+  --pane-reader-fill: transparent;
+  --pane-cover: color-mix(in oklab, var(--background) 92%, transparent);
+  --pane-cover-filter: blur(20px) saturate(1.4);
+  --pane-patch-light: color-mix(in oklab, var(--glow-start) 45%, transparent);
+  --raised-fill: var(--raised-glass);
+  --dialog-fill: var(--dialog-glass);
+  --dialog-filter: blur(28px) saturate(1.6);
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  [data-design="prism"] {
+    --pane-fill: var(--background);
+    --pane-list-card: var(--pane);
+    --raised-fill: var(--card);
+    --pane-cover: var(--background);
+    --pane-cover-filter: none;
+    --dialog-fill: var(--popover);
+    --dialog-filter: none;
+  }
 }
 
 [data-design][data-font="system"] {
@@ -1124,6 +1416,13 @@
 [data-design="macos"][data-font="local"] {
   --ds-font-sans: var(--local-font, -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, system-ui, sans-serif), -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --ds-font-display: var(--local-font, -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, system-ui, sans-serif), -apple-system, BlinkMacSystemFont, "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-features: normal;
+  font-feature-settings: normal;
+}
+
+[data-design="prism"][data-font="local"] {
+  --ds-font-sans: var(--local-font, "Geist Variable", ui-sans-serif, system-ui, sans-serif), "Geist Variable", ui-sans-serif, system-ui, sans-serif;
+  --ds-font-display: var(--local-font, "Geist Variable", ui-sans-serif, system-ui, sans-serif), "Geist Variable", ui-sans-serif, system-ui, sans-serif;
   --ds-font-features: normal;
   font-feature-settings: normal;
 }
@@ -1221,6 +1520,24 @@
 }
 
 [data-design="macos"][data-font] {
+  --ds-tracking-tight: normal;
+  --ds-tracking-display: normal;
+  --ds-tracking-base: normal;
+  --type-list-title-tracking: normal;
+  --type-greeting-tracking: normal;
+  --type-list-subtitle-tracking: normal;
+  --type-section-label-tracking: normal;
+  --type-nav-tracking: normal;
+  --type-row-from-tracking: normal;
+  --type-row-subject-tracking: normal;
+  --type-row-snippet-tracking: normal;
+  --type-reader-subject-tracking: normal;
+  --type-sender-name-tracking: normal;
+  --type-body-tracking: normal;
+  --type-compose-tracking: normal;
+}
+
+[data-design="prism"][data-font] {
   --ds-tracking-tight: normal;
   --ds-tracking-display: normal;
   --ds-tracking-base: normal;

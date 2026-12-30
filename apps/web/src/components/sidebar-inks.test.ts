@@ -29,8 +29,8 @@ const FILES = [
 ];
 /** a page ink or fill, with any variant prefix (hover:, dark:aria-expanded:, …) */
 const PAGE = /(?<![\w-])(?:[\w-]+:)*(?:text-muted-foreground|text-unread-ink|text-destructive-ink|ring-ring|ring-primary|bg-muted|bg-field)(?![\w-])/;
-/** lines drawn on their own surface: a card or an input on the sidebar */
-const OWN_SURFACE = /(?<![\w-])bg-(?:card|background)(?![\w-])/;
+/** lines drawn on their own surface: a card, a raised control (plan 584) or an input on the sidebar */
+const OWN_SURFACE = /(?<![\w-])bg-(?:(?:card|background)(?![\w-])|\(--raised-fill\))/;
 /** the surface's own ink: the page's (or a card's, a menu's) text colour, set on the same element */
 const OWN_INK = /(?<![\w-])text-(?:foreground|card-foreground|popover-foreground)(?![\w-])/;
 const ALLOWED: readonly { file: string; has: string; why: string }[] = [

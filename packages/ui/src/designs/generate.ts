@@ -1,6 +1,7 @@
 import { DEFAULT_DESIGN, type DesignId } from "@terno/core";
 import { DEPTHS, DEPTH_VARS } from "./depth";
 import { DESIGNS } from "./index";
+import { GLASS_OPAQUE, MATERIALS, MATERIAL_VARS } from "./material";
 import { TYPEFACES, type Typeface } from "./typefaces";
 import { RADIUS_STEPS, TEXT_STEPS, TYPE_ROLES, type DesignDefinition, type TypeRole } from "./types";
 
@@ -48,6 +49,7 @@ export function designVars(d: DesignDefinition): [string, string][] {
     ["--sidebar-w", d.layout.sidebar],
     ["--list-min", d.layout.listMin],
     ["--list-max", d.layout.listMax],
+    ["--pane-gap", `${d.layout.paneGap}px`],
     ["--reader-min", `${d.layout.readerMin}px`],
     ["--reader-max", d.layout.readerMax],
     ["--reader-pad-x", d.layout.readerPadX],
@@ -89,6 +91,8 @@ export function designVars(d: DesignDefinition): [string, string][] {
   );
   // plan 208: how controls stand off the surface
   for (const name of DEPTH_VARS) out.push([name, DEPTHS[d.surfaces.depth][name]]);
+  // plan 584: what the shell is made of
+  for (const name of MATERIAL_VARS) out.push([name, MATERIALS[d.surfaces.material][name]]);
   return out;
 }
 
@@ -107,7 +111,7 @@ export function generateDesignsCss(designs: readonly DesignDefinition[] = DESIGN
   const first = designs.find((d) => d.id === fallback) ?? designs[0];
   if (!first) return `${GENERATED_HEADER}\n`;
   const rest = designs.filter((d) => d !== first);
-  return [GENERATED_HEADER, block(first, `:root,\n[data-design="${first.id}"]`), ...rest.map((d) => block(d, `[data-design="${d.id}"]`)), ...fonts.map(fontBlock), ...designs.map(localBlock), ...designs.map(plainTrackingBlock)].join("\n\n") + "\n";
+  return [GENERATED_HEADER, block(first, `:root,\n[data-design="${first.id}"]`), ...rest.map((d) => block(d, `[data-design="${d.id}"]`)), ...designs.filter((d) => d.surfaces.material === "glass").map(opaqueBlock), ...fonts.map(fontBlock), ...designs.map(localBlock), ...designs.map(plainTrackingBlock)].join("\n\n") + "\n";
 }
 
 /**
@@ -131,6 +135,11 @@ function localBlock(d: DesignDefinition): string {
 function plainTrackingBlock(d: DesignDefinition): string {
   const plain = ["--ds-tracking-tight", "--ds-tracking-display", "--ds-tracking-base", ...(parseFloat(d.tracking.wide) > 0 ? [] : ["--ds-tracking-wide"]), ...TYPE_ROLES.map((role) => `--type-${kebab(role)}-tracking`)];
   return `[data-design="${d.id}"][data-font] {\n${plain.map((k) => `  ${k}: normal;`).join("\n")}\n}`;
+}
+
+/** Plan 584: a glass design when the OS asks for reduced transparency: nothing shows through. */
+function opaqueBlock(d: DesignDefinition): string {
+  return `@media (prefers-reduced-transparency: reduce) {\n  [data-design="${d.id}"] {\n${Object.entries(GLASS_OPAQUE).map(([k, v]) => `    ${k}: ${v};`).join("\n")}\n  }\n}`;
 }
 
 function fontBlock(t: Typeface): string {

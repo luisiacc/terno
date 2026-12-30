@@ -141,7 +141,7 @@ function OriginalMessage({ threadId, messageId, onClose }: { threadId: number; m
   const control = "font-normal text-muted-foreground hover:text-foreground hover:no-underline";
   return (
     // data-own-keys: arrows, Delete and Backspace are this view's (scrolling), never the conversation's (Codex code review #2)
-    <section className="flex h-full min-h-0 flex-col bg-background" data-testid="original-message" data-own-keys aria-busy={reading.state === "reading"}>
+    <section className="flex h-full min-h-0 flex-col" data-testid="original-message" data-own-keys aria-busy={reading.state === "reading"}>
       <header className="flex shrink-0 items-center gap-3 border-b border-border px-3.5 py-3">
         <Button ref={back} variant="link-secondary" data-original-back onClick={onClose} className={control}>{t("reader.full.back")}</Button>
         <h2 className="type-body font-semibold">{t("reader.original.title")}</h2>

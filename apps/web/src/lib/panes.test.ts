@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { DESIGNS } from "@terno/ui/designs/index";
-import { BIG_STEP, clampWidth, keyWidth, LIMITS, loadPanes, maxWidth, PANES_KEY, parsePanes, SHELL_CHROME, SHELL_GAP, savePanes, STEP } from "./panes";
+import { BIG_STEP, clampWidth, keyWidth, LIMITS, loadPanes, maxWidth, PANES_KEY, parsePanes, savePanes, SHELL_GAPS, shellChrome, STEP } from "./panes";
 
 describe("stored widths (plan 21)", () => {
   const none = { sidebar: null, list: null, feed: null };
@@ -46,23 +46,26 @@ describe("stored widths (plan 21)", () => {
 });
 
 describe("how wide a pane may be", () => {
-  const readerMin = 340;
+  const room = { readerMin: 340, paneGap: 2 };
+  const chrome = shellChrome(room);
   it("its own limits in a wide window", () => {
-    expect(maxWidth("sidebar", 1440, 232, readerMin)).toBe(LIMITS.sidebar.max);
-    expect(maxWidth("list", 1440, 232, readerMin)).toBe(LIMITS.list.max);
-    expect(clampWidth("sidebar", 50, 1440, 232, readerMin)).toBe(LIMITS.sidebar.min);
-    expect(clampWidth("list", 5000, 1440, 232, readerMin)).toBe(LIMITS.list.max);
+    expect(maxWidth("sidebar", 1440, 232, room)).toBe(LIMITS.sidebar.max);
+    expect(maxWidth("list", 1440, 232, room)).toBe(LIMITS.list.max);
+    expect(clampWidth("sidebar", 50, 1440, 232, room)).toBe(LIMITS.sidebar.min);
+    expect(clampWidth("list", 5000, 1440, 232, room)).toBe(LIMITS.list.max);
   });
 
   it("the reader keeps its room: the sidebar leaves the list its min, the list leaves the reader its min", () => {
     // 980: the sidebar can take what the list (at 300) and the reader (340) leave, past the shell's gaps (plan 250)
-    expect(SHELL_CHROME).toBe(6);
-    expect(maxWidth("sidebar", 980, 232, readerMin)).toBe(980 - SHELL_CHROME - 340 - 300);
-    expect(maxWidth("list", 980, 232, readerMin)).toBe(980 - SHELL_CHROME - 340 - 232);
-    expect(maxWidth("list", 980, 232, 380)).toBe(980 - SHELL_CHROME - 380 - 232);
+    expect(chrome).toBe(6);
+    // plan 584: a glass design's wider gaps come out of the reader's room too
+    expect(maxWidth("list", 980, 232, { readerMin: 340, paneGap: 8 })).toBe(980 - 24 - 340 - 232);
+    expect(maxWidth("sidebar", 980, 232, room)).toBe(980 - chrome - 340 - 300);
+    expect(maxWidth("list", 980, 232, room)).toBe(980 - chrome - 340 - 232);
+    expect(maxWidth("list", 980, 232, { readerMin: 380, paneGap: 2 })).toBe(980 - chrome - 380 - 232);
     // narrower than the three mins: never below a pane's own min
-    expect(maxWidth("list", 700, 232, readerMin)).toBe(LIMITS.list.min);
-    expect(clampWidth("sidebar", 300, 700, 232, readerMin)).toBe(LIMITS.sidebar.min);
+    expect(maxWidth("list", 700, 232, room)).toBe(LIMITS.list.min);
+    expect(clampWidth("sidebar", 300, 700, 232, room)).toBe(LIMITS.sidebar.min);
   });
 
   it("keys: ← → by a step, Shift by a big one, Home and End, Enter resets; others aren't ours", () => {
@@ -88,8 +91,9 @@ describe("the layout and the math agree", () => {
   });
   it("the shell's gaps are the ones the math takes out of the reader's room (plan 250)", () => {
     const shell = css.slice(css.indexOf("@utility app-panes-carded"), css.indexOf("}", css.indexOf("@utility app-panes-carded")));
-    expect(shell).toContain(`--pane-gap: ${SHELL_GAP}px;`);
-    expect(shell).toContain(`--shell-chrome: calc(${SHELL_CHROME / SHELL_GAP} * var(--pane-gap));`);
+    // (the gap itself is the design's: generate.ts writes layout.paneGap as --pane-gap)
+    expect(shell).not.toMatch(/--pane-gap:/);
+    expect(shell).toContain(`--shell-chrome: calc(${SHELL_GAPS} * var(--pane-gap));`);
   });
   it("every design's defaults sit inside the limits, and at the minimum window (980) nothing changes from before", () => {
     for (const d of DESIGNS) {
@@ -100,7 +104,7 @@ describe("the layout and the math agree", () => {
       // the default list at 980 (max(listMin, listMax), listMax possibly 32vw) still leaves the reader its min
       const listMax = d.layout.listMax.includes("vw") ? Math.min(parseFloat(d.layout.listMax.replace("min(", "")), 0.32 * 980) : parseFloat(d.layout.listMax);
       const list = Math.max(parseFloat(d.layout.listMin), listMax);
-      expect(980 - SHELL_CHROME - sidebar - list, d.id).toBeGreaterThanOrEqual(d.layout.readerMin);
+      expect(980 - shellChrome(d.layout) - sidebar - list, d.id).toBeGreaterThanOrEqual(d.layout.readerMin);
     }
   });
 });

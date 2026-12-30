@@ -668,7 +668,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     return (
       <AutomatedClear
         heading={heading}
-        className={beside ? "bg-pane" : undefined}
+        className={beside ? "bg-(--pane-list-fill)" : undefined}
         data-testid="digest-page"
         data-empty=""
         {...(beside ? { "data-place": "column" } : {})}
@@ -785,7 +785,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     data-morph-pinned=""
     className={cn(
       "z-10 flex flex-wrap items-center gap-x-3 gap-y-1.5 border-t border-hairline pt-3 pb-4",
-      beside ? cn(FEED_COLUMN, "max-w-none shrink-0 justify-end gap-x-2 bg-pane") : "sticky bottom-0 mt-auto bg-background before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-background before:to-transparent group-data-[end]/digest:before:hidden",
+      beside ? cn(FEED_COLUMN, "max-w-none shrink-0 justify-end gap-x-2 bg-(--pane-list-fill)") : "sticky bottom-0 mt-auto pane-cover before:pointer-events-none before:absolute before:inset-x-0 before:bottom-full before:h-6 before:bg-linear-to-t before:from-background before:to-transparent group-data-[end]/digest:before:hidden",
     )}
     data-testid="digest-actions"
   >
@@ -851,7 +851,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
     return (
       // plan 251: the list column's form: the list's header line and title type, the rows in the feed's column, the foot
       // under them. The page's hints (coverage, the tick hint, the digest's settings) stay the page's
-      <section data-testid="digest-page" data-place="column" data-finished={finished || undefined} aria-label={t(automated ? "today.digest.automatedTitle" : "today.digest.title")} className="flex h-full min-h-0 flex-col bg-pane">
+      <section data-testid="digest-page" data-place="column" data-finished={finished || undefined} aria-label={t(automated ? "today.digest.automatedTitle" : "today.digest.title")} className="flex h-full min-h-0 flex-col bg-(--pane-list-fill)">
         <header className="drag-region shrink-0 pb-2" data-testid="digest-header">
           <div className={cn(FEED_COLUMN, "max-w-none flex h-(--pane-bar) items-center gap-2 bar-room [--bar-pad:calc(var(--spacing)*5)]")}>
             <h1 ref={heading} tabIndex={-1} className={cn("min-w-0 flex-1 truncate outline-none", listTitle)} data-testid="digest-title" data-morph="digest-title" data-morph-class="morph-crop">

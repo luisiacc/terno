@@ -144,7 +144,7 @@ export function HeldNewMessage() {
   return (
     // the reader's own full-message view, for a long message's "Show full message" (Codex review #5)
     <MailReaderView identity={`held-${draftId}`}>
-    <section ref={ref} tabIndex={-1} aria-labelledby="held-title" data-testid="held-view" className="@container relative flex h-full min-h-0 flex-col bg-background outline-none">
+    <section ref={ref} tabIndex={-1} aria-labelledby="held-title" data-testid="held-view" className="@container relative flex h-full min-h-0 flex-col bg-(--pane-reader-fill) outline-none">
       {/* the title on the pane title's line, as the new message had it and its conversation will */}
       <div className="drag-region shrink-0 [scrollbar-gutter:stable] overflow-y-hidden">
         <div className={cn(READING_COLUMN, PANE_TITLE_TOP)}>

@@ -63,10 +63,10 @@ describe("custom theme schema", () => {
     expect(customThemesSchema.safeParse(big).success).toBe(false);
   });
 
-  it("knows 13 light and 13 dark built-ins with unique ids", () => {
-    expect(BUILTIN_THEMES.filter((t) => t.mode === "light")).toHaveLength(13);
-    expect(BUILTIN_THEMES.filter((t) => t.mode === "dark")).toHaveLength(13);
-    expect(new Set(BUILTIN_THEMES.map((t) => t.id)).size).toBe(26);
+  it("knows 14 light and 14 dark built-ins with unique ids", () => {
+    expect(BUILTIN_THEMES.filter((t) => t.mode === "light")).toHaveLength(14);
+    expect(BUILTIN_THEMES.filter((t) => t.mode === "dark")).toHaveLength(14);
+    expect(new Set(BUILTIN_THEMES.map((t) => t.id)).size).toBe(28);
     expect(new Set(THEME_TOKENS).size).toBe(THEME_TOKENS.length);
   });
 });

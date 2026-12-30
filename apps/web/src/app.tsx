@@ -139,7 +139,7 @@ function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: 
   const inset = bottomInset(snackInset, pinnedInset);
   const [enters] = useState(() => page === "compose" && !openedByKey());
   return (
-    <div data-testid={ahead === null ? "list-page" : "list-page-ahead"} data-page={page} data-unopened={ahead !== null || undefined} inert={ahead !== null} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-background", enters && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
+    <div data-testid={ahead === null ? "list-page" : "list-page-ahead"} data-page={page} data-unopened={ahead !== null || undefined} inert={ahead !== null} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-(--pane-reader-fill)", enters && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
       <PaneBoundary area="reader" resetKey={page === "compose" ? page : threadId} readerThreadId={page === "thread" ? threadId : null}>
         {page === "compose" ? <ComposePage /> : <Unopened value={ahead !== null}><Reader ahead={ahead} /></Unopened>}
       </PaneBoundary>
@@ -260,7 +260,7 @@ export function App() {
         {/* plan 188: the one polite voice for what changes where focus isn't */}
         <Announcer />
         {/* plan 366: the rightmost card (this one in List, and when nothing is beside it) keeps room for Windows' window buttons */}
-        <section id="app-list" role={list || feedWide ? "main" : undefined} aria-label={list || feedWide ? undefined : t(people ? "people.title" : "list.label")} className={cn("pane-card relative min-h-0", feedWide && "col-span-2")} data-window-controls={(windows && (list || feedWide)) || undefined}>
+        <section id="app-list" role={list || feedWide ? "main" : undefined} aria-label={list || feedWide ? undefined : t(people ? "people.title" : "list.label")} className={cn("pane-card relative min-h-0", !covered && "pane-card-list", feedWide && "col-span-2")} data-window-controls={(windows && (list || feedWide)) || undefined}>
           {/* under a page the list stays laid out (scroll, measured rows, mounted rows) but isn't painted or reachable */}
           <div
             // test builds only: the perf gate's injected regression (a list remounted by every page change) must fail it

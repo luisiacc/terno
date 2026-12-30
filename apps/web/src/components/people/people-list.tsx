@@ -56,7 +56,7 @@ export function People() {
         <PeopleList wide={list} />
       </div>
       {onPage && (
-        <div ref={pane} className="absolute inset-0 bg-background">
+        <div ref={pane} className="absolute inset-0 pane-cover">
           <PersonPage inList />
         </div>
       )}
@@ -196,7 +196,7 @@ function PeopleList({ wide }: { wide: boolean }) {
   const choice = usePeople((s) => s.filter);
   const filtered = hasDate(choice) || (soloAccount === null && chosenAccounts(choice, accounts, all).length > 0);
   return (
-    <section className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="people">
+    <section className="relative flex h-full min-h-0 flex-col bg-(--pane-list-fill)" data-testid="people">
       <header ref={headerRef} className={cn("drag-region scroll-hairline shrink-0 pr-4 pb-2 pl-2", wide && WIDE_HEADER)}>
         <div className={cn("flex h-(--pane-bar) items-center pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 flex-1 truncate", LIST_TITLE[design.variants.listHeader === "title" ? "title" : "display"])} data-testid="list-title">

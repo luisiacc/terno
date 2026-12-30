@@ -37,7 +37,7 @@
     var N = "(?:\\d+(?:\\.\\d+)?|\\.\\d+)";
     var COLOR = new RegExp("^(?:#(?:[0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})|oklch\\(\\s*" + N + "%?\\s+" + N + "\\s+" + N + "(?:deg)?\\s*(?:\\/\\s*" + N + "%?\\s*)?\\))$", "i");
     // plan 15: designs (@terno/core DESIGN_IDS) and the default's own palettes (plan 358: Atelier, @terno/core DEFAULT_DESIGN)
-    var DESIGNS = ["macos", "atelier", "lumen", "luma", "graphite", "relief"];
+    var DESIGNS = ["macos", "atelier", "lumen", "luma", "graphite", "relief", "prism"];
     // plan 245: the fonts a style can be given (@terno/core FONT_IDS)
     var FONTS = ["system", "inter", "geist", "figtree", "instrument-sans"];
     // plan 248: or a family installed on the computer, "local:<name>", a plain name (@terno/core LOCAL_FAMILY_RE)

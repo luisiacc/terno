@@ -1,0 +1,33 @@
+// Generated from packages/ui/src/themes/registry.ts by `pnpm --filter @terno/ui gen:themes`. Do not edit.
+import type { GlassStrength } from "./glass";
+
+export const GLASS: Partial<Record<string, GlassStrength>> = {
+  "terno-light": { light: 0, pane: 1, dialog: 0.98 },
+  "apple-light": { light: 0, pane: 1, dialog: 1 },
+  "solarized-light": { light: 0, pane: 0.98, dialog: 0.98 },
+  "gruvbox-light": { light: 0, pane: 0.92, dialog: 0.96 },
+  "github-light": { light: 0.2, pane: 0.7, dialog: 0.96 },
+  "catppuccin-latte": { light: 0, pane: 0.98, dialog: 0.98 },
+  "lumen-light": { light: 0.4, pane: 0.7, dialog: 0.96 },
+  "atelier-light": { light: 0.4, pane: 0.7, dialog: 0.94 },
+  "luma-light": { light: 0, pane: 0.7, dialog: 0.98 },
+  "graphite-light": { light: 0.4, pane: 0.7, dialog: 0.98 },
+  "relief-light": { light: 0.6, pane: 0.7, dialog: 0.92 },
+  "prism-light": { light: 1, pane: 0.7, dialog: 0.92 },
+  "first-snow-light": { light: 1, pane: 0.98, dialog: 0.9 },
+  "glass-bauble-light": { light: 0, pane: 0.7, dialog: 0.9 },
+  "terno-dark": { light: 0, pane: 0.94, dialog: 1 },
+  "dracula": { light: 1, pane: 0.98, dialog: 1 },
+  "monokai": { light: 0.8, pane: 0.96, dialog: 1 },
+  "tokyo-night": { light: 0.6, pane: 0.7, dialog: 0.98 },
+  "gruvbox-dark": { light: 1, pane: 0.7, dialog: 1 },
+  "nord": { light: 1, pane: 0.94, dialog: 1 },
+  "github-dark": { light: 0.8, pane: 0.7, dialog: 1 },
+  "catppuccin-mocha": { light: 1, pane: 0.7, dialog: 0.98 },
+  "lumen-dark": { light: 0.6, pane: 0.94, dialog: 1 },
+  "atelier-dark": { light: 0.8, pane: 0.92, dialog: 1 },
+  "luma-dark": { light: 0.2, pane: 0.7, dialog: 1 },
+  "graphite-dark": { light: 0.8, pane: 0.92, dialog: 1 },
+  "relief-dark": { light: 1, pane: 0.7, dialog: 0.98 },
+  "prism-dark": { light: 1, pane: 0.7, dialog: 0.96 },
+};

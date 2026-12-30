@@ -10,7 +10,7 @@
  * neutral controls pressed into them.
  */
 
-export const DEPTH_IDS = ["flat", "relief"] as const;
+export const DEPTH_IDS = ["flat", "relief", "glass"] as const;
 export type DepthId = (typeof DEPTH_IDS)[number];
 
 export const DEPTH_VARS = [
@@ -116,5 +116,29 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     // the owner: the chosen sidebar item is pressed in, as a held-down key, so it never reads as Compose's raised pill
     "--depth-nav": `inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px ${mix("--shadow-color", 50)}, 0 1px ${mix("--highlight", 70)}`,
     "--emboss": `0 1px 0 ${mix("--highlight", 85)}`,
+  },
+  // plan 584: clear things lit along the top edge, over a short soft shadow
+  glass: {
+    "--depth-raised": `inset 0 1px var(--highlight), 0 1px 2px ${mix("--shadow-color", 60)}, 0 6px 16px -8px var(--shadow-color)`,
+    "--depth-raised-sheen": `linear-gradient(to bottom, ${mix("--highlight", 50)}, transparent)`,
+    "--depth-raised-lift": `0 1px 2px ${mix("--shadow-color", 60)}, 0 6px 16px -8px var(--shadow-color)`,
+    "--depth-edge": "var(--border)",
+    "--depth-edge-firm": "var(--input)",
+    "--depth-segment": `0 0 0 var(--hairline-w) var(--border), inset 0 1px var(--highlight), 0 1px 3px ${mix("--shadow-color", 70)}`,
+    "--depth-segment-dark": `0 0 0 var(--hairline-w) var(--border), inset 0 1px var(--highlight), 0 1px 3px var(--shadow-color)`,
+    "--depth-ink": `inset 0 1px ${mix("--highlight", 40)}, 0 1px 2px var(--shadow-color), 0 8px 20px -10px var(--shadow-color)`,
+    "--depth-box": XS,
+    "--depth-box-on": "inset 0 1px var(--highlight)",
+    "--depth-thumb": `0 1px 3px 0 ${mix("--shadow-color", 80)}`,
+    "--depth-thumb-chip": "0",
+    "--depth-switch-off": NONE,
+    "--depth-switch-on": "inset 0 1px var(--highlight)",
+    "--depth-well": `inset 0 0 0 var(--hairline-w) var(--hairline)`,
+    "--depth-field": `inset 0 0 0 var(--hairline-w) var(--hairline)`,
+    "--depth-card": `inset 0 1px var(--highlight)`,
+    // none: a dialog's words are held to its own fill (themes/glass.ts), and a light over it would take from them in the dark
+    "--depth-card-sheen": "none",
+    "--depth-nav": `inset 0 0 0 var(--hairline-w) var(--hairline), inset 0 1px var(--highlight)`,
+    "--emboss": "none",
   },
 };

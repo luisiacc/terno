@@ -70,6 +70,8 @@ type DialogSurfaceProps = DialogPrimitive.Popup.Props & {
   movable?: string
   /** Plan 460: opens and closes at once, scrim and panel (what the keyboard opens many times a day: the palette) */
   still?: boolean
+  /** Plan 584: opaque in a glass design too (what lies on it is itself a stack of surfaces: the palette) */
+  solid?: boolean
 }
 
 /** Inside the portal, so it mounts with each opening (a dialog's host may stay mounted between them). */
@@ -81,6 +83,7 @@ function DialogSurface({
   closeClassName,
   movable,
   still,
+  solid,
   ...props
 }: DialogSurfaceProps) {
   const move = useDialogMove(movable)
@@ -92,7 +95,8 @@ function DialogSurface({
         data-slot="dialog-content"
         data-close={showCloseButton || undefined}
         className={cn(
-          "group/dialog fixed top-[calc(50%+var(--dialog-shift,0px))] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl bg-popover p-6 text-sm text-popover-foreground shadow-modal outline-none sm:max-w-sm",
+          "group/dialog fixed top-[calc(50%+var(--dialog-shift,0px))] left-1/2 z-50 grid w-full max-w-[calc(100%-2rem)] -translate-x-1/2 -translate-y-1/2 gap-4 rounded-2xl p-6 text-sm text-popover-foreground shadow-modal outline-none sm:max-w-sm",
+          solid ? "bg-popover" : "surface-dialog",
           !still && DIALOG_MOTION,
           className
         )}

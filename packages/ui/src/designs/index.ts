@@ -5,6 +5,7 @@ import { graphite } from "./graphite";
 import { luma } from "./luma";
 import { lumen } from "./lumen";
 import { macos } from "./macos";
+import { prism } from "./prism";
 import { relief } from "./relief";
 import { TYPEFACES } from "./typefaces";
 import type { DesignDefinition } from "./types";
@@ -16,7 +17,7 @@ export type { DesignDefinition, DesignVariants, TypeRole } from "./types";
  * Relief beside Graphite, the two greys together; the owner 2026-12-02: Atelier second). A test keeps it in sync with
  * @terno/core DESIGN_IDS.
  */
-export const DESIGNS: readonly DesignDefinition[] = [lumen, atelier, graphite, relief, luma, macos];
+export const DESIGNS: readonly DesignDefinition[] = [lumen, atelier, graphite, relief, luma, macos, prism];
 
 const BY_ID = new Map<string, DesignDefinition>(DESIGNS.map((d) => [d.id, d]));
 

@@ -7,13 +7,14 @@ describe("theme registry", () => {
   it("matches core's built-in list, in order, with unique ids", () => {
     expect(THEMES.map((t) => ({ id: t.id, mode: t.mode }))).toEqual(BUILTIN_THEMES.map((t) => ({ id: t.id, mode: t.mode })));
     expect(new Set(THEMES.map((t) => t.id)).size).toBe(THEMES.length);
-    expect(themesFor("light")).toHaveLength(13);
-    expect(themesFor("dark")).toHaveLength(13);
+    expect(themesFor("light")).toHaveLength(14);
+    expect(themesFor("dark")).toHaveLength(14);
   });
 
   it("draws every palette's sidebar in the page's own inks and fills, so plan 465's sidebar tokens changed nothing", () => {
+    // (plan 584: Prism's sidebar is on its lit ground, so two of its inks are a step firmer)
     // (the palettes that draw a scene have a sidebar of their own lightness, in inks of its own)
-    for (const t of THEMES.filter((t) => !t.scene)) {
+    for (const t of THEMES.filter((t) => !t.id.startsWith("prism-") && !t.scene)) {
       const k = t.tokens;
       expect(k["sidebar-muted"], t.id).toBe(k["muted-foreground"]);
       expect(k["sidebar-count"], t.id).toBe(k["unread-ink"]);
@@ -74,8 +75,8 @@ describe("theme registry", () => {
     expect(parseColor(custom.tokens.shell).l).toBeCloseTo(parseColor(custom.tokens.sidebar).l - 0.02, 3);
   });
 
-  it("only Terno and Apple sit on the native vibrancy; fonts belong to designs, not palettes (plan 15)", () => {
-    expect(THEMES.filter((t) => t.vibrancy).map((t) => t.id)).toEqual(["terno-light", "apple-light", "terno-dark"]);
+  it("only Terno, Apple and Prism (plan 584) sit on the native vibrancy; fonts belong to designs, not palettes (plan 15)", () => {
+    expect(THEMES.filter((t) => t.vibrancy).map((t) => t.id)).toEqual(["terno-light", "apple-light", "prism-light", "terno-dark", "prism-dark"]);
     expect(THEMES.every((t) => !("font" in t))).toBe(true);
   });
 });

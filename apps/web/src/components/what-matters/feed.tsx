@@ -265,7 +265,7 @@ export function WhatMattersFeed() {
     if (nearEnd) void loadMore();
   }, [nearEnd, historyLines, next]);
   return (
-    <section className="relative flex h-full min-h-0 flex-col bg-pane" data-testid="wm-feed">
+    <section className="relative flex h-full min-h-0 flex-col bg-(--pane-list-fill)" data-testid="wm-feed">
       {/* the header keeps the list's scrollbar gutter, so a wide feed's centered column is the same column above and below
           (plan 214: the list's alone was half a scrollbar to the left), as the reader's toolbar and body do */}
       <header ref={headerRef} className="drag-region scroll-hairline shrink-0 overflow-y-hidden pb-2 [scrollbar-gutter:stable]">
@@ -488,7 +488,7 @@ const SHOWN =
  * doubled into a lighter box; the fade is a mask, never a gradient to transparent.
  */
 const CONTROLS_FILL =
-  "bg-pane bg-[linear-gradient(var(--row-hover),var(--row-hover))] group-data-open/item:bg-[linear-gradient(var(--row-selected),var(--row-selected))] [mask-image:linear-gradient(to_right,transparent,black_1.5rem)]";
+  "pane-patch [--patch:var(--row-hover)] group-data-open/item:[--patch:var(--row-selected)] [mask-image:linear-gradient(to_right,transparent,black_1.5rem)]";
 /** ...and the when they stand in place of goes then (the row's title still says it) */
 const HIDDEN = "group-hover/item:opacity-0 group-has-focus-reveal/item:opacity-0 group-has-[[data-testid=wm-later][aria-expanded=true]]/item:opacity-0";
 

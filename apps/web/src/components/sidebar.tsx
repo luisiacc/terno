@@ -385,7 +385,7 @@ export function ComposePill() {
       <Tooltip>
         <TooltipTrigger
           render={
-            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose relative flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-card bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-[color,background-color,border-color,scale] outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring press:scale-[0.98] after:absolute after:-inset-1">
+            <button type="button" data-testid="compose-button" data-ui-sound="button" onClick={() => openCompose("new")} className="type-compose relative flex h-9 w-full items-center gap-2.5 rounded-full border border-(--depth-edge) bg-(--raised-fill) bg-(image:--depth-raised-sheen) pr-3 pl-2 text-left text-foreground shadow-(--depth-raised) [text-shadow:var(--emboss)] transition-[color,background-color,border-color,scale] outline-none hover:border-(--depth-edge-firm) hover:bg-muted focus-visible:ring-2 focus-visible:ring-sidebar-ring press:scale-[0.98] after:absolute after:-inset-1">
               <span className="flex size-(--icon-nav) items-center justify-center text-muted-foreground">
                 <SquarePen className="size-(--icon-nav)" />
               </span>

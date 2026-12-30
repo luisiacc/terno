@@ -17,15 +17,16 @@ describe("generated theme CSS", () => {
     const css = generateThemesCss();
     for (const t of THEMES) expect(css).toContain(`[data-theme="${t.id}"] {`);
     expect(css).toMatch(/^:root,\n\[data-theme="lumen-light"\] \{/m);
-    expect(css.match(/color-scheme: dark;/g)).toHaveLength(13);
+    expect(css.match(/color-scheme: dark;/g)).toHaveLength(14);
   });
 
   // plan 137: 10 KB with Graphite's pair (about 400 bytes a pair); plan 160's field and draft-edge, about 15 bytes a theme
   // (plan 285: 11 KB until late-ink, the first token past it; plan 435's switch-off, about 25 bytes a theme, passed 11.5;
   // plan 465's five sidebar tokens, about 28 bytes a theme, measured 12,528 bytes; then its two Christmas palettes, about
-  // 750 bytes each with their scenes' own colours, and the sidebar's waiting dot, measured 14,235 bytes)
-  it("stays small: ≤ 14 KB gzip", () => {
-    expect(gzipSync(readFileSync(file)).length).toBeLessThanOrEqual(14 * 1024);
+  // 750 bytes each with their scenes' own colours, and the sidebar's waiting dot, measured 14,235 bytes; plan 584's Prism pair, 15,252,
+  // and the six glass tokens every palette gets, about 30 bytes a theme: 16,158)
+  it("stays small: ≤ 16 KB gzip", () => {
+    expect(gzipSync(readFileSync(file)).length).toBeLessThanOrEqual(16 * 1024);
   });
 
   it("writes a scene's colours in its palette's block alone (plan 465)", () => {
