@@ -61,7 +61,7 @@ const closeAll = async (page: Page) => {
   await page.keyboard.press("Escape");
 };
 
-test.describe("axe", { tag: ["@variant", "@variant-relief"] }, () => {
+test.describe("axe", { tag: ["@variant", "@variant-relief", "@variant-prism"] }, () => {
   test.setTimeout(120_000);
   // the sweep's rare surfaces: a provider behind a network it can switch off, an offline model, a tip
   test.use({ backendOptions: { network: true }, actionTimeout: 30_000, tips: true });

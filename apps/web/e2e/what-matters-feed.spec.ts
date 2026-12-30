@@ -721,7 +721,7 @@ test("plan 210 (iteration 1): inside a day, tasks before plans; iteration 2: a c
 
   await scenario("plan 324: who wrote, their face in the row's tile in every design, on the first line; the words on the title's line", async () => {
     // the project's design, put back after (the e2e project's is macOS)
-    const was = (test.info().project.use as { design?: "lumen" | "atelier" | "luma" | "graphite" | "relief" }).design ?? "macos";
+    const was = (test.info().project.use as { design?: "lumen" | "atelier" | "luma" | "graphite" | "relief" | "prism" }).design ?? "macos";
     const design = async (d: typeof was | "lumen" | "macos") => {
       await server.backend.server.invoke("settings.update", { design: d, lightTheme: "design", darkTheme: "design" }, dev);
       await fresh(page);

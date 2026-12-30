@@ -206,6 +206,8 @@ const LIST_GATES = [
   // row (Lumen's, the largest row)
   { design: "macos", density: "comfortable", lines: 0 },
   { design: "lumen", density: "comfortable", lines: 2 },
+  // plan 584: glass: three gradients under translucent cards, and a blurred line over the reader
+  { design: "prism", density: "comfortable", lines: 1 },
 ] as const;
 const designOf = (id: string) => DESIGNS.find((d) => d.id === id)!;
 
@@ -388,15 +390,15 @@ test("switching design with hundreds of rows loaded is one frame of work: every 
     );
   const heights = Object.fromEntries(DESIGNS.map((d) => [d.id, d.rows.comfortable]));
   // once through, unmeasured: each design's faces fetched (a first switch also lays out a new face; that isn't the switch's own work)
-  for (const id of ["lumen", "atelier", "macos"] as const) await time(id, heights[id]!);
+  for (const id of ["lumen", "atelier", "macos", "prism"] as const) await time(id, heights[id]!);
   await page.evaluate(() => document.fonts.ready);
   const samples: number[] = [];
-  for (const id of ["lumen", "atelier", "macos", "lumen", "atelier", "macos"] as const) {
+  for (const id of ["lumen", "atelier", "macos", "prism", "lumen", "atelier", "macos", "prism"] as const) {
     const ms = await time(id, heights[id]!);
     samples.push(ms);
     expect(ms, `the frame switching to ${id}`).toBeLessThanOrEqual(50 * MULT);
   }
-  expect(samples).toHaveLength(6);
+  expect(samples).toHaveLength(8);
   stats.push(stat("design switch, hundreds of rows loaded: its frame", 50, samples));
 });
 
@@ -435,6 +437,35 @@ test("a long conversation: expanding 19 messages (5 HTML) keeps every frame ≤ 
   await expect(reader.locator("[data-testid=message-toggle][aria-expanded=true]")).toHaveCount(1);
   await expect(reader.locator("iframe")).toHaveCount(0);
   expect(await page.evaluate(() => (window as unknown as { __frameObservers: Set<ResizeObserver> }).__frameObservers.size)).toBe(0);
+});
+
+test.describe("reading in Prism (plan 584)", () => {
+  test.use({ design: "prism" });
+  test("scrolling a long conversation under the glass line keeps frames smooth", async ({ app: page, server }) => {
+    const id = await ingestConversation(server, { subject: "Prism perf", count: 40, html: 5, now: Date.now() });
+    await selectThread(page, id, 'subject:"Prism perf"');
+    await page.getByTestId("expand-all").click();
+    const scroller = page.locator("[data-reader-scroller]");
+    await scroller.evaluate((el) => (el.scrollTop = 600));
+    const line = page.getByTestId("reader-context");
+    await expect(line).toHaveAttribute("data-shown");
+    expect(await line.evaluate((el) => getComputedStyle(el).backdropFilter)).toContain("blur");
+    await startFrames(page);
+    const moved = await scroller.evaluate((el) => new Promise<number>((resolve) => {
+      const from = el.scrollTop;
+      let n = 0;
+      const step = () => {
+        el.scrollTop += 40;
+        if (++n < 120) requestAnimationFrame(step);
+        else resolve(el.scrollTop - from);
+      };
+      requestAnimationFrame(step);
+    }));
+    const f = await stopFrames(page);
+    expect(moved, "the conversation is long enough to measure").toBeGreaterThan(2000);
+    await expect(line).toHaveAttribute("data-shown");
+    frameGate("reading under the glass line (prism)", f);
+  });
 });
 
 test("inline reply: keypress → first frame showing the draft ≤ 50 ms; from that frame its expansion ends within slow + 2 frames", async ({ app: page }) => {

@@ -73,9 +73,9 @@ test.describe("first-run setup", () => {
         }),
       );
     const first = await measure();
-    expect(first).toHaveLength(6);
+    expect(first).toHaveLength(7);
     // in each style's own text scale: the same tiles, every name fits
-    for (const id of ["lumen", "atelier", "macos", "luma", "graphite", "relief"]) {
+    for (const id of ["lumen", "atelier", "macos", "luma", "graphite", "relief", "prism"]) {
       await page.getByTestId(`first-run-design-${id}`).click();
       await expect(preview(page)).toHaveAttribute("data-design", id);
       const now = await measure();
@@ -188,7 +188,7 @@ test.describe("first-run setup", () => {
     const light = page.getByTestId("first-run-palettes-light");
     // following the system (a light window): light's, the style's own first and chosen
     await expect(light).toHaveAccessibleName("Light colors");
-    await expect(light.getByRole("radio")).toHaveCount(12);
+    await expect(light.getByRole("radio")).toHaveCount(13);
     await expect(page.getByTestId("first-run-palettes-dark")).toHaveCount(0);
     await expect(page.getByTestId("theme-card-design-light")).toHaveAttribute("aria-checked", "true");
     await expect(name).toHaveText("Style colors");
@@ -208,7 +208,7 @@ test.describe("first-run setup", () => {
     // Dark: dark's
     await page.getByTestId("first-run-look-dark").click();
     const dark = page.getByTestId("first-run-palettes-dark");
-    await expect(dark.getByRole("radio")).toHaveCount(14);
+    await expect(dark.getByRole("radio")).toHaveCount(15);
     await expect(light).toHaveCount(0);
     await page.getByTestId("theme-card-dracula").click();
     await expect(preview(page)).toHaveAttribute("data-theme", "dracula");
@@ -234,8 +234,8 @@ test.describe("first-run setup", () => {
       await server.backend.server.invoke("settings.update", { language, theme: "dark" }, ctx);
       await open(page);
       await goTo(page, "look");
-      await expect(page.getByTestId("first-run-palettes-dark").getByRole("radio")).toHaveCount(14);
-      for (const id of ["first-run-layout-split", "first-run-preview-2", "theme-card-relief-dark", "first-run-sounds"]) await expect(page.getByTestId(id), `${language} ${id}`).toBeInViewport({ ratio: 1 });
+      await expect(page.getByTestId("first-run-palettes-dark").getByRole("radio")).toHaveCount(15);
+      for (const id of ["first-run-layout-split", "first-run-preview-2", "theme-card-prism-dark", "first-run-sounds"]) await expect(page.getByTestId(id), `${language} ${id}`).toBeInViewport({ ratio: 1 });
       const over = await step(page).evaluate((el) => [...el.querySelectorAll<HTMLElement>("*")].filter((x) => !x.closest("[data-testid=first-run-preview]") && getComputedStyle(x).overflowY === "auto").map((x) => x.scrollHeight - x.clientHeight));
       expect(Math.max(...over), language).toBeLessThanOrEqual(0);
     }
@@ -370,7 +370,7 @@ test.describe("first-run setup", () => {
   });
 
   // plan 500: every structural variant the parts have (chips line, pill, sender card; rows, chips, filters), and both layouts
-  for (const [design, layout] of [["atelier", "split"], ["lumen", "split"], ["macos", "split"], ["relief", "split"], ["lumen", "list"], ["macos", "list"]] as const) {
+  for (const [design, layout] of [["atelier", "split"], ["lumen", "split"], ["macos", "split"], ["relief", "split"], ["prism", "split"], ["lumen", "list"], ["macos", "list"]] as const) {
     test(`plan 500: the picture is the app (${design}, ${layout}): its parts are the ones the window has, where the window has them`, async ({ app: page, server }) => {
       // narrower than the picture, so nothing in it can follow the window's width
       await page.setViewportSize({ width: 1100, height: 860 });

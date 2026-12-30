@@ -1877,7 +1877,7 @@ test.describe("What matters, part one: dated items (plan 204)", () => {
     // the screenshots AGENTS.md asks for: the groups, in every design, light and dark, at 1440 and 1100 (looked at, not compared)
     if (SHOTS) {
       test.setTimeout(240_000);
-      for (const design of ["macos", "atelier", "lumen", "luma", "graphite", "relief"] as const) {
+      for (const design of ["macos", "atelier", "lumen", "luma", "graphite", "relief", "prism"] as const) {
         await settingUp(page, server, { design });
         await expect(page.locator(`html[data-design=${design}]`)).toHaveCount(1);
         await page.getByTestId("nav-today").click();
