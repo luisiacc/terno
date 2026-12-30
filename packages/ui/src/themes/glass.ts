@@ -1,5 +1,5 @@
 /**
- * Plan 584: how much of the light behind it a palette's glass can let through, from the palette's own colours (as
+ * Plan 585: how much of the light behind it a palette's glass can let through, from the palette's own colours (as
  * `popover-glass` is) and the pairs contrast.ts already holds: what reads on a solid pane, sidebar or dialog reads through
  * the glass. A deep sidebar beside a white page (First Snow), or a count that only just reads, takes less; a palette with
  * no room at all comes out opaque. The built-in palettes' strengths are worked out by gen:themes (glass.generated.ts); a

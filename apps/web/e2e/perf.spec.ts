@@ -206,7 +206,7 @@ const LIST_GATES = [
   // row (Lumen's, the largest row)
   { design: "macos", density: "comfortable", lines: 0 },
   { design: "lumen", density: "comfortable", lines: 2 },
-  // plan 584: glass: three gradients under translucent cards, and a blurred line over the reader
+  // plan 585: glass: three gradients under translucent cards, and a blurred line over the reader
   { design: "prism", density: "comfortable", lines: 1 },
 ] as const;
 const designOf = (id: string) => DESIGNS.find((d) => d.id === id)!;
@@ -439,7 +439,7 @@ test("a long conversation: expanding 19 messages (5 HTML) keeps every frame ≤ 
   expect(await page.evaluate(() => (window as unknown as { __frameObservers: Set<ResizeObserver> }).__frameObservers.size)).toBe(0);
 });
 
-test.describe("reading in Prism (plan 584)", () => {
+test.describe("reading in Prism (plan 585)", () => {
   test.use({ design: "prism" });
   test("scrolling a long conversation under the glass line keeps frames smooth", async ({ app: page, server }) => {
     const id = await ingestConversation(server, { subject: "Prism perf", count: 40, html: 5, now: Date.now() });

@@ -59,7 +59,7 @@ function underPanes(theme: Theme): Rgb[] {
 const DOTS: readonly ContrastPair[] = CAT_NAMES.flatMap((c) => (["pane", "row-hover", "row-selected"] as const).map((bg): ContrastPair => ({ fg: `cat-${c}`, bg, min: 3 })));
 const onSidebar = (p: ContrastPair) => (p.overToken ?? p.bg).startsWith("sidebar") && !["sidebar-primary"].includes(p.bg);
 
-describe("glass in every palette (plan 584)", () => {
+describe("glass in every palette (plan 585)", () => {
   it.each(THEMES.map((t) => [t.id, t] as const))("%s: what's drawn on a pane, the ground and a dialog reads through the glass as it does on the solid surface", (_id, theme) => {
     const { on } = paint(theme);
     const page = on("background", WHITE);

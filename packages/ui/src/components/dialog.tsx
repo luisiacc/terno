@@ -70,7 +70,7 @@ type DialogSurfaceProps = DialogPrimitive.Popup.Props & {
   movable?: string
   /** Plan 460: opens and closes at once, scrim and panel (what the keyboard opens many times a day: the palette) */
   still?: boolean
-  /** Plan 584: opaque in a glass design too (what lies on it is itself a stack of surfaces: the palette) */
+  /** Plan 585: opaque in a glass design too (what lies on it is itself a stack of surfaces: the palette) */
   solid?: boolean
 }
 

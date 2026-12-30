@@ -1,4 +1,4 @@
-/** What the registry derives with and contrast.ts checks with: on its own, so neither loads the other (plan 584) */
+/** What the registry derives with and contrast.ts checks with: on its own, so neither loads the other (plan 585) */
 
 export const CAT_NAMES = ["rose", "amber", "lime", "emerald", "cyan", "brown", "violet", "slate"] as const;
 

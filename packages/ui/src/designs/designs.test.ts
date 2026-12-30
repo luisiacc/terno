@@ -197,7 +197,7 @@ describe("designs (plan 15)", () => {
     expect([rowFrom.weight, rowFrom.strong, rowSubject.weight, rowSubject.strong]).toEqual([500, 650, 400, 650]);
   });
 
-  describe("material (plan 584)", () => {
+  describe("material (plan 585)", () => {
     it("Prism alone is glass; solid is exactly what the carded shell drew before, 2 px apart", () => {
       expect(DESIGNS.filter((d) => d.surfaces.material !== "solid").map((d) => d.id)).toEqual(["prism"]);
       for (const d of DESIGNS.filter((x) => x.id !== "prism")) expect(d.layout.paneGap, d.id).toBe(2);

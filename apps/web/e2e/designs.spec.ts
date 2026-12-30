@@ -9,7 +9,7 @@
  *   those rows have (an avatar's icon); and the axe sweep (design-axe.spec.ts) and motion, which change only with a structure.
  * - **@variant-graphite, also Graphite:** a flow through its own value, the sidebar's compose row. Luma adds no value.
  * - **@variant-relief, also Relief** (plan 208): its depth redraws every control's surface, so the axe sweep and motion.
- * - **@variant-prism, also Prism** (plan 584): its glass changes what every pane, cover and dialog is drawn on: the same two sweeps.
+ * - **@variant-prism, also Prism** (plan 585): its glass changes what every pane, cover and dialog is drawn on: the same two sweeps.
  *
  * A flow that reads the same in every design takes no tag: one run. A flow tied to one design says so with `test.use({ design })`,
  * and runs once, in `e2e`. Adding a design that holds a new value: its project's grep (playwright.config.ts) and a @variant flow.

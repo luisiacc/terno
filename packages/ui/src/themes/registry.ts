@@ -377,7 +377,7 @@ export function derive(input: Pick<ThemeInput, "mode" | "tokens" | "cats" | "ove
   const opaque = (c: Oklch) => (c.alpha < 1 ? rgbToOklch(composite(oklchToRgb(c), { ...oklchToRgb(o("background")), alpha: 1 })) : c);
   const surfaces = (["background", "card", "popover", "pane", "tint", "row-hover", "row-selected", "accent"] as const).map((k) => formatOklch(opaque(o(k))));
   for (const name of CAT_NAMES) def(`cat-${name}-ink`, () => inkFor(o(`cat-${name}`), o("ink-anchor"), surfaces));
-  // plan 584: last and always derived, never a theme's own: they answer for its other colours
+  // plan 585: last and always derived, never a theme's own: they answer for its other colours
   for (const [k, v] of Object.entries(glassTokens(o, glass ?? glassStrength(o)))) set(k as ThemeToken, v);
 
   return Object.fromEntries(THEME_TOKENS.map((k) => [k, formatOklch(o(k))])) as Record<ThemeToken, string>;
@@ -811,7 +811,7 @@ export const THEMES: readonly Theme[] = [
     name: "Prism",
     mode: "light",
     vibrancy: true,
-    // Prism (plan 584): a cool white, a blue-black ink, the primary in the ink; the colour is in the light, not the controls.
+    // Prism (plan 585): a cool white, a blue-black ink, the primary in the ink; the colour is in the light, not the controls.
     // Fills are washes of ink, so a row's state shows the pane's light through it
     tokens: {
       background: "0.99 0.004 240",
@@ -1332,7 +1332,7 @@ export const THEMES: readonly Theme[] = [
     name: "Prism",
     mode: "dark",
     vibrancy: true,
-    // Prism's dark (plan 584): panes of smoked glass, a step above a blue-black ground, never black
+    // Prism's dark (plan 585): panes of smoked glass, a step above a blue-black ground, never black
     tokens: {
       background: "0.262 0.013 250",
       foreground: "0.955 0.006 240",

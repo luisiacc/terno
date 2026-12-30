@@ -4,7 +4,7 @@
 import type { Page } from "@playwright/test";
 import { expect, test } from "./fixtures";
 
-/** (rounded: a computed length keeps six digits, plan 584's 0.8333) */
+/** (rounded: a computed length keeps six digits, plan 585's 0.8333) */
 const px = (v: number) => Math.round(v * 1000) / 1000;
 /** the on-screen line of the first stroked shape in each matching icon */
 const lines = (page: Page, selector: string) =>

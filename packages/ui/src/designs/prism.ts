@@ -19,7 +19,7 @@ const TYPE: Record<TypeRole, TypeSpec> = {
 };
 
 /**
- * Prism (plan 584): glass over a quiet light. The list and the reader are clear panes with lit edges, floating apart on a
+ * Prism (plan 585): glass over a quiet light. The list and the reader are clear panes with lit edges, floating apart on a
  * ground the palette's accents light softly; on a Mac the desktop shows through the sidebar. Geist, thin icons, large
  * light titles, roomy rows and long soft corners.
  */

@@ -1,5 +1,5 @@
 /**
- * What the shell is made of (plan 584): a design picks one preset, and generate.ts writes it as variables of its
+ * What the shell is made of (plan 585): a design picks one preset, and generate.ts writes it as variables of its
  * `[data-design]` block, as `depth.ts` does for controls. Token references only, so any palette works in any material,
  * and a nested preview draws in its own.
  *

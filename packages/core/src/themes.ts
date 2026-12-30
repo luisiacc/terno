@@ -91,7 +91,7 @@ export const THEME_TOKENS = [
   // plan 435 (after the UI rating): an off switch's track, at 3:1 on the surfaces a switch sits on, in every palette
   "switch-off",
   "popover-glass",
-  // plan 584: what a glass design (designs/material.ts) lets through in this palette: the ground's three lights, the list's
+  // plan 585: what a glass design (designs/material.ts) lets through in this palette: the ground's three lights, the list's
   // pane, the reader's, a raised control, a dialog. Each as clear as the palette's own words allow (themes/glass.ts)
   "glow-start",
   "glow-end",

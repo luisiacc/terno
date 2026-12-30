@@ -390,7 +390,7 @@ function commitAppearance(asked: AppearancePatch | { font: FontChoice }): Promis
 
 export interface MailColors {
   /** the theme itself: mail that brings no colors of its own, and designed mail rewritten onto it in a dark theme (plan 295: its card and line too) */
-  themed: { /** what the mail's own page paints: nothing on glass, where the pane shows through (plan 584) */ page: string; bg: string; fg: string; quiet: string; link: string; mark: string; card: string; border: string };
+  themed: { /** what the mail's own page paints: nothing on glass, where the pane shows through (plan 585) */ page: string; bg: string; fg: string; quiet: string; link: string; mark: string; card: string; border: string };
   /** the light card designed mail sits on, so it is never inverted */
   paper: { bg: string; fg: string; quiet: string; link: string; mark: string };
 }

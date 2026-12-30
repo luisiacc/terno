@@ -91,7 +91,7 @@ export function designVars(d: DesignDefinition): [string, string][] {
   );
   // plan 208: how controls stand off the surface
   for (const name of DEPTH_VARS) out.push([name, DEPTHS[d.surfaces.depth][name]]);
-  // plan 584: what the shell is made of
+  // plan 585: what the shell is made of
   for (const name of MATERIAL_VARS) out.push([name, MATERIALS[d.surfaces.material][name]]);
   return out;
 }
@@ -137,7 +137,7 @@ function plainTrackingBlock(d: DesignDefinition): string {
   return `[data-design="${d.id}"][data-font] {\n${plain.map((k) => `  ${k}: normal;`).join("\n")}\n}`;
 }
 
-/** Plan 584: a glass design when the OS asks for reduced transparency: nothing shows through. */
+/** Plan 585: a glass design when the OS asks for reduced transparency: nothing shows through. */
 function opaqueBlock(d: DesignDefinition): string {
   return `@media (prefers-reduced-transparency: reduce) {\n  [data-design="${d.id}"] {\n${Object.entries(GLASS_OPAQUE).map(([k, v]) => `    ${k}: ${v};`).join("\n")}\n  }\n}`;
 }

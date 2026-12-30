@@ -33,7 +33,7 @@ const APPLIES_IN = { light: "settings.appearance.appliesLight", dark: "settings.
  */
 function DesignPreview({ design, font, mode }: { design: DesignDefinition; font: StyleFont | null; mode: ThemeMode }) {
   const v = design.variants;
-  // plan 584: a pane floats on the lit ground, as in the app
+  // plan 585: a pane floats on the lit ground, as in the app
   const glass = design.surfaces.material === "glass";
   const title = { fontFamily: "var(--type-list-title-family)", fontWeight: "var(--type-list-title-weight)", fontStyle: "var(--type-list-title-style)", letterSpacing: "var(--type-list-title-tracking)" } as const;
   return (

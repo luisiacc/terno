@@ -24,7 +24,7 @@ export function generateThemesCss(themes: readonly Theme[] = THEMES, rootId = "l
   return [GENERATED_HEADER, block(first, `:root,\n[data-theme="${first.id}"]`), ...rest.map((t) => block(t, `[data-theme="${t.id}"]`))].join("\n\n") + "\n";
 }
 
-/** Plan 584: a palette's glass, worked out from its own colours */
+/** Plan 585: a palette's glass, worked out from its own colours */
 export const strengthOf = (theme: Theme): GlassStrength => glassStrength((k) => parseColor(theme.tokens[k]), { mode: theme.mode, vibrancy: theme.vibrancy, scene: !!theme.scene });
 
 /** The built-in palettes' glass as glass.generated.ts holds it, so launching works nothing out */

@@ -1,4 +1,4 @@
-# Plan 584: Prism, a glass style
+# Plan 585: Prism, a glass style
 
 ## Request (verbatim)
 

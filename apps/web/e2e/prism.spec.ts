@@ -1,5 +1,5 @@
 /**
- * Plan 584: Prism's glass, measured in the running app: each pane is painted once, by its card, over a lit ground; covers
+ * Plan 585: Prism's glass, measured in the running app: each pane is painted once, by its card, over a lit ground; covers
  * and dialogs are glass, the palette isn't; with less transparency asked for, everything is opaque; and a picture of
  * another design inside it draws solid.
  */
@@ -30,7 +30,7 @@ const lessTransparency = async (page: Page, on: boolean) => {
   await cdp.send("Emulation.setEmulatedMedia", { features: [{ name: "prefers-reduced-transparency", value: on ? "reduce" : "no-preference" }, { name: "prefers-reduced-motion", value: "reduce" }] });
 };
 
-test.describe("Prism (plan 584)", () => {
+test.describe("Prism (plan 585)", () => {
   test.use({ design: "prism" });
 
   test("glass: each pane painted once over a lit ground, what floats is frosted, the palette solid, all of it opaque when asked", async ({ app: page }) => {

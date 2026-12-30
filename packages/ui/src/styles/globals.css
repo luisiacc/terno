@@ -638,7 +638,7 @@
      inset (panes.ts SHELL_CHROME, a unit test keeps the two in step) */
   --shell-chrome: calc(3 * var(--pane-gap));
   background-color: var(--shell);
-  /* plan 584: a glass design's light on the ground (none in a solid one) */
+  /* plan 585: a glass design's light on the ground (none in a solid one) */
   background-image: var(--ground-image);
   column-gap: var(--pane-gap);
   /* a little more room above and below than beside: the window's title band and foot */
@@ -661,14 +661,14 @@
   background-color: var(--pane-list-card);
 }
 /* what lies over a pane's own content (a page over the reader, a sticky foot): the pane's fill, and in glass a blur of
-   what it covers (plan 584) */
+   what it covers (plan 585) */
 @utility pane-cover {
   background-color: var(--pane-cover);
   -webkit-backdrop-filter: var(--pane-cover-filter);
   backdrop-filter: var(--pane-cover-filter);
 }
 /* what hides a row's words under its controls: the list's pane again, opaque, under --patch (the row's own fill), with the
-   light the ground has on average under the list (plan 584: a row is moved by a transform, so a fixed copy of the ground
+   light the ground has on average under the list (plan 585: a row is moved by a transform, so a fixed copy of the ground
    can't line up; what's left is a step or two of 255) */
 @utility pane-patch {
   /* (opaque, though the shell itself may let the desktop through: the pane's own colour stands in for it) */

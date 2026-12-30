@@ -58,7 +58,7 @@ describe("how wide a pane may be", () => {
   it("the reader keeps its room: the sidebar leaves the list its min, the list leaves the reader its min", () => {
     // 980: the sidebar can take what the list (at 300) and the reader (340) leave, past the shell's gaps (plan 250)
     expect(chrome).toBe(6);
-    // plan 584: a glass design's wider gaps come out of the reader's room too
+    // plan 585: a glass design's wider gaps come out of the reader's room too
     expect(maxWidth("list", 980, 232, { readerMin: 340, paneGap: 8 })).toBe(980 - 24 - 340 - 232);
     expect(maxWidth("sidebar", 980, 232, room)).toBe(980 - chrome - 340 - 300);
     expect(maxWidth("list", 980, 232, room)).toBe(980 - chrome - 340 - 232);

@@ -74,7 +74,7 @@ function CommandDialog({
         finalFocus={finalFocus}
         // plan 460: ⌘K, many times a day: there and gone at once, as a launcher is
         still
-        // plan 584: its sticky headings and hints on one even surface, in a glass design too
+        // plan 585: its sticky headings and hints on one even surface, in a glass design too
         solid
       >
         <DialogHeader className="sr-only">

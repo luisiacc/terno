@@ -117,7 +117,7 @@ export const DEPTHS: Record<DepthId, Record<DepthVar, string>> = {
     "--depth-nav": `inset 0 1px 2px var(--shadow-color), inset 0 0 0 1px ${mix("--shadow-color", 50)}, 0 1px ${mix("--highlight", 70)}`,
     "--emboss": `0 1px 0 ${mix("--highlight", 85)}`,
   },
-  // plan 584: clear things lit along the top edge, over a short soft shadow
+  // plan 585: clear things lit along the top edge, over a short soft shadow
   glass: {
     "--depth-raised": `inset 0 1px var(--highlight), 0 1px 2px ${mix("--shadow-color", 60)}, 0 6px 16px -8px var(--shadow-color)`,
     "--depth-raised-sheen": `linear-gradient(to bottom, ${mix("--highlight", 50)}, transparent)`,

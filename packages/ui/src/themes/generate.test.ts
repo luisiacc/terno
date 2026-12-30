@@ -23,7 +23,7 @@ describe("generated theme CSS", () => {
   // plan 137: 10 KB with Graphite's pair (about 400 bytes a pair); plan 160's field and draft-edge, about 15 bytes a theme
   // (plan 285: 11 KB until late-ink, the first token past it; plan 435's switch-off, about 25 bytes a theme, passed 11.5;
   // plan 465's five sidebar tokens, about 28 bytes a theme, measured 12,528 bytes; then its two Christmas palettes, about
-  // 750 bytes each with their scenes' own colours, and the sidebar's waiting dot, measured 14,235 bytes; plan 584's Prism pair, 15,252,
+  // 750 bytes each with their scenes' own colours, and the sidebar's waiting dot, measured 14,235 bytes; plan 585's Prism pair, 15,252,
   // and the six glass tokens every palette gets, about 30 bytes a theme: 16,158)
   it("stays small: ≤ 16 KB gzip", () => {
     expect(gzipSync(readFileSync(file)).length).toBeLessThanOrEqual(16 * 1024);

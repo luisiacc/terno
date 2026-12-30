@@ -97,7 +97,7 @@ export interface DesignDefinition {
     card: "tint" | "outline" | "raised";
     /** how controls stand: today's light touch, or raised and recessed (plan 208, designs/depth.ts) */
     depth: DepthId;
-    /** what the shell is made of: solid cards, or glass over a lit ground (plan 584, designs/material.ts) */
+    /** what the shell is made of: solid cards, or glass over a lit ground (plan 585, designs/material.ts) */
     material: MaterialId;
     /** a read row's sender and subject: in the row's ink, or a step back toward the quiet ink (`row-read`), so unread
      * rows stand out by ink as well as weight and the dot (plan 208, after relief-r03) */
