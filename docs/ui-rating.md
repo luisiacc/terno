@@ -8,7 +8,7 @@ How Terno's everyday screens are scored, and the bar they have to hold (plan 158
 
 ## The screens and styles
 
-Styles: Lumen, Atelier, macOS and Graphite.
+Styles: Lumen, Atelier, macOS, Graphite, Relief and Prism.
 
 Screens: `split_inbox`, `conversation`, `reply_draft`, `new_message`, `list_layout_inbox`, `search`, `command_palette`, `multi_select`, `row_menu`. `scripts/ui-rating/capture.mjs` holds exactly which states are shot, in light and dark, including a 1100x700 window.
 
