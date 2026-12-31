@@ -22,6 +22,21 @@ const listening = async (page: Page) => (await hook(page, "speechState")).microp
 
 const body = (page: Page) => page.getByTestId("compose-body");
 const mic = (page: Page) => page.getByTestId("compose-dictate");
+const bar = (page: Page) => page.getByTestId("compose-dictate-bar");
+/** a voice for the wave: loud and soft, as speech is */
+const talk = (page: Page) =>
+  page.evaluate(() => {
+    const { hearLevel } = (window as unknown as { __terno: { hearLevel(level: number): void } }).__terno;
+    for (let i = 0; i < 160; i++) hearLevel(i % 41 < 6 ? 0.001 : 0.012 + 0.09 * Math.abs(Math.sin(i * 1.7) * Math.sin(i / 7)));
+  });
+/** how much of the wave is drawn on */
+const inked = (page: Page) =>
+  page.getByTestId("dictate-wave").evaluate((el: HTMLCanvasElement) => {
+    const { data } = el.getContext("2d")!.getImageData(0, 0, el.width, el.height);
+    let n = 0;
+    for (let i = 3; i < data.length; i += 4) if (data[i]! > 60) n++;
+    return n;
+  });
 const heard = (page: Page) => page.getByTestId("compose-heard");
 
 async function shot(page: Page, name: string): Promise<void> {
@@ -48,11 +63,17 @@ test("a draft: what's heard shows where it will go, phrases land and undo one by
     await addRecipients(page, "compose-to", "Priya Shah <priya@acme.example>");
     await page.getByTestId("compose-subject").fill("Friday");
     await mic(page).click();
-    await expect(mic(page)).toHaveAttribute("data-phase", "listening");
-    await expect(mic(page)).toHaveAccessibleName("Stop dictating");
+    await expect(bar(page)).toHaveAttribute("data-phase", "listening");
+    // the tools gave their place to the wave
+    await expect(mic(page)).toBeHidden();
+    await expect(page.getByTestId("compose-discard")).toBeHidden();
+    await expect(page.getByTestId("compose-send")).toBeVisible();
     await expect(heard(page)).toHaveText("Listening…");
     expect((await hook(page, "speechState")).names).toEqual(["Priya Shah"]);
-    await hook(page, "hearLevel", 0.2);
+    const silent = await inked(page);
+    expect(silent).toBeGreaterThan(0);
+    await talk(page);
+    await expect.poll(() => inked(page)).toBeGreaterThan(silent * 2);
     await shot(page, "new-listening");
     await partial(page, "see you on");
     await expect(heard(page)).toHaveText("see you on");
@@ -86,24 +107,54 @@ test("a draft: what's heard shows where it will go, phrases land and undo one by
     await page.keyboard.press("Escape");
     await expect(body(page)).toContainText("Hello and many very thanks!");
     await expect(heard(page)).toHaveCount(0);
-    await expect(mic(page)).toHaveAttribute("data-phase", "idle");
+    await expect(bar(page)).toHaveCount(0);
     expect(await listening(page)).toBe(false);
     await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page)).toContainText("Hello and many thanks!");
+  });
+
+  await test.step("Discard takes out what was said and undo brings it back; a double-click on Done isn't the bin's", async () => {
+    await mic(page).click();
+    await final(page, "wrong words");
+    await expect(body(page)).toContainText("wrong words");
+    await partial(page, "and more");
+    // from the keyboard: the text has the focus after
+    await page.getByTestId("compose-dictate-discard").focus();
+    await page.keyboard.press("Enter");
+    await expect(body(page)).not.toContainText("wrong words");
+    await expect(body(page)).toContainText("Hello and many thanks!");
+    await expect(body(page)).toBeFocused();
+    expect(await listening(page)).toBe(false);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page)).toContainText("wrong words");
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page)).not.toContainText("wrong words");
+    await mic(page).click();
+    // a draft that couldn't be saved says so meanwhile, with its way out
+    const status = page.getByTestId("draft-status-slot");
+    await expect(status).toBeHidden();
+    await status.evaluate((el) => el.setAttribute("data-urgent", "true"));
+    await expect(status).toBeVisible();
+    await status.evaluate((el) => el.removeAttribute("data-urgent"));
+    await page.getByTestId("compose-dictate-done").dblclick();
+    await expect(bar(page)).toHaveCount(0);
+    await expect(page.getByTestId("compose-discard")).toBeVisible();
     await expect(body(page)).toContainText("Hello and many thanks!");
   });
 
   await test.step("pinned and unpinned, the words go with the draft", async () => {
     await mic(page).click();
     await partial(page, "pinned");
-    await page.getByTestId("reader").getByTestId("compose-pin").click();
+    await page.getByTestId("reader").getByTestId("compose-pin").dispatchEvent("click");
     const card = page.getByTestId("pinned-draft");
     await expect(card.getByTestId("compose-body")).toContainText("pinned");
     expect(await listening(page)).toBe(false);
     await card.getByTestId("compose-dictate").click();
     await partial(page, "from the card");
     await expect(card.getByTestId("compose-heard")).toContainText("from the card");
+    await talk(page);
     await shot(page, "pinned-heard");
-    await card.getByTestId("compose-dictate").click();
+    await card.getByTestId("compose-dictate-done").click();
     await expect(card.getByTestId("compose-body")).toContainText("from the card");
   });
 });
@@ -128,7 +179,8 @@ test("a draft with nothing but what's being heard is kept when it's closed; a de
     const snack = page.getByTestId("snack").filter({ hasText: "can’t use the microphone" });
     await expect(snack).toBeVisible();
     await expect(snack.getByRole("button", { name: "Open settings" })).toBeVisible();
-    await expect(mic(page)).toHaveAttribute("data-phase", "idle");
+    await expect(mic(page)).toBeVisible();
+    await expect(bar(page)).toHaveCount(0);
   });
 });
 
@@ -145,13 +197,26 @@ test("waiting for the last words: typing meanwhile sends and asks nothing; cut s
     await final(page, "See you Friday.");
     await partial(page, "or");
     await page.getByTestId("compose-send").click();
-    await expect(mic(page)).toHaveAttribute("data-phase", "finishing");
+    await expect(bar(page)).toHaveAttribute("data-phase", "finishing");
+    await shot(page, "new-finishing");
     await body(page).press("End");
     await page.keyboard.type(" Wait");
     await final(page, "or Monday.");
     await done();
     await expect(page.getByTestId("snack").filter({ hasText: "Not sent yet" })).toBeVisible();
     await expect(body(page)).toContainText("or Monday.");
+    expect(server.smtp).toHaveLength(0);
+  });
+  await test.step("× while Send waits: nothing goes, and what was said is out", async () => {
+    await mic(page).click();
+    await final(page, "Never mind.");
+    await page.getByTestId("compose-send").click();
+    await expect(bar(page)).toHaveAttribute("data-phase", "finishing");
+    await page.getByTestId("compose-dictate-discard").click();
+    await expect(bar(page)).toHaveCount(0);
+    await final(page, "too late");
+    await expect(body(page)).not.toContainText("Never mind.");
+    await expect(body(page)).not.toContainText("too late");
     expect(server.smtp).toHaveLength(0);
   });
   await test.step("a page going away", async () => {
@@ -199,12 +264,25 @@ test("Ask: a question said out loud, typed over, asked with Return; a follow-up;
   await page.getByTestId("ask-first-dictate").click();
   await expect(field).toBeFocused();
   await expect(field).toHaveAttribute("placeholder", "Listening…");
-  await hook(page, "hearLevel", 0.2);
+  await expect(page.getByTestId("ask-close")).toBeHidden();
+  await expect(page.getByTestId("ask-hints")).toContainText("Stop dictating");
+  await talk(page);
   await shot(page, "ask-listening");
   await partial(page, "what does the quokka");
   await expect(field).toHaveValue("what does the quokka");
   await shot(page, "ask-heard");
   await axeBothModes(page, "[role=dialog]");
+
+  await page.getByTestId("ask-first-dictate-discard").click();
+  await expect(field).toHaveValue("");
+  await expect(field).toBeFocused();
+  await page.getByTestId("ask-first-dictate").click();
+  await partial(page, "what does");
+  await page.getByTestId("ask-first-dictate-done").dblclick();
+  await expect(page.getByTestId("ask-close")).toBeVisible();
+  await expect(field).toHaveValue("what does");
+  await page.getByTestId("ask-first-dictate").click();
+  await partial(page, "the quokka");
 
   await page.keyboard.press("Escape");
   await expect(page.getByRole("dialog")).toBeVisible();
@@ -226,7 +304,7 @@ test("Ask: a question said out loud, typed over, asked with Return; a follow-up;
   const follow = page.getByTestId("ask-follow-up");
   await expect(follow).toBeEnabled({ timeout: 15_000 });
   await page.getByTestId("ask-follow-dictate").click();
-  await hook(page, "hearLevel", 0.2);
+  await talk(page);
   await partial(page, "and who wrote it");
   await expect(follow).toHaveValue("and who wrote it");
   await shot(page, "ask-follow");

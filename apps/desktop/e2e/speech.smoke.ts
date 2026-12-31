@@ -56,7 +56,8 @@ async function dictate(): Promise<{ text: string; stopMs: number; partials: bool
   const composer = page.locator("[data-testid=composer][data-mode=new]");
   const mic = composer.getByTestId("compose-dictate");
   await mic.click();
-  await expect(mic).toHaveAttribute("data-phase", "listening", { timeout: 15_000 });
+  const bar = composer.getByTestId("compose-dictate-bar");
+  await expect(bar).toHaveAttribute("data-phase", "listening", { timeout: 15_000 });
   const body = composer.getByTestId("compose-body");
   // words show as they're said, before the phrase is over
   await expect(body).toContainText(/hello/i, { timeout: 45_000 });
@@ -65,8 +66,8 @@ async function dictate(): Promise<{ text: string; stopMs: number; partials: bool
   await expect(body).toContainText(/friday/i, { timeout: 30_000 });
   await page.waitForTimeout(800);
   const from = Date.now();
-  await mic.click();
-  await expect(mic).toHaveAttribute("data-phase", "idle", { timeout: 35_000 });
+  await composer.getByTestId("compose-dictate-done").click();
+  await expect(bar).toHaveCount(0, { timeout: 35_000 });
   const stopMs = Date.now() - from;
   const text = await body.innerText();
   await composer.getByTestId("compose-discard").click();

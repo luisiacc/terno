@@ -206,29 +206,40 @@ export function PinnedDraft({ overList, beside }: {
           <div className="@container/foot flex items-center gap-1 px-2.5 pt-2 pb-2.5">
             <SendOrAsk d={d} onSend={(at) => void send(at)}>
               <SendButton d={d} onSend={(at) => void send(at)} className="mr-1.5 @max-[31rem]/foot:mr-0" />
-              <AiDraftButton draftKey={key} disabled={d.sending} testId="compose-ai" />
-              <FormatToggle controls={formatId} />
-              <AttachButton d={d} />
-              <DictateDraft draftKey={key} disabled={d.sending} />
-              <FindTime draftKey={key} disabled={d.sending} />
-              <LinkButton draftKey={key} disabled={d.sending} />
-              <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
-              {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line; a problem saving always shows */}
-              <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[34rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
-                <SaveState d={d} />
-              </span>
-              <span className="flex gap-0.5">
-                <Tooltip>
-                  <TooltipTrigger
-                    render={
-                      <Button type="button" variant="ghost" size="icon-sm" aria-label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending} className="text-muted-foreground hover:text-foreground">
-                        <Trash2 />
-                      </Button>
-                    }
-                  />
-                  <TooltipContent>{t("compose.discard")}</TooltipContent>
-                </Tooltip>
-              </span>
+              <DictateDraft
+                draftKey={key}
+                disabled={d.sending}
+                before={
+                  <>
+                    <AiDraftButton draftKey={key} disabled={d.sending} testId="compose-ai" />
+                    <FormatToggle controls={formatId} />
+                    <AttachButton d={d} />
+                  </>
+                }
+                after={
+                  <>
+                    <FindTime draftKey={key} disabled={d.sending} />
+                    <LinkButton draftKey={key} disabled={d.sending} />
+                    <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
+                    {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line; a problem saving always shows */}
+                    <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[34rem]/foot:[&>*]:sr-only")} data-urgent={!!d.recovery || d.status === "error" || undefined} data-testid="draft-status-slot">
+                      <SaveState d={d} />
+                    </span>
+                    <span className="flex gap-0.5">
+                      <Tooltip>
+                        <TooltipTrigger
+                          render={
+                            <Button type="button" variant="ghost" size="icon-sm" aria-label={t("compose.discard")} onClick={() => void discard()} data-testid="compose-discard" disabled={d.sending} className="text-muted-foreground hover:text-foreground">
+                              <Trash2 />
+                            </Button>
+                          }
+                        />
+                        <TooltipContent>{t("compose.discard")}</TooltipContent>
+                      </Tooltip>
+                    </span>
+                  </>
+                }
+              />
             </SendOrAsk>
           </div>
         </div>

@@ -3,7 +3,7 @@ import { undo } from "prosemirror-history";
 import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { afterEach, describe, expect, it } from "vitest";
-import { heardKey, insertHeard, showHeard } from "./dictation";
+import { discardHeard, heardKey, insertHeard, showHeard } from "./dictation";
 import { docOf, newState } from "./editor";
 
 const views: EditorView[] = [];
@@ -79,5 +79,44 @@ describe("dictation in a draft (plan 587)", () => {
     w.dispatch(w.state.tr.insertText("M", 9, 10));
     insertHeard(w, "Friday");
     expect(text(w)).toBe("See you Monday Friday then");
+  });
+
+  it("Discard: its phrases go in one step to undo, what they replaced is back, what was typed meanwhile stays (plan 588)", () => {
+    const v = draft("<p>See you <b>Monday</b></p><p>or Tuesday then</p>", 9, 28);
+    const before = v.state.doc;
+    showHeard(v, words("friday"));
+    insertHeard(v, "Friday");
+    insertHeard(v, "at noon");
+    const said = text(v);
+    showHeard(v, words("or"));
+    discardHeard(v);
+    showHeard(v, null);
+    expect(v.state.doc.eq(before)).toBe(true);
+    undo(v.state, v.dispatch);
+    expect(text(v)).toBe(said);
+
+    const w = draft("<p>Hi</p>", 3);
+    showHeard(w, words(""));
+    insertHeard(w, "one");
+    insertHeard(w, "two");
+    w.dispatch(w.state.tr.insertText("Oh. ", 1));
+    // "two" corrected by hand: the person's now
+    const at = 1 + text(w).indexOf("two");
+    w.dispatch(w.state.tr.insertText("oo", at + 2));
+    insertHeard(w, "three");
+    // made bold: theirs too
+    const bold = 1 + text(w).indexOf("three");
+    w.dispatch(w.state.tr.addMark(bold, bold + 5, w.state.schema.marks.bold!.create()));
+    insertHeard(w, "four");
+    discardHeard(w);
+    expect(text(w)).toBe("Oh. Hi twooo three");
+  });
+
+  it("Discard with nothing landed changes nothing", () => {
+    const v = draft("<p>Hi</p>", 3);
+    showHeard(v, words("one"));
+    const { doc } = v.state;
+    discardHeard(v);
+    expect(v.state.doc).toBe(doc);
   });
 });

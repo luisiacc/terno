@@ -133,6 +133,8 @@ export interface ComposerController {
   heard(heard: { words: string; hint: string } | null): void;
   /** plan 587: a finished phrase into the text, one undo step */
   insertHeard(phrase: string): void;
+  /** plan 588: the phrases of this dictation out again, what they replaced back, one undo step */
+  discardHeard(): void;
   /** plan 133: an opaque identity of the document: a change of anything but the selection changes it, in O(1) */
   docToken(): unknown;
   /** a step outside the text came or went (Remove quoted text): typing after it is an undo step of its own, and the format bar's Undo reads it */

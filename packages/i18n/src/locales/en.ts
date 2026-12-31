@@ -469,6 +469,8 @@ const en = {
   "speech.failed.failed": "The model couldn’t be saved. Try again.",
   "dictation.start": "Dictate",
   "dictation.stop": "Stop dictating",
+  "dictation.done": "Done",
+  "dictation.discard": "Discard what you said",
   "dictation.listening": "Listening…",
   "dictation.gettingReady": "Getting ready. You can start talking…",
   "dictation.denied": "Terno can’t use the microphone. Turn it on for Terno in System Settings.",

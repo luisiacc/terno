@@ -1,5 +1,5 @@
 import { DictateField, DictateProblem } from "./dictate-button";
-import { dropDictation, useDictationHint } from "~/lib/dictation";
+import { dropDictation, useDictation, useDictationHint } from "~/lib/dictation";
 import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -925,6 +925,7 @@ function AskHints({ where, sources, end, enter, closes = false }: {
 }) {
   const running = useAsk((s) => s.running !== null);
   const back = usePalettePage((s) => s.entry !== "ask");
+  const dictating = useDictation((s) => s.place === FIRST || s.place === FOLLOW_UP);
   // plan 162: one way back on screen. From the palette, All commands is the header's link, so the keys don't repeat it;
   // from ⌘⇧K, Esc closes and says so; while it answers, Esc stops. Plan 364: on an answer, Esc goes to Previous AI
   // questions, whose button at the end of the line carries the key
@@ -943,6 +944,8 @@ function AskHints({ where, sources, end, enter, closes = false }: {
       : where === "walking"
         ? [{ keys: ["arrowup", "arrowdown"], label: t("ask.keys.sources") }, { keys: ["enter"], label: t("ask.keys.show") }, ...esc]
         : [...ret, ...(sources > 0 && where === "asking" ? [{ keys: ["arrowdown"], label: t("ask.keys.sourcesCount", { count: sources }) }] : []), ...esc];
+  // plan 588: the keys are the dictation's until it ends
+  if (dictating) return <CommandHints hints={[...ret, { keys: ["escape"], label: t("dictation.stop") }]} data-testid="ask-hints" data-where={where} />;
   return <CommandHints hints={hints} end={end} data-testid="ask-hints" data-where={where} />;
 }
 
@@ -1081,7 +1084,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
         className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
       />
       {/* its glyph under the header's × (which stands 10 px from the edge) */}
-      <DictateField id={FOLLOW_UP} input={() => ref.current} set={setHeard} max={ASK_QUESTION_MAX} disabled={disabled} className="-my-1 -me-2.5" />
+      <DictateField id={FOLLOW_UP} input={() => ref.current} set={setHeard} max={ASK_QUESTION_MAX} disabled={disabled} className="-my-1 -me-2.5" waveClassName="-my-1 -me-2.5" />
       </div>
       <DictateProblem id={FOLLOW_UP} className="pt-1" />
     </div>
@@ -1434,8 +1437,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
         end={
           <>
             {/* the words typed so far are here again after Settings (a model to add) */}
-            <DictateField id={FIRST} input={firstField} set={setValue} max={ASK_QUESTION_MAX} disabled={busy} leaving={() => (askFrom.draft = firstField()?.value || null)} />
-            <AskNav onBack={onBack} onClose={onClose} />
+            <DictateField id={FIRST} input={firstField} set={setValue} max={ASK_QUESTION_MAX} disabled={busy} leaving={() => (askFrom.draft = firstField()?.value || null)} after={<AskNav onBack={onBack} onClose={onClose} />} />
           </>
         }
       />

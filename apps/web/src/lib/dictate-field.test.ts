@@ -50,3 +50,13 @@ it("each press leaves nothing behind (plan 587's review)", () => {
   expect(added.mock.calls.length).toBe(3);
   expect(removed.mock.calls.length).toBe(3);
 });
+
+it("Discard: the field as it was, its selection too (plan 588)", () => {
+  input.value = "ask Monday now";
+  input.setSelectionRange(4, 10);
+  press();
+  mock.place!.commit("Friday");
+  mock.place!.show("or", "");
+  mock.place!.discard();
+  expect([input.value, input.selectionStart, input.selectionEnd]).toEqual(["ask Monday now", 4, 10]);
+});

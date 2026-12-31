@@ -23,6 +23,7 @@ export function dictateInDraft(key: string): void {
         writing = false;
       }
     },
+    discard: () => controllerFor(key)?.discardHeard(),
     end: () => controllerFor(key)?.heard(null),
   });
 }

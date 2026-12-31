@@ -1,7 +1,17 @@
 import { spaced } from "@terno/client/dictation";
 import { closeHistory } from "prosemirror-history";
+import type { Slice } from "prosemirror-model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
+
+/** a phrase that went in, where it is now, and what it replaced */
+interface Said {
+  from: number;
+  to: number;
+  /** as it went in: changed since, in its words or their look, it's the person's */
+  was: Slice;
+  over: Slice;
+}
 
 /**
  * Plan 587: what's being heard, shown in a draft where it will go: a decoration, so nothing touches the document, its
@@ -14,6 +24,8 @@ interface Heard {
   words: string;
   /** shown until there are words */
   hint: string;
+  /** this dictation's phrases so far, in order: Discard takes them out (plan 588) */
+  said: readonly Said[];
 }
 
 export const heardKey = new PluginKey<Heard | null>("dictation");
@@ -30,6 +42,12 @@ function fitted(state: EditorState, from: number, to: number, words: string): st
   return spaced(before + lineAfter(state, to), before.length, words);
 }
 
+const moved = (said: readonly Said[], tr: Transaction): Said[] =>
+  said.map((s) => {
+    const from = tr.mapping.map(s.from, 1);
+    return { ...s, from, to: Math.max(from, tr.mapping.map(s.to, -1)) };
+  });
+
 export const dictationPlugin = new Plugin<Heard | null>({
   key: heardKey,
   state: {
@@ -38,15 +56,16 @@ export const dictationPlugin = new Plugin<Heard | null>({
       const meta = tr.getMeta(heardKey) as Heard | null | undefined;
       if (meta !== undefined) return meta;
       if (!prev || !tr.docChanged) return prev;
+      const said = moved(prev.said, tr);
       if (prev.from === prev.to) {
         const at = tr.mapping.map(prev.to, 1);
-        return { ...prev, from: at, to: at };
+        return { ...prev, said, from: at, to: at };
       }
       // the selection it was to replace was changed: its words are kept, and what's heard goes after them
       let touched = false;
       tr.mapping.maps.forEach((map) => map.forEach((a, b) => void (touched ||= a < prev.to && b > prev.from)));
       const to = tr.mapping.map(prev.to, -1);
-      return { ...prev, from: touched ? to : Math.min(to, tr.mapping.map(prev.from, 1)), to };
+      return { ...prev, said, from: touched ? to : Math.min(to, tr.mapping.map(prev.from, 1)), to };
     },
   },
   props: {
@@ -89,7 +108,7 @@ export function showHeard(view: EditorView, heard: { words: string; hint: string
     return;
   }
   const { from, to } = now ?? placeOf(view.state);
-  view.dispatch(mark(view.state.tr, { from, to, ...heard }));
+  view.dispatch(mark(view.state.tr, { from, to, said: now?.said ?? [], ...heard }));
 }
 
 /** A finished phrase into the text, one undo step, and the next one's place after it. */
@@ -104,7 +123,22 @@ export function insertHeard(view: EditorView, phrase: string): void {
   const tr = view.state.tr.insertText(text, from, to);
   const end = from + text.length;
   if (follows) tr.setSelection(TextSelection.create(tr.doc, end));
-  tr.setMeta(heardKey, now && { from: end, to: end, words: "", hint: "" });
+  const said = now && [...moved(now.said, tr), { from, to: end, was: tr.doc.slice(from, end), over: view.state.doc.slice(from, to) }];
+  tr.setMeta(heardKey, now && said && { from: end, to: end, words: "", hint: "", said });
   view.dispatch(closeHistory(follows && view.hasFocus() ? tr.scrollIntoView() : tr));
+  view.dispatch(closeHistory(view.state.tr));
+}
+
+/** Discard (plan 588): each phrase still as it was said goes and what it replaced is back; one changed since stays. */
+export function discardHeard(view: EditorView): void {
+  const now = heardKey.getState(view.state);
+  if (!now) return;
+  const { tr } = view.state;
+  // last first: the places before it hold
+  for (const { from, to, was, over } of [...now.said].reverse()) {
+    if (view.state.doc.slice(from, to).eq(was)) tr.replace(from, to, over);
+  }
+  if (!tr.docChanged) return;
+  view.dispatch(closeHistory(view.hasFocus() ? tr.scrollIntoView() : tr));
   view.dispatch(closeHistory(view.state.tr));
 }

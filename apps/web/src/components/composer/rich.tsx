@@ -62,7 +62,7 @@ import { findGaps, withGaps } from "./gaps";
 import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
-import { insertHeard, showHeard } from "./dictation";
+import { discardHeard, insertHeard, showHeard } from "./dictation";
 import { refreshGlance, useAiDraftUi, useCanDraft } from "~/lib/ai-draft-state";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
 import { useSelectionTools } from "./selection-tools";
@@ -410,6 +410,9 @@ export function RichBody({ draftKey, className, checkpoint }: { draftKey: string
             if (viewRef.current !== view || !canMutate()) return;
             insertHeard(view, phrase);
             focusedOnce = true;
+          },
+          discardHeard: () => {
+            if (viewRef.current === view && canMutate()) discardHeard(view);
           },
           docToken: () => view.state.doc,
           stepBetween: () => view.dispatch(closeHistory(view.state.tr)),

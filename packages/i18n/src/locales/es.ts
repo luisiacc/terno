@@ -460,6 +460,8 @@ const es = {
   "speech.failed.failed": "No se pudo guardar el modelo. Inténtalo de nuevo.",
   "dictation.start": "Dictar",
   "dictation.stop": "Dejar de dictar",
+  "dictation.done": "Listo",
+  "dictation.discard": "Descartar lo que dijiste",
   "dictation.listening": "Escuchando…",
   "dictation.gettingReady": "Preparando. Ya puedes hablar…",
   "dictation.denied": "Terno no puede usar el micrófono. Actívalo para Terno en Ajustes del Sistema.",

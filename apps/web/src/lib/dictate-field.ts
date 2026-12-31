@@ -18,6 +18,7 @@ export function dictateInField({ id, input, set, max = Infinity, leaving }: Dict
   if (dictatingIn(id)) return stopDictation();
   const el = input();
   if (!el) return;
+  const original = { value: el.value, from: el.selectionStart, to: el.selectionEnd, direction: el.selectionDirection ?? undefined };
   let before = el.value.slice(0, el.selectionStart ?? el.value.length);
   /** what was selected: there again if what was heard over it is taken back */
   let picked = el.value.slice(before.length, el.selectionEnd ?? el.value.length);
@@ -49,6 +50,10 @@ export function dictateInField({ id, input, set, max = Infinity, leaving }: Dict
     commit(phrase) {
       before = write(phrase);
       picked = "";
+    },
+    discard() {
+      flushSync(() => set(original.value));
+      el.setSelectionRange(original.from, original.to, original.direction);
     },
     end() {
       window.removeEventListener("input", typed);

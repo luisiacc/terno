@@ -24,6 +24,8 @@ export interface DictationPlace {
   /** what's being heard, whole ("" before a word); `hint` says what's going on until then */
   show(words: string, hint: string): void;
   commit(phrase: string): void;
+  /** what this dictation wrote goes, and what it replaced is back */
+  discard(): void;
   /** over: nothing more is shown */
   end(): void;
   /** the page goes to Settings to add a model: what's typed is kept there */
@@ -177,8 +179,16 @@ export function dropDictation(id: string): void {
   if (dictatingIn(id)) over(current!);
 }
 
+/** Discard (plan 588): what was said goes, landed or not. */
+export function discardDictation(id: string): void {
+  const mine = current;
+  if (!mine || mine.place.id !== id) return;
+  mine.place.discard();
+  over(mine);
+}
+
 const quiet = () => () => {};
-/** The voice's loudness, for the button's meter: written to the element, never through React. */
+/** The voice's loudness, for the wave: drawn as it comes, never through React. */
 export const subscribeLevel = (listener: (level: number) => void): (() => void) => current?.session?.subscribeLevel(listener) ?? quiet();
 
 function onKey(e: KeyboardEvent): void {
