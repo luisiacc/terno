@@ -21,3 +21,13 @@ Unit: which device a pick finds, opening with fallback, moving between microphon
 ## Out of scope
 
 A row in Settings, input level per device, switching by itself when the remembered one is plugged in mid-sentence.
+
+## What the code review changed (Codex)
+
+1. Discard while the list of microphones is read opens nothing afterwards.
+2. Switching hands over the old microphone's last samples, then what the new one heard meanwhile: 56 ms were lost.
+3. Of two picked quickly, the one that lost neither shows as listening nor says it failed.
+4. The menu waits until it's listening, and "still listening with the one before" goes when dictation ends.
+5. The packaged test reads the name on the real track.
+
+Left: a browser whose permission ran out hides the devices until it's asked again, so the first dictation there uses the system's. The desktop always knows them.

@@ -25,9 +25,11 @@ interface Run {
   phrase: number;
   recognizer: Recognizer;
   microphone: Microphone | null;
-  /** counts the microphones opened: only the last one in use is heard */
+  /** microphones are numbered as they're asked for: the one heard, and the last one asked for */
   heard: number;
   asked: number;
+  /** one taking another's place: what it hears waits until the old one's last samples are in */
+  turning: { to: number; held: Float32Array[]; done: Promise<void> } | null;
   /** ends an opening microphone */
   opening: AbortController;
   reason: SpeechEndReason;
@@ -61,7 +63,7 @@ export class ComputerSpeech implements SpeechSource {
 
   async start(session: number, language: string, names: string[]): Promise<void> {
     if (this.run) this.close("cancelled");
-    const run: Run = { session, phrase: 1, microphone: null, heard: 1, asked: 1, opening: new AbortController(), reason: "stopped", stopping: false, ready: false, recognizer: null! };
+    const run: Run = { session, phrase: 1, microphone: null, heard: 1, asked: 1, turning: null, opening: new AbortController(), reason: "stopped", stopping: false, ready: false, recognizer: null! };
     this.run = run;
     // the model loads while the microphone opens
     run.recognizer = this.deps.recognizer({ language, names, on: (event) => this.run === run && this.heard(run, event) });
@@ -92,8 +94,9 @@ export class ComputerSpeech implements SpeechSource {
     try {
       next = await this.deps.microphone(this.events(run, n), run.opening.signal, device);
     } catch {
-      return this.run === run && !run.stopping ? "failed" : "over";
+      return this.run === run && !run.stopping && run.asked === n ? "failed" : "over";
     }
+    await run.turning?.done;
     // ended, or another one asked for, meanwhile
     if (this.run !== run || run.stopping || run.asked !== n) {
       next.close();
@@ -101,9 +104,17 @@ export class ComputerSpeech implements SpeechSource {
     }
     const before = run.microphone;
     run.microphone = next;
-    run.heard = n;
-    before.close();
-    return "moved";
+    const turning = { to: n, held: [] as Float32Array[], done: Promise.resolve() };
+    run.turning = turning;
+    turning.done = before.finish().then(() => {
+      before.close();
+      run.turning = null;
+      if (this.run !== run) return;
+      run.heard = n;
+      for (const frame of turning.held) run.recognizer.push(frame);
+    });
+    await turning.done;
+    return this.run === run ? "moved" : "over";
   }
 
   stop(): void {
@@ -123,6 +134,7 @@ export class ComputerSpeech implements SpeechSource {
     const here = () => this.run === run && run.heard === n;
     return {
       samples: (frame) => {
+        if (this.run === run && run.turning?.to === n) return void run.turning.held.push(frame);
         if (!here()) return;
         if (!run.stopping) this.emit("level", { session: run.session, level: loudness(frame) });
         run.recognizer.push(frame);
@@ -163,6 +175,7 @@ export class ComputerSpeech implements SpeechSource {
 
   /** the samples still on their way, then the end of them */
   private async drain(run: Run): Promise<void> {
+    await run.turning?.done;
     // some of what was said never came: the words are kept, but nothing is sent on them
     if (!(await run.microphone!.finish())) run.reason = "error";
     if (this.run === run) run.recognizer.finish();

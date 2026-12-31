@@ -358,9 +358,9 @@ test("the microphone: picked while talking, remembered, the system's while it's 
     await start(["mac", "yeti", "dead"]);
     expect(await device()).toBe("system");
     await partial(page, "one two");
-    await expect(choose).toHaveAccessibleName("Microphone: MacBook Pro Microphone (Built-in)");
+    await expect(choose).toHaveAccessibleName("Microphone: MacBook Pro Microphone");
     await choose.click();
-    await expect(menu.getByRole("menuitemradio")).toHaveText(["System defaultMacBook Pro Microphone (Built-in)", "MacBook Pro Microphone (Built-in)", "Yeti Stereo Microphone", "AirPods"]);
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["System defaultMacBook Pro Microphone", "MacBook Pro Microphone", "Yeti Stereo Microphone", "AirPods"]);
     await expect(menu.getByRole("menuitemradio").first()).toBeChecked();
     await shot(page, "microphones");
     await axeBothModes(page, "[data-testid=dictate-microphones]");
@@ -395,7 +395,7 @@ test("the microphone: picked while talking, remembered, the system's while it's 
   await test.step("in Ask, from the keyboard", async () => {
     await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
     await fresh(page);
-    await hook(page, "speechStandIn");
+    await hook(page, "speechStandIn", { broken: "dead" });
     await plug(page, ["mac", "yeti"]);
     await focusList(page);
     await page.keyboard.press("ControlOrMeta+Shift+k");
@@ -411,12 +411,20 @@ test("the microphone: picked while talking, remembered, the system's while it's 
     expect(await listening(page)).toBe(true);
     await page.getByTestId("ask-first-dictate-microphone").focus();
     await page.keyboard.press("Enter");
+    await expect(menu.getByRole("menuitemradio").first()).toBeFocused();
     await page.keyboard.press("Home");
     await page.keyboard.press("Enter");
     await expect.poll(device).toBe("system");
     await expect(page.getByTestId("palette-input")).toHaveValue("what does");
     await expect(page.getByTestId("palette-input")).toBeFocused();
     expect(await listening(page)).toBe(true);
+    // one that fails says so under the field, only while it listens
+    await plug(page, ["mac", "dead"]);
+    await page.getByTestId("ask-first-dictate-microphone").click();
+    await menu.getByRole("menuitemradio", { name: "AirPods" }).click();
+    await expect(page.getByTestId("dictate-problem")).toContainText("still listening");
+    await page.getByTestId("ask-first-dictate-done").click();
+    await expect(page.getByTestId("dictate-problem")).toHaveCount(0);
   });
 });
 

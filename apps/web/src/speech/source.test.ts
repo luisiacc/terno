@@ -152,6 +152,8 @@ describe("another microphone meanwhile (plan 589)", () => {
   function two() {
     const mics: { events: MicrophoneEvents; closed: ReturnType<typeof vi.fn>; device?: string }[] = [];
     const waits: Record<string, Promise<void>> = {};
+    /** by device ("" the first): how long its last samples take */
+    const drains: Record<string, Promise<void>> = {};
     const pushed: number[] = [];
     let on!: (e: RecognizerEvent) => void;
     const source = new ComputerSpeech({
@@ -160,12 +162,12 @@ describe("another microphone meanwhile (plan 589)", () => {
         if (device) await waits[device];
         const mic = { events, closed: vi.fn(), ...(device && { device }) };
         mics.push(mic);
-        return { finish: async () => true, close: mic.closed };
+        return { finish: async () => (await drains[device ?? ""], events.samples(new Float32Array([-1])), true), close: mic.closed };
       },
       recognizer: (r) => ((on = r.on), { push: (s) => void pushed.push(s[0]!), finish: () => on({ type: "done" }), cancel: () => {} }),
     });
     const session = new DictationSession(source, { locale: () => "en-US", commit: () => {} });
-    return { source, session, mics, waits, pushed };
+    return { source, session, mics, waits, drains, pushed };
   }
   const say = (m: { events: MicrophoneEvents }, n: number) => m.events.samples(new Float32Array([n]));
 
@@ -181,7 +183,8 @@ describe("another microphone meanwhile (plan 589)", () => {
     say(c.mics[0]!, 2);
     c.mics[0]!.events.lost();
     say(c.mics[1]!, 3);
-    expect(c.pushed).toEqual([1, 3]);
+    // -1: the old one's last samples
+    expect(c.pushed).toEqual([1, -1, 3]);
     expect(c.mics.map((m) => m.closed.mock.calls.length)).toEqual([1, 0]);
     expect(c.session.state.phase).toBe("listening");
     c.session.end();
@@ -201,7 +204,7 @@ describe("another microphone meanwhile (plan 589)", () => {
     expect(await slow).toBe("over");
     expect(c.mics.map((m) => [m.device, m.closed.mock.calls.length])).toEqual([[undefined, 1], ["b", 0], ["slow", 1]]);
     say(c.mics[1]!, 2);
-    expect(c.pushed).toEqual([1, 2]);
+    expect(c.pushed).toEqual([1, -1, 2]);
     c.waits.late = new Promise((r) => (open = r));
     const late = c.source.move("late");
     c.session.stop();
@@ -210,5 +213,35 @@ describe("another microphone meanwhile (plan 589)", () => {
     expect(await late).toBe("over");
     expect(c.mics.at(-1)!.closed).toHaveBeenCalled();
     expect(await c.source.move("b")).toBe("over");
+  });
+
+  it("nothing said is lost between the two: the old one's last samples, then what the new one heard meanwhile, also when it's stopped then", async () => {
+    const c = two();
+    await c.session.start();
+    let drained!: () => void;
+    c.drains[""] = new Promise((r) => (drained = r));
+    const moving = c.source.move("b");
+    await settled();
+    say(c.mics[1]!, 5);
+    c.session.stop();
+    await settled();
+    expect(c.pushed).toEqual([]);
+    drained();
+    await moving;
+    await settled();
+    expect(c.pushed).toEqual([-1, 5, -1]);
+    expect(c.session.state.phase).toBe("idle");
+  });
+
+  it("of two asked for, the first one's failure says nothing", async () => {
+    const c = two();
+    await c.session.start();
+    let fail!: (e: Error) => void;
+    c.waits.bad = new Promise((_, r) => (fail = r));
+    const bad = c.source.move("bad");
+    expect(await c.source.move("b")).toBe("moved");
+    fail(new Error("busy"));
+    expect(await bad).toBe("over");
+    c.session.end();
   });
 });

@@ -116,7 +116,7 @@ function MicrophoneMenu({ live, toText, testId, onKeyDown }: Pick<DictateProps, 
         <TooltipTrigger
           render={
             <DropdownMenuTrigger
-              render={<Button type="button" variant="ghost" size="sm" aria-label={now ? `${label}: ${now}` : label} onKeyDown={onKeyDown} data-testid={`${testId}-microphone`} className="shrink-0 gap-0 px-1 text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground" />}
+              render={<Button type="button" variant="ghost" size="sm" disabled={!live} aria-label={now ? `${label}: ${now}` : label} onKeyDown={onKeyDown} data-testid={`${testId}-microphone`} className="shrink-0 gap-0 px-1 text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground" />}
             />
           }
         >
@@ -128,7 +128,7 @@ function MicrophoneMenu({ live, toText, testId, onKeyDown }: Pick<DictateProps, 
       {/* its keys are its own (cmdk's rows are around Ask's); after it, the text has the focus again */}
       <DropdownMenuContent
         align="start"
-        className="max-w-80 min-w-56"
+        className="w-max max-w-88 min-w-56"
         data-testid="dictate-microphones"
         onKeyDown={(e) => e.stopPropagation()}
         finalFocus={() => {

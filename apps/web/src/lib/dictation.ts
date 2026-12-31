@@ -9,7 +9,7 @@ import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { speechHost } from "~/speech/host";
 import { openMicrophone, type MicrophoneEvents } from "~/speech/microphone";
-import { loadMicrophones, openPicked, rememberMicrophone, useMicrophones } from "~/speech/microphones";
+import { listeningOn, loadMicrophones, openPicked, rememberMicrophone, SYSTEM, useMicrophones } from "~/speech/microphones";
 import { APPLE, choiceOf, loadSpeech, modelLanguage, useSpeech, type SpeechChoice } from "~/speech/models";
 import { appleRecognizer, tinyRecognizer } from "~/speech/recognizers";
 import { ComputerSpeech, type SourceDeps } from "~/speech/source";
@@ -98,7 +98,7 @@ function over(mine: Current): void {
   window.removeEventListener("keydown", onKey, true);
   mine.session?.end();
   mine.place.end();
-  useDictation.setState({ place: null, phase: null, ready: false });
+  useDictation.setState({ place: null, phase: null, ready: false, problem: null });
 }
 
 /** The microphone's button: starts here, or stops. */
@@ -202,7 +202,9 @@ export async function pickMicrophone(id: string): Promise<void> {
   // at once: of two picked quickly, the last one stays
   rememberMicrophone(device);
   if (mine) useDictation.setState({ problem: null });
-  if ((await mine?.source?.move(id)) !== "failed") return;
+  const moved = await mine?.source?.move(id);
+  if (moved === "moved") listeningOn(device?.id ?? SYSTEM);
+  if (moved !== "failed") return;
   if (useMicrophones.getState().picked === device) rememberMicrophone(before);
   if (mine && current === mine) showProblem(mine.place, t("dictation.microphone.failed"));
   void loadMicrophones();

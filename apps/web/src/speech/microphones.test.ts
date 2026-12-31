@@ -19,7 +19,7 @@ const microphone = {} as Microphone;
 
 it("the microphones there are, by name, and which one the system uses (plan 589)", async () => {
   await loadMicrophones();
-  expect(useMicrophones.getState()).toMatchObject({ system: "MacBook Pro Microphone (Built-in)", devices: [{ id: "a", label: "MacBook Pro Microphone (Built-in)" }, yeti] });
+  expect(useMicrophones.getState()).toMatchObject({ system: "MacBook Pro Microphone", devices: [{ id: "a", label: "MacBook Pro Microphone" }, yeti] });
 });
 
 it("the picked one is found by its id, or by a name only one has", () => {
@@ -57,4 +57,17 @@ it("one that doesn't open gives way to the system's; a refusal doesn't ask twice
   const refused = vi.fn(async () => { throw Object.assign(new Error(), { name: "NotAllowedError" }); });
   await expect(openPicked(refused)(events, signal())).rejects.toBeDefined();
   expect(refused).toHaveBeenCalledOnce();
+});
+
+it("given up while the list is read, nothing opens; one asked for by name isn't the one listening until it is (Codex's review)", async () => {
+  rememberMicrophone(yeti);
+  const abort = new AbortController();
+  const open = vi.fn(async () => microphone);
+  const opening = openPicked(open)(events, abort.signal);
+  abort.abort();
+  await expect(opening).rejects.toBeDefined();
+  expect(open).not.toHaveBeenCalled();
+  useMicrophones.setState({ active: SYSTEM });
+  await openPicked(open)(events, signal(), "b");
+  expect(useMicrophones.getState().active).toBe(SYSTEM);
 });

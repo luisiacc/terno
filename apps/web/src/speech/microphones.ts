@@ -38,8 +38,8 @@ export const useMicrophones = create<Microphones>(() => ({ devices: [], system: 
 
 /** Chromium's own entries for what the system uses, beside the devices themselves */
 const PSEUDO = new Set(["", "default", "communications"]);
-/** "Yeti Stereo Microphone (046d:0825)": a USB device's numbers say nothing */
-const named = (label: string) => label.replace(/\s*\([0-9a-f]{4}:[0-9a-f]{4}\)$/i, "");
+/** what Chromium adds in brackets: a USB device's numbers, "Built-in" */
+const named = (label: string) => label.replace(/\s*\(([0-9a-f]{4}:[0-9a-f]{4}|Built-in)\)$/i, "");
 
 export async function loadMicrophones(): Promise<void> {
   const all = (await navigator.mediaDevices?.enumerateDevices().catch(() => []))?.filter((d) => d.kind === "audioinput") ?? [];
@@ -64,17 +64,20 @@ type Open = (events: MicrophoneEvents, signal: AbortSignal, device?: string) => 
 export const openPicked =
   (open: Open): Open =>
   async (events, signal, only) => {
+    // the one taking another's place is `listeningOn` once it has
+    if (only !== undefined) return open(events, signal, only === SYSTEM ? undefined : only);
     const opened = async (id: string) => {
+      // given up while the list was read: nothing opens
+      signal.throwIfAborted();
       const microphone = await open(events, signal, id === SYSTEM ? undefined : id);
-      useMicrophones.setState({ active: id });
+      listeningOn(id);
       return microphone;
     };
-    if (only !== undefined) return opened(only);
     const { picked } = useMicrophones.getState();
     if (picked) {
       await loadMicrophones();
       const device = connected(picked, useMicrophones.getState().devices);
-      if (device && !signal.aborted) {
+      if (device) {
         try {
           return await opened(device.id);
         } catch (e) {
@@ -85,6 +88,8 @@ export const openPicked =
     }
     return opened(SYSTEM);
   };
+
+export const listeningOn = (active: string): void => useMicrophones.setState({ active });
 
 export function rememberMicrophone(picked: MicrophoneDevice | null): void {
   writeStorage(KEY, picked && JSON.stringify(picked));

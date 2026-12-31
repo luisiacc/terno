@@ -108,17 +108,34 @@ test("another microphone, picked while listening, and used the next time (plan 5
     await expect(items).toHaveCount(0);
     return name;
   };
+  // what really listens: the name on the track the system gave
+  await page.evaluate(() => {
+    const w = window as unknown as { heardFrom: string[] };
+    w.heardFrom = [];
+    const real = navigator.mediaDevices.getUserMedia.bind(navigator.mediaDevices);
+    navigator.mediaDevices.getUserMedia = async (c) => {
+      const stream = await real(c);
+      w.heardFrom.push(stream.getAudioTracks()[0]!.label);
+      return stream;
+    };
+  });
+  const heardFrom = () => page.evaluate(() => (window as unknown as { heardFrom: string[] }).heardFrom);
   await page.keyboard.press("c");
   await composer.getByTestId("compose-dictate").click();
   await expect(bar).toHaveAttribute("data-phase", "listening", { timeout: 15_000 });
   const name = await pick("last");
   expect(name).not.toBe("");
+  await expect.poll(heardFrom).toHaveLength(2);
+  expect((await heardFrom())[1]).toBe(name);
+  expect((await heardFrom())[0]).not.toBe(name);
   await expect(choose).toHaveAccessibleName(`Microphone: ${name}`);
   await expect(bar).toHaveAttribute("data-phase", "listening");
   await composer.getByTestId("compose-dictate-discard").click();
   await expect(bar).toHaveCount(0);
   await composer.getByTestId("compose-dictate").click();
+  await expect(bar).toHaveAttribute("data-phase", "listening", { timeout: 15_000 });
   await expect(choose).toHaveAccessibleName(`Microphone: ${name}`);
+  expect((await heardFrom())[2]).toBe(name);
   await pick(0);
   await composer.getByTestId("compose-dictate-discard").click();
   await composer.getByTestId("compose-discard").click();
