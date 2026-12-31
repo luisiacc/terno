@@ -251,6 +251,7 @@ test("Settings → Speech: a model to get, one that fails, one here to choose, i
     await mic(page).click();
     await expect(tab).toBeVisible();
     await expect(page.getByTestId("speech-none")).toBeVisible();
+    await expect(page.getByTestId("speech-available").getByRole("heading")).toHaveText("Get TinyASR");
     await expect(page.getByTestId("speech-offer").first()).toHaveAttribute("data-pack", pack.id);
     await shot(page, "settings-none");
     await axeBothModes(page, "[role=dialog]");

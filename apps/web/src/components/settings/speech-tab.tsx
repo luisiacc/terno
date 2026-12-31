@@ -67,12 +67,10 @@ function Offer({ pack }: { pack: SpeechPack }) {
         ) : failed ? (
           <p role="alert" className="mt-0.5 text-xs text-destructive-ink" data-testid="speech-failed">{t(`speech.failed.${failed}`)}</p>
         ) : (
-          <p className="mt-0.5 text-xs text-muted-foreground">{t("speech.available.hint")}</p>
+          <p className="mt-0.5 text-xs text-muted-foreground tabular">{`${countLanguages(pack.languages.map((l) => l.tag))} · ${megabytes(pack.bytes)}`}</p>
         )}
       </div>
-      <span className="shrink-0 text-xs text-muted-foreground tabular">
-        {busy ? t("speech.progress", { done: megabytes(received), total: megabytes(pack.bytes) }) : `${countLanguages(pack.languages.map((l) => l.tag))} · ${megabytes(pack.bytes)}`}
-      </span>
+      {busy && <span className="shrink-0 text-xs text-muted-foreground tabular">{t("speech.progress", { done: megabytes(received), total: megabytes(pack.bytes) })}</span>}
       {busy ? (
         <CloseButton label={t("speech.cancelNamed", { name })} onClick={() => cancelPack(pack.id)} data-testid="speech-cancel" className="-me-1.5" />
       ) : (
@@ -137,7 +135,7 @@ export function SpeechTab() {
 
       {packs.length > 0 && (
         <SettingsGroup
-          title={t("speech.available")}
+          title={t(installed.length ? "speech.available.more" : "speech.available")}
           find="speech.available"
           testId="speech-available"
           footer={
@@ -148,6 +146,7 @@ export function SpeechTab() {
             )
           }
         >
+          <SettingsNote>{t("speech.available.hint")}</SettingsNote>
           {shown.map((p) => <Offer key={p.id} pack={p} />)}
         </SettingsGroup>
       )}

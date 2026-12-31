@@ -92,6 +92,8 @@ The phone, wake words, voice commands, automatic language detection, dictation i
 - The editable question in an answer's header has no microphone; the follow-up box under it does.
 - `speech.smoke.ts` plays macOS's own voice as the microphone in the packaged app, with both engines: the whole sentence, about 140 ms after Stop. TinyASR's part downloads its pack and runs only with `TERNO_SPEECH_DOWNLOAD=1`.
 
+The owner didn't see TinyASR as an option (2026-12-31): the packs were titled by language under "Available". The section is now "Get TinyASR" and says what it is; each row is a language pack.
+
 ## What the code review changed (Codex, round 1)
 
 Twelve findings, all fixed, each with a regression test except the first and the eleventh (build and service worker):
