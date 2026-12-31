@@ -24,10 +24,10 @@ export function microphoneError(e: unknown): SpeechStartError {
   return name === "NotAllowedError" || name === "SecurityError" ? "denied" : "audio";
 }
 
-/** `signal`: not wanted any more; whatever is open closes at once, and it rejects. */
-export async function openMicrophone(events: MicrophoneEvents, signal: AbortSignal): Promise<Microphone> {
+/** `device`: that one or none; the system's own without it. `signal`: not wanted any more; whatever is open closes at once, and it rejects. */
+export async function openMicrophone(events: MicrophoneEvents, signal: AbortSignal, device?: string): Promise<Microphone> {
   // the voice as it is: echo cancelling would duck whatever else the computer plays
-  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { ...(device !== undefined && { deviceId: { exact: device } }), channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
   let context: AudioContext | undefined;
   let closed = false;
   let drained = () => {};

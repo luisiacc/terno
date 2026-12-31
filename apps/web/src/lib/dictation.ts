@@ -2,12 +2,14 @@ import { DictationSession, FINISH_MS, activePhase } from "@terno/client/dictatio
 import { t, type TextKey } from "@terno/i18n";
 import type { RecognizerEvent } from "@terno/core/speech";
 import { create } from "zustand";
+import { popupOpen } from "~/components/composer/controller";
 import { imeKey } from "~/lib/ime-escape";
 import { exposeForTests } from "~/lib/render-probe";
 import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { speechHost } from "~/speech/host";
 import { openMicrophone, type MicrophoneEvents } from "~/speech/microphone";
+import { loadMicrophones, openPicked, rememberMicrophone, useMicrophones } from "~/speech/microphones";
 import { APPLE, choiceOf, loadSpeech, modelLanguage, useSpeech, type SpeechChoice } from "~/speech/models";
 import { appleRecognizer, tinyRecognizer } from "~/speech/recognizers";
 import { ComputerSpeech, type SourceDeps } from "~/speech/source";
@@ -57,6 +59,7 @@ const LOADING_FINISH_MS = 30_000;
 interface Current {
   place: DictationPlace;
   session: DictationSession | null;
+  source?: ComputerSpeech;
   /** Return is waiting for the last words */
   returning?: boolean;
 }
@@ -68,7 +71,7 @@ function depsFor(choice: SpeechChoice): SourceDeps {
   const host = speechHost();
   return {
     permission: () => host.microphone(),
-    microphone: openMicrophone,
+    microphone: openPicked(openMicrophone),
     recognizer: (o) => (choice.model === APPLE ? appleRecognizer(host, o) : tinyRecognizer(() => host.read(choice.model), { ...o, language: modelLanguage(choice) })),
   };
 }
@@ -77,7 +80,10 @@ const PROBLEMS: Readonly<Record<string, TextKey>> = { denied: "dictation.denied"
 
 function sayProblem(place: DictationPlace, code: string): void {
   const text = t((PROBLEMS[code] ?? "dictation.failed") as "dictation.failed");
-  const settings = code === "denied";
+  showProblem(place, text, code === "denied");
+}
+
+function showProblem(place: DictationPlace, text: string, settings = false): void {
   if (place.inPlace) return useDictation.setState({ problem: { place: place.id, text, settings } });
   snack.error(text, settings ? { action: { label: t("dictation.openSettings"), onClick: openMicrophoneSettings } } : {});
 }
@@ -132,6 +138,7 @@ export async function toggleDictation(place: DictationPlace): Promise<void> {
     finishMs: () => (source.ready ? FINISH_MS : LOADING_FINISH_MS),
   });
   mine.session = session;
+  mine.source = source;
   const show = () => place.show(session.state.ghost, hintOf(source.ready));
   session.subscribe(() => {
     if (current !== mine) return;
@@ -187,13 +194,28 @@ export function discardDictation(id: string): void {
   over(mine);
 }
 
+/** Another microphone, now and from now on (plan 589): what's being said goes on. */
+export async function pickMicrophone(id: string): Promise<void> {
+  const mine = current;
+  const { devices, picked: before } = useMicrophones.getState();
+  const device = devices.find((d) => d.id === id) ?? null;
+  // at once: of two picked quickly, the last one stays
+  rememberMicrophone(device);
+  if (mine) useDictation.setState({ problem: null });
+  if ((await mine?.source?.move(id)) !== "failed") return;
+  if (useMicrophones.getState().picked === device) rememberMicrophone(before);
+  if (mine && current === mine) showProblem(mine.place, t("dictation.microphone.failed"));
+  void loadMicrophones();
+}
+
 const quiet = () => () => {};
 /** The voice's loudness, for the wave: drawn as it comes, never through React. */
 export const subscribeLevel = (listener: (level: number) => void): (() => void) => current?.session?.subscribeLevel(listener) ?? quiet();
 
 function onKey(e: KeyboardEvent): void {
   const mine = current;
-  if (!mine || imeKey(e)) return;
+  // an open menu's Esc closes it
+  if (!mine || imeKey(e) || popupOpen()) return;
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -214,12 +236,16 @@ function onKey(e: KeyboardEvent): void {
 /** Test builds: a microphone and a model the test plays (`hear`), so a run needs neither. */
 const heard: { on: ((e: RecognizerEvent) => void) | null; mic: MicrophoneEvents | null; last: string; names: string[] } = { on: null, mic: null, last: "", names: [] };
 exposeForTests({
-  speechStandIn: (o: { denied?: boolean; slow?: boolean; /** Stop waits until the test says `done` */ hold?: boolean } = {}) =>
+  speechStandIn: (o: { denied?: boolean; slow?: boolean; /** Stop waits until the test says `done` */ hold?: boolean; /** a microphone that doesn't open */ broken?: string } = {}) =>
     void (stand.in = {
       choice: { model: APPLE, language: "en-US" },
       deps: {
         permission: async () => (o.denied ? "denied" : "granted"),
-        microphone: async (events) => ((heard.mic = events), { finish: async () => true, close: () => void (heard.mic = null) }),
+        microphone: openPicked(async (events, _signal, device) => {
+          if (device !== undefined && device === o.broken) throw new Error("broken");
+          heard.mic = events;
+          return { finish: async () => true, close: () => void (heard.mic === events && (heard.mic = null)) };
+        }),
         recognizer: ({ on, names }) => {
           Object.assign(heard, { on, names, last: "" });
           if (!o.slow) queueMicrotask(() => on({ type: "ready" }));
@@ -241,5 +267,5 @@ exposeForTests({
     heard.on?.(e);
   },
   hearLevel: (level: number) => heard.mic?.samples(new Float32Array(1024).fill(level)),
-  speechState: () => ({ microphone: heard.mic !== null, names: heard.names }),
+  speechState: () => ({ microphone: heard.mic !== null, names: heard.names, device: useMicrophones.getState().active }),
 });

@@ -12,7 +12,8 @@ export const SILENCE_MS = 60_000;
 
 export interface SourceDeps {
   permission(): Promise<SpeechPermission>;
-  microphone(events: MicrophoneEvents, signal: AbortSignal): Promise<Microphone>;
+  /** `device`: that one or none (microphones.ts); without it, the one picked */
+  microphone(events: MicrophoneEvents, signal: AbortSignal, device?: string): Promise<Microphone>;
   recognizer(options: RecognizerOptions): Recognizer;
 }
 
@@ -24,6 +25,9 @@ interface Run {
   phrase: number;
   recognizer: Recognizer;
   microphone: Microphone | null;
+  /** counts the microphones opened: only the last one in use is heard */
+  heard: number;
+  asked: number;
   /** ends an opening microphone */
   opening: AbortController;
   reason: SpeechEndReason;
@@ -57,20 +61,13 @@ export class ComputerSpeech implements SpeechSource {
 
   async start(session: number, language: string, names: string[]): Promise<void> {
     if (this.run) this.close("cancelled");
-    const run: Run = { session, phrase: 1, microphone: null, opening: new AbortController(), reason: "stopped", stopping: false, ready: false, recognizer: null! };
+    const run: Run = { session, phrase: 1, microphone: null, heard: 1, asked: 1, opening: new AbortController(), reason: "stopped", stopping: false, ready: false, recognizer: null! };
     this.run = run;
     // the model loads while the microphone opens
     run.recognizer = this.deps.recognizer({ language, names, on: (event) => this.run === run && this.heard(run, event) });
     let microphone: Microphone;
     try {
-      microphone = await this.deps.microphone({
-        samples: (frame) => {
-          if (this.run !== run) return;
-          if (!run.stopping) this.emit("level", { session, level: loudness(frame) });
-          run.recognizer.push(frame);
-        },
-        lost: () => this.run === run && this.finish(run, "stopped"),
-      }, run.opening.signal);
+      microphone = await this.deps.microphone(this.events(run, 1), run.opening.signal);
     } catch (e) {
       if (this.run !== run) throw Object.assign(new Error("cancelled"), { code: "cancelled" });
       this.drop();
@@ -86,6 +83,29 @@ export class ComputerSpeech implements SpeechSource {
     else this.quiet(run);
   }
 
+  /** Listens through another microphone from now on, in the same session; one that doesn't open leaves the old one on. */
+  async move(device: string): Promise<"moved" | "failed" | "over"> {
+    const { run } = this;
+    if (!run?.microphone || run.stopping) return "over";
+    const n = ++run.asked;
+    let next: Microphone;
+    try {
+      next = await this.deps.microphone(this.events(run, n), run.opening.signal, device);
+    } catch {
+      return this.run === run && !run.stopping ? "failed" : "over";
+    }
+    // ended, or another one asked for, meanwhile
+    if (this.run !== run || run.stopping || run.asked !== n) {
+      next.close();
+      return "over";
+    }
+    const before = run.microphone;
+    run.microphone = next;
+    run.heard = n;
+    before.close();
+    return "moved";
+  }
+
   stop(): void {
     if (this.run) this.finish(this.run, "stopped");
   }
@@ -97,6 +117,18 @@ export class ComputerSpeech implements SpeechSource {
   addListener<E extends keyof SpeechEvents>(event: E, listener: SpeechEvents[E]): SpeechSubscription {
     this.listeners[event].add(listener);
     return { remove: () => void this.listeners[event].delete(listener) };
+  }
+
+  private events(run: Run, n: number): MicrophoneEvents {
+    const here = () => this.run === run && run.heard === n;
+    return {
+      samples: (frame) => {
+        if (!here()) return;
+        if (!run.stopping) this.emit("level", { session: run.session, level: loudness(frame) });
+        run.recognizer.push(frame);
+      },
+      lost: () => here() && this.finish(run, "stopped"),
+    };
   }
 
   private heard(run: Run, event: RecognizerEvent): void {

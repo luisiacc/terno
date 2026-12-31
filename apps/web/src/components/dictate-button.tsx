@@ -1,13 +1,17 @@
 import { t } from "@terno/i18n";
 import { IconButton } from "@terno/ui/components/icon-button";
+import { Button } from "@terno/ui/components/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { Spinner } from "@terno/ui/components/spinner";
-import { Check, Mic, X } from "@terno/ui/icons";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
+import { Check, ChevronDown, Mic, X } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useLayoutEffect, useRef } from "react";
 import { controllerFor } from "~/components/composer/controller";
 import { dictateInDraft, draftPlace } from "~/lib/dictate-draft";
 import { dictateInField, type DictatedField } from "~/lib/dictate-field";
-import { discardDictation, dropDictation, openMicrophoneSettings, stopDictation, useDictation } from "~/lib/dictation";
+import { discardDictation, dropDictation, openMicrophoneSettings, pickMicrophone, stopDictation, useDictation } from "~/lib/dictation";
+import { loadMicrophones, SYSTEM, useMicrophones } from "~/speech/microphones";
 import { DictationWave } from "./dictation-wave";
 
 const quiet = "text-muted-foreground hover:text-foreground [&_svg]:[--icon-line:var(--icon-line-toolbar)]";
@@ -82,6 +86,7 @@ function Bar({ phase, onDiscard, toText, testId, className, onKeyDown }: Pick<Di
   }, []);
   return (
     <span ref={bar} className={cn("flex items-center gap-1", className)} data-testid={`${testId}-bar`} data-phase={phase}>
+      <MicrophoneMenu live={phase === "listening"} toText={toText} testId={testId} onKeyDown={onKeyDown} />
       <DictationWave live={phase === "listening"} className="mx-1.5 flex-1" />
       <IconButton type="button" label={t("dictation.discard")} onMouseDown={hold} onClick={onDiscard} onKeyDown={onKeyDown} data-testid={`${testId}-discard`} className={quiet}>
         <X />
@@ -90,6 +95,60 @@ function Bar({ phase, onDiscard, toText, testId, className, onKeyDown }: Pick<Di
         {phase === "finishing" ? <Spinner aria-hidden /> : <Check />}
       </IconButton>
     </span>
+  );
+}
+
+/** Plan 589: which microphone listens, changed while it does; the one picked is used whenever it's connected. */
+function MicrophoneMenu({ live, toText, testId, onKeyDown }: Pick<DictateProps, "toText" | "testId" | "onKeyDown"> & { live: boolean }) {
+  const { devices, system, active } = useMicrophones();
+  useEffect(() => {
+    if (!live) return;
+    const load = () => void loadMicrophones();
+    load();
+    navigator.mediaDevices?.addEventListener?.("devicechange", load);
+    return () => navigator.mediaDevices?.removeEventListener?.("devicechange", load);
+  }, [live]);
+  const now = devices.find((d) => d.id === active)?.label ?? system;
+  const label = t("dictation.microphone");
+  return (
+    <DropdownMenu>
+      <Tooltip>
+        <TooltipTrigger
+          render={
+            <DropdownMenuTrigger
+              render={<Button type="button" variant="ghost" size="sm" aria-label={now ? `${label}: ${now}` : label} onKeyDown={onKeyDown} data-testid={`${testId}-microphone`} className="shrink-0 gap-0 px-1 text-muted-foreground hover:text-foreground aria-expanded:bg-accent aria-expanded:text-accent-foreground" />}
+            />
+          }
+        >
+          <Mic />
+          <ChevronDown className="size-3" />
+        </TooltipTrigger>
+        <TooltipContent>{now ?? label}</TooltipContent>
+      </Tooltip>
+      {/* its keys are its own (cmdk's rows are around Ask's); after it, the text has the focus again */}
+      <DropdownMenuContent
+        align="start"
+        className="max-w-80 min-w-56"
+        data-testid="dictate-microphones"
+        onKeyDown={(e) => e.stopPropagation()}
+        finalFocus={() => {
+          toText();
+          return false;
+        }}
+      >
+        <DropdownMenuRadioGroup value={devices.some((d) => d.id === active) ? active : SYSTEM} onValueChange={(id) => void pickMicrophone(String(id))}>
+          <DropdownMenuRadioItem value={SYSTEM} closeOnClick>
+            <span className="shrink-0">{t("dictation.microphone.system")}</span>
+            {system && <span className="truncate text-muted-foreground">{system}</span>}
+          </DropdownMenuRadioItem>
+          {devices.map((d, i) => (
+            <DropdownMenuRadioItem key={d.id} value={d.id} closeOnClick>
+              <span className="truncate">{d.label || t("dictation.microphone.numbered", { n: i + 1 })}</span>
+            </DropdownMenuRadioItem>
+          ))}
+        </DropdownMenuRadioGroup>
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 
@@ -129,7 +188,7 @@ export function DictateField({ disabled, className, waveClassName, after, ...fie
       testId={`${id}-dictate`}
       onKeyDown={stop}
       className={className}
-      waveClassName={cn("w-60 shrink-0", waveClassName)}
+      waveClassName={cn("w-64 shrink-0", waveClassName)}
       after={after}
     />
   );

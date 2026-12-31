@@ -13,7 +13,7 @@ test.use({ backendOptions: { smtpCapture: true } });
 
 const dev = { clientId: "setup", origin: "dev" as const };
 const SHOTS = process.env.DICTATION_SHOTS;
-type Hooks = { speechStandIn(o?: object): void; hear(e: RecognizerEvent): void; hearLevel(level: number): void; speechState(): { microphone: boolean; names: string[] } };
+type Hooks = { speechStandIn(o?: object): void; hear(e: RecognizerEvent): void; hearLevel(level: number): void; speechState(): { microphone: boolean; names: string[]; device: string } };
 const hook = <K extends keyof Hooks>(page: Page, name: K, ...args: Parameters<Hooks[K]>): Promise<ReturnType<Hooks[K]>> =>
   page.evaluate(([n, a]) => (window as unknown as { __terno: Record<string, (...x: unknown[]) => never> }).__terno[n as string]!(...(a as unknown[])), [name, args] as const);
 const partial = (page: Page, text: string) => hook(page, "hear", { type: "partial", text });
@@ -331,6 +331,93 @@ test("Ask: a question said out loud, typed over, asked with Return; a follow-up;
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("ask-turn")).toHaveCount(2);
   await expect(page.getByTestId("ask-question").last()).toContainText("and who wrote it");
+});
+
+/** the microphones this page sees */
+const plug = (page: Page, ids: string[]) =>
+  page.evaluate((ids) => {
+    const label: Record<string, string> = { mac: "MacBook Pro Microphone (Built-in)", yeti: "Yeti Stereo Microphone (046d:0ab7)", dead: "AirPods" };
+    const of = (id: string) => ({ kind: "audioinput", deviceId: id, groupId: id, label: label[id] });
+    navigator.mediaDevices.enumerateDevices = async () => [{ ...of("mac"), deviceId: "default", label: "Default" }, ...ids.map(of)] as unknown as MediaDeviceInfo[];
+    navigator.mediaDevices.dispatchEvent(new Event("devicechange"));
+  }, ids);
+
+test("the microphone: picked while talking, remembered, the system's while it's away; one that fails; its menu's Esc is its own", async ({ app: page, server }) => {
+  const device = async () => (await hook(page, "speechState")).device;
+  const choose = page.getByTestId("compose-dictate-microphone");
+  const menu = page.getByTestId("dictate-microphones");
+  const start = async (ids: string[]) => {
+    await fresh(page);
+    await hook(page, "speechStandIn", { broken: "dead" });
+    await plug(page, ids);
+    await newMessage(page);
+    await mic(page).click();
+    await expect(bar(page)).toHaveAttribute("data-phase", "listening");
+  };
+  await test.step("picked in the middle of a sentence", async () => {
+    await start(["mac", "yeti", "dead"]);
+    expect(await device()).toBe("system");
+    await partial(page, "one two");
+    await expect(choose).toHaveAccessibleName("Microphone: MacBook Pro Microphone (Built-in)");
+    await choose.click();
+    await expect(menu.getByRole("menuitemradio")).toHaveText(["System defaultMacBook Pro Microphone (Built-in)", "MacBook Pro Microphone (Built-in)", "Yeti Stereo Microphone", "AirPods"]);
+    await expect(menu.getByRole("menuitemradio").first()).toBeChecked();
+    await shot(page, "microphones");
+    await axeBothModes(page, "[data-testid=dictate-microphones]");
+    // its Esc closes it; the dictation goes on
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
+    expect(await listening(page)).toBe(true);
+    await choose.click();
+    await menu.getByRole("menuitemradio", { name: "Yeti" }).click();
+    await expect.poll(device).toBe("yeti");
+    await expect(body(page)).toBeFocused();
+    await expect(heard(page)).toHaveText("one two");
+    expect(await listening(page)).toBe(true);
+  });
+  await test.step("one that doesn't open: the one before goes on, and stays the choice", async () => {
+    await choose.click();
+    await menu.getByRole("menuitemradio", { name: "AirPods" }).click();
+    await expect(page.getByTestId("snack").filter({ hasText: "That microphone couldn’t be used" })).toBeVisible();
+    expect(await device()).toBe("yeti");
+    expect(await listening(page)).toBe(true);
+    await expect(choose).toHaveAccessibleName("Microphone: Yeti Stereo Microphone");
+  });
+  await test.step("remembered over a reload; away, the system's; back, itself", async () => {
+    await start(["mac", "yeti"]);
+    expect(await device()).toBe("yeti");
+    await start(["mac"]);
+    expect(await device()).toBe("system");
+    await start(["mac", "yeti"]);
+    expect(await device()).toBe("yeti");
+  });
+  await test.step("in Ask, from the keyboard", async () => {
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+    await fresh(page);
+    await hook(page, "speechStandIn");
+    await plug(page, ["mac", "yeti"]);
+    await focusList(page);
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await page.getByTestId("ask-first-dictate").click();
+    await partial(page, "what does");
+    await page.getByTestId("ask-first-dictate-microphone").focus();
+    await page.keyboard.press("Enter");
+    await expect(menu).toBeVisible();
+    await shot(page, "ask-microphones");
+    await page.keyboard.press("Escape");
+    await expect(menu).toHaveCount(0);
+    await expect(page.getByTestId("palette-input")).toBeFocused();
+    expect(await listening(page)).toBe(true);
+    await page.getByTestId("ask-first-dictate-microphone").focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Enter");
+    await expect.poll(device).toBe("system");
+    await expect(page.getByTestId("palette-input")).toHaveValue("what does");
+    await expect(page.getByTestId("palette-input")).toBeFocused();
+    expect(await listening(page)).toBe(true);
+  });
 });
 
 test("Settings → Speech: a model to get, one that fails, one here to choose, its language, and removing it; no model leads there", async ({ app: page }) => {

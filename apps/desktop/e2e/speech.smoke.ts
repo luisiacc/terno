@@ -92,6 +92,39 @@ test("only the microphone: Terno's own page can't open the camera", async () => 
   expect(camera).toBe("NotAllowedError");
 });
 
+test("another microphone, picked while listening, and used the next time (plan 589)", async () => {
+  const languages = await page.evaluate(() => window.ternoDesktop!.speech!.appleLanguages());
+  test.skip(!languages.some((l) => l.tag === "en-US" && l.ready), "this Mac hasn't Apple's English");
+  const composer = page.locator("[data-testid=composer][data-mode=new]");
+  const bar = composer.getByTestId("compose-dictate-bar");
+  const choose = composer.getByTestId("compose-dictate-microphone");
+  const items = page.getByTestId("dictate-microphones").getByRole("menuitemradio");
+  const pick = async (n: number | "last") => {
+    await choose.click();
+    const item = n === "last" ? items.last() : items.nth(n);
+    const name = (await item.innerText()).trim();
+    if (SHOTS) await page.screenshot({ path: join(SHOTS, "packaged-microphones.png") });
+    await item.click();
+    await expect(items).toHaveCount(0);
+    return name;
+  };
+  await page.keyboard.press("c");
+  await composer.getByTestId("compose-dictate").click();
+  await expect(bar).toHaveAttribute("data-phase", "listening", { timeout: 15_000 });
+  const name = await pick("last");
+  expect(name).not.toBe("");
+  await expect(choose).toHaveAccessibleName(`Microphone: ${name}`);
+  await expect(bar).toHaveAttribute("data-phase", "listening");
+  await composer.getByTestId("compose-dictate-discard").click();
+  await expect(bar).toHaveCount(0);
+  await composer.getByTestId("compose-dictate").click();
+  await expect(choose).toHaveAccessibleName(`Microphone: ${name}`);
+  await pick(0);
+  await composer.getByTestId("compose-dictate-discard").click();
+  await composer.getByTestId("compose-discard").click();
+  await expect(composer).toHaveCount(0);
+});
+
 test("TinyASR: downloaded in Settings, chosen, it writes what's said with nothing but this Mac", async () => {
   test.skip(process.env.TERNO_SPEECH_DOWNLOAD !== "1", "TERNO_SPEECH_DOWNLOAD=1 downloads a pack (33 MB)");
   await page.getByTestId("open-settings").click();

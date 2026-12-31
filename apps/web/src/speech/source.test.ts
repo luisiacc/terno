@@ -147,3 +147,68 @@ describe("ComputerSpeech (plan 587)", () => {
     }
   });
 });
+
+describe("another microphone meanwhile (plan 589)", () => {
+  function two() {
+    const mics: { events: MicrophoneEvents; closed: ReturnType<typeof vi.fn>; device?: string }[] = [];
+    const waits: Record<string, Promise<void>> = {};
+    const pushed: number[] = [];
+    let on!: (e: RecognizerEvent) => void;
+    const source = new ComputerSpeech({
+      permission: async () => "granted",
+      microphone: async (events, _signal, device) => {
+        if (device) await waits[device];
+        const mic = { events, closed: vi.fn(), ...(device && { device }) };
+        mics.push(mic);
+        return { finish: async () => true, close: mic.closed };
+      },
+      recognizer: (r) => ((on = r.on), { push: (s) => void pushed.push(s[0]!), finish: () => on({ type: "done" }), cancel: () => {} }),
+    });
+    const session = new DictationSession(source, { locale: () => "en-US", commit: () => {} });
+    return { source, session, mics, waits, pushed };
+  }
+  const say = (m: { events: MicrophoneEvents }, n: number) => m.events.samples(new Float32Array([n]));
+
+  it("the new one is heard once it's open and the old one closes; the session goes on", async () => {
+    const c = two();
+    await c.session.start();
+    let open!: () => void;
+    c.waits.b = new Promise((r) => (open = r));
+    const moving = c.source.move("b");
+    say(c.mics[0]!, 1);
+    open();
+    expect(await moving).toBe("moved");
+    say(c.mics[0]!, 2);
+    c.mics[0]!.events.lost();
+    say(c.mics[1]!, 3);
+    expect(c.pushed).toEqual([1, 3]);
+    expect(c.mics.map((m) => m.closed.mock.calls.length)).toEqual([1, 0]);
+    expect(c.session.state.phase).toBe("listening");
+    c.session.end();
+  });
+
+  it("one that fails leaves the old one on; one that opens too late, or after another, closes", async () => {
+    const c = two();
+    await c.session.start();
+    c.waits.bad = Promise.reject(new Error("busy"));
+    expect(await c.source.move("bad")).toBe("failed");
+    say(c.mics[0]!, 1);
+    let open!: () => void;
+    c.waits.slow = new Promise((r) => (open = r));
+    const slow = c.source.move("slow");
+    expect(await c.source.move("b")).toBe("moved");
+    open();
+    expect(await slow).toBe("over");
+    expect(c.mics.map((m) => [m.device, m.closed.mock.calls.length])).toEqual([[undefined, 1], ["b", 0], ["slow", 1]]);
+    say(c.mics[1]!, 2);
+    expect(c.pushed).toEqual([1, 2]);
+    c.waits.late = new Promise((r) => (open = r));
+    const late = c.source.move("late");
+    c.session.stop();
+    await settled();
+    open();
+    expect(await late).toBe("over");
+    expect(c.mics.at(-1)!.closed).toHaveBeenCalled();
+    expect(await c.source.move("b")).toBe("over");
+  });
+});
