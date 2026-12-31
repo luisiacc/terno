@@ -108,3 +108,5 @@ Twelve findings, all fixed, each with a regression test except the first and the
 10. Words the recognizer takes back leave Ask's field, and what was selected returns.
 11. In a browser, getting a pack also keeps the engine, so it works offline.
 12. Stopping from Ask's button leaves no listener behind.
+
+Round 2 (six findings, five fixed): a microphone that never hands over its last samples isn't "every word"; a signature changed while Send waits stops it; the caret follows phrases said over Select All; an over-long question in Ask is never cut by dictating; the page keeps the engine itself. Left as it is: a Mac window closed while an earlier autosave is still on its way can lose the last words, as it can typed ones.

@@ -36,6 +36,14 @@ it("the words replace the selection; taken back, it's there again; a phrase stay
   expect(input.value.endsWith(" now")).toBe(true);
 });
 
+it("a text already past the length loses nothing (plan 587's review)", () => {
+  input.value = "a question longer than twenty letters";
+  press();
+  mock.place!.show("", "");
+  mock.place!.show("more", "");
+  expect(input.value).toBe("a question longer than twenty letters");
+});
+
 it("each press leaves nothing behind (plan 587's review)", () => {
   const added = vi.spyOn(window, "addEventListener"), removed = vi.spyOn(window, "removeEventListener");
   for (let i = 0; i < 3; i++) { press(); press(); }

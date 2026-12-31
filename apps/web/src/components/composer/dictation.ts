@@ -99,7 +99,7 @@ export function insertHeard(view: EditorView, phrase: string): void {
   const text = fitted(view.state, from, to, phrase);
   if (!text) return;
   // the caret follows the words only if it's where they go: someone writing elsewhere stays there
-  const { selection } = view.state;
+  const selection = placeOf(view.state);
   const follows = selection.from >= from && selection.to <= to;
   const tr = view.state.tr.insertText(text, from, to);
   const end = from + text.length;

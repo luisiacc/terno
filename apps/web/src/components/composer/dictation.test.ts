@@ -63,7 +63,9 @@ describe("dictation in a draft (plan 587)", () => {
     showHeard(v, words("hello"));
     insertHeard(v, "Hello");
     insertHeard(v, "world");
-    expect(text(v)).toBe("Hello world");
+    // what's typed next goes after them, over nothing
+    v.dispatch(v.state.tr.insertText("!"));
+    expect(text(v)).toBe("Hello world!");
   });
 
   it("a selection is replaced; one changed meanwhile is kept, with the words after it", () => {

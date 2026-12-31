@@ -1436,10 +1436,11 @@ async function send(key: string, later?: Later): Promise<boolean> {
   if (words) {
     primeSendSound();
     const pressed = useDrafts.getState().drafts[key];
+    const signature = pressed && signatureStamp(pressed);
     const whole = await words;
     const now = useDrafts.getState().drafts[key];
     if (!pressed || !now || draftEditsHeld()) return false;
-    if (!whole || !sameSend(pressed, now)) {
+    if (!whole || !sameSend(pressed, now) || signatureStamp(now) !== signature) {
       snack.error(t("dictation.notSent"));
       return false;
     }

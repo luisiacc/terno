@@ -32,6 +32,7 @@ self.addEventListener("message", (event) => {
 });
 
 const ENGINE = /\/(tinyasr|silero-vad)-[^/]+$/;
+// (the page puts them there itself with a pack: speech/host.ts)
 const ENGINE_CACHE = "speech-engine";
 
 /** Kept outside the build's cache: a new build seldom changes them. The one of its kind before it goes. */

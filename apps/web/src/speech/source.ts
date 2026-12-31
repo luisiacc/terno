@@ -131,7 +131,8 @@ export class ComputerSpeech implements SpeechSource {
 
   /** the samples still on their way, then the end of them */
   private async drain(run: Run): Promise<void> {
-    await run.microphone!.finish();
+    // some of what was said never came: the words are kept, but nothing is sent on them
+    if (!(await run.microphone!.finish())) run.reason = "error";
     if (this.run === run) run.recognizer.finish();
   }
 

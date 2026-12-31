@@ -28,7 +28,8 @@ export function dictateInField({ id, input, set, max = Infinity, leaving }: Dict
     if (e.target === el && el.value !== written) dropDictation(id);
   };
   const write = (words: string): string => {
-    const head = (before + (words ? spaced(before + after, before.length, words) : picked)).slice(0, Math.max(0, max - after.length));
+    // only what's heard is kept within the length: the text there before is the person's, whole
+    const head = before + (words ? spaced(before + after, before.length, words).slice(0, Math.max(0, max - before.length - after.length)) : picked);
     const next = head + after;
     if (next === written) return head;
     written = next;

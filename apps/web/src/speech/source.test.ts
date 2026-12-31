@@ -7,7 +7,7 @@ import { ComputerSpeech, SILENCE_MS } from "./source";
 beforeEach(() => void vi.useFakeTimers());
 afterEach(() => void vi.useRealTimers());
 
-function computer(o: { mic?: Promise<void> } = {}) {
+function computer(o: { mic?: Promise<void>; drained?: boolean } = {}) {
   let on!: (e: RecognizerEvent) => void;
   let mic!: MicrophoneEvents;
   const closed = vi.fn(), pushed: number[] = [], finished = vi.fn(), cancelled = vi.fn();
@@ -17,7 +17,7 @@ function computer(o: { mic?: Promise<void> } = {}) {
       await o.mic;
       mic = events;
       // the frame on its way when it's told to end
-      return { finish: async () => void events.samples(new Float32Array([0.5])), close: closed };
+      return { finish: async () => (events.samples(new Float32Array([0.5])), o.drained ?? true), close: closed };
     },
     recognizer: (r) => ((on = r.on), { push: (s) => pushed.push(s.length), finish: finished, cancel: cancelled }),
   });
@@ -71,6 +71,17 @@ describe("ComputerSpeech (plan 587)", () => {
     expect(c.words).toEqual(["hello there"]);
     expect(c.cancelled).toHaveBeenCalled();
     expect(c.closed).toHaveBeenCalled();
+  });
+
+  it("last samples that never came: what was heard is kept, and it isn't said to be whole", async () => {
+    const c = computer({ drained: false });
+    await c.session.start();
+    const whole = c.session.settle();
+    await settled();
+    c.say({ type: "final", text: "Only half" });
+    c.say({ type: "done" });
+    expect(await whole).toBe(false);
+    expect(c.words).toEqual(["Only half"]);
   });
 
   it("ended while the microphone opens, it closes as it comes", async () => {

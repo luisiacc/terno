@@ -5,8 +5,8 @@ import captureUrl from "./capture.worklet.ts?worker&url";
 export const SAMPLE_RATE = 16_000;
 
 export interface Microphone {
-  /** no more samples after the ones said so far; resolves once the last has been handed over */
-  finish(): Promise<void>;
+  /** no more samples after the ones said so far; resolves once the last has been handed over (false: it never came) */
+  finish(): Promise<boolean>;
   close(): void;
 }
 
@@ -66,11 +66,14 @@ export async function openMicrophone(events: MicrophoneEvents, signal: AbortSign
     return {
       finish: () =>
         new Promise((resolve) => {
-          if (closed) return resolve();
-          const timer = setTimeout(close, DRAIN_MS);
+          if (closed) return resolve(true);
+          const timer = setTimeout(() => {
+            resolve(false);
+            close();
+          }, DRAIN_MS);
           drained = () => {
             clearTimeout(timer);
-            resolve();
+            resolve(true);
           };
           capture.port.postMessage("end");
         }),

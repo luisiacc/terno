@@ -209,7 +209,7 @@ exposeForTests({
       choice: { model: APPLE, language: "en-US" },
       deps: {
         permission: async () => (o.denied ? "denied" : "granted"),
-        microphone: async (events) => ((heard.mic = events), { finish: async () => {}, close: () => void (heard.mic = null) }),
+        microphone: async (events) => ((heard.mic = events), { finish: async () => true, close: () => void (heard.mic = null) }),
         recognizer: ({ on, names }) => {
           Object.assign(heard, { on, names, last: "" });
           if (!o.slow) queueMicrotask(() => on({ type: "ready" }));

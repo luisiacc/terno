@@ -40,8 +40,11 @@ async function download(p: SpeechPack, abort: AbortController): Promise<SpeechPa
   if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== p.sha256) return "damaged";
   try {
     // what runs it, too: the service worker keeps them, so it works offline from now on
-    const engine = await Promise.all([wasmUrl, vadUrl].map((url) => fetch(url).then(async (r) => r.ok && (await r.arrayBuffer()).byteLength > 0).catch(() => false)));
-    if (!engine.every(Boolean)) return "offline";
+    // (put by hand: a page still under an older build's worker has nobody to keep them)
+    const engine = await Promise.all([wasmUrl, vadUrl].map((url) => fetch(url).catch(() => null)));
+    if (!engine.every((r) => r?.ok)) return "offline";
+    const kept = await caches.open("speech-engine");
+    await Promise.all([wasmUrl, vadUrl].map((url, i) => kept.put(url, engine[i]!)));
     await (await caches.open(CACHE)).put(place(p), new Response(file));
     return "done";
   } catch (e) {
