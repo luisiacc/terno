@@ -132,6 +132,60 @@ test("a draft with nothing but what's being heard is kept when it's closed; a de
   });
 });
 
+test("waiting for the last words: typing meanwhile sends and asks nothing; cut short, nothing goes; ⌘J and a page going away take what's heard", async ({ app: page, server }) => {
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+  await fresh(page);
+  await hook(page, "speechStandIn", { hold: true });
+  const done = () => hook(page, "hear", { type: "done" });
+  await test.step("Send", async () => {
+    await newMessage(page);
+    await addRecipients(page, "compose-to", "Priya Shah <priya@acme.example>");
+    await page.getByTestId("compose-subject").fill("Friday");
+    await mic(page).click();
+    await final(page, "See you Friday.");
+    await partial(page, "or");
+    await page.getByTestId("compose-send").click();
+    await expect(mic(page)).toHaveAttribute("data-phase", "finishing");
+    await body(page).press("End");
+    await page.keyboard.type(" Wait");
+    await final(page, "or Monday.");
+    await done();
+    await expect(page.getByTestId("snack").filter({ hasText: "Not sent yet" })).toBeVisible();
+    await expect(body(page)).toContainText("or Monday.");
+    expect(server.smtp).toHaveLength(0);
+  });
+  await test.step("a page going away", async () => {
+    await mic(page).click();
+    await expect(heard(page)).toBeVisible();
+    await partial(page, "gone with the page");
+    await page.evaluate(() => window.dispatchEvent(new PageTransitionEvent("pagehide")));
+    await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) AS n FROM drafts WHERE body_text LIKE '%gone with the page%'")!.n).toBe(1);
+  });
+  await test.step("⌘J: what's being said is the note", async () => {
+    await page.getByTestId("compose-discard").click();
+    await newMessage(page);
+    await mic(page).click();
+    await expect(heard(page)).toBeVisible();
+    await partial(page, "ask Priya for the plans");
+    await page.keyboard.press("ControlOrMeta+j");
+    await expect(heard(page)).toHaveCount(0);
+    expect(await listening(page)).toBe(false);
+    await expect(body(page)).not.toHaveText("");
+  });
+  await test.step("Ask's Return", async () => {
+    await page.getByTestId("compose-discard").click();
+    await focusList(page);
+    await page.keyboard.press("ControlOrMeta+Shift+k");
+    await page.getByTestId("ask-first-dictate").click();
+    await partial(page, "why");
+    await page.keyboard.press("Enter");
+    await page.keyboard.type("x");
+    await expect(page.getByTestId("palette-input")).toHaveValue("whyx");
+    expect(await listening(page)).toBe(false);
+    await expect(page.getByTestId("ask-question")).toHaveCount(0);
+  });
+});
+
 test("Ask: a question said out loud, typed over, asked with Return; a follow-up; Esc ends the dictation and not the page", async ({ app: page, server }) => {
   await ingestConversation(server, { subject: "Quokka policy", count: 3, now: E2E_NOW });
   await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);

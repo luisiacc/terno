@@ -196,6 +196,13 @@ jobs:
           node-version: 24
           cache: pnpm
 
+      # plan 587: Apple's speech recognizer is in the macOS 26 SDK; the image's default Xcode is older
+      - name: Use Xcode 26
+        run: |
+          xcode="$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"
+          [ -n "$xcode" ] || { echo "✗ no Xcode 26 on this image"; exit 1; }
+          echo "DEVELOPER_DIR=$xcode/Contents/Developer" >> "$GITHUB_ENV"
+
       # with lifecycle scripts: the root postinstall installs Electron's binary, which packaging copies
       - run: pnpm install --frozen-lockfile
 

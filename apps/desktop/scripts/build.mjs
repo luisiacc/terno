@@ -140,7 +140,7 @@ cpSync(join(repo, "packages/mcp/SKILL.md"), join(out, "mcp/SKILL.md"));
 // Resources/bin); none off macOS or without swiftc, and then no Contacts source and no Apple Speech in that run
 for (const helper of [CONTACTS, SPEECH]) {
   const built = devSwiftHelper(helper, out);
-  console.log(built ? `✓ ${helper.name}: ${built}` : `· no ${helper.name} (needs macOS and swiftc)`);
+  console.log(built ? `✓ ${helper.name}: ${built}` : `· no ${helper.name} (needs macOS and a swiftc with its SDK)`);
 }
 // package.mjs refuses to package a test build as a release, or the other way round
 if (testBuild) writeFileSync(join(out, "test-build.json"), JSON.stringify(testBuild));

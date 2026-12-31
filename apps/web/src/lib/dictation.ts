@@ -8,7 +8,7 @@ import { openSettings } from "~/lib/settings-place";
 import { snack } from "~/lib/snack";
 import { speechHost } from "~/speech/host";
 import { openMicrophone, type MicrophoneEvents } from "~/speech/microphone";
-import { APPLE, choiceOf, loadSpeech, useSpeech, type SpeechChoice } from "~/speech/models";
+import { APPLE, choiceOf, loadSpeech, modelLanguage, useSpeech, type SpeechChoice } from "~/speech/models";
 import { appleRecognizer, tinyRecognizer } from "~/speech/recognizers";
 import { ComputerSpeech, type SourceDeps } from "~/speech/source";
 
@@ -55,6 +55,8 @@ const LOADING_FINISH_MS = 30_000;
 interface Current {
   place: DictationPlace;
   session: DictationSession | null;
+  /** Return is waiting for the last words */
+  returning?: boolean;
 }
 let current: Current | null = null;
 /** e2e's stand-in for the microphone and the model (`exposeForTests`) */
@@ -65,7 +67,7 @@ function depsFor(choice: SpeechChoice): SourceDeps {
   return {
     permission: () => host.microphone(),
     microphone: openMicrophone,
-    recognizer: (o) => (choice.model === APPLE ? appleRecognizer(host, o) : tinyRecognizer(() => host.read(choice.model), o)),
+    recognizer: (o) => (choice.model === APPLE ? appleRecognizer(host, o) : tinyRecognizer(() => host.read(choice.model), { ...o, language: modelLanguage(choice) })),
   };
 }
 
@@ -153,12 +155,13 @@ export function stopDictation(): void {
 
 export const dictatingIn = (id: string): boolean => current?.place.id === id;
 
-/** Send, Return: resolved once every word said is in. */
-export async function settleDictation(id: string): Promise<void> {
-  if (!dictatingIn(id)) return;
+/** Send, Return: resolved once every word said is in; false when it was cut off, failed or was typed over instead. */
+export async function settleDictation(id: string): Promise<boolean> {
+  if (!dictatingIn(id)) return true;
   const session = current?.session;
-  if (!session) return stopDictation();
-  await session.settle();
+  if (session) return session.settle();
+  stopDictation();
+  return true;
 }
 
 /** Something that can't wait (the draft closes, the app quits): what's been heard goes in now, unfinished as it is. */
@@ -190,16 +193,18 @@ function onKey(e: KeyboardEvent): void {
   if (e.key !== "Enter" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || !field || e.target !== field) return;
   e.preventDefault();
   e.stopImmediatePropagation();
-  void settleDictation(mine.place.id).then(() => {
-    // still there and still theirs: Return as if pressed now
-    if (document.activeElement === field && (field as HTMLInputElement).value.trim()) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
+  if (mine.returning) return;
+  mine.returning = true;
+  void settleDictation(mine.place.id).then((whole) => {
+    // every word in, still there and still theirs: Return as if pressed now
+    if (whole && document.activeElement === field && (field as HTMLInputElement).value.trim()) field.dispatchEvent(new KeyboardEvent("keydown", { key: "Enter", code: "Enter", keyCode: 13, bubbles: true, cancelable: true }));
   });
 }
 
 /** Test builds: a microphone and a model the test plays (`hear`), so a run needs neither. */
 const heard: { on: ((e: RecognizerEvent) => void) | null; mic: MicrophoneEvents | null; last: string; names: string[] } = { on: null, mic: null, last: "", names: [] };
 exposeForTests({
-  speechStandIn: (o: { denied?: boolean; slow?: boolean } = {}) =>
+  speechStandIn: (o: { denied?: boolean; slow?: boolean; /** Stop waits until the test says `done` */ hold?: boolean } = {}) =>
     void (stand.in = {
       choice: { model: APPLE, language: "en-US" },
       deps: {
@@ -211,6 +216,7 @@ exposeForTests({
           return {
             push: () => {},
             finish: () => {
+              if (o.hold) return;
               if (heard.last) on({ type: "final", text: heard.last });
               on({ type: "done" });
             },

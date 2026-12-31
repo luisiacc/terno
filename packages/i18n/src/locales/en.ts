@@ -476,6 +476,7 @@ const en = {
   "dictation.openSettings": "Open settings",
   "dictation.noMicrophone": "No microphone is working. Check that one is connected.",
   "dictation.noModel": "This speech model can’t be used. Choose another in Settings → Speech.",
+  "dictation.notSent": "Not sent yet. Check that your last words are in, then send it.",
   "dictation.failed": "Dictation stopped. What you said so far is kept.",
   "settings.tab.agents": "Agents",
   "settings.tab.storage": "Storage",

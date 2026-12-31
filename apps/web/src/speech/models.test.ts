@@ -1,6 +1,6 @@
 import { SPEECH_PACKS } from "@terno/core/speech";
 import { describe, expect, it } from "vitest";
-import { APPLE, bestLanguage, choiceOf, offeredPacks } from "./models";
+import { APPLE, bestLanguage, choiceOf, modelLanguage, offeredPacks } from "./models";
 
 const apple = [{ tag: "en-GB", ready: true }, { tag: "en-US", ready: true }, { tag: "es-MX", ready: false }];
 
@@ -17,6 +17,12 @@ describe("which model listens (plan 587)", () => {
     expect(choiceOf({ installed: ["ja"], apple: [], picked: null }, ["uk"])).toEqual({ model: "ja", language: "ja" });
     expect(choiceOf({ installed: [], apple: [], picked: { model: APPLE, language: "en-US" } }, wanted)).toBeNull();
     expect(choiceOf({ installed: null, apple: [], picked: null }, wanted)).toBeNull();
+  });
+
+  it("a pack hears a language by its own name for it", () => {
+    expect(modelLanguage({ model: "nl-sv-no-da-is-af", language: "nb" })).toBe("no-Bokmål");
+    expect(modelLanguage({ model: "ku", language: "ckb" })).toBe("ku-Sorani");
+    expect(modelLanguage({ model: "en-es-it-pt", language: "es" })).toBe("es");
   });
 
   it("a region of one's own first, then any of the language", () => {

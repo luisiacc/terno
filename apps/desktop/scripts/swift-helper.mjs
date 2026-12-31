@@ -33,14 +33,19 @@ export function buildSwiftHelper(helper, out, arch = hostMacArch()) {
 
 /**
  * A dev build's copy in `dist/native/<name>`: compiled once per version of the source into node_modules' cache and
- * copied from there; null (that run goes without it) off macOS or without swiftc.
+ * copied from there; null (that run goes without it) off macOS, without swiftc, or
+ * with an SDK older than the helper needs.
  */
 export function devSwiftHelper(helper, dist, { platform = process.platform } = {}) {
   if (platform !== "darwin") return null;
   if (spawnSync("swiftc", ["--version"], { stdio: "ignore" }).status !== 0) return null;
   const hash = createHash("sha256").update(readFileSync(helper.source)).update(helper.flags.join()).update(MACOS_MIN).update(hostMacArch()).digest("hex").slice(0, 16);
   const cached = join(root, "node_modules/.cache/terno-native", `${helper.name}-${hash}`);
-  if (!existsSync(cached)) buildSwiftHelper(helper, cached);
+  try {
+    if (!existsSync(cached)) buildSwiftHelper(helper, cached);
+  } catch {
+    return null;
+  }
   const out = join(dist, "native", helper.name);
   mkdirSync(dirname(out), { recursive: true });
   copyFileSync(cached, out);

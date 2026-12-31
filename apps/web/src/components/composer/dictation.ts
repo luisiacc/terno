@@ -72,6 +72,12 @@ export const dictationPlugin = new Plugin<Heard | null>({
   },
 });
 
+/** the caret or the selection as places in text: Select All starts before the first line, where no word can go */
+function placeOf({ doc, selection }: EditorState): { from: number; to: number } {
+  const { from, to } = TextSelection.between(doc.resolve(selection.from), doc.resolve(selection.to));
+  return { from, to };
+}
+
 const mark = (tr: Transaction, heard: Heard | null) => tr.setMeta(heardKey, heard).setMeta("addToHistory", false);
 
 /** What's heard so far (null: over). Its place is the caret's, or the selection's, when it starts. */
@@ -82,14 +88,14 @@ export function showHeard(view: EditorView, heard: { words: string; hint: string
     if (now) view.dispatch(mark(view.state.tr, null));
     return;
   }
-  const { from, to } = now ?? view.state.selection;
+  const { from, to } = now ?? placeOf(view.state);
   view.dispatch(mark(view.state.tr, { from, to, ...heard }));
 }
 
 /** A finished phrase into the text, one undo step, and the next one's place after it. */
 export function insertHeard(view: EditorView, phrase: string): void {
   const now = heardKey.getState(view.state) ?? null;
-  const { from, to } = now ?? view.state.selection;
+  const { from, to } = now ?? placeOf(view.state);
   const text = fitted(view.state, from, to, phrase);
   if (!text) return;
   // the caret follows the words only if it's where they go: someone writing elsewhere stays there

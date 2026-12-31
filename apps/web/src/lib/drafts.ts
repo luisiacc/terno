@@ -172,12 +172,13 @@ const holdInput = (event: Event) => { event.preventDefault(); event.stopImmediat
  */
 export interface SpokenWords {
   land(key?: string): void;
-  settle(key: string): Promise<void> | null;
+  /** false: cut off, or the text was changed meanwhile, so it isn't what was to be sent */
+  settle(key: string): Promise<boolean> | null;
 }
 let spoken: SpokenWords | null = null;
 export const registerSpokenWords = (words: SpokenWords): void => void (spoken = words);
 export const landWords = (key?: string): void => spoken?.land(key);
-export const settleWords = (key: string): Promise<void> | null => spoken?.settle(key) ?? null;
+export const settleWords = (key: string): Promise<boolean> | null => spoken?.settle(key) ?? null;
 
 /** A request-scoped lease; release never rebuilds or moves the editor/selection. */
 export function acquireDraftHold(): (() => void) | null {
@@ -1066,6 +1067,7 @@ export async function flushDraft(key: string, persistNew = false): Promise<void>
 
 /** Every dirty draft, before the page goes away or hands the mailbox over; gives up after `capMs`. */
 export async function flushAllDrafts(capMs = 1000): Promise<void> {
+  landWords();
   const all = Promise.all(Object.keys(useDrafts.getState().drafts).map((k) => flushDraft(k).catch(() => {})));
   let timer: ReturnType<typeof setTimeout> | undefined;
   try { await Promise.race([all, new Promise((r) => { timer = setTimeout(r, capMs); })]); } finally { clearTimeout(timer); }

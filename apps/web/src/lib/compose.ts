@@ -1436,8 +1436,13 @@ async function send(key: string, later?: Later): Promise<boolean> {
   if (words) {
     primeSendSound();
     const pressed = useDrafts.getState().drafts[key];
-    await words;
-    if (!pressed || draftEditsHeld() || !sameSend(pressed, useDrafts.getState().drafts[key])) return false;
+    const whole = await words;
+    const now = useDrafts.getState().drafts[key];
+    if (!pressed || !now || draftEditsHeld()) return false;
+    if (!whole || !sameSend(pressed, now)) {
+      snack.error(t("dictation.notSent"));
+      return false;
+    }
   }
   // plan 133 §10.4: buttons, shortcuts, the palette and Send Later all come through here
   if (aiDraftHooks.blocksSend(key, later)) return false;

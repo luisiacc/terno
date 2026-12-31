@@ -91,3 +91,20 @@ The phone, wake words, voice commands, automatic language detection, dictation i
 - Typing in Ask's field while dictating ends the dictation and keeps the correction.
 - The editable question in an answer's header has no microphone; the follow-up box under it does.
 - `speech.smoke.ts` plays macOS's own voice as the microphone in the packaged app, with both engines: the whole sentence, about 140 ms after Stop. TinyASR's part downloads its pack and runs only with `TERNO_SPEECH_DOWNLOAD=1`.
+
+## What the code review changed (Codex, round 1)
+
+Twelve findings, all fixed, each with a regression test except the first and the eleventh (build and service worker):
+
+1. The release job uses Xcode 26 (the image's default can't compile Apple's recognizer); a dev build with an older SDK goes without the helper.
+2. Send goes only when every word came and nobody changed the text meanwhile; otherwise it says so ("Not sent yet…") and the draft stays.
+3. Words landed by a close or a pin go where they were being said, not at the selection.
+4. A microphone still opening closes at once on Stop, and one whose audio can't start doesn't stay open.
+5. Return in Ask is dropped when someone types while the last words come.
+6. Closing the window or reloading saves what was being said.
+7. Dictating over Select All keeps the phrases in order.
+8. ⌘J reads what was being said.
+9. Norwegian and Kurdish are asked for by the model's own names.
+10. Words the recognizer takes back leave Ask's field, and what was selected returns.
+11. In a browser, getting a pack also keeps the engine, so it works offline.
+12. Stopping from Ask's button leaves no listener behind.

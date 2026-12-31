@@ -12,7 +12,7 @@ export const SILENCE_MS = 60_000;
 
 export interface SourceDeps {
   permission(): Promise<SpeechPermission>;
-  microphone(events: MicrophoneEvents): Promise<Microphone>;
+  microphone(events: MicrophoneEvents, signal: AbortSignal): Promise<Microphone>;
   recognizer(options: RecognizerOptions): Recognizer;
 }
 
@@ -24,6 +24,8 @@ interface Run {
   phrase: number;
   recognizer: Recognizer;
   microphone: Microphone | null;
+  /** ends an opening microphone */
+  opening: AbortController;
   reason: SpeechEndReason;
   stopping: boolean;
   ready: boolean;
@@ -55,7 +57,7 @@ export class ComputerSpeech implements SpeechSource {
 
   async start(session: number, language: string, names: string[]): Promise<void> {
     if (this.run) this.close("cancelled");
-    const run: Run = { session, phrase: 1, microphone: null, reason: "stopped", stopping: false, ready: false, recognizer: null! };
+    const run: Run = { session, phrase: 1, microphone: null, opening: new AbortController(), reason: "stopped", stopping: false, ready: false, recognizer: null! };
     this.run = run;
     // the model loads while the microphone opens
     run.recognizer = this.deps.recognizer({ language, names, on: (event) => this.run === run && this.heard(run, event) });
@@ -68,9 +70,10 @@ export class ComputerSpeech implements SpeechSource {
           run.recognizer.push(frame);
         },
         lost: () => this.run === run && this.finish(run, "stopped"),
-      });
+      }, run.opening.signal);
     } catch (e) {
-      if (this.run === run) this.drop();
+      if (this.run !== run) throw Object.assign(new Error("cancelled"), { code: "cancelled" });
+      this.drop();
       throw Object.assign(new Error("the microphone didn't open"), { code: microphoneError(e) });
     }
     // cancelled, or failed, while it opened: it closes, and nothing was heard
@@ -142,6 +145,7 @@ export class ComputerSpeech implements SpeechSource {
     this.run = null;
     clearTimeout(this.silence);
     run?.recognizer.cancel();
+    run?.opening.abort();
     run?.microphone?.close();
     return run?.session ?? null;
   }

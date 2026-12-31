@@ -467,6 +467,7 @@ const es = {
   "dictation.openSettings": "Abrir ajustes",
   "dictation.noMicrophone": "No funciona ningún micrófono. Revisa que haya uno conectado.",
   "dictation.noModel": "No se puede usar este modelo de voz. Elige otro en Ajustes → Voz.",
+  "dictation.notSent": "Aún no se ha enviado. Comprueba que estén tus últimas palabras y envíalo.",
   "dictation.failed": "El dictado se detuvo. Se conserva lo que ya dijiste.",
   "settings.tab.agents": "Agentes",
   "settings.tab.dev": "Modo desarrollador",

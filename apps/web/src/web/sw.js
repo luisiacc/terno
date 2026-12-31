@@ -3,6 +3,7 @@
  * the file list). Same-origin files only:
  * - the page (navigations) is network-first, so a deploy shows up on reload, with the cached shell as the offline fallback;
  * - hashed assets, the backend worker and sqlite3.wasm are cache-first from this build's cache.
+ * - dictation's engine and voice detector (plan 587) are kept once a language pack is got, so it works offline too.
  * A new build installs alongside and waits; the page offers "Recargar" and
  * activates it (skip-waiting), so the page, the worker and the WASM of one
  * tab always come from the same build. Mail never goes through here.
@@ -30,6 +31,22 @@ self.addEventListener("message", (event) => {
   if (event.data === "build") event.source?.postMessage({ type: "build", build: BUILD });
 });
 
+const ENGINE = /\/(tinyasr|silero-vad)-[^/]+$/;
+const ENGINE_CACHE = "speech-engine";
+
+/** Kept outside the build's cache: a new build seldom changes them. The one of its kind before it goes. */
+async function engine(request, kind) {
+  const cache = await caches.open(ENGINE_CACHE);
+  const kept = await cache.match(request, { ignoreSearch: true, ignoreVary: true });
+  if (kept) return kept;
+  const response = await fetch(request);
+  if (response.ok) {
+    for (const old of await cache.keys()) if (ENGINE.exec(new URL(old.url).pathname)?.[1] === kind) await cache.delete(old);
+    await cache.put(request, response.clone());
+  }
+  return response;
+}
+
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
@@ -47,6 +64,8 @@ self.addEventListener("fetch", (event) => {
     );
     return;
   }
+  const kind = ENGINE.exec(url.pathname)?.[1];
+  if (kind) return event.respondWith(engine(request, kind));
   event.respondWith(
     (async () => {
       const cache = await caches.open(CACHE);

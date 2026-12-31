@@ -62,6 +62,9 @@ export function bestLanguage(offered: readonly string[], wanted: readonly string
 
 export const languagesOf = (model: string, apple: readonly AppleSpeechLanguage[]): readonly string[] => (model === APPLE ? apple.map((l) => l.tag) : (speechPack(model)?.languages.map((l) => l.tag) ?? []));
 
+/** The language in the pack's own words for it (`nb` is `no-Bokmål` there). */
+export const modelLanguage = ({ model, language }: SpeechChoice): string => speechPack(model)?.languages.find((l) => l.tag === language)?.code ?? language;
+
 /** What listens now: what was picked while it's here, else Apple's, else the first model here that has the person's language. */
 export function choiceOf({ installed, apple, picked }: Pick<SpeechModels, "installed" | "apple" | "picked">, wanted: readonly string[] = wantedLanguages()): SpeechChoice | null {
   const here = [...(apple.length ? [APPLE] : []), ...(installed ?? [])];

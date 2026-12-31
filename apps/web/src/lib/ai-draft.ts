@@ -620,6 +620,8 @@ const flat = (text: string) => text.replace(/\s+/g, " ").trim();
  */
 export async function act(key: string): Promise<void> {
   listen();
+  // what is being said is part of what it reads
+  landWords(key);
   const d = materialize(key);
   if (!d) return;
   let s = session(key);

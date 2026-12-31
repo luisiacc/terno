@@ -1,4 +1,6 @@
 import { SPEECH_PACKS, speechPack, speechPackFile, speechPackUrl, type DesktopSpeech, type SpeechPack, type SpeechPackResult } from "@terno/core/speech";
+import vadUrl from "./tinyasr/silero-vad.onnx?url";
+import wasmUrl from "./tinyasr/tinyasr.wasm?url";
 
 /**
  * Plan 587: where the models are kept and who fetches them: main on the desktop (its page reaches nothing), the page
@@ -37,6 +39,9 @@ async function download(p: SpeechPack, abort: AbortController): Promise<SpeechPa
   const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", file));
   if (Array.from(digest, (b) => b.toString(16).padStart(2, "0")).join("") !== p.sha256) return "damaged";
   try {
+    // what runs it, too: the service worker keeps them, so it works offline from now on
+    const engine = await Promise.all([wasmUrl, vadUrl].map((url) => fetch(url).then(async (r) => r.ok && (await r.arrayBuffer()).byteLength > 0).catch(() => false)));
+    if (!engine.every(Boolean)) return "offline";
     await (await caches.open(CACHE)).put(place(p), new Response(file));
     return "done";
   } catch (e) {

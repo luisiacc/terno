@@ -24,10 +24,11 @@ export function microphoneError(e: unknown): SpeechStartError {
   return name === "NotAllowedError" || name === "SecurityError" ? "denied" : "audio";
 }
 
-export async function openMicrophone(events: MicrophoneEvents): Promise<Microphone> {
+/** `signal`: not wanted any more; whatever is open closes at once, and it rejects. */
+export async function openMicrophone(events: MicrophoneEvents, signal: AbortSignal): Promise<Microphone> {
   // the voice as it is: echo cancelling would duck whatever else the computer plays
   const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
-  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+  let context: AudioContext | undefined;
   let closed = false;
   let drained = () => {};
   const close = () => {
@@ -38,10 +39,21 @@ export async function openMicrophone(events: MicrophoneEvents): Promise<Micropho
       track.stop();
     }
     drained();
-    void context.close().catch(() => {});
+    void context?.close().catch(() => {});
   };
+  const aborted = new Promise<never>((_, reject) => {
+    const abort = () => {
+      close();
+      reject(signal.reason);
+    };
+    if (signal.aborted) abort();
+    else signal.addEventListener("abort", abort, { once: true });
+  });
+  aborted.catch(() => {});
   try {
-    await context.audioWorklet.addModule(captureUrl);
+    if (signal.aborted) await aborted;
+    context = new AudioContext({ sampleRate: SAMPLE_RATE });
+    await Promise.race([aborted, context.audioWorklet.addModule(captureUrl)]);
     const capture = new AudioWorkletNode(context, "terno-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
     capture.port.onmessage = (e: MessageEvent<Float32Array | null>) => {
       if (closed) return;
@@ -50,7 +62,7 @@ export async function openMicrophone(events: MicrophoneEvents): Promise<Micropho
     };
     context.createMediaStreamSource(stream).connect(capture);
     for (const track of stream.getAudioTracks()) track.onended = () => !closed && events.lost();
-    await context.resume();
+    await Promise.race([aborted, context.resume()]);
     return {
       finish: () =>
         new Promise((resolve) => {

@@ -43,7 +43,7 @@ function serviceWorker(buildId: string): Plugin {
     generateBundle(_options, bundle) {
       // SQLite-WASM's own worker and OPFS proxy are emitted but never loaded (the sahpool VFS needs neither)
       // plan 117: Luma's Inter beyond latin and latin-ext (all English and Spanish need) loads only if text asks for it
-      // plan 587: dictation's engine and voice detector (3 MB) come at the first dictation
+      // plan 587: dictation's engine and voice detector (3 MB) come with the first language pack (sw.js keeps them)
       const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/(^|\/)(tinyasr|silero-vad)-/.test(f) && !/sqlite3-(worker1|opfs-async-proxy)/.test(f) && !/(^|\/)inter-(?!latin)[\w-]+\.woff2$/.test(f));
       const source = readFileSync(resolve(import.meta.dirname, "src/web/sw.js"), "utf8")
         .replace("__TERNO_BUILD__", JSON.stringify(buildId))

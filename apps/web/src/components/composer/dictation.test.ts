@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 import { undo } from "prosemirror-history";
-import { TextSelection } from "prosemirror-state";
+import { AllSelection, TextSelection } from "prosemirror-state";
 import { EditorView } from "prosemirror-view";
 import { afterEach, describe, expect, it } from "vitest";
 import { heardKey, insertHeard, showHeard } from "./dictation";
@@ -55,6 +55,15 @@ describe("dictation in a draft (plan 587)", () => {
     insertHeard(v, "three");
     expect(text(v)).toBe("Number One\nTwo three");
     expect(v.state.selection.from).toBe(caret);
+  });
+
+  it("over Select All, the phrases follow one another (plan 587's review)", () => {
+    const v = draft("<p>Old text</p><p>and more</p>");
+    v.dispatch(v.state.tr.setSelection(new AllSelection(v.state.doc)));
+    showHeard(v, words("hello"));
+    insertHeard(v, "Hello");
+    insertHeard(v, "world");
+    expect(text(v)).toBe("Hello world");
   });
 
   it("a selection is replaced; one changed meanwhile is kept, with the words after it", () => {

@@ -124,7 +124,9 @@ export class DictationSession {
   private asking = false;
   private ended = false;
   private finishTimer: ReturnType<typeof setTimeout> | null = null;
-  private readonly waiting: (() => void)[] = [];
+  private readonly waiting: ((whole: boolean) => void)[] = [];
+  /** the last session ended by itself, its last words in: not cut off, cancelled or failed */
+  private whole = false;
 
   constructor(
     private readonly native: SpeechSource | null,
@@ -224,10 +226,14 @@ export class DictationSession {
     }, this.o.finishMs?.() ?? FINISH_MS);
   }
 
-  /** Send: stopped gracefully, resolved once every word heard is in (at most `FINISH_MS`) */
-  settle(): Promise<void> {
+  /**
+   * Send: stopped gracefully, resolved once every word heard is in (at most `FINISH_MS`). False when it ended another way
+   * (too slow, failed, cancelled): what was heard is kept, but the last words may not be all of them (plan 587's review).
+   */
+  settle(): Promise<boolean> {
+    this.whole = false;
     this.stop();
-    if (this.s.phase !== "finishing") return Promise.resolve();
+    if (this.s.phase !== "finishing") return Promise.resolve(true);
     return new Promise((resolve) => this.waiting.push(resolve));
   }
 
@@ -240,8 +246,10 @@ export class DictationSession {
   /** a close that can't wait (a pull down, Back, the background): what was heard goes in now, the ghost as a phrase */
   flush(): void {
     const ghost = this.s.ghost;
-    this.drop();
+    // in before anyone hears it's over: its place goes with that (plan 587's review)
+    this.close();
     this.keep(ghost);
+    if (this.active) this.set(IDLE);
   }
 
   /** drop the ghost and end now */
@@ -314,6 +322,7 @@ export class DictationSession {
         this.unlisten();
         this.session = 0;
         this.keep(ghost);
+        this.whole = e.reason === "stopped" || e.reason === "silence";
         this.set(e.reason === "error" ? { ...IDLE, phase: "failed", code: code ?? "failed" } : IDLE);
       }),
     ];
@@ -330,7 +339,7 @@ export class DictationSession {
     this.s = next;
     for (const l of this.listeners) l();
     // a settle waiting on the last words: they're in
-    if (next.phase !== "finishing" && next.phase !== "listening") for (const resolve of this.waiting.splice(0)) resolve();
+    if (next.phase !== "finishing" && next.phase !== "listening") for (const resolve of this.waiting.splice(0)) resolve(this.whole);
   }
 }
 

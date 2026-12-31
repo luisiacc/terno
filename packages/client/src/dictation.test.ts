@@ -492,6 +492,40 @@ describe("DictationSession", () => {
   });
 });
 
+describe("how it ended (plan 587's review)", () => {
+  it("settle says whether every word came: yes at the recognizer's own end or with nothing said; no when cut off, failed or cancelled", async () => {
+    vi.useFakeTimers();
+    try {
+      const ended = async (by: (speech: ReturnType<typeof fakeSpeech>, s: DictationSession) => unknown) => {
+        const speech = fakeSpeech();
+        const { s } = session(speech);
+        await s.start();
+        const whole = s.settle();
+        await by(speech, s);
+        return whole;
+      };
+      expect(await ended((x) => x.send("end", { session: x.session, reason: "stopped" }))).toBe(true);
+      expect(await ended((x) => x.send("end", { session: x.session, reason: "error" }))).toBe(false);
+      expect(await ended((_x, s) => s.cancel())).toBe(false);
+      expect(await ended(() => vi.advanceTimersByTimeAsync(FINISH_MS))).toBe(false);
+      expect(await session(fakeSpeech()).s.settle()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("a flush puts the words in before it says it's over: where they go is still known", async () => {
+    const speech = fakeSpeech();
+    const seen: string[] = [];
+    const s: DictationSession = new DictationSession(speech.native, { locale: () => "en", commit: (w) => seen.push(`${w} (${s.state.phase})`) });
+    await s.start();
+    speech.send("partial", { session: speech.session, phrase: 1, text: "hello" });
+    s.subscribe(() => seen.push(s.state.phase));
+    s.flush();
+    expect(seen).toEqual(["hello (listening)", "idle"]);
+  });
+});
+
 describe("spaced (plan 462 §3)", () => {
   it("plan 587: none before punctuation, or beside a script that writes no spaces; an accent or Korean still has its own", () => {
     expect(spaced("Hi", 2, ", Marta")).toBe(", Marta");
