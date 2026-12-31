@@ -212,7 +212,7 @@ for (const adapter of ["SQL", "IDB"] as const) it(`continuity: ${adapter} real P
     drafts.editDraft(key, {}); await drafts.flushDraft(key); const initial = drafts.useDrafts.getState().drafts[key]!;
     expect(initial.id).not.toBeNull(); expect(initial.generation).toBeTruthy(); expect(initial.status).toBe("saved");
     expect(sent[0]).toMatchObject({ accountId, mode: "new", bodyText: "durable authored work", bodyHtml: "<p>durable authored work</p>", to: [{ name: "", email: "authored@example.test" }], subject: "authored subject", subjectEdited: true });
-    await act(async () => root.render(<RichBody draftKey={key!} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key!} />));
     const controller = controllerFor(key); expect(controller).not.toBeNull();
     await act(async () => controller!.run("quote"));
     expect(controller!.dom.querySelector("blockquote")?.textContent).toBe("durable authored work");

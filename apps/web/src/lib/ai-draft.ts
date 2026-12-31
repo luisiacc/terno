@@ -472,6 +472,9 @@ function showRow(key: string, opened: boolean) {
   update(key, { focus: s.focus + 1 });
 }
 
+/** The open draft an ask is about: a conversation's own button (`threadId`) never means another draft being typed in (plan 586). */
+const draftMeant = (o: { key?: string; threadId?: number }): string | undefined => o.key ?? (o.threadId === undefined ? (draftKeyOf(document.activeElement) ?? getApp().compose?.key) : undefined);
+
 /**
  * Plan 163: ⌘J, the AI mark and the palette. In a draft, it acts on what's written there (`act`); anywhere else, it opens
  * the draft §5.2 opens (a reply, a new message) with the caret in its body, ready for words.
@@ -480,7 +483,7 @@ export function openAiDraft(o: { key?: string; threadId?: number } = {}): void {
   if (!canDraft()) return;
   const app = getApp();
   if (app.dialog !== null || app.menuOpen) return;
-  const key = o.key ?? draftKeyOf(document.activeElement) ?? app.compose?.key;
+  const key = draftMeant(o);
   if (key && draftOf(key)) {
     void act(key);
     return;
@@ -494,12 +497,11 @@ export function openAiDraft(o: { key?: string; threadId?: number } = {}): void {
  */
 export async function openRow(o: { key?: string; threadId?: number; instruction?: string; followup?: boolean } = {}): Promise<void> {
   listen();
-  const app = getApp();
   // the keys are the open's own business (the body, plan 163): this only puts words there
   const seed = (key: string) => {
     if (o.instruction) seedBody(key, o.instruction);
   };
-  const key = o.key ?? draftKeyOf(document.activeElement) ?? app.compose?.key;
+  const key = draftMeant(o);
   if (key) {
     showRow(key, false);
     return seed(key);

@@ -150,7 +150,7 @@ export function NewMessage() {
             <div className="min-h-0 overflow-y-auto" data-draft-scroll>
               <DraftFieldsForm d={d} accounts={accounts} showSubject />
               <ComposerFormatBar draftKey={key} id={formatId} />
-              <RichBody draftKey={key} placeholder={t("compose.bodyPlaceholder.new")} className="rt-measure block min-h-[max(180px,28vh)] w-full px-3.5 pt-3 pb-3" />
+              <RichBody draftKey={key} className="rt-measure block min-h-[max(180px,28vh)] w-full px-3.5 pt-3 pb-3" />
               <DraftAttachments d={d} />
               <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
               <DraftTail d={d} />
@@ -173,7 +173,7 @@ export function NewMessage() {
                   <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
                   {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line, the plain "Saved" said
                       to assistive tech only; a problem saving always shows (ask446-r01: Send with its asked time wrapped the bin) */}
-                  <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
+                  <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[34rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                     <SaveState d={d} />
                   </span>
                   <span className="flex gap-0.5">

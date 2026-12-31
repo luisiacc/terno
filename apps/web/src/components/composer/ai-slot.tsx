@@ -4,6 +4,7 @@ import { IconButton } from "@terno/ui/components/icon-button";
 import { Shortcut, shortcutText } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { AiMark } from "@terno/ui/icons";
+import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
 import { glanceNow, setGlance, useAiDraftUi, useCanDraft, useNote } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
@@ -63,8 +64,8 @@ function useBodyGlance(draftKey: string | undefined): void {
 }
 
 /**
- * The quiet AI mark in a draft's footer and on the reply bar. Plan 161, pass 3: each says what it does, beside the reader's
- * own AI mark (Summarize this conversation): the reply bar's starts a reply ("Reply with AI"), a draft's writes in it.
+ * The quiet AI mark in a draft's footer and on the reply bar: "Draft with AI", in words where someone could use it and may
+ * not know it's there (plan 586).
  * Plan 164 (the owner): when the body is a note for AI it is **Generate**, and when it holds gaps the user marked
  * **Fill in**: BoardUI's secondary (outlined) with the glyph and its word, right after Send (the owner: "next to the send
  * button, it looks weird in the middle"), so Send stays the primary and the AI's action sits with it. Its name keeps
@@ -73,7 +74,11 @@ function useBodyGlance(draftKey: string | undefined): void {
 export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftKey?: string; threadId?: number; disabled?: boolean; testId: string }) {
   const offered = useCanDraft({ key: draftKey, threadId });
   const glance = useAiDraftUi((s) => (draftKey ? (s.glances[draftKey] ?? "") : ""));
-  const reply = useDrafts((s) => (draftKey ? (s.drafts[draftKey]?.mode ?? "new") !== "new" : false));
+  const unread = useAiDraftUi((s) => draftKey !== undefined && s.glances[draftKey] === undefined);
+  const blank = useDrafts((s) => unread && draftKey !== undefined && !s.drafts[draftKey]?.bodyText.trim());
+  // plan 586: its name in words on the reply bar, on an empty body and on words the rules can't tell from a note; on the
+  // user's own email, the mark alone. Before the first glance (the editor just opened), the draft's own text says which
+  const named = useAiDraftUi((s) => draftKey === undefined || s.glances[draftKey] === "empty" || s.glances[draftKey] === "unsure") || blank;
   // working, asking, or over a strip (where ⌘J goes to its change field): nothing here to light up
   const strip = useAiDraftUi((s) => (draftKey ? s.rows[draftKey] !== undefined && s.rows[draftKey] !== "primed" && s.rows[draftKey] !== "failed" : false));
   const note = useNote(draftKey);
@@ -92,15 +97,16 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
         <TooltipTrigger
           render={
             // the test id and data-ready are the AI mark's (it is the AI mark, ready): the rating's capture waits on them
-            <Button type="button" variant="outline" size="sm" aria-label={label} aria-keyshortcuts="Meta+J" disabled={disabled} onMouseDown={keepSelection} onClick={open} data-testid={testId} data-ready data-note={note || undefined} className="mr-1.5 gap-1.5 px-2 @max-[31rem]/foot:mr-0 @max-[31rem]/foot:px-1 @max-[27rem]/foot:w-7 @max-[27rem]/foot:px-0 [&_svg]:[--icon-line:var(--icon-line-toolbar)]" />
+            <Button type="button" variant="outline" size="sm" aria-keyshortcuts="Meta+J" disabled={disabled} onMouseDown={keepSelection} onClick={open} data-testid={testId} data-ready data-note={note || undefined} className="mr-1.5 gap-1.5 px-2 @max-[31rem]/foot:mr-0 @max-[31rem]/foot:px-1 @max-[27rem]/foot:w-7 @max-[27rem]/foot:px-0 [&_svg]:[--icon-line:var(--icon-line-toolbar)]" />
           }
         >
+          {/* its name, in words of its own: as an aria-label it had to hold every visible character, the keycap's too (axe's
+              label-content-name-mismatch) */}
+          <span className="sr-only">{label}</span>
           {/* the glyph and the word wherever the foot holds both on one line; a step narrower (1100's reply) the word
               alone, which says more; narrower still the bordered glyph alone: never a foot that wraps */}
           <AiMark aria-hidden className="@min-[27rem]/foot:@max-[31rem]/foot:hidden" />
           <span aria-hidden className="@max-[27rem]/foot:hidden" data-testid="compose-ai-word">{gaps ? t("aiDraft.ready.fill") : t("aiDraft.ready.write")}</span>
-          {/* (a picture of the key, already in aria-keyshortcuts: in the name it broke "the visible words are in the name",
-              axe's label-content-name-mismatch, whenever the foot was wide enough to show it) */}
           <span aria-hidden className="contents">
             <Shortcut keys="mod+j" className="ml-0.5 @max-[36rem]/foot:hidden" />
           </span>
@@ -112,13 +118,33 @@ export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftK
       </Tooltip>
     );
   }
-  const label = draftKey === undefined && threadId !== undefined ? t("aiDraft.buttonReply") : glance === "empty" && reply ? t("aiDraft.button.reply") : t("aiDraft.button");
+  const quiet = { disabled, onMouseDown: keepSelection, onClick: open, "data-testid": testId };
+  if (!named) {
+    return (
+      <IconButton label={t("aiDraft.button")} shortcut="mod+j" {...quiet} className="[&_svg]:[--icon-line:var(--icon-line-toolbar)]">
+        <AiMark />
+      </IconButton>
+    );
+  }
   return (
-    <IconButton label={label} shortcut="mod+j" disabled={disabled} onMouseDown={keepSelection} onClick={open} data-testid={testId} className="[&_svg]:[--icon-line:var(--icon-line-toolbar)]">
-      <AiMark />
-    </IconButton>
+    <Tooltip>
+      <TooltipTrigger
+        render={<Button type="button" variant="ghost" size="sm" aria-label={t("aiDraft.button")} data-shortcut="mod+j" {...quiet} className={cn("[&_svg]:[--icon-line:var(--icon-line-toolbar)]", draftKey ? FOOT_NAMED : BAR_NAMED)} />}
+      >
+        <AiMark />
+        <span data-testid={`${testId}-name`} className={draftKey ? "@max-[29.5rem]/foot:hidden" : "@max-[500px]:hidden"}>{t("aiDraft.button")}</span>
+      </TooltipTrigger>
+      <TooltipContent>
+        {t("aiDraft.button")}
+        <Shortcut keys="mod+j" />
+      </TooltipContent>
+    </Tooltip>
   );
 }
+
+// each in the look of what's beside it, and the mark alone where there's no room for the name
+const FOOT_NAMED = "px-2 text-muted-foreground hover:text-foreground @max-[29.5rem]/foot:w-7 @max-[29.5rem]/foot:px-0";
+const BAR_NAMED = "text-foreground-soft hover:text-foreground [&_svg]:text-muted-foreground hover:[&_svg]:text-foreground @max-[500px]:w-7 @max-[500px]:px-0";
 
 /**
  * Plan 162 (after ai162-r04): the body says it's a note for AI while it is one: "✦ For AI" at its first line's end

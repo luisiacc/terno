@@ -177,17 +177,17 @@ test.describe("summaries (plan 132)", () => {
     const rowX = await page.getByTestId("summary-item-text").first().locator("> span").nth(1).evaluate(wordsX);
     for (const line of await lines.all()) expect(Math.abs((await line.evaluate(wordsX)) - rowX)).toBeLessThanOrEqual(1);
 
-    // plan 161, pass 3: three AI marks, three names, each with its key where it has one
+    // plan 161, pass 3: two AI doors, two names (plan 586: drafting has one), each with its key where it has one
     await expect(page.getByTestId("action-summarize")).toHaveAccessibleName("Summarize this conversation");
-    await expect(page.getByTestId("quick-ai")).toHaveAccessibleName("Reply with AI");
+    await expect(page.getByTestId("quick-ai")).toHaveAccessibleName("Draft with AI");
     // plan 162 (after ai162-r03): the item's Reply is the ordinary reply, as R is: nothing in ⌘J (on real models a question
     // item is their question, and Write drafted a reply with no stance from it)
     await page.getByTestId("summary-reply").click();
     await expect(page.getByTestId("composer")).toHaveAttribute("data-mode", "reply");
     await expect(page.getByTestId("compose-body")).toBeFocused();
     await expect(page.getByTestId("ai-row")).toHaveCount(0);
-    // plan 163: over an empty reply, the AI mark is named for what ⌘J does there
-    await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft a reply with AI");
+    // plan 163: over an empty reply, the AI mark keeps its name
+    await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft with AI");
     await page.getByTestId("compose-ai").hover();
     await expect(page.locator("[data-slot=tooltip-content][data-open]")).toContainText("with AI");
     await expect(page.locator("[data-slot=tooltip-content][data-open]")).toContainText(/⌘\s*J/);

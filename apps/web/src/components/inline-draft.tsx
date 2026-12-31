@@ -725,7 +725,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
               threadAccountId={account?.id}
             />
             <ComposerFormatBar draftKey={d.key} id={formatId} />
-            <RichBody draftKey={d.key} checkpoint={checkpoint} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
+            <RichBody draftKey={d.key} checkpoint={checkpoint} className="rt-measure block min-h-24 w-full px-3.5 pt-3 pb-3" />
             <DraftAttachments d={d} />
             <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
             {/* plan 434 (the owner's pick C1): the file you sent before, on its own row above the quote's; plan 353's Cc
@@ -750,7 +750,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
                 <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
                 {/* plan 162 (after ai162-r05): a narrow foot keeps one line (the bin wrapped under Send at
                     1100): the plain "Saved" is said to assistive tech only; a problem saving always shows */}
-                <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
+                <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[34rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                   <SaveState d={d} />
                 </span>
                 <span className="flex gap-0.5">

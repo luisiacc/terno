@@ -7,14 +7,14 @@ import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigge
 import { IconButton } from "@terno/ui/components/icon-button";
 import { InputGroup, InputGroupAddon, InputGroupButton, InputGroupTextarea } from "@terno/ui/components/input-group";
 import { CloseButton } from "@terno/ui/components/close-button";
-import { Shortcut, shortcutText } from "@terno/ui/components/shortcut";
+import { Shortcut } from "@terno/ui/components/shortcut";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { Spinner } from "@terno/ui/components/spinner";
 import { ArrowUp, Ellipsis, PenLine, RefreshCw, TriangleAlert, Undo2 } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { modelName, providerLabel, writingTarget } from "~/lib/ai";
-import { answer, change, closeRow, commitHeld, offersReplace, confirmReplace, discard, discardAndSend, includeEveryone, keepEdits, keepWriting, noteBody, place, placePartial, previewMode, previewText, primed, refine, retry, rewriteFrom, setChange, stop, submit, subscribePreview, takeFocusRequest, undoCommit, useAiDraft, type AiSession, type AiStrip } from "~/lib/ai-draft";
+import { answer, change, closeRow, commitHeld, offersReplace, confirmReplace, discard, discardAndSend, includeEveryone, keepEdits, keepWriting, noteBody, place, placePartial, previewMode, previewText, refine, retry, rewriteFrom, setChange, stop, submit, subscribePreview, takeFocusRequest, undoCommit, useAiDraft, type AiSession, type AiStrip } from "~/lib/ai-draft";
 import { keepInView } from "~/lib/reader-scroll";
 import { AiErrorNotice, AiProvenance, aiErrorCopy, errorTarget } from "../ai-card";
 import { useAiDraftUi } from "~/lib/ai-draft-state";
@@ -733,20 +733,6 @@ export function AiPreview({ draftKey, className }: { draftKey: string; className
   const mode = previewMode(s);
   const rootRef = useRef<HTMLDivElement>(null);
   const textRef = useRef<HTMLDivElement>(null);
-  const hintRef = useRef<HTMLSpanElement>(null);
-  // plan 163: ⌘J opened this composer for AI: the empty body says what to do here (its own placeholder otherwise)
-  const isNew = useDrafts((state) => state.drafts[draftKey]?.mode === "new");
-  const hint = primed(s) ? t(isNew ? "aiDraft.bodyHint.new" : "aiDraft.bodyHint.reply", { keys: shortcutText("mod+j") }) : null;
-  useLayoutEffect(() => {
-    const host = hintRef.current?.parentElement;
-    if (!host || !hint) return;
-    host.setAttribute("data-ai-hint", "");
-    host.style.setProperty("--ai-hint", JSON.stringify(hint));
-    return () => {
-      host.removeAttribute("data-ai-hint");
-      host.style.removeProperty("--ai-hint");
-    };
-  }, [hint]);
   // plan 163: the instruction in the body gives way to the stream once its first words are in
   const streaming = mode === "replacing" && s?.run?.streaming === true;
   useLayoutEffect(() => {
@@ -779,7 +765,6 @@ export function AiPreview({ draftKey, className }: { draftKey: string; className
   // under the text, not in the row: a line added above the body at commit would move every word it just wrote
   const stopped = s?.strip?.stopped && !s.strip.edited;
   const checks = s?.phase === "strip" && s.strip ? stripChecks(s.strip) : [];
-  if (hint) return <span ref={hintRef} hidden data-testid="ai-body-hint" />;
   if (!mode) {
     if (!stopped && !checks.length) return null;
     return (

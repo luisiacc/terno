@@ -88,6 +88,9 @@ async function openThread(page: Page, subject: RegExp | string) {
   await page.getByTestId("reader-subject").filter({ hasText: subject }).waitFor();
 }
 
+/** what an empty body says (drawn from CSS, so not in its text) */
+const hint = (page: Page) => page.getByTestId("compose-body").first().evaluate((el) => getComputedStyle(el, "::before").content);
+
 const row = (page: Page) => page.getByTestId("ai-row");
 const body = (page: Page) => page.getByTestId("compose-body").first();
 const preview = (page: Page) => page.getByTestId("ai-preview");
@@ -366,8 +369,8 @@ test.describe("drafting with AI (plan 133)", () => {
       await openThread(page, /Contract review/);
       await page.getByTestId("quick-ai").click();
       await expect(body(page)).toBeFocused();
-      // the AI mark in its foot is quiet over an empty reply, and named for what ⌘J does there
-      await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft a reply with AI");
+      // the AI mark in its foot is quiet over an empty reply, with its name (plan 586)
+      await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft with AI");
       await expect(page.getByTestId("compose-ai")).not.toHaveAttribute("data-ready");
       await page.keyboard.press(CMD_J);
       await expect(strip(page)).toBeVisible();
@@ -1214,6 +1217,11 @@ test.describe("drafting with AI (plan 133)", () => {
     await page.keyboard.press(CMD_J);
     await page.waitForTimeout(100);
     await expect(row(page)).toHaveCount(0);
+    // plan 586: nor does the empty body offer it
+    await page.keyboard.press("r");
+    await expect(page.getByTestId("composer")).toBeVisible();
+    expect(await hint(page)).toBe('"Write your reply…"');
+    await expect(page.getByTestId("compose-ai")).toHaveCount(0);
   });
 
   test("plan 163: their email with gaps: only the gaps are filled, in place, as each comes; every other word stays", async ({ app: page, server }) => {
@@ -1515,6 +1523,85 @@ test.describe("drafting with AI (plan 133)", () => {
     await expect.poll(async () => ((await server.backend.server.invoke("writing.prefs.get", {}, dev)) as { accounts: Record<string, { useGeneral?: boolean; instructions?: string }> }).accounts[String(accountId)]).toEqual({ instructions: "Exclamation marks are fine here.", useGeneral: false });
   });
 
+  test("plan 586: drafting with AI is there to see: the empty body's hint, the AI mark's name, and neither on a finished email", async ({ app: page, server }) => {
+    await ready(page, server);
+    const name = page.getByTestId("compose-ai-name");
+    const oneLine = async () => {
+      const mid = async (id: string) => { const b = (await page.getByTestId(id).boundingBox())!; return b.y + b.height / 2; };
+      expect(Math.abs((await mid("compose-discard")) - (await mid("compose-ai")))).toBeLessThanOrEqual(4);
+    };
+    await scenario("a reply opened the ordinary way", async () => {
+      await openThread(page, /Contract review/);
+      await expect(page.getByTestId("quick-ai")).toHaveText("Draft with AI");
+      await page.keyboard.press("r");
+      await expect(body(page)).toBeFocused();
+      expect(await hint(page)).toMatch(/Write your reply, or what it should say, then press/);
+      await expect(body(page)).toHaveAttribute("aria-placeholder", /or what it should say/);
+      await expect(name).toBeVisible();
+      await expect(page.getByTestId("compose-ai")).not.toHaveAttribute("data-ready");
+      await oneLine();
+    });
+    await scenario("a rough note keeps the name, and Send doesn't take it for a note", async () => {
+      await put(page, "fine with the 19th, need the signed copy by monday");
+      await page.waitForTimeout(300);
+      await expect(name).toBeVisible();
+      await expect(page.getByTestId("ai-note-label")).toHaveCount(0);
+      await oneLine();
+    });
+    await scenario("their own email: the mark alone; an instruction: Generate; emptied: the name and the hint again", async () => {
+      await put(page, "Hi Ana, the 19th works.");
+      await expect(name).toHaveCount(0);
+      await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft with AI");
+      await put(page, "tell her the 19th works");
+      await expect(page.getByTestId("compose-ai-word")).toHaveText("Generate");
+      await body(page).fill("");
+      await expect(name).toBeVisible();
+      expect(await hint(page)).toMatch(/or what it should say/);
+    });
+    await scenario("a narrow window: one line, whatever fits", async () => {
+      await page.setViewportSize({ width: 1000, height: 700 });
+      await oneLine();
+      const [mark, next] = [(await page.getByTestId("compose-ai").boundingBox())!, (await page.getByTestId("compose-discard").boundingBox())!];
+      expect(mark.x + mark.width).toBeLessThanOrEqual(next.x);
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByTestId("compose-discard").click();
+    });
+    await scenario("the reply bar's is that conversation's, whatever draft has the keys", async () => {
+      await page.keyboard.press("r");
+      await put(page, "tell her the 19th works");
+      await page.getByTestId("compose-pin").click();
+      const pinned = page.getByTestId("pinned-draft").getByTestId("compose-body");
+      await openThread(page, /Studio lunch/);
+      await pinned.click();
+      await page.getByTestId("quick-ai").click();
+      const here = page.getByTestId("draft-slot").getByTestId("compose-body");
+      await expect(here).toBeFocused();
+      await expect(here).toHaveText("");
+      await expect(pinned).toHaveText("tell her the 19th works");
+      await page.getByTestId("draft-slot").getByTestId("compose-discard").click();
+      await page.getByTestId("pinned-draft").getByTestId("compose-discard").click();
+    });
+    await scenario("the reply bar keeps its name to a narrow reader, and Reply its room", async () => {
+      for (const [width, shown] of [[1100, true], [900, false]] as const) {
+        await page.setViewportSize({ width, height: 700 });
+        await expect(page.getByTestId("quick-ai-name")).toBeVisible({ visible: shown });
+        expect((await page.getByTestId("quick-reply").boundingBox())!.width).toBeGreaterThan(90);
+      }
+      await page.setViewportSize({ width: 1440, height: 900 });
+    });
+    await scenario("a forward and a new message say it in their own words", async () => {
+      await page.keyboard.press("f");
+      await expect(page.getByTestId("composer")).toBeVisible();
+      expect(await hint(page)).toMatch(/Add a message, or what it should say/);
+      await page.getByTestId("compose-discard").click();
+      await page.keyboard.press("c");
+      await expect(page.getByTestId("compose-to")).toBeFocused();
+      expect(await hint(page)).toMatch(/Write your message, or what it should say/);
+      await expect(name).toBeVisible();
+      await oneLine();
+    });
+  });
+
   test("plan 161: the strip after an edit, its exact Undo, the Write button, and a small window", async ({ app: page, server }) => {
     const lastLineClear = () => page.evaluate(() => {
       const last = [...document.querySelectorAll("[data-testid=compose-body] p")].filter((p) => p.textContent).at(-1)!.getBoundingClientRect();
@@ -1526,7 +1613,7 @@ test.describe("drafting with AI (plan 133)", () => {
       instant();
       await openThread(page, /Contract review/);
       await openField(page);
-      expect(await body(page).evaluate((el) => getComputedStyle(el, "::before").content)).toMatch(/Write the reply, or what it should say, then press/);
+      expect(await hint(page)).toMatch(/Write your reply, or what it should say, then press/);
       await body(page).fill("echo: Thanks, that works.");
       await page.getByTestId("compose-ai").click();
       await expect(strip(page)).toBeVisible();
@@ -1781,7 +1868,7 @@ test.describe("drafting with AI (plan 133)", () => {
     await rows(page).first().waitFor();
     await openThread(page, /Contract review/);
     await openField(page);
-    expect(await body(page).evaluate((el) => getComputedStyle(el, "::before").content)).toMatch(/Escribe la respuesta, o lo que debe decir, y pulsa/);
+    expect(await body(page).evaluate((el) => getComputedStyle(el, "::before").content)).toMatch(/Escribe tu respuesta, o lo que debe decir, y pulsa/);
     await page.keyboard.press(CMD_J);
     await expect(row(page)).toHaveAccessibleName("IA");
     await expect(page.getByTestId("ai-row-status-text")).toHaveText("Escribiendo…");

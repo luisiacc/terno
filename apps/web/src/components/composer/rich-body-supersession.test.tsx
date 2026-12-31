@@ -33,7 +33,7 @@ it("real RichBody preserves accepted body before synchronization and later edite
   try {
     const [accountId] = await withAccounts(store);
     key = createDraft({ ...newFields(accountId!), bodyText: "initial editor", bodyHtml: "<p>initial editor</p>" }); editDraft(key, {}); await flushDraft(key);
-    await act(async () => root.render(<RichBody draftKey={key!} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key!} />));
     const controller = controllerFor(key)!; expect(controller).not.toBeNull();
     const before = useDrafts.getState().drafts[key]!;
     await act(async () => controller.run("quote"));

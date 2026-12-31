@@ -235,7 +235,7 @@ export async function fixture(adapter: Adapter, saved: boolean, threaded: boolea
     const mount = async () => {
       if (unmounted) { root = createRoot(host!); unmounted = false; }
       const R = RichBody!, P = PaneBoundary!;
-      await act(async () => root!.render(<P area="settings"><R draftKey={target} placeholder="Body" /></P>));
+      await act(async () => root!.render(<P area="settings"><R draftKey={target} /></P>));
     };
     scenario = run({ key: target, threadId, before, current: () => useDrafts.getState().drafts[target]!,
       admit: () => { const a = beginComposeBodyAckRead(useDrafts.getState().drafts[target]!); const token = a.kind === "proof" ? a.proof : a.kind === "no-writer" ? a.continuity : undefined; if (token) tokens.push(token); return token; },

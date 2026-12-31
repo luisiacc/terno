@@ -193,7 +193,7 @@ export function PinnedDraft({ overList, beside }: {
         <div className="min-h-0 flex-1 overflow-y-auto" data-draft-scroll>
           <DraftFieldsForm d={d} accounts={accounts} showSubject={d.mode === "forward" || d.mode === "new"} />
           <ComposerFormatBar draftKey={key} id={formatId} />
-          <RichBody draftKey={key} placeholder={d.mode === "new" ? t("compose.bodyPlaceholder.new") : d.mode === "forward" ? t("compose.bodyPlaceholder.forward") : t("compose.bodyPlaceholder.reply")} className="rt-measure block min-h-[132px] w-full px-3.5 pt-3 pb-3" />
+          <RichBody draftKey={key} className="rt-measure block min-h-[132px] w-full px-3.5 pt-3 pb-3" />
           <DraftAttachments d={d} />
           <DraftSignature d={d} className="rt-measure px-3.5 pb-3" />
           <DraftTail d={d} aside={ccAdds.length ? <CcOthers draftKey={key} adds={ccAdds} /> : undefined} />
@@ -212,7 +212,7 @@ export function PinnedDraft({ overList, beside }: {
               <LinkButton draftKey={key} disabled={d.sending} />
               <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />
               {/* as the inline composer's (plan 162, after ai162-r05): a narrow foot keeps one line; a problem saving always shows */}
-              <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[32rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
+              <span className={cn("ml-auto flex min-w-0", !d.recovery && d.status !== "error" && "@max-[34rem]/foot:[&>*]:sr-only")} data-testid="draft-status-slot">
                 <SaveState d={d} />
               </span>
               <span className="flex gap-0.5">

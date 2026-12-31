@@ -375,6 +375,7 @@ test.describe("axe", { tag: ["@variant", "@variant-relief", "@variant-prism"] },
     await page.keyboard.press("ControlOrMeta+j");
     await expect(page.getByTestId("compose-body").first()).toBeFocused();
     await page.keyboard.type("say that this works, and tell them thanks");
+    await expect(page.getByTestId("compose-ai")).toHaveAttribute("data-note", "true");
     await clean(page, "⌘J: an instruction typed in the body", "[data-testid=composer]");
     // plan 164: Send on a note for AI asks first, at the action row
     await page.getByTestId("compose-send").first().click();

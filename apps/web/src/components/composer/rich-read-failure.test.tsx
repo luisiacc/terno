@@ -42,7 +42,7 @@ it.each(["persistent", "transient"] as const)("preserves real rich state after f
   const host = document.createElement("div"); document.body.append(host);
   const root = createRoot(host);
   const keys: string[] = [];
-  const mount = async (key: string | null) => act(async () => root.render(key ? <RichBody draftKey={key} placeholder="Body" /> : null));
+  const mount = async (key: string | null) => act(async () => root.render(key ? <RichBody draftKey={key} /> : null));
   try {
     const key = createDraft({ ...newFields(1), toText: "unfinished@", quotedText: "> exact quote", attachments: [{ assetId: "asset", filename: "exact.bin", mime: "application/octet-stream", size: 3 }] }); keys.push(key);
     await mount(key);
@@ -93,13 +93,13 @@ it("a deliberate body replacement invalidates the retained editor state", async 
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const key = createDraft(newFields(1));
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     const first = injection.views.at(-1) as EditorView;
     await act(async () => first.dispatch(first.state.tr.insertText("authored rich")));
     injection.fail = true; await act(async () => root.render(null));
     injection.fail = false;
     editDraft(key, { bodyText: "replacement", bodyHtml: "<div>replacement</div>" });
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     expect((injection.views.at(-1) as EditorView).state.doc.textContent).toBe("replacement");
   } finally { injection.fail = false; await act(async () => root.unmount()); host.remove(); forgetDraft(key); }
 });
@@ -110,12 +110,12 @@ it("keeps independently unread editor states until each draft is discarded or re
   try {
     for (let i = 0; i < 9; i++) {
       const key = createDraft(newFields(1)); keys.push(key);
-      await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+      await act(async () => root.render(<RichBody draftKey={key} />));
       const view = injection.views.at(-1) as EditorView;
       await act(async () => view.dispatch(view.state.tr.insertText(`authored ${i}`)));
       injection.fail = true; await act(async () => root.render(null));
     }
-    await act(async () => root.render(<RichBody draftKey={keys[0]!} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={keys[0]!} />));
     expect((injection.views.at(-1) as EditorView).state.doc.textContent).toBe("authored 0");
     expect(await draftsSaved()).toBe(false);
   } finally { injection.fail = false; await act(async () => root.unmount()); host.remove(); for (const key of keys) forgetDraft(key); }
@@ -132,21 +132,21 @@ it("leaves the checkpoint intact when replacement editor construction fails", as
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const key = createDraft(newFields(1)); const error = vi.spyOn(console, "error").mockImplementation(() => {});
   try {
-    await act(async () => root.render(<Boundary><RichBody draftKey={key} placeholder="Body" /></Boundary>));
+    await act(async () => root.render(<Boundary><RichBody draftKey={key} /></Boundary>));
     const first = injection.views.at(-1) as EditorView;
     await act(async () => first.dispatch(first.state.tr.insertText("authored rich")));
     injection.fail = true; await act(async () => root.render(null));
     injection.failCreate = true;
-    await act(async () => root.render(<Boundary key="failed"><RichBody draftKey={key} placeholder="Body" /></Boundary>));
+    await act(async () => root.render(<Boundary key="failed"><RichBody draftKey={key} /></Boundary>));
     injection.failCreate = false;
-    await act(async () => root.render(<Boundary key="retry"><RichBody draftKey={key} placeholder="Body" /></Boundary>));
+    await act(async () => root.render(<Boundary key="retry"><RichBody draftKey={key} /></Boundary>));
     expect((injection.views.at(-1) as EditorView).state.doc.textContent).toBe("authored rich");
   } finally { error.mockRestore(); injection.fail = false; injection.failCreate = false; await act(async () => root.unmount()); host.remove(); forgetDraft(key); }
 });
 
 function FatalSwitch({ fatal, draftKey }: { fatal: boolean; draftKey: string }) {
   if (fatal) throw new Error("synthetic fatal render");
-  return <RichBody draftKey={draftKey} placeholder="Body" />;
+  return <RichBody draftKey={draftKey} />;
 }
 
 it("fatal Review hands the unread real editor checkpoint into the recovery workspace", async () => {
@@ -174,7 +174,7 @@ it("fatal Review hands the unread real editor checkpoint into the recovery works
     expect(rootEl.querySelector('[data-testid="app-boundary"]')).not.toBeNull(); expect(controllerFor(key)).toBeNull();
     for (let i = 0; i < 9; i++) {
       const other = createDraft(newFields(1)); keys.push(other);
-      await act(async () => evictRoot.render(<RichBody draftKey={other} placeholder="Body" />));
+      await act(async () => evictRoot.render(<RichBody draftKey={other} />));
       await act(async () => evictRoot.render(null));
     }
     await act(async () => (rootEl.querySelector('[data-testid="app-boundary-reload"]') as HTMLButtonElement).click());
@@ -238,7 +238,7 @@ it.each(["forget", "replace"] as const)("refuses a %s checkpoint before the reco
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const key = createDraft(newFields(1)); const other = createDraft(newFields(1));
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     const view = injection.views.at(-1) as EditorView;
     await act(async () => view.dispatch(view.state.tr.insertText("authored rich")));
     injection.fail = true; await act(async () => root.render(null));
@@ -292,7 +292,7 @@ it.runIf(import.meta.env.VITE_RENDER_PROBE)("the test-only reader fault covers l
   const host = document.createElement("div"); document.body.append(host); const root = createRoot(host);
   const key = createDraft(newFields(1));
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     const view = injection.views.at(-1) as EditorView;
     await act(async () => view.dispatch(view.state.tr.insertText("probe content")));
     expect(probe.composerReadFault(true)).toBe(0); expect(probe.composerReadFault()).toBe(0);

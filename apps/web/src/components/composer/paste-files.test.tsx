@@ -68,7 +68,7 @@ async function draft(run: (o: { dom: HTMLElement; paste(data: unknown): void; ty
   const root = createRoot(host);
   const key = createDraft({ ...newFields(1), bodyText: "Hi", bodyHtml: "<p>Hi</p>" });
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     const dom = controllerFor(key)!.dom;
     const paste = (data: unknown) => {
       const event = new Event("paste", { bubbles: true, cancelable: true });
@@ -79,7 +79,7 @@ async function draft(run: (o: { dom: HTMLElement; paste(data: unknown): void; ty
     const reopen = async (closed?: () => Promise<void>) => {
       await act(async () => root.render(<></>));
       if (closed) await act(closed);
-      await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+      await act(async () => root.render(<RichBody draftKey={key} />));
       return controllerFor(key)!.dom;
     };
     await run({ dom, paste, type, reopen });

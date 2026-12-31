@@ -42,6 +42,7 @@ import { Fragment, Node as PMNode } from "prosemirror-model";
 import type { EditorView } from "prosemirror-view";
 import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
+import { shortcutText } from "@terno/ui/components/shortcut";
 import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { openedByKey } from "~/lib/input-way";
@@ -61,6 +62,7 @@ import { findGaps, withGaps } from "./gaps";
 import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
+import { refreshGlance, useAiDraftUi, useCanDraft } from "~/lib/ai-draft-state";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
 import { useSelectionTools } from "./selection-tools";
 import { applyLink, COMMANDS, createEditor, docOf, formatState, isEmpty, keepState, linkAt, newState, removeLink, sameFormat, serialize, setAlign, setMark } from "./editor";
@@ -150,13 +152,24 @@ export interface LinkDraft {
   editing: boolean;
 }
 
-export function RichBody({ draftKey, placeholder, className, checkpoint }: { draftKey: string; placeholder: string; className?: string; checkpoint?: BodyCheckpoint }) {
+/** Plan 586: what the empty body says: that it takes a note for AI too, wherever drafting is offered (not only when ⌘J opened it). */
+function useBodyPlaceholder(draftKey: string): string {
+  const mode = useDrafts((s) => s.drafts[draftKey]?.mode);
+  const offered = useCanDraft({ key: draftKey });
+  // over a finished draft or a question, ⌘J is theirs
+  const free = useAiDraftUi((s) => s.rows[draftKey] === undefined || s.rows[draftKey] === "primed" || s.rows[draftKey] === "failed");
+  const kind = mode === "new" || mode === "forward" ? mode : "reply";
+  return offered && free ? t(`aiDraft.bodyHint.${kind}`, { keys: shortcutText("mod+j") }) : t(`compose.bodyPlaceholder.${kind}`);
+}
+
+export function RichBody({ draftKey, className, checkpoint }: { draftKey: string; className?: string; checkpoint?: BodyCheckpoint }) {
   const constructionOwner = useRef({}).current;
   const mountRef = useRef<HTMLDivElement>(null);
   const wrapRef = useRef<HTMLDivElement>(null);
   const viewRef = useRef<EditorView | null>(null);
   const version = useDrafts((s) => s.drafts[draftKey]?.bodyVersion ?? 0);
   const sending = useDrafts((s) => s.held || (s.drafts[draftKey]?.sending ?? false));
+  const placeholder = useBodyPlaceholder(draftKey);
   const sendingRef = useRef(sending);
   sendingRef.current = sending;
   const canMutate = () => { const current = useDrafts.getState().drafts[draftKey]; return !!current && !current.sending && !draftEditsHeld(); };
@@ -470,6 +483,7 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
       view.updateState(state);
       view.dom.classList.toggle("is-empty", serializeEmpty(view.state));
       bodyRef.current?.reset(construction);
+      refreshGlance(draftKey);
       complete = true;
     } finally { construction.close(complete); }
   }, [version, draftKey]);
@@ -479,6 +493,13 @@ export function RichBody({ draftKey, placeholder, className, checkpoint }: { dra
     viewRef.current?.setProps({ editable: canMutate });
     refreshRef.current();
   }, [sending]);
+
+  // plan 586: AI turned on or off while the draft is open changes what the empty body says
+  useLayoutEffect(() => {
+    const dom = viewRef.current?.dom;
+    dom?.setAttribute("aria-placeholder", placeholder);
+    dom?.setAttribute("data-placeholder", placeholder);
+  }, [placeholder]);
 
   const selectionTools = useSelectionTools(viewRef, wrapRef, refreshRef, draftKey);
   function updateBubble(view: EditorView, format: FormatState) {

@@ -34,7 +34,7 @@ it("metadata-only updates do not repeat huge-draft toolbar scans or dirty the bo
   setDraftTransport(async () => null);
   const frame = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     await frame();
     const scan = vi.spyOn(host, "querySelector");
     const threshold = view!.props.scrollThreshold as { top: number };
@@ -108,7 +108,7 @@ it("the selection toolbar stops following scroll when Aa opens, even with the te
   const remove = vi.spyOn(document, "removeEventListener");
   const frame = () => act(async () => { await new Promise(resolve => requestAnimationFrame(resolve)); });
   try {
-    await act(async () => root.render(<RichBody draftKey={key} placeholder="Body" />));
+    await act(async () => root.render(<RichBody draftKey={key} />));
     const body = host.querySelector<HTMLElement>("[data-testid=compose-body]")!;
     await act(async () => {
       body.focus();
