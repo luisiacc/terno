@@ -6,9 +6,10 @@ import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/to
 import { AiMark } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useId, useLayoutEffect, useRef } from "react";
-import { glanceNow, setGlance, useAiDraftUi, useCanDraft, useNote } from "~/lib/ai-draft-state";
+import { glanceNow, markNamed, setGlance, useAiDraftUi, useCanDraft, useNote } from "~/lib/ai-draft-state";
 import { openAiDraft } from "~/lib/ai-draft";
 import { useDrafts } from "~/lib/drafts";
+import { useSendAtAsked } from "~/lib/send-at-asked";
 import { AiPreview, AiRow } from "./ai-draft";
 import { controllerFor, useController } from "./controller";
 
@@ -74,11 +75,10 @@ function useBodyGlance(draftKey: string | undefined): void {
 export function AiDraftButton({ draftKey, threadId, disabled, testId }: { draftKey?: string; threadId?: number; disabled?: boolean; testId: string }) {
   const offered = useCanDraft({ key: draftKey, threadId });
   const glance = useAiDraftUi((s) => (draftKey ? (s.glances[draftKey] ?? "") : ""));
-  const unread = useAiDraftUi((s) => draftKey !== undefined && s.glances[draftKey] === undefined);
-  const blank = useDrafts((s) => unread && draftKey !== undefined && !s.drafts[draftKey]?.bodyText.trim());
-  // plan 586: its name in words on the reply bar, on an empty body and on words the rules can't tell from a note; on the
-  // user's own email, the mark alone. Before the first glance (the editor just opened), the draft's own text says which
-  const named = useAiDraftUi((s) => draftKey === undefined || s.glances[draftKey] === "empty" || s.glances[draftKey] === "unsure") || blank;
+  // plan 586: before the first glance (the editor just opened), the draft's own text says whether it's empty
+  const blank = useDrafts((s) => draftKey !== undefined && !s.drafts[draftKey]?.bodyText.trim());
+  const timed = useSendAtAsked((s) => draftKey !== undefined && s.byKey[draftKey] !== undefined);
+  const named = useAiDraftUi((s) => draftKey === undefined || markNamed(s.glances[draftKey] ?? (blank ? "empty" : ""), timed));
   // working, asking, or over a strip (where ⌘J goes to its change field): nothing here to light up
   const strip = useAiDraftUi((s) => (draftKey ? s.rows[draftKey] !== undefined && s.rows[draftKey] !== "primed" && s.rows[draftKey] !== "failed" : false));
   const note = useNote(draftKey);

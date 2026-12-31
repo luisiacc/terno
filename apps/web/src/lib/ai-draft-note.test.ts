@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { noteState } from "./ai-draft-state";
+import { markNamed, noteState } from "./ai-draft-state";
 
 describe("plan 162 (after ai162-r04): a note for AI", () => {
   it("is an instruction, or what's typed after ⌘J opened it for AI when the rules can't tell", () => {
@@ -21,4 +21,12 @@ describe("plan 162 (after ai162-r04): a note for AI", () => {
     expect(noteState(undefined, "fill:2")).toBe(false);
     for (const row of ["open", "writing", "ready"] as const) expect(noteState(row, "write")).toBe(false);
   });
+});
+
+it("plan 586: the AI mark says its name on an empty body and an unsure one, never on their own email or beside a timed Send", () => {
+  expect(markNamed("empty", false)).toBe(true);
+  expect(markNamed("unsure", false)).toBe(true);
+  expect(markNamed("", false)).toBe(false);
+  expect(markNamed("empty", true)).toBe(false);
+  expect(markNamed("unsure", true)).toBe(false);
 });

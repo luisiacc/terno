@@ -156,8 +156,8 @@ export interface LinkDraft {
 function useBodyPlaceholder(draftKey: string): string {
   const mode = useDrafts((s) => s.drafts[draftKey]?.mode);
   const offered = useCanDraft({ key: draftKey });
-  // over a finished draft or a question, ⌘J is theirs
-  const free = useAiDraftUi((s) => s.rows[draftKey] === undefined || s.rows[draftKey] === "primed" || s.rows[draftKey] === "failed");
+  // over a finished draft, a question or a failure, ⌘J is theirs
+  const free = useAiDraftUi((s) => s.rows[draftKey] === undefined || s.rows[draftKey] === "primed");
   const kind = mode === "new" || mode === "forward" ? mode : "reply";
   return offered && free ? t(`aiDraft.bodyHint.${kind}`, { keys: shortcutText("mod+j") }) : t(`compose.bodyPlaceholder.${kind}`);
 }

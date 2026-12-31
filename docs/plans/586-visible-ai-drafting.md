@@ -47,3 +47,7 @@ Twelve points. Most were already so in the code (the note's Generate and Send's 
 3. **A body replaced from outside** (`bodyVersion`) refreshes the glance, so the button's name follows it.
 4. **Widths are measured, not guessed.** Swept every 10 px from 1080 to 1310 in the seven styles, with the Spanish name, one more icon and "Guardando…" shown: the foot holds the name from 29.5 rem, and "Saved" is in words from 34 (was 32). The reply bar holds it from a 500 px reader.
 5. **Generate's name** (found by the axe sweep, there before): the ⌘J keycap wasn't part of its `aria-label`, which the sweep missed by scanning before the button lit. Its name is text of its own now, and the sweep waits for the lit button.
+
+## What the Codex code review changed
+
+Three findings, all taken: beside a Send that carries its own time (from Ask) the mark stands alone, since the row had no room for both; the hint also steps back after a failure, where ⌘J goes to its row; the narrow test checks that the name is hidden and the button still named.

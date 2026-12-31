@@ -1560,10 +1560,23 @@ test.describe("drafting with AI (plan 133)", () => {
     });
     await scenario("a narrow window: one line, whatever fits", async () => {
       await page.setViewportSize({ width: 1000, height: 700 });
+      await expect(name).toBeHidden();
+      await expect(page.getByTestId("compose-ai")).toBeVisible();
+      await expect(page.getByTestId("compose-ai")).toHaveAccessibleName("Draft with AI");
       await oneLine();
       const [mark, next] = [(await page.getByTestId("compose-ai").boundingBox())!, (await page.getByTestId("compose-discard").boundingBox())!];
       expect(mark.x + mark.width).toBeLessThanOrEqual(next.x);
       await page.setViewportSize({ width: 1440, height: 900 });
+      await page.getByTestId("compose-discard").click();
+    });
+    await scenario("after a failure ⌘J is its row's, so the emptied body doesn't offer it", async () => {
+      await page.keyboard.press("r");
+      await ask(page, "tell her it drops [fake:fail:8]");
+      await page.getByTestId("ai-error").waitFor();
+      await body(page).fill("");
+      expect(await hint(page)).toBe('"Write your reply…"');
+      await page.getByTestId("ai-error-close").click();
+      await expect.poll(() => hint(page)).toMatch(/or what it should say/);
       await page.getByTestId("compose-discard").click();
     });
     await scenario("the reply bar's is that conversation's, whatever draft has the keys", async () => {

@@ -40,6 +40,12 @@ export function noteState(row: AiDraftBadge | undefined, glance: BodyGlance | un
   return glance === "write" || (row !== undefined && glance === "unsure");
 }
 
+/**
+ * Plan 586: a composer's quiet AI mark says its name on an empty body and on words the rules can't tell from a note; on the
+ * user's own email it's the mark alone, as beside a Send that carries its own time (`timed`), where the row has no room.
+ */
+export const markNamed = (glance: BodyGlance, timed: boolean): boolean => !timed && (glance === "empty" || glance === "unsure");
+
 /** What ⌘J would do with the body as it is now (rules only, up to the glance's limit); null with no editor. */
 export function glanceNow(key: string): BodyGlance | null {
   const c = controllerFor(key);
