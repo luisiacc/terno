@@ -1,6 +1,8 @@
+// @vitest-environment jsdom
 import { SPEECH_PACKS } from "@terno/core/speech";
-import { describe, expect, it } from "vitest";
-import { APPLE, bestLanguage, choiceOf, modelLanguage, offeredPacks } from "./models";
+import { describe, expect, it, vi } from "vitest";
+import { speechHost } from "./host";
+import { APPLE, bestLanguage, choiceOf, getAndPick, modelLanguage, offeredPacks, pickSpeech, useSpeech } from "./models";
 
 const apple = [{ tag: "en-GB", ready: true }, { tag: "en-US", ready: true }, { tag: "es-MX", ready: false }];
 
@@ -46,5 +48,23 @@ describe("which model listens (plan 587)", () => {
       expect(new Set(p.languages.map((l) => l.tag)).size).toBe(p.languages.length);
       for (const l of p.languages) expect(() => new Intl.Locale(l.tag)).not.toThrow();
     }
+  });
+
+  it("chosen before it's here, a pack listens once it comes, unless something else was chosen meanwhile or it never came", async () => {
+    const get = vi.spyOn(speechHost(), "get");
+    const start = () => useSpeech.setState({ installed: [], apple, picked: null });
+    start();
+    get.mockResolvedValue("done");
+    await getAndPick("en-es-it-pt");
+    expect(useSpeech.getState().picked?.model).toBe("en-es-it-pt");
+    start();
+    get.mockImplementation(async () => (pickSpeech({ model: APPLE, language: "en-GB" }), "done"));
+    await getAndPick("en-es-it-pt");
+    expect(useSpeech.getState().picked).toEqual({ model: APPLE, language: "en-GB" });
+    start();
+    get.mockResolvedValue("offline");
+    await getAndPick("en-es-it-pt");
+    expect(useSpeech.getState().picked).toBeNull();
+    get.mockRestore();
   });
 });

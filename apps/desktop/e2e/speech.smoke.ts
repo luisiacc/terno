@@ -95,12 +95,17 @@ test("TinyASR: downloaded in Settings, chosen, it writes what's said with nothin
   test.skip(process.env.TERNO_SPEECH_DOWNLOAD !== "1", "TERNO_SPEECH_DOWNLOAD=1 downloads a pack (33 MB)");
   await page.getByTestId("open-settings").click();
   await page.getByRole("tab", { name: "Speech" }).click();
-  const offer = page.locator('[data-testid=speech-offer][data-pack="en-es-it-pt"]');
-  await offer.getByTestId("speech-get").click();
+  const tiny = page.getByTestId("speech-tiny");
+  await expect(page.getByTestId("speech-installed").getByRole("radio")).toHaveCount(2);
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, "packaged-options.png") });
+  // an arrow passing over it downloads nothing
+  await page.getByRole("radio", { name: "Apple Speech" }).focus();
+  await page.keyboard.press("ArrowDown");
+  await expect(tiny.getByTestId("speech-get")).toBeVisible();
+  await tiny.getByRole("radio").click();
   const model = page.locator('[data-model="en-es-it-pt"]');
   await expect(model).toBeVisible({ timeout: 90_000 });
   expect(readdirSync(join(profile, "speech"))).toHaveLength(1);
-  await model.getByRole("radio").click();
   await expect(model.getByRole("radio")).toBeChecked();
   await expect(page.getByTestId("speech-language")).toContainText("English");
   if (SHOTS) await page.screenshot({ path: join(SHOTS, "packaged-settings.png") });

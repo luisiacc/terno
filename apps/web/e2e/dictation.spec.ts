@@ -244,20 +244,22 @@ test("Settings → Speech: a model to get, one that fails, one here to choose, i
     // held: never answered
   });
   const tab = page.getByTestId("speech-tab");
-  const offer = page.locator(`[data-pack="${pack.id}"]`);
+  const offer = page.getByTestId("speech-tiny");
 
   await scenario("nothing to listen with: the microphone opens Settings → Speech, the person's languages first", async () => {
     await newMessage(page);
     await mic(page).click();
     await expect(tab).toBeVisible();
     await expect(page.getByTestId("speech-none")).toBeVisible();
-    await expect(page.getByTestId("speech-available").getByRole("heading")).toHaveText("Get TinyASR");
-    await expect(page.getByTestId("speech-offer").first()).toHaveAttribute("data-pack", pack.id);
+    // TinyASR is an option before any of it is here, in their languages
+    await expect(page.getByTestId("speech-installed").getByRole("radio", { name: "TinyASR" })).not.toBeChecked();
+    await expect(offer).toHaveAttribute("data-pack", pack.id);
+    await expect(page.locator(`[data-testid=speech-offer][data-pack="${pack.id}"]`)).toHaveCount(0);
     await shot(page, "settings-none");
     await axeBothModes(page, "[role=dialog]");
   });
   await scenario("getting one, cancelled; offline; damaged", async () => {
-    await offer.getByTestId("speech-get").click();
+    await offer.getByRole("radio").click();
     await expect(offer.getByRole("progressbar")).toBeVisible();
     await shot(page, "settings-getting");
     await offer.getByTestId("speech-cancel").click();

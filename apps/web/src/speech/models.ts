@@ -137,6 +137,12 @@ export async function getPack(id: string): Promise<SpeechPackResult> {
   return result;
 }
 
+/** Chosen before it was here: it listens once it comes, unless something else was chosen meanwhile. */
+export async function getAndPick(id: string): Promise<void> {
+  const { picked } = useSpeech.getState();
+  if ((await getPack(id)) === "done" && useSpeech.getState().picked === picked) pickModel(id);
+}
+
 export const cancelPack = (id: string): void => speechHost().cancel(id);
 
 export async function removePack(id: string): Promise<boolean> {
