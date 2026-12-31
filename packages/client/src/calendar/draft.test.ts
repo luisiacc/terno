@@ -60,8 +60,8 @@ describe("an event's fields as the editors change them (plan 475)", () => {
   it("places a draft as its event will be: an all-day one on its own dates, wherever the device is", () => {
     const day = { allDay: true, start: date("2027-03-02"), end: date("2027-03-03") };
     for (const device of ["Europe/Madrid", "America/Lima"]) expect(spanOfDraft(day, device)).toEqual({ allDay: true, startMs: Date.UTC(2027, 2, 2), endMs: Date.UTC(2027, 2, 3) });
-    expect(spanOfDraft({ start: zoned("2027-03-02T09:00", "Europe/Madrid"), end: zoned("2027-03-02T10:00", "Europe/Madrid") }, "America/Lima")).toEqual({ allDay: false, startMs: Date.UTC(2027, 2, 2, 8), endMs: Date.UTC(2027, 2, 2, 9) });
-    expect(spanOfDraft({ start: zoned("2027-03-02T09:00"), end: zoned("2027-03-02T08:00") }, "UTC")).toBeNull();
+    expect(spanOfDraft({ allDay: false, start: zoned("2027-03-02T09:00", "Europe/Madrid"), end: zoned("2027-03-02T10:00", "Europe/Madrid") }, "America/Lima")).toEqual({ allDay: false, startMs: Date.UTC(2027, 2, 2, 8), endMs: Date.UTC(2027, 2, 2, 9) });
+    expect(spanOfDraft({ allDay: false, start: zoned("2027-03-02T09:00"), end: zoned("2027-03-02T08:00") }, "UTC")).toBeNull();
   });
 
   it("an all-day end shows as the last day it covers, and is stored as the day after", () => {
