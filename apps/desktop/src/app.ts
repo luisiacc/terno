@@ -21,6 +21,7 @@ import {
   screen,
   session,
   shell,
+  systemPreferences,
   Tray,
   utilityProcess,
   webContents,
@@ -52,6 +53,8 @@ import { DB_FILE } from "./legacy-profile";
 import { registerPrint } from "./print";
 import { registerMboxExport } from "./mbox-export";
 import { registerAttachmentOpen } from "./attachment-open";
+import { fetchModel } from "./speech/downloader";
+import { SpeechHost } from "./speech/host";
 import { registerClipboardFiles, type ClipboardFilesHost } from "./clipboard-files";
 import { quarantineDownloads } from "./download-quarantine";
 import { quarantine } from "./quarantine";
@@ -145,7 +148,8 @@ const LEGACY_ORIGIN = "app://unica";
 const STORAGE_PAGE = "/__storage-migration";
 const CSP = [
   "default-src 'self'",
-  "script-src 'self'",
+  // plan 587: compiling WebAssembly (TinyASR's engine), not eval
+  "script-src 'self' 'wasm-unsafe-eval'",
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob: https: http: cid:",
   "font-src 'self' data:",
@@ -165,6 +169,7 @@ const MIME: Record<string, string> = {
   ".png": "image/png",
   ".wav": "audio/wav",
   ".json": "application/json",
+  ".wasm": "application/wasm",
 };
 
 function registerAppProtocol() {
@@ -191,6 +196,12 @@ function registerAppProtocol() {
 
 // ───────────────────────────── the renderer's network fence ─────────────────────────────
 
+/** where the app's own page is loaded from */
+function rendererOrigins(): string[] {
+  const dev = isDev ? originOf(process.env.TERNO_DEV_URL!) : null;
+  return [APP_ORIGIN, ...(dev ? [dev] : [])];
+}
+
 /**
  * The backend polices its own connections; this fences the renderer over
  * http(s)/ws(s) (app:// and data: never hit the network). Only loopback, and
@@ -200,8 +211,7 @@ function registerAppProtocol() {
  * everyone (plan 97: it no longer follows local mode).
  */
 function installNetworkBackstop() {
-  const dev = isDev ? originOf(process.env.TERNO_DEV_URL!) : null;
-  const appOrigins = [APP_ORIGIN, ...(dev ? [dev] : [])];
+  const appOrigins = rendererOrigins();
   session.defaultSession.webRequest.onBeforeRequest({ urls: ["http://*/*", "https://*/*", "ws://*/*", "wss://*/*"] }, (details, callback) => {
     // frames are only looked at when they can matter: an image
     const frame = details.resourceType === "image" ? requestFrame(details.frame) : null;
@@ -308,6 +318,8 @@ const contactsReader =
         onFailure: (exitCode) => diagLog.warn("contacts.helper_failed", { exitCode: exitCode ?? -1 }),
       })
     : null;
+/** plan 587: Apple's speech recognition, the packaged app's or a dev build's own */
+const speechPath = process.platform !== "darwin" ? null : packaged ? join(process.resourcesPath, "bin", "terno-speech") : join(__dirname, "native", "terno-speech");
 /** listings under way, per engine and by its id (a cancel stops the reader's run; an ack lets it read on) */
 const contactsRuns = new EngineRuns<UtilityProcess>();
 
@@ -1206,6 +1218,9 @@ ipcMain.handle("terno:agent-apps", async (e, action: unknown, id: unknown, seen:
   return result;
 });
 
+/** plan 587: dictation's models, microphone and Apple's recognizer (set once the app is ready) */
+let speech: SpeechHost | null = null;
+
 /** plan 468: pasted Finder copies (set once the app is ready, before any window or menu) */
 let clipboardFiles: ClipboardFilesHost | null = null;
 
@@ -1257,6 +1272,18 @@ if (!app.requestSingleInstanceLock()) {
     registerMboxExport({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
     registerAttachmentOpen({ trusted, testDir: testPdfDir(process.env, app.isPackaged, demo) });
     clipboardFiles = registerClipboardFiles({ trusted });
+    speech = new SpeechHost({
+      ipc: ipcMain,
+      session: session.defaultSession,
+      shell,
+      systemPreferences,
+      userData: app.getPath("userData"),
+      helper: speechPath && existsSync(speechPath) ? speechPath : null,
+      fetch: fetchModel,
+      appOrigins: rendererOrigins(),
+      trusted,
+      pages: () => [...windows].filter((w) => !w.isDestroyed()).map((w) => w.webContents),
+    });
     // plan 366: a saved attachment's dialog says its name, not a blob: address (Windows shows the title; macOS doesn't)
     if (process.platform === "win32") titleSaveDialogs(session.defaultSession);
     // plan 392: Electron marks no download: a saved attachment gets the internet's mark here, as an opened one does
@@ -1329,6 +1356,7 @@ if (!app.requestSingleInstanceLock()) {
     networkWatch.stop();
     // plan 328: the watcher would exit on its own when its stdin closes; it's stopped here first
     contactsReader?.stop();
+    speech?.stop();
   });
   app.on("before-quit", (event) => {
     if (quitState === "stopped") return;

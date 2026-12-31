@@ -18,6 +18,7 @@
     "./attachment-open": "./src/attachment-open.ts",
     "./color": "./src/color.ts",
     "./mailto": "./src/mailto.ts",
+    "./speech": "./src/speech.ts",
     "./text": "./src/text.ts",
     "./ics-fixtures": "./src/ics-fixtures.ts"
   },

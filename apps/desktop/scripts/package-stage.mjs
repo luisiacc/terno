@@ -7,7 +7,8 @@ import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { fuseTable } from "./fuses.mjs";
 import { bridgeDir, bridgeName, buildBridge, readManifest } from "./mcp-bridge.mjs";
-import { buildContactsHelper, macLocalizations } from "./contacts-helper.mjs";
+import { macLocalizations } from "./mac-usage.mjs";
+import { buildSwiftHelper } from "./swift-helper.mjs";
 import { publishConfig } from "./release-assets.mjs";
 
 export const root = join(dirname(fileURLToPath(import.meta.url)), "..");
@@ -70,17 +71,17 @@ export function stageBridges(os, arches) {
   }
 }
 
+/** Plans 328 and 587: the Mac's own helpers, compiled into the same folder as the bridge (so Resources/bin) for each architecture (plan 359). */
+export function stageSwiftHelpers(helpers, arches) {
+  for (const arch of arches)
+    for (const helper of helpers) console.log(`✓ ${helper.name} for darwin ${arch}: ${buildSwiftHelper(helper, join(bridgeDir(stage, "darwin", arch), helper.name), arch)}`);
+}
+
 /**
- * Plan 328: the Mac's Contacts reader, compiled into the same folder as the bridge (so Resources/bin/terno-contacts)
- * for each architecture (plan 359), and the reason for its prompt in each language (`<lang>.lproj/InfoPlist.strings`,
- * English's too: the folders are also how macOS chooses the app's language, see macLocalizations). Returns the
- * extraResources entries for them.
+ * The reasons for macOS's prompts in each language (`<lang>.lproj/InfoPlist.strings`, English's too: the folders are also
+ * how macOS chooses the app's language, see macLocalizations). Returns the extraResources entries for them.
  */
-export function stageContacts(usage, arches) {
-  for (const arch of arches) {
-    const out = buildContactsHelper(join(bridgeDir(stage, "darwin", arch), "terno-contacts"), arch);
-    console.log(`✓ the Contacts reader for darwin ${arch}: ${out}`);
-  }
+export function stageUsage(usage) {
   return macLocalizations(usage).map(({ path, strings }) => {
     const from = join(stage, "InfoPlist", path);
     mkdirSync(dirname(from), { recursive: true });

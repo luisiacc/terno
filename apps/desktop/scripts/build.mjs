@@ -8,7 +8,9 @@ import { build } from "esbuild";
 import { cpSync, mkdirSync, rmSync, existsSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { devContactsHelper } from "./contacts-helper.mjs";
+import { CONTACTS } from "./contacts-helper.mjs";
+import { SPEECH } from "./speech-helper.mjs";
+import { devSwiftHelper } from "./swift-helper.mjs";
 
 const here = dirname(fileURLToPath(import.meta.url));
 const root = join(here, "..");
@@ -134,11 +136,11 @@ cpSync(join(repo, "packages/mcp/SKILL.md"), join(out, "mcp/SKILL.md"));
   writeFileSync(join(scratch, "mcp-offline.json"), execFileSync(process.execPath, [entry, version], { encoding: "utf8" }));
   rmSync(entry);
 }
-// plan 328: the Contacts reader for a dev run (dist/native/ is never packaged: the packager compiles its own into
-// Resources/bin/terno-contacts); none off macOS or without swiftc, and then no Contacts source in that run
-{
-  const reader = devContactsHelper(out);
-  console.log(reader ? `✓ the Contacts reader: ${reader}` : "· no Contacts reader (needs macOS and swiftc)");
+// plans 328 and 587: the Mac's helpers for a dev run (dist/native/ is never packaged: the packager compiles its own into
+// Resources/bin); none off macOS or without swiftc, and then no Contacts source and no Apple Speech in that run
+for (const helper of [CONTACTS, SPEECH]) {
+  const built = devSwiftHelper(helper, out);
+  console.log(built ? `✓ ${helper.name}: ${built}` : `· no ${helper.name} (needs macOS and swiftc)`);
 }
 // package.mjs refuses to package a test build as a release, or the other way round
 if (testBuild) writeFileSync(join(out, "test-build.json"), JSON.stringify(testBuild));

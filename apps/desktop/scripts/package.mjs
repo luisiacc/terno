@@ -30,8 +30,10 @@ import { assertFuses } from "./fuses.mjs";
 import { armFirst, channelOf, channelZips, MAC_ARCHES, macArch, macPackages } from "./release-assets.mjs";
 import { builderIdentity } from "./sign-identity.mjs";
 import { assertMacBridge } from "./mcp-bridge.mjs";
-import { assertMacContacts, contactsUsage, USAGE_KEY } from "./contacts-helper.mjs";
-import { appId, commonConfig, commonResources, macElectronDist, productName, release, root, shipped, stageApp, stageBridges, stageContacts, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
+import { assertMacContacts, CONTACTS } from "./contacts-helper.mjs";
+import { assertMacUsage, macUsage } from "./mac-usage.mjs";
+import { assertMacSpeech, SPEECH } from "./speech-helper.mjs";
+import { appId, commonConfig, commonResources, macElectronDist, productName, release, root, shipped, stageApp, stageBridges, stageSwiftHelpers, stageUsage, stampMinimumVersion, testBuild, uploadReleaseMaps, version } from "./package-stage.mjs";
 
 /** The identity to sign with: explicit, else the best one in the keychain, else ad-hoc ("-"). */
 function pickIdentity() {
@@ -110,9 +112,11 @@ await uploadReleaseMaps();
 const stage = stageApp();
 // plan 293: the agents' command, compiled before electron-builder signs the bundle around it
 stageBridges("darwin", wanted);
-// plan 328: the Contacts reader beside it, and why the app asks for Contacts, in each language (from the i18n catalog)
-const usage = await contactsUsage();
-const contactsStrings = stageContacts(usage, wanted);
+// plans 328 and 587: the Contacts reader and Apple's speech recognition beside it, and why the app asks for Contacts and
+// the microphone, in each language (from the i18n catalog)
+stageSwiftHelpers([CONTACTS, SPEECH], wanted);
+const usage = await macUsage();
+const usageStrings = stageUsage(usage);
 
 await build({
   // the zip target builds the .app too; with a publish config it also writes the channel file (one, listing every
@@ -128,7 +132,7 @@ await build({
       ...commonResources,
       // plan 19: the macOS 26 (Liquid Glass) icon, compiled by `pnpm brand` from resources/icon.icon
       { from: join(root, "resources/Assets.car"), to: "Assets.car" },
-      ...contactsStrings,
+      ...usageStrings,
     ],
     artifactName: "${productName}-${version}-${arch}-mac.${ext}",
     mac: {
@@ -136,9 +140,9 @@ await build({
       // the grid-drawn .icns (Finder before the catalog loads, the DMG, older systems);
       // CFBundleIconName points macOS at Assets.car's "Icon", the name actool gave it
       icon: join(root, "resources/icon.icns"),
-      // plan 328: why Terno asks for Contacts (the prompt's text; each language's .lproj holds it too). Plan 335: notifications are
+      // plans 328 and 587: why Terno asks for Contacts and the microphone (the prompts' text; each language's .lproj holds it too). Plan 335: notifications are
       // Alerts by default (Electron documents a button only for that style: a code's Copy); System Settings can change it
-      extendInfo: { CFBundleIconName: "Icon", [USAGE_KEY]: usage.en, [ALERT_STYLE_KEY]: "alert" },
+      extendInfo: { CFBundleIconName: "Icon", ...usage.en, [ALERT_STYLE_KEY]: "alert" },
       identity: builderIdentity(identity),
       hardenedRuntime: developerId,
       entitlements: developerId ? join(root, "resources/entitlements.mac.plist") : undefined,
@@ -149,6 +153,13 @@ await build({
     },
   },
 });
+
+/** plans 328 and 587: the Contacts reader and the speech helper too, and the reasons and entitlements the prompts need */
+function assertHelpers(app, arch) {
+  assertMacContacts(app, { signed: identity !== "-", hardened: developerId, arch });
+  assertMacSpeech(app, { signed: identity !== "-", hardened: developerId, arch });
+  assertMacUsage(app, { hardened: developerId, usage });
+}
 
 /** Every check one architecture's app must pass, read back from what was built */
 function assertApp(app, arch) {
@@ -167,8 +178,7 @@ function assertApp(app, arch) {
   assertFuses(app, { platform: "darwin", shipped });
   // plan 293: the agents' bridge, signed as the app is
   assertMacBridge(app, { signed: identity !== "-", hardened: developerId, arch });
-  // plan 328: the Contacts reader too, and the reason and entitlement the prompt needs
-  assertMacContacts(app, { signed: identity !== "-", hardened: developerId, usage, arch });
+  assertHelpers(app, arch);
   // plan 335: Alerts by default, read back from the built app (without it a code's notification has no Copy)
   const alertStyle = JSON.parse(execFileSync("plutil", ["-convert", "json", "-o", "-", join(app, "Contents/Info.plist")], { encoding: "utf8" }))[ALERT_STYLE_KEY];
   if (alertStyle !== "alert") throw new Error(`Info.plist's ${ALERT_STYLE_KEY} is ${JSON.stringify(alertStyle)}, not "alert"`);
@@ -224,7 +234,7 @@ if (process.env.TERNO_PACKAGE_DMG === "1" || (!testBuild && process.env.TERNO_PA
       if (lipo !== macArch(arch).lipo) throw new Error(`${dmg} holds a ${lipo} app, not ${macArch(arch).lipo}`);
       assertFuses(inside, { platform: "darwin", shipped });
       assertMacBridge(inside, { signed: identity !== "-", hardened: developerId, arch });
-      assertMacContacts(inside, { signed: identity !== "-", hardened: developerId, usage, arch });
+      assertHelpers(inside, arch);
     });
     console.log(`\n✓ ${dmg}`);
   }

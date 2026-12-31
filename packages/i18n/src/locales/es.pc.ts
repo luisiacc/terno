@@ -5,6 +5,9 @@ import type enPc from "./en.pc";
 const esPc = {
   "settings.find.words.badge": "barra de tareas, no leídos, insignia, punto, icono",
   "settings.find.words.devices": "dispositivos, equipo, sincronizar, añadir un dispositivo, unirse, código, compartir, clave, cifrado, empezar de nuevo",
+  "speech.installed": "En esta computadora",
+  "speech.local": "Todos los modelos funcionan por completo en tu computadora. Tu voz nunca sale de ella.",
+  "dictation.denied": "Terno no puede usar el micrófono. Permítelo en los ajustes de privacidad del sistema.",
   "settings.general.characterKeys.hint": "Las letras y símbolos como E y # actúan sobre el correo. Desactívalos si estorban a un lector de pantalla o al dictado. Los atajos con Ctrl siguen funcionando.",
   "settings.general.notify.hint": "Correo nuevo de personas a las que has escrito, respuestas en tus conversaciones y lo que Gmail marca como importante, mientras Terno está abierto. Si se muestran las vistas previas lo decide la configuración de notificaciones del sistema.",
   "settings.general.badge": "Mostrar el correo sin leer en la barra de tareas",

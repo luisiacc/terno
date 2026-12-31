@@ -50,6 +50,10 @@ const ALLOWED: Record<string, { patterns: string[]; why: string }> = {
   "apps/desktop/src/diag/reporter.ts": { patterns: ["Electron session fetch"], why: "plan 78: error reports from main, in a session fenced to the DSN's envelope URL, each asked of the consent boundary (the setting, the user's approval, the DSN)" },
   "apps/web/src/lib/ui-sounds/player.ts": { patterns: ["global fetch"], why: "plan 444: reads its three bundled sounds (Vite asset URLs on the app's own origin) to decode them; nothing leaves the machine" },
   "apps/web/src/lib/diag-report.ts": { patterns: ["global fetch"], why: "plan 78: error reports from the web page to the DSN's envelope URL only (no redirects, no credentials), each asked of the consent boundary" },
+  "apps/desktop/src/speech/packs.ts": { patterns: ["global fetch"], why: "plan 587: only the type of the fetch it's given (speech/downloader.ts)" },
+  "apps/desktop/src/speech/downloader.ts": { patterns: ["Electron session fetch"], why: "plan 587: a speech model the user presses Get on, in a session fenced to the models' server and the storage it redirects to; nothing of the user's goes with it" },
+  "apps/web/src/speech/host.ts": { patterns: ["global fetch"], why: "plan 587: in a browser only, a speech model the user presses Get on, from one fixed address with its size and SHA-256 pinned (the desktop's page asks main)" },
+  "apps/web/src/speech/tinyasr/worker.ts": { patterns: ["global fetch"], why: "plan 587: reads the bundled speech engine (Vite asset URLs on the app's own origin); nothing leaves the machine" },
   "apps/site/src/client.ts": { patterns: ["global fetch"], why: "plan 97: terno.app's waitlist form posts to its own Worker; the marketing site, not the mail client" },
   "apps/site/src/worker/index.ts": { patterns: ["global fetch"], why: "plan 97: the site Worker's own fetch handler (a method, not a request)" },
   // plan 298: Terno's server, on Cloudflare, not the mail client on the user's machine: the app's policy governs what reaches it

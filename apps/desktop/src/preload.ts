@@ -1,6 +1,7 @@
 import { contextBridge, ipcRenderer } from "electron";
 import { MENU_COMMANDS, type MenuCommand } from "./print-commands";
 import { clockShiftOf, shiftClock } from "./window-clock";
+import type { DesktopSpeech, RecognizerEvent } from "@terno/core/speech";
 import { isMailLinkId, isMailtoDraft, noticeThreadId, type OpenTarget } from "@terno/core/mail-link";
 
 // plan 167: the demo's fixed clock, before any of the page's scripts run (main passes it only then)
@@ -86,6 +87,31 @@ contextBridge.exposeInMainWorld("ternoDesktop", {
     list: () => ipcRenderer.sendSync("terno:clipboard-files") as unknown,
     read: (snapshot: number, index: number) => ipcRenderer.invoke("terno:clipboard-file-read", Number(snapshot), Number(index)),
   },
+  // plan 587: dictation's models on this computer, the microphone's permission and Apple's recognizer (main checks every argument)
+  speech: {
+    packs: () => ipcRenderer.invoke("terno:speech-packs"),
+    get: (id) => ipcRenderer.invoke("terno:speech-get", String(id)),
+    cancel: (id) => ipcRenderer.send("terno:speech-cancel", String(id)),
+    remove: (id) => ipcRenderer.invoke("terno:speech-remove", String(id)),
+    read: (id) => ipcRenderer.invoke("terno:speech-read", String(id)),
+    onProgress: (listener) => {
+      const relay = (_e: unknown, id: string, received: number) => listener(id, received);
+      ipcRenderer.on("terno:speech-progress", relay);
+      return () => void ipcRenderer.removeListener("terno:speech-progress", relay);
+    },
+    microphone: () => ipcRenderer.invoke("terno:speech-microphone"),
+    openMicrophoneSettings: () => ipcRenderer.invoke("terno:speech-microphone-settings"),
+    appleLanguages: () => ipcRenderer.invoke("terno:speech-apple-languages"),
+    appleStart: (run, tag, names) => ipcRenderer.invoke("terno:speech-apple-start", Number(run), String(tag), Array.isArray(names) ? names.map(String) : []),
+    appleAudio: (run, samples) => ipcRenderer.send("terno:speech-apple-audio", Number(run), samples),
+    appleFinish: (run) => ipcRenderer.send("terno:speech-apple-finish", Number(run)),
+    appleCancel: (run) => ipcRenderer.send("terno:speech-apple-cancel", Number(run)),
+    onApple: (listener) => {
+      const relay = (_e: unknown, run: number, event: RecognizerEvent) => listener(run, event);
+      ipcRenderer.on("terno:speech-apple-event", relay);
+      return () => void ipcRenderer.removeListener("terno:speech-apple-event", relay);
+    },
+  } satisfies DesktopSpeech,
   // plan 107: a folder's .mbox: main shows the save panel, appends each piece to a temp file, renames it into place
   mboxExport: {
     begin: (name: string) => ipcRenderer.invoke("terno:export-begin", String(name)),

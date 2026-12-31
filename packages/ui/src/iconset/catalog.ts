@@ -89,6 +89,8 @@ export const ICONS = {
   MailMinus: "MailMinus01Icon",
   MailOpen: "MailOpen01Icon",
   Mails: "MailsIcon",
+  // plan 587: dictation
+  Mic: "Mic01Icon",
   // terno.app (plan 97): enlarge a screenshot
   Maximize: "ArrowExpandDiagonal01Icon",
   MessageSquareReply: "MessageSquareReplyIcon",

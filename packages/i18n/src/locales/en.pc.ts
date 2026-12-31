@@ -7,6 +7,9 @@ import type { OverlayCheck } from "../types";
 const enPc = {
   "settings.find.words.badge": "taskbar, unread, badge, dot, icon",
   "settings.find.words.devices": "devices, computer, sync, add a device, join, code, share, key, encrypted, start over",
+  "speech.installed": "On this computer",
+  "speech.local": "Every model runs entirely on your computer. Your voice never leaves it.",
+  "dictation.denied": "Terno can’t use the microphone. Allow it in your system’s privacy settings.",
   "settings.general.characterKeys.hint": "Letters and symbols like E and # act on mail. Turn them off if they get in the way of a screen reader or dictation. Shortcuts with Ctrl keep working.",
   "settings.general.notify.hint": "New mail from people you’ve written to, replies in your conversations, and mail Gmail marks important, while Terno is running. Whether previews show is up to your system’s notification settings.",
   "settings.general.badge": "Show unread mail on the taskbar",
