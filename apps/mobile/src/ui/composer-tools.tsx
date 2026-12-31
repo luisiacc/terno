@@ -2,7 +2,7 @@ import type { OneButton } from "@terno/client/one-button";
 import { t } from "@terno/i18n";
 import type { Ref } from "react";
 import { ActivityIndicator, Pressable, ScrollView, StyleSheet, Text, View, type HostInstance } from "react-native";
-import type { DictationSession } from "../lib/dictation";
+import type { DictationSession } from "@terno/client/dictation";
 import { usePalette } from "../theme";
 import { AiMark } from "./ai-mark";
 import { DictationWave } from "./dictation-wave";

@@ -29,6 +29,7 @@
     "./compose-fields": "./src/compose-fields.ts",
     "./connection": "./src/connection.ts",
     "./dated": "./src/dated.ts",
+    "./dictation": "./src/dictation.ts",
     "./devices": "./src/devices.ts",
     "./draft-fields": "./src/draft-fields.ts",
     "./draft-session": "./src/draft-session.ts",

@@ -1,8 +1,52 @@
-import { validRecipients } from "@terno/client/draft-fields";
-import type { SpeechEvents, SpeechSubscription, TernoSpeechNative } from "../../modules/terno-speech";
+import { validRecipients } from "./draft-fields";
 
 /**
- * Plan 462 §3: one composer's dictation, framework-free over the speech module (`modules/terno-speech`).
+ * What a session listens to: the phone's native module (apps/mobile/modules/terno-speech), or the desktop's microphone
+ * and the model chosen there (plan 587, apps/web/src/speech/source.ts). Always on the device.
+ */
+export type SpeechPermission = "granted" | "denied" | "undetermined";
+export type SpeechStartError = "unavailable" | "denied" | "busy" | "audio";
+export type SpeechEndReason = "stopped" | "cancelled" | "silence" | "error";
+
+/**
+ * Every event carries the `session` given to `start`. `phrase` counts the phrases of one session from 1: `partial` is
+ * the phrase's whole text as revised so far (never a delta), `final` its finished text, at most once per phrase.
+ */
+export interface SpeechEvents {
+  partial: (event: { session: number; phrase: number; text: string }) => void;
+  final: (event: { session: number; phrase: number; text: string }) => void;
+  /** the voice's loudness, 0…1, at most about 15 a second */
+  level: (event: { session: number; level: number }) => void;
+  end: (event: { session: number; reason: SpeechEndReason }) => void;
+  /** before an `end` with reason "error" */
+  error: (event: { session: number; code: string; message: string }) => void;
+}
+
+export interface SpeechSubscription {
+  remove(): void;
+}
+
+export interface SpeechSource {
+  /**
+   * on-device recognition for this BCP-47 tag is there now: prefer the phone's region in the same language, then the
+   * catalog region. Android before 13, or anything it can't tell, is false
+   */
+  available(locale: string): Promise<boolean>;
+  /** the microphone and speech recognition together */
+  permission(): Promise<SpeechPermission>;
+  /** asks for what's undetermined, then answers as `permission` */
+  request(): Promise<SpeechPermission | "cancelled">;
+  /** starts listening; rejects with a `code` of SpeechStartError if it can't */
+  start(session: number, locale: string, names: string[]): Promise<void>;
+  /** finish: the phrase in progress gives its final, then `end` "stopped" */
+  stop(): void;
+  /** drop: `end` "cancelled" at once, no final */
+  cancel(session: number): void;
+  addListener<E extends keyof SpeechEvents>(event: E, listener: SpeechEvents[E]): SpeechSubscription;
+}
+
+/**
+ * Plan 462 §3: one composer's dictation, framework-free over a `SpeechSource`.
  *
  * - `start` asks for the microphone and speech at the first use, then listens. What's being heard is `ghost` (the
  *   phrase's whole text as the recognizer revises it), never in the draft; each finished phrase goes to `commit` once,
@@ -55,6 +99,8 @@ export interface DictationOptions {
   locale: () => string;
   /** a finished phrase, as heard */
   commit: (text: string) => void;
+  /** how long the last words may take after Stop, read then (`FINISH_MS`): a model still loading needs longer (plan 587) */
+  finishMs?: () => number;
   events?: DictationEvents;
 }
 
@@ -81,12 +127,12 @@ export class DictationSession {
   private readonly waiting: (() => void)[] = [];
 
   constructor(
-    private readonly native: TernoSpeechNative | null,
+    private readonly native: SpeechSource | null,
     private readonly o: DictationOptions,
   ) {}
 
   /** whether to show the mic at all: the module is there and recognizes this language on the device */
-  static async offered(native: TernoSpeechNative | null, locale: string): Promise<boolean> {
+  static async offered(native: SpeechSource | null, locale: string): Promise<boolean> {
     if (!native) return false;
     try {
       return await native.available(locale);
@@ -175,7 +221,7 @@ export class DictationSession {
     this.finishTimer = setTimeout(() => {
       this.finishTimer = null;
       if (this.session === session && this.s.phase === "finishing") this.flush();
-    }, FINISH_MS);
+    }, this.o.finishMs?.() ?? FINISH_MS);
   }
 
   /** Send: stopped gracefully, resolved once every word heard is in (at most `FINISH_MS`) */
@@ -223,9 +269,11 @@ export class DictationSession {
     this.finishTimer = null;
     this.attempt++;
     this.asking = false;
-    if (this.session) this.native?.cancel(this.session);
+    // disowned first: a source that answers `end` inside `cancel` would keep the ghost, and `flush` again (plan 587's review, 5)
+    const session = this.session;
     this.unlisten();
     this.session = 0;
+    if (session) this.native?.cancel(session);
   }
 
   private keep(text: string): void {
@@ -286,11 +334,18 @@ export class DictationSession {
   }
 }
 
+/** scripts written without spaces between words (plan 587: the desktop hears them) */
+const UNSPACED = "\\p{Script=Han}\\p{Script=Hiragana}\\p{Script=Katakana}\\p{Script=Thai}\\p{Script=Lao}\\p{Script=Khmer}\\p{Script=Myanmar}";
+const NO_GAP_AFTER = new RegExp(`[\\s([{“‘«¿¡、。，！？：；「（${UNSPACED}]$`, "u");
+const NO_GAP_BEFORE = new RegExp(`^[\\s.,;:!?)\\]}”’»…、。，！？：；」）${UNSPACED}]`, "u");
+
 /** the composer's spacing (§3): a heard phrase's words where they'll go: a space before them unless at a line's start or after one */
 export function spaced(text: string, at: number, heard: string): string {
+  const words = heard.trim();
+  if (!words) return "";
   const before = text.slice(0, at);
   const after = text.slice(at);
-  const lead = before && !/\s$/.test(before) ? " " : "";
-  const trail = after && !/^\s/.test(after) ? " " : "";
-  return `${lead}${heard.trim()}${trail}`;
+  const lead = before && !NO_GAP_AFTER.test(before) && !NO_GAP_BEFORE.test(words) ? " " : "";
+  const trail = after && !NO_GAP_BEFORE.test(after) && !NO_GAP_AFTER.test(words) ? " " : "";
+  return `${lead}${words}${trail}`;
 }

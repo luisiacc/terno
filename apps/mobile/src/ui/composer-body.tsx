@@ -2,7 +2,7 @@ import { mentionsAttachment } from "@terno/core";
 import { t } from "@terno/i18n";
 import { useEffect, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View, type TextInputInstance } from "react-native";
-import { spaced } from "../lib/dictation";
+import { spaced } from "@terno/client/dictation";
 import type { WriteNow, WriteSession, WriteState, WriteStream } from "../lib/ai-write";
 import { metrics, usePalette } from "../theme";
 import { FadeWords } from "./fade-words";

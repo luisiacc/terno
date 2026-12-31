@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import type { SpeechEvents, SpeechPermission, TernoSpeechNative } from "../../modules/terno-speech";
-import { DictationSession, FINISH_MS, dictationNames, spaced } from "./dictation";
+import { DictationSession, FINISH_MS, dictationNames, spaced, type SpeechEvents, type SpeechPermission, type SpeechSource } from "./dictation";
 
 /** the speech module, played by the test: permission answers, start's outcome, and the events it sends */
 function fakeSpeech(o: { permission?: SpeechPermission; request?: SpeechPermission; available?: boolean | Error; start?: Error & { code?: string } } = {}) {
@@ -26,7 +25,7 @@ function fakeSpeech(o: { permission?: SpeechPermission; request?: SpeechPermissi
       set.add(listener);
       return { remove: () => set.delete(listener) };
     }),
-  } satisfies TernoSpeechNative;
+  } satisfies SpeechSource;
   const send = <E extends keyof SpeechEvents>(event: E, body: Parameters<SpeechEvents[E]>[0]) => {
     for (const l of handlers.get(event) ?? []) (l as (e: typeof body) => void)(body);
   };
@@ -494,6 +493,15 @@ describe("DictationSession", () => {
 });
 
 describe("spaced (plan 462 §3)", () => {
+  it("plan 587: none before punctuation, or beside a script that writes no spaces; an accent or Korean still has its own", () => {
+    expect(spaced("Hi", 2, ", Marta")).toBe(", Marta");
+    expect(spaced("Hi.", 2, "Marta")).toBe(" Marta");
+    expect(spaced("你好", 2, "世界")).toBe("世界");
+    expect(spaced("สวัสดี", 6, "ครับ")).toBe("ครับ");
+    expect(spaced("안녕", 2, "여러분")).toBe(" 여러분");
+    expect(spaced("Hi", 2, "  ")).toBe("");
+  });
+
   it("puts a space between the words heard and the words around them, never two", () => {
     expect(spaced("", 0, "hello")).toBe("hello");
     expect(spaced("Hi Marta,", 9, " see you ")).toBe(" see you");
