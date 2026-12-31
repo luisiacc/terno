@@ -15,7 +15,7 @@ import { buildDsn, buildWebGoogleClientId } from "../../scripts/release-env.mjs"
 const target = process.env.VITE_TARGET === "web" ? "web" : "desktop";
 const version = JSON.parse(readFileSync(resolve(import.meta.dirname, "package.json"), "utf8")).version as string;
 
-/** Fails the desktop build if anything from the web host leaks into it. */
+/** Fails the desktop build if anything from the web host leaks into it (plan 587: dictation's engine is the one WebAssembly it ships). */
 function desktopGuard(): Plugin {
   return {
     name: "terno:desktop-guard",
@@ -23,7 +23,7 @@ function desktopGuard(): Plugin {
     generateBundle(_options, bundle) {
       for (const [name, file] of Object.entries(bundle)) {
         const code = file.type === "chunk" ? file.code : "";
-        if (name.endsWith(".wasm") || /installOpfsSAHPoolVfs|sqlite3InitModule|terno-backend-worker/.test(code)) {
+        if ((name.endsWith(".wasm") && !/(^|\/)tinyasr-[\w-]+\.wasm$/.test(name)) || /installOpfsSAHPoolVfs|sqlite3InitModule|terno-backend-worker/.test(code)) {
           this.error(`the desktop renderer must not ship the web host (${name})`);
         }
       }
@@ -43,7 +43,8 @@ function serviceWorker(buildId: string): Plugin {
     generateBundle(_options, bundle) {
       // SQLite-WASM's own worker and OPFS proxy are emitted but never loaded (the sahpool VFS needs neither)
       // plan 117: Luma's Inter beyond latin and latin-ext (all English and Spanish need) loads only if text asks for it
-      const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/sqlite3-(worker1|opfs-async-proxy)/.test(f) && !/(^|\/)inter-(?!latin)[\w-]+\.woff2$/.test(f));
+      // plan 587: dictation's engine and voice detector (3 MB) come at the first dictation
+      const files = Object.keys(bundle).filter((f) => !f.endsWith(".map") && !/(^|\/)(tinyasr|silero-vad)-/.test(f) && !/sqlite3-(worker1|opfs-async-proxy)/.test(f) && !/(^|\/)inter-(?!latin)[\w-]+\.woff2$/.test(f));
       const source = readFileSync(resolve(import.meta.dirname, "src/web/sw.js"), "utf8")
         .replace("__TERNO_BUILD__", JSON.stringify(buildId))
         .replace("__TERNO_PRECACHE__", JSON.stringify(["./", "theme.js", ...files]));

@@ -1,0 +1,85 @@
+import type { SpeechStartError } from "@terno/client/dictation";
+import captureUrl from "./capture.worklet.ts?worker&url";
+
+/** Plan 587: the microphone as 16 kHz mono samples. Nothing is kept: a frame goes to the recognizer and is gone. */
+export const SAMPLE_RATE = 16_000;
+
+export interface Microphone {
+  /** no more samples after the ones said so far; resolves once the last has been handed over */
+  finish(): Promise<void>;
+  close(): void;
+}
+
+export interface MicrophoneEvents {
+  samples(frame: Float32Array): void;
+  /** it was unplugged, or the system took it away */
+  lost(): void;
+}
+
+const DRAIN_MS = 500;
+
+/** why it couldn't be opened, in the session's words */
+export function microphoneError(e: unknown): SpeechStartError {
+  const name = (e as { name?: unknown } | null)?.name;
+  return name === "NotAllowedError" || name === "SecurityError" ? "denied" : "audio";
+}
+
+export async function openMicrophone(events: MicrophoneEvents): Promise<Microphone> {
+  // the voice as it is: echo cancelling would duck whatever else the computer plays
+  const stream = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: false, noiseSuppression: false, autoGainControl: true } });
+  const context = new AudioContext({ sampleRate: SAMPLE_RATE });
+  let closed = false;
+  let drained = () => {};
+  const close = () => {
+    if (closed) return;
+    closed = true;
+    for (const track of stream.getTracks()) {
+      track.onended = null;
+      track.stop();
+    }
+    drained();
+    void context.close().catch(() => {});
+  };
+  try {
+    await context.audioWorklet.addModule(captureUrl);
+    const capture = new AudioWorkletNode(context, "terno-capture", { numberOfInputs: 1, numberOfOutputs: 0, channelCount: 1, channelCountMode: "explicit" });
+    capture.port.onmessage = (e: MessageEvent<Float32Array | null>) => {
+      if (closed) return;
+      if (e.data) events.samples(e.data);
+      else close();
+    };
+    context.createMediaStreamSource(stream).connect(capture);
+    for (const track of stream.getAudioTracks()) track.onended = () => !closed && events.lost();
+    await context.resume();
+    return {
+      finish: () =>
+        new Promise((resolve) => {
+          if (closed) return resolve();
+          const timer = setTimeout(close, DRAIN_MS);
+          drained = () => {
+            clearTimeout(timer);
+            resolve();
+          };
+          capture.port.postMessage("end");
+        }),
+      close,
+    };
+  } catch (e) {
+    close();
+    throw e;
+  }
+}
+
+/** The loudness of a frame, 0 to 1, as an ear would place it: a whisper shows, a shout doesn't leave the scale. */
+export function loudness(frame: Float32Array): number {
+  let sum = 0;
+  for (const s of frame) sum += s * s;
+  const db = 10 * Math.log10(sum / Math.max(1, frame.length) + 1e-10);
+  return Math.min(1, Math.max(0, (db + 55) / 40));
+}
+
+export function pcm16(frame: Float32Array): ArrayBuffer {
+  const out = new Int16Array(frame.length);
+  for (let i = 0; i < frame.length; i++) out[i] = Math.max(-1, Math.min(1, frame[i]!)) * 32767;
+  return out.buffer;
+}

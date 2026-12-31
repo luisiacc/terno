@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { attachmentUploading } from "~/lib/attachments";
 import { focusDraft, openStoredDraft, supersedeCompose } from "~/lib/compose";
-import { authored, draftEditsHeld, draftPresentationThread, flushDraft, forgetDraft, setDraftUi, useDrafts } from "~/lib/drafts";
+import { authored, draftEditsHeld, draftPresentationThread, flushDraft, forgetDraft, landWords, setDraftUi, useDrafts } from "~/lib/drafts";
 import { useAppearance } from "~/lib/appearance";
 import { pageOf } from "~/lib/page";
 import { snack } from "~/lib/snack";
@@ -29,6 +29,7 @@ export function pinDraft(key: string): boolean {
   const current = usePinned.getState().key;
   if (current === key) { focusPinned(); return true; }
   if (current) unpinDraft(current, { focus: false });
+  landWords(key);
   // an open still waiting to focus this draft's slot would land in a form that is gone
   supersedeCompose();
   const app = getApp();
@@ -75,6 +76,7 @@ export function focusReading(left = true): void {
 export function unpinDraft(key: string | null = pinnedKey(), { focus = true }: { focus?: boolean } = {}): void {
   if (!key || usePinned.getState().key !== key) return;
   const from = usePinned.getState().threadId;
+  landWords(key);
   clear();
   const d = useDrafts.getState().drafts[key];
   if (!d) return;

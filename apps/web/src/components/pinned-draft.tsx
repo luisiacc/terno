@@ -1,3 +1,4 @@
+import { DictateDraft } from "./dictate-button";
 import { FindTime } from "~/calendar/find-time";
 import { AiProgress } from "./composer/ai-draft";
 import { AttachButton, DraftAttachments } from "./attachments";
@@ -208,6 +209,7 @@ export function PinnedDraft({ overList, beside }: {
               <AiDraftButton draftKey={key} disabled={d.sending} testId="compose-ai" />
               <FormatToggle controls={formatId} />
               <AttachButton d={d} />
+              <DictateDraft draftKey={key} disabled={d.sending} />
               <FindTime draftKey={key} disabled={d.sending} />
               <LinkButton draftKey={key} disabled={d.sending} />
               <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />

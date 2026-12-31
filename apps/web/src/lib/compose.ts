@@ -25,7 +25,7 @@ import { signatureImageCid } from "@terno/core";
 import { textToHtml } from "@terno/richtext/quote";
 import { FORWARD_SEND_WAIT_MS, ensureForwardFiles, fetchForwardFiles, forwardFilesKnown, forwardFilesOutcome, setForwardOpenProbe, whenForwardFilesSettle } from "./forward-files";
 export { answered, autoRecipients, convertFields, newFields, quoteFor, replyFields, subjectFor } from "./compose-fields";
-import { beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, addSendFiles, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
+import { landWords, settleWords, beginDraftAckRead, beginComposeBodyAckRead, beginForwardEmptyOwnerRead, sealForwardEmptyOwnerRead, readDraftAck, endDraftAckRead, beginDraftWork, comingHome, draftIndex, invalidateDraftPresentation, loseDraftHome, returnDraftToThread, draftPresentationThread, expireDraftPresentation, validateDraftPresentation, draftEditsHeld, draftHoldRevision, addSendFiles, authored, createDraft, createDraftWithReceipt, discardIfEmpty, draftForSend, editDraft, emptyMessage, fieldsOf, flushDraft, forgetDraft, markDraftMissing, markSending, materialize, nothingWrittenIn, resumeDraft, validRecipients, sendBody, sendHtml, setDraftUi, shownDraftKey, useDrafts, validBodyCheckpoint, type BodyCheckpoint, type DraftAckRead, type DraftFields, type LocalDraft } from "./drafts";
 import { focusPinned, pinnedKey, usePinned } from "./pinned-draft-state";
 import { focusField, focusSelector, prepareEarlyComposeInput, prepareInlineFocusMove, type ComposeFocusTarget, type EarlyComposeInput } from "./compose-focus-move";
 import { aiDraftHooks, isNote } from "./ai-draft-state";
@@ -1220,6 +1220,7 @@ export const closesEmpty = (key: string): boolean => !attachmentUploading(key) &
 export function leaveNewDraft(): void {
   const key = getApp().compose?.key;
   if (!key) return;
+  landWords(key);
   setApp({ compose: null });
   const d = useDrafts.getState().drafts[key];
   // plan 115: a pinned draft lives on in its card, untouched or not; a file on its way is something written
@@ -1430,6 +1431,14 @@ async function waitForForwardFiles(key: string, pressed: LocalDraft, later: Late
 
 async function send(key: string, later?: Later): Promise<boolean> {
   if (draftEditsHeld()) return false;
+  // plan 587: pressed while dictating: the last words first, then this same Send, if it's still the draft it was pressed on
+  const words = settleWords(key);
+  if (words) {
+    primeSendSound();
+    const pressed = useDrafts.getState().drafts[key];
+    await words;
+    if (!pressed || draftEditsHeld() || !sameSend(pressed, useDrafts.getState().drafts[key])) return false;
+  }
   // plan 133 §10.4: buttons, shortcuts, the palette and Send Later all come through here
   if (aiDraftHooks.blocksSend(key, later)) return false;
   if (useDrafts.getState().drafts[key]?.recovery) { snack.error(t("compose.recovery.sendBlocked")); return false; }

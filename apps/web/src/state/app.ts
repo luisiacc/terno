@@ -10,7 +10,7 @@ import { LEGACY_FILTERS, loadListFilters } from "~/lib/unread-filter";
 import { spaceAccounts } from "~/state/space-scope";
 
 export type DialogName = "settings" | "shortcuts" | "palette" | "categoryPicker" | "filters" | "addAccount" | "print" | "remind" | "todayLater" | "personLater" | "firstScreen" | "proOffer" | null;
-export type SettingsTab = "account" | "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "calendar" | "categories" | "filters" | "snippets" | "signatures" | "ai" | "agents" | "dev" | "storage" | "about";
+export type SettingsTab = "account" | "general" | "whatMatters" | "appearance" | "accounts" | "spaces" | "calendar" | "categories" | "filters" | "snippets" | "signatures" | "ai" | "speech" | "agents" | "dev" | "storage" | "about";
 
 /** The draft being written (lib/drafts holds its content); seq changes each time it is (re)opened, for focus. */
 export interface ComposeState {

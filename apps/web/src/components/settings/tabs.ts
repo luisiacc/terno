@@ -1,5 +1,5 @@
 import { t } from "@terno/i18n";
-import { AtSign, UserRound, Bot, CalendarDays, HardDrive, Info, Layers, ListFilter, Palette, SlidersHorizontal, AiMark, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
+import { AtSign, UserRound, Bot, CalendarDays, HardDrive, Info, Layers, ListFilter, Mic, Palette, SlidersHorizontal, AiMark, Sun, Tag, Terminal, NotepadText, Signature } from "@terno/ui/icons";
 import type { SettingsTab } from "~/state/app";
 
 const LABEL_KEYS = {
@@ -15,6 +15,7 @@ const LABEL_KEYS = {
   snippets: "settings.tab.snippets",
   signatures: "settings.tab.signatures",
   ai: "settings.tab.ai",
+  speech: "settings.tab.speech",
   agents: "settings.tab.agents",
   storage: "settings.tab.storage",
   dev: "settings.tab.dev",
@@ -52,6 +53,8 @@ export const SETTINGS_TABS: readonly TabEntry[] = [
   tab("snippets", NotepadText),
   tab("signatures", Signature),
   tab("ai", AiMark),
+  // plan 587: after AI, not part of it: no provider, and there with AI hidden
+  tab("speech", Mic),
   tab("agents", Bot),
   tab("storage", HardDrive),
   // plan 475: opt-in, near the bottom (Spaces stays last before About)

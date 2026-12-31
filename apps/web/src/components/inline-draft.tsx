@@ -2,6 +2,7 @@ import { senderEmail, isNativeRef } from "@terno/core";
 import { AiProgress } from "./composer/ai-draft";
 import { FindTime } from "~/calendar/find-time";
 import { AttachButton, DraftAttachments } from "./attachments";
+import { DictateDraft } from "./dictate-button";
 import { useComposerDrop } from "./composer-drop";
 import { accountLabels } from "~/lib/account-labels";
 import { hideFocusRing } from "~/lib/focus-ring";
@@ -27,7 +28,7 @@ import { SentFileOfferRow } from "./composer/sent-file-offer";
 import { useSentFileOffer } from "~/lib/sent-file-offer";
 import { closesEmpty, collapseInlineDraft, composeFocusPending, finishComposeFocus, openCompose, removeQuotedText, reopenInlineDraft, sendDraft, useDraftsReturning } from "~/lib/compose";
 import { attachmentUploading } from "~/lib/attachments";
-import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
+import { authored, copyDraft, discardDraft, discardIfEmpty, draftEditsHeld, draftSenderLocked, editDraft, editDraftRecipients, landWords, restoreDiscarded, retryDraft, useDrafts, type BodyCheckpoint, type DraftFields, type LocalDraft } from "~/lib/drafts";
 import { RecipientInput, recipientSummary } from "./recipient-input";
 import { restoreRemoved } from "~/lib/recipient-field";
 import { warmAutocomplete } from "~/lib/autocomplete";
@@ -583,6 +584,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
   const aiBadge = useAiDraftUi((s) => (d ? s.rows[d.key] : undefined));
   const collapse = () => {
     if (!d) return;
+    landWords(d.key);
     // put away with nothing in it, it isn't a draft: it goes, and the reply bar is back (plan 158)
     // plan 163: read now (Esc's hook may just have ended a primed ⌘J, which leaves nothing to keep a blank draft for)
     const badge = useAiDraftUi.getState().rows[d.key];
@@ -745,6 +747,7 @@ export function DraftSlot({ threadId, draftKey, replyFrom, replyTo, replyAll = t
                 <AiDraftButton draftKey={d.key} disabled={d.sending} testId="compose-ai" />
                 <FormatToggle controls={formatId} />
                 <AttachButton d={d} />
+                <DictateDraft draftKey={d.key} disabled={d.sending} />
                 {!recovering && <FindTime draftKey={d.key} disabled={d.sending} />}
                 <LinkButton draftKey={d.key} disabled={d.sending} />
                 <SignatureMenu d={d} className="@max-[25rem]/foot:hidden" />

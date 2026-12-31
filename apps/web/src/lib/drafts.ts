@@ -166,8 +166,22 @@ export function beginDraftWork(): (() => void) | null {
 const inputEvents = ["beforeinput", "keydown", "pointerdown", "click", "paste", "cut", "drop", "compositionstart"];
 const holdInput = (event: Event) => { event.preventDefault(); event.stopImmediatePropagation(); };
 
+/**
+ * Plan 587: words said into a draft and not in it yet (dictation's). They land before the draft is held, closed, discarded
+ * or judged empty (`landWords`), and Send waits for the last of them (`settleWords`: null when there are none).
+ */
+export interface SpokenWords {
+  land(key?: string): void;
+  settle(key: string): Promise<void> | null;
+}
+let spoken: SpokenWords | null = null;
+export const registerSpokenWords = (words: SpokenWords): void => void (spoken = words);
+export const landWords = (key?: string): void => spoken?.land(key);
+export const settleWords = (key: string): Promise<void> | null => spoken?.settle(key) ?? null;
+
 /** A request-scoped lease; release never rebuilds or moves the editor/selection. */
 export function acquireDraftHold(): (() => void) | null {
+  landWords();
   if (draftWorkPending()) return null;
   if (++holds === 1) {
     holdRevision++;
@@ -1063,6 +1077,7 @@ export async function flushAllDrafts(capMs = 1000): Promise<void> {
  * slow past `capMs` or failed says false, and the caller doesn't go ahead.
  */
 export async function draftsSaved(capMs = 5000): Promise<boolean> {
+  landWords();
   const version = draftChangeVersion();
   if (draftWorkPending()) return false;
   await flushAllDrafts(capMs);
@@ -1156,6 +1171,8 @@ function discarding(key: string): void {
 }
 
 export async function discardDraft(key: string): Promise<LocalDraft | undefined> {
+  // what was being said is in what Undo brings back
+  landWords(key);
   // a send in flight decides: sent, it is gone; failed, it stays for another try
   if (draftEditsHeld() || get(key)?.sending || writers.get(key)?.stopping) return undefined;
   const w = writer(key);

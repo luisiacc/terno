@@ -81,6 +81,16 @@
   pointer-events: none;
   color: var(--color-placeholder);
 }
+/* plan 587: what's being heard, not in the text yet */
+.rt-body.is-dictating::before {
+  content: none;
+}
+.rt-heard {
+  color: var(--color-muted-foreground);
+}
+.rt-heard-hint {
+  color: var(--color-placeholder);
+}
 .rt-body[contenteditable="false"] {
   opacity: 0.7;
 }

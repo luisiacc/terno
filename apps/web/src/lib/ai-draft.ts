@@ -15,7 +15,7 @@ import { aiDraftHooks, canDraft, glanceNow, heldNotes, isNote, refreshGlance, us
 import { addressReply, composeLanding, recipientsUnchosen, composeOpening, leaveNewDraft, sendDraft } from "./compose";
 import { focusSoon } from "./compose-focus-move";
 import { draftCommands, draftKeyOf } from "./draft-commands";
-import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
+import { discardDraft, discardIfEmpty, discardListeners, authored, emptyMessage, draftPresentationThread, editDraft, editDraftRecipients, flushDraft, forgetDraft, landWords, loseDraftHome, materialize, NO_AUTO, shownDraftKey, unsaveDraft, useDrafts, validateDraftPresentation, validRecipients, type LocalDraft } from "./drafts";
 import { signatureTextFor } from "./signatures";
 import { askSendAt } from "./send-at-asked";
 import { useEmptySend } from "./send-problem";
@@ -503,6 +503,8 @@ export async function openRow(o: { key?: string; threadId?: number; instruction?
   };
   const key = draftMeant(o);
   if (key) {
+    // what was being said is part of what's written
+    landWords(key);
     showRow(key, false);
     return seed(key);
   }

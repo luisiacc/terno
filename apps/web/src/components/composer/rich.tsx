@@ -43,7 +43,7 @@ import type { EditorView } from "prosemirror-view";
 import { Fragment as ReactFragment, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { flushSync } from "react-dom";
 import { shortcutText } from "@terno/ui/components/shortcut";
-import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
+import { attachBody, bodyCheckpoint, draftEditsHeld, editDraft, enterEditorBodyConstruction, keptEditorBody, landWords, materialize, retainedBodyState, useDrafts, validBodyCheckpoint, type BodyCheckpoint } from "~/lib/drafts";
 import { useDraftRecovery } from "~/lib/draft-recovery-ui";
 import { openedByKey } from "~/lib/input-way";
 import type { AttachmentRef } from "@terno/core";
@@ -62,6 +62,7 @@ import { findGaps, withGaps } from "./gaps";
 import { bodyText } from "./body-text";
 import { fillInto, fillsOf, withFillMeta } from "./fills";
 import { Transform } from "prosemirror-transform";
+import { insertHeard, showHeard } from "./dictation";
 import { refreshGlance, useAiDraftUi, useCanDraft } from "~/lib/ai-draft-state";
 import { AiNoteSlot, AiPreviewSlot } from "./ai-slot";
 import { useSelectionTools } from "./selection-tools";
@@ -402,6 +403,14 @@ export function RichBody({ draftKey, className, checkpoint }: { draftKey: string
             if (viewRef.current !== view || view.state.doc !== doc || !canMutate() || !undo(view.state, view.dispatch)) return null;
             return { doc: view.state.doc };
           },
+          heard: (heard) => {
+            if (viewRef.current === view && canMutate()) showHeard(view, heard);
+          },
+          insertHeard: (phrase) => {
+            if (viewRef.current !== view || !canMutate()) return;
+            insertHeard(view, phrase);
+            focusedOnce = true;
+          },
           docToken: () => view.state.doc,
           stepBetween: () => view.dispatch(closeHistory(view.state.tr)),
           subscribeDoc: (l) => {
@@ -439,6 +448,8 @@ export function RichBody({ draftKey, className, checkpoint }: { draftKey: string
         if (checkpoint) useDraftRecovery.setState({ checkpoint: undefined });
         constructed = true;
         return () => {
+          // plan 587: what was being said goes in before the editor goes
+          landWords(draftKey);
           if (frame) cancelAnimationFrame(frame);
           replayFocusRef.current = view.dom.contains(document.activeElement) ? draftKey : null;
           const state = view.state;

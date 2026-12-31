@@ -212,6 +212,11 @@ export const SETTINGS_INDEX = [
   { id: "ai.jev", tab: "ai", group: "ai.categorize.title", label: "ai.jev", hint: "ai.jev.hint", words: "settings.find.words.key", when: ownAi },
   { id: "ai.usage", tab: "ai", label: "ai.usage.label", hint: "ai.usage.hint", words: "settings.find.words.usage" },
   { id: "ai.limit", tab: "ai", label: "ai.limit.label", hint: "ai.limit.hint", words: "settings.find.words.usage" },
+
+  // Speech (plan 587)
+  { id: "speech.model", tab: "speech", label: "speech.installed", words: "settings.find.words.speech" },
+  { id: "speech.language", tab: "speech", label: "speech.language", hint: "speech.language.hint" },
+  { id: "speech.available", tab: "speech", label: "speech.available", words: "settings.find.words.speech" },
   // Writing style, a page of Drafting's
   { id: "style.profiles", tab: "ai", page: "style", label: "aiDraft.style.yours", words: "settings.find.words.styleProfiles" },
   { id: "style.study", tab: "ai", page: "style", group: "aiDraft.study.title", label: "aiDraft.study.action", hint: "aiDraft.study.hint" },

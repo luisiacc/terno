@@ -13,6 +13,7 @@ import { keepEditorBody, keptEditorBody, forgetEditorBody, type KeptEditorBody }
 import { focusers } from "~/lib/compose-focus-move";
 import { clipboardFiles } from "~/lib/clipboard-files";
 import { gapsPlugin } from "./gaps";
+import { dictationPlugin } from "./dictation";
 import { fillsPlugin } from "./fills";
 import { draggingInPage } from "../composer-drop";
 import { imageView, knownImagesOnly, placeholderPlugin, type ImageHooks } from "./images";
@@ -440,6 +441,7 @@ export function createPlugins(): Plugin[] {
     gapsPlugin,
     // plan 163: the gaps someone left, filled
     fillsPlugin,
+    dictationPlugin,
     keymap(mod),
     // Esc belongs to the composer (collapse, leave), not to "select the parent node"
     keymap(BASE_KEYS),

@@ -1,0 +1,157 @@
+import type { SpeechEndReason, SpeechEvents, SpeechPermission, SpeechSource, SpeechSubscription } from "@terno/client/dictation";
+import type { RecognizerEvent } from "@terno/core/speech";
+import { loudness, microphoneError, type Microphone, type MicrophoneEvents } from "./microphone";
+import type { Recognizer, RecognizerOptions } from "./recognizers";
+
+/**
+ * Plan 587: this computer's microphone and the chosen model as the `SpeechSource` a `DictationSession` listens to (the
+ * phone's module is another). `start` resolves once the microphone is open: a model still loading gets what was said
+ * meanwhile. A minute without a word ends it, so a microphone forgotten open closes.
+ */
+export const SILENCE_MS = 60_000;
+
+export interface SourceDeps {
+  permission(): Promise<SpeechPermission>;
+  microphone(events: MicrophoneEvents): Promise<Microphone>;
+  recognizer(options: RecognizerOptions): Recognizer;
+}
+
+/** Trimmed; a mark with no word (Apple's writes "." for a silence) is nothing said. */
+const wordsIn = (text: string): string => (/[\p{L}\p{N}]/u.test(text) ? text.trim() : "");
+
+interface Run {
+  session: number;
+  phrase: number;
+  recognizer: Recognizer;
+  microphone: Microphone | null;
+  reason: SpeechEndReason;
+  stopping: boolean;
+  ready: boolean;
+}
+
+export class ComputerSpeech implements SpeechSource {
+  private run: Run | null = null;
+  private silence: ReturnType<typeof setTimeout> | undefined;
+  private readonly listeners: { [E in keyof SpeechEvents]: Set<SpeechEvents[E]> } = { partial: new Set(), final: new Set(), level: new Set(), end: new Set(), error: new Set() };
+
+  constructor(private readonly deps: SourceDeps) {}
+
+  /** the model has loaded: what's said now comes back at once */
+  get ready(): boolean {
+    return this.run?.ready ?? false;
+  }
+
+  available(): Promise<boolean> {
+    return Promise.resolve(true);
+  }
+
+  permission(): Promise<SpeechPermission> {
+    return this.deps.permission();
+  }
+
+  request(): Promise<SpeechPermission> {
+    return this.deps.permission();
+  }
+
+  async start(session: number, language: string, names: string[]): Promise<void> {
+    if (this.run) this.close("cancelled");
+    const run: Run = { session, phrase: 1, microphone: null, reason: "stopped", stopping: false, ready: false, recognizer: null! };
+    this.run = run;
+    // the model loads while the microphone opens
+    run.recognizer = this.deps.recognizer({ language, names, on: (event) => this.run === run && this.heard(run, event) });
+    let microphone: Microphone;
+    try {
+      microphone = await this.deps.microphone({
+        samples: (frame) => {
+          if (this.run !== run) return;
+          if (!run.stopping) this.emit("level", { session, level: loudness(frame) });
+          run.recognizer.push(frame);
+        },
+        lost: () => this.run === run && this.finish(run, "stopped"),
+      });
+    } catch (e) {
+      if (this.run === run) this.drop();
+      throw Object.assign(new Error("the microphone didn't open"), { code: microphoneError(e) });
+    }
+    // cancelled, or failed, while it opened: it closes, and nothing was heard
+    if (this.run !== run) {
+      microphone.close();
+      throw Object.assign(new Error("cancelled"), { code: "cancelled" });
+    }
+    run.microphone = microphone;
+    if (run.stopping) void this.drain(run);
+    else this.quiet(run);
+  }
+
+  stop(): void {
+    if (this.run) this.finish(this.run, "stopped");
+  }
+
+  cancel(session: number): void {
+    if (this.run?.session === session) this.close("cancelled");
+  }
+
+  addListener<E extends keyof SpeechEvents>(event: E, listener: SpeechEvents[E]): SpeechSubscription {
+    this.listeners[event].add(listener);
+    return { remove: () => void this.listeners[event].delete(listener) };
+  }
+
+  private heard(run: Run, event: RecognizerEvent): void {
+    const { session, phrase } = run;
+    const text = "text" in event ? wordsIn(event.text) : "";
+    if (event.type === "ready") {
+      run.ready = true;
+      this.quiet(run);
+    } else if (event.type === "partial") {
+      if (text) this.quiet(run);
+      this.emit("partial", { session, phrase, text });
+    } else if (event.type === "final") {
+      if (!text) return this.emit("partial", { session, phrase, text });
+      this.quiet(run);
+      run.phrase++;
+      this.emit("final", { session, phrase, text });
+    } else if (event.type === "done") this.close(run.reason);
+    else if (event.type === "error") {
+      this.emit("error", { session, code: event.code, message: "" });
+      this.close("error");
+    }
+  }
+
+  private finish(run: Run, reason: SpeechEndReason): void {
+    if (run.stopping) return;
+    run.stopping = true;
+    run.reason = reason;
+    clearTimeout(this.silence);
+    // still opening: `start` drains it
+    if (run.microphone) void this.drain(run);
+  }
+
+  /** the samples still on their way, then the end of them */
+  private async drain(run: Run): Promise<void> {
+    await run.microphone!.finish();
+    if (this.run === run) run.recognizer.finish();
+  }
+
+  private quiet(run: Run): void {
+    clearTimeout(this.silence);
+    if (!run.stopping) this.silence = setTimeout(() => this.finish(run, "silence"), SILENCE_MS);
+  }
+
+  private drop(): number | null {
+    const run = this.run;
+    this.run = null;
+    clearTimeout(this.silence);
+    run?.recognizer.cancel();
+    run?.microphone?.close();
+    return run?.session ?? null;
+  }
+
+  private close(reason: SpeechEndReason): void {
+    const session = this.drop();
+    if (session !== null) this.emit("end", { session, reason });
+  }
+
+  private emit<E extends keyof SpeechEvents>(event: E, payload: Parameters<SpeechEvents[E]>[0]): void {
+    for (const listener of this.listeners[event]) (listener as (p: typeof payload) => void)(payload);
+  }
+}

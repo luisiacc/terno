@@ -1,3 +1,5 @@
+import { DictateField, DictateProblem } from "./dictate-button";
+import { dropDictation, useDictationHint } from "~/lib/dictation";
 import { ASK_QUESTION_MAX, answerSentences, answerWithoutCitations, cleanAnswer, sameNamePeople, type AiErrorKind, type AskConversationSummary, type AskPlanQuery, type AskSourceRef, type AskSourceView, type AskTaskHandoff, type AskTurn } from "@terno/core";
 import type { AiSettings } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -955,6 +957,11 @@ function HistoryLink({ esc }: { /** Esc goes there (plan 364): the line says so 
   );
 }
 
+/** plan 587: where Ask is dictated */
+const FIRST = "ask-first";
+const FOLLOW_UP = "ask-follow";
+const firstField = () => document.querySelector<HTMLInputElement>("[data-testid=palette-input]");
+
 /** The page's own keys: Esc stops first, the follow-up box types, arrows walk the sources (and say so below). */
 function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped, list, matches, choiceKey }: {
   disabled: boolean;
@@ -981,11 +988,20 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
     keepAskPlace(conversationId, { followUp: text });
     if (choiceKey !== null) keepChoiceWords(choiceKey, text);
   };
+  // plan 587: the words come later than the press: into the field as it is then
+  const latest = useRef(setValue);
+  latest.current = setValue;
+  const setHeard = (text: string) => {
+    walk(false);
+    latest.current(text);
+  };
   // typed while the first answer came (no conversation yet): kept once there is one (Codex review, round 2)
   useEffect(() => {
     if (conversationId !== null && value) keepAskPlace(conversationId, { followUp: value });
   }, [conversationId]);
   const running = useAsk((s) => s.running !== null);
+  // plan 587: said instead of typed
+  const heardHint = useDictationHint(FOLLOW_UP);
   const armed = useRef(false);
   // plan 162 (Codex review): a follow-up that failed or found nothing keeps its words here too, selected, unless typed over.
   // Plan 446 (ask446-r02): a task declined or stopped too: its words to change and send again
@@ -1024,6 +1040,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
   };
   return (
     <div className="shrink-0 border-t border-border/60 px-[18px] py-2">
+      <div className="flex items-center gap-2">
       <input
         ref={ref}
         data-testid="ask-follow-up"
@@ -1034,7 +1051,7 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
         aria-autocomplete={list ? "list" : undefined}
         aria-controls={list ?? undefined}
         aria-activedescendant={list && chosenRow ? chosenRow : undefined}
-        placeholder={disabled ? t("ask.tooLong") : placeholder}
+        placeholder={disabled ? t("ask.tooLong") : (heardHint ?? placeholder)}
         disabled={disabled}
         value={value}
         onChange={(e) => {
@@ -1061,8 +1078,12 @@ function FollowUp({ disabled, onWalk, inputRef: ref, placeholder, rows, onTyped,
           if (!value.trim() || running) return;
           if (askQuestion(value, () => setValue(""))) setValue("");
         }}
-        className="w-full bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
+        className="min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-placeholder disabled:opacity-60"
       />
+      {/* its glyph under the header's × (which stands 10 px from the edge) */}
+      <DictateField id={FOLLOW_UP} input={() => ref.current} set={setHeard} max={ASK_QUESTION_MAX} disabled={disabled} className="-my-1 -me-2.5" />
+      </div>
+      <DictateProblem id={FOLLOW_UP} className="pt-1" />
     </div>
   );
 }
@@ -1235,6 +1256,10 @@ export function Conversation({ onBack, onClose, onNew }: { onBack: () => void; o
       followUp.current?.focus({ preventScroll: true });
     }
   }, [peek]);
+  // plan 587: a source shown covers the box: it stops listening, its words kept
+  useEffect(() => {
+    if (peek) dropDictation(FOLLOW_UP);
+  }, [peek]);
   const sourceCount = running ? 0 : (last?.sources.length ?? 0);
   const sources = sourceCount > 0;
   // plan 446: a task's question back takes the sources' place under the conversation until it's answered
@@ -1370,6 +1395,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
   const running = useAsk((s) => s.running);
   const error = useAsk((s) => s.error);
   const notice = useAsk((s) => s.notice);
+  const heardHint = useDictationHint(FIRST);
   const query = value.trim();
   const busy = running !== null || error !== null;
   const preference = !busy && defaultCommand(query);
@@ -1392,7 +1418,7 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
     <>
       <CommandInput
         autoFocus
-        placeholder={t("ask.placeholder")}
+        placeholder={heardHint ?? t("ask.placeholder")}
         value={value}
         onValueChange={setValue}
         onKeyDown={(e) => {
@@ -1405,8 +1431,15 @@ function Empty({ value, setValue, onBack, onClose }: { value: string; setValue: 
           if (askQuestion(value)) setValue("");
         }}
         data-testid="palette-input"
-        end={<AskNav onBack={onBack} onClose={onClose} />}
+        end={
+          <>
+            {/* the words typed so far are here again after Settings (a model to add) */}
+            <DictateField id={FIRST} input={firstField} set={setValue} max={ASK_QUESTION_MAX} disabled={busy} leaving={() => (askFrom.draft = firstField()?.value || null)} />
+            <AskNav onBack={onBack} onClose={onClose} />
+          </>
+        }
       />
+      <DictateProblem id={FIRST} className="px-[18px] pt-2" />
       {busy && (
         <div className="space-y-3 px-[18px] py-3" data-testid="ask-area">
           <Running />

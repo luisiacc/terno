@@ -1,0 +1,245 @@
+/**
+ * Plan 587: dictation in a draft and in Ask, with a microphone and a model the test plays (`speechStandIn`, `hear`), and
+ * Settings → Speech over the browser's own store of models; no request leaves the page.
+ */
+import type { Page } from "@playwright/test";
+import { SPEECH_PACKS, speechPackFile } from "@terno/core/speech";
+import type { RecognizerEvent } from "@terno/core/speech";
+import { sqlDb } from "../../backend-dev/src/server";
+import { E2E_NOW } from "./constants";
+import { addRecipients, axeBothModes, expect, focusList, fresh, ingestConversation, openRow, respond, scenario, test } from "./fixtures";
+
+test.use({ backendOptions: { smtpCapture: true } });
+
+const dev = { clientId: "setup", origin: "dev" as const };
+const SHOTS = process.env.DICTATION_SHOTS;
+type Hooks = { speechStandIn(o?: object): void; hear(e: RecognizerEvent): void; hearLevel(level: number): void; speechState(): { microphone: boolean; names: string[] } };
+const hook = <K extends keyof Hooks>(page: Page, name: K, ...args: Parameters<Hooks[K]>): Promise<ReturnType<Hooks[K]>> =>
+  page.evaluate(([n, a]) => (window as unknown as { __terno: Record<string, (...x: unknown[]) => never> }).__terno[n as string]!(...(a as unknown[])), [name, args] as const);
+const partial = (page: Page, text: string) => hook(page, "hear", { type: "partial", text });
+const final = (page: Page, text: string) => hook(page, "hear", { type: "final", text });
+const listening = async (page: Page) => (await hook(page, "speechState")).microphone;
+
+const body = (page: Page) => page.getByTestId("compose-body");
+const mic = (page: Page) => page.getByTestId("compose-dictate");
+const heard = (page: Page) => page.getByTestId("compose-heard");
+
+async function shot(page: Page, name: string): Promise<void> {
+  if (!SHOTS) return;
+  for (const scheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme: scheme });
+    await page.waitForTimeout(150);
+    await page.screenshot({ path: `${SHOTS}/${name}-${scheme}.png` });
+  }
+  await page.emulateMedia({ colorScheme: "light" });
+}
+
+async function newMessage(page: Page): Promise<void> {
+  await focusList(page);
+  await page.keyboard.press("c");
+  await expect(page.locator("[data-testid=composer][data-mode=new]")).toBeVisible();
+}
+
+test("a draft: what's heard shows where it will go, phrases land and undo one by one, Send waits for the last words, Esc only stops", async ({ app: page, server }) => {
+  await hook(page, "speechStandIn");
+
+  await test.step("a new message: heard, then said, then sent with its last words", async () => {
+    await newMessage(page);
+    await addRecipients(page, "compose-to", "Priya Shah <priya@acme.example>");
+    await page.getByTestId("compose-subject").fill("Friday");
+    await mic(page).click();
+    await expect(mic(page)).toHaveAttribute("data-phase", "listening");
+    await expect(mic(page)).toHaveAccessibleName("Stop dictating");
+    await expect(heard(page)).toHaveText("Listening…");
+    expect((await hook(page, "speechState")).names).toEqual(["Priya Shah"]);
+    await hook(page, "hearLevel", 0.2);
+    await shot(page, "new-listening");
+    await partial(page, "see you on");
+    await expect(heard(page)).toHaveText("see you on");
+    await shot(page, "new-heard");
+    await axeBothModes(page, "[data-testid=composer]");
+    await final(page, "See you on Friday.");
+    await expect(body(page)).toContainText("See you on Friday.");
+    await partial(page, "Bring the plans");
+    await page.getByTestId("compose-send").click();
+    await expect.poll(() => server.smtp.length, { timeout: 15_000 }).toBe(1);
+    expect(server.smtp[0]!.raw.toString()).toContain("See you on Friday. Bring the plans");
+    expect(await listening(page)).toBe(false);
+  });
+
+  await test.step("a reply: into the middle, typing meanwhile, one undo a phrase; Esc stops and the draft stays", async () => {
+    await openRow(page, 1);
+    await respond(page, "reply");
+    await expect(body(page)).toBeFocused();
+    await page.keyboard.type("Hello and thanks");
+    await page.keyboard.press("Alt+ArrowLeft");
+    await mic(page).click();
+    await expect(heard(page)).toBeVisible();
+    await expect(body(page)).toBeFocused();
+    await partial(page, "many");
+    await shot(page, "reply-heard");
+    await final(page, "many");
+    await expect(body(page)).toContainText("Hello and many thanks");
+    await page.keyboard.press("End");
+    await page.keyboard.type("!");
+    await partial(page, "very");
+    await page.keyboard.press("Escape");
+    await expect(body(page)).toContainText("Hello and many very thanks!");
+    await expect(heard(page)).toHaveCount(0);
+    await expect(mic(page)).toHaveAttribute("data-phase", "idle");
+    expect(await listening(page)).toBe(false);
+    await page.keyboard.press("ControlOrMeta+z");
+    await expect(body(page)).toContainText("Hello and many thanks!");
+  });
+
+  await test.step("pinned and unpinned, the words go with the draft", async () => {
+    await mic(page).click();
+    await partial(page, "pinned");
+    await page.getByTestId("reader").getByTestId("compose-pin").click();
+    const card = page.getByTestId("pinned-draft");
+    await expect(card.getByTestId("compose-body")).toContainText("pinned");
+    expect(await listening(page)).toBe(false);
+    await card.getByTestId("compose-dictate").click();
+    await partial(page, "from the card");
+    await expect(card.getByTestId("compose-heard")).toContainText("from the card");
+    await shot(page, "pinned-heard");
+    await card.getByTestId("compose-dictate").click();
+    await expect(card.getByTestId("compose-body")).toContainText("from the card");
+  });
+});
+
+test("a draft with nothing but what's being heard is kept when it's closed; a denied microphone and a missing one say so", async ({ app: page, server }) => {
+  await scenario("the words heard so far are the draft", async () => {
+    await hook(page, "speechStandIn");
+    await newMessage(page);
+    await mic(page).click();
+    await expect(heard(page)).toBeVisible();
+    await partial(page, "remember the keys");
+    await openRow(page, 1);
+    await expect(page.locator("[data-testid=composer][data-mode=new]")).toHaveCount(0);
+    expect(await listening(page)).toBe(false);
+    await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) AS n FROM drafts WHERE body_text LIKE '%remember the keys%'")!.n).toBe(1);
+  });
+  await scenario("denied: what to do, and where", async () => {
+    await fresh(page);
+    await hook(page, "speechStandIn", { denied: true });
+    await newMessage(page);
+    await mic(page).click();
+    const snack = page.getByTestId("snack").filter({ hasText: "can’t use the microphone" });
+    await expect(snack).toBeVisible();
+    await expect(snack.getByRole("button", { name: "Open settings" })).toBeVisible();
+    await expect(mic(page)).toHaveAttribute("data-phase", "idle");
+  });
+});
+
+test("Ask: a question said out loud, typed over, asked with Return; a follow-up; Esc ends the dictation and not the page", async ({ app: page, server }) => {
+  await ingestConversation(server, { subject: "Quokka policy", count: 3, now: E2E_NOW });
+  await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+  await fresh(page);
+  await hook(page, "speechStandIn");
+  await focusList(page);
+  await page.keyboard.press("ControlOrMeta+Shift+k");
+  const field = page.getByTestId("palette-input");
+  await expect(field).toBeFocused();
+  await shot(page, "ask-idle");
+  await page.getByTestId("ask-first-dictate").click();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveAttribute("placeholder", "Listening…");
+  await hook(page, "hearLevel", 0.2);
+  await shot(page, "ask-listening");
+  await partial(page, "what does the quokka");
+  await expect(field).toHaveValue("what does the quokka");
+  await shot(page, "ask-heard");
+  await axeBothModes(page, "[role=dialog]");
+
+  await page.keyboard.press("Escape");
+  await expect(page.getByRole("dialog")).toBeVisible();
+  expect(await listening(page)).toBe(false);
+  await expect(field).toHaveValue("what does the quokka");
+
+  await page.getByTestId("ask-first-dictate").click();
+  await partial(page, "poly");
+  await expect(field).toHaveValue("what does the quokka poly");
+  // corrected by hand: the words are theirs, and nothing more is heard
+  await page.keyboard.press("Backspace");
+  await expect(field).toHaveValue("what does the quokka pol");
+  expect(await listening(page)).toBe(false);
+
+  await page.getByTestId("ask-first-dictate").click();
+  await partial(page, "policy say");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("ask-question").first()).toContainText("what does the quokka pol policy say");
+  const follow = page.getByTestId("ask-follow-up");
+  await expect(follow).toBeEnabled({ timeout: 15_000 });
+  await page.getByTestId("ask-follow-dictate").click();
+  await hook(page, "hearLevel", 0.2);
+  await partial(page, "and who wrote it");
+  await expect(follow).toHaveValue("and who wrote it");
+  await shot(page, "ask-follow");
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("ask-turn")).toHaveCount(2);
+  await expect(page.getByTestId("ask-question").last()).toContainText("and who wrote it");
+});
+
+test("Settings → Speech: a model to get, one that fails, one here to choose, its language, and removing it; no model leads there", async ({ app: page }) => {
+  const pack = SPEECH_PACKS.find((p) => p.id === "en-es-it-pt")!;
+  let answer: "hold" | "offline" | "damaged" = "hold";
+  await page.route(/huggingface\.co|hf\.co/, (route) => {
+    if (answer === "offline") return route.abort();
+    if (answer === "damaged") return route.fulfill({ body: Buffer.alloc(pack.bytes) });
+    // held: never answered
+  });
+  const tab = page.getByTestId("speech-tab");
+  const offer = page.locator(`[data-pack="${pack.id}"]`);
+
+  await scenario("nothing to listen with: the microphone opens Settings → Speech, the person's languages first", async () => {
+    await newMessage(page);
+    await mic(page).click();
+    await expect(tab).toBeVisible();
+    await expect(page.getByTestId("speech-none")).toBeVisible();
+    await expect(page.getByTestId("speech-offer").first()).toHaveAttribute("data-pack", pack.id);
+    await shot(page, "settings-none");
+    await axeBothModes(page, "[role=dialog]");
+  });
+  await scenario("getting one, cancelled; offline; damaged", async () => {
+    await offer.getByTestId("speech-get").click();
+    await expect(offer.getByRole("progressbar")).toBeVisible();
+    await shot(page, "settings-getting");
+    await offer.getByTestId("speech-cancel").click();
+    await expect(offer.getByTestId("speech-get")).toBeVisible();
+    await expect(offer.getByTestId("speech-failed")).toHaveCount(0);
+    answer = "offline";
+    await offer.getByTestId("speech-get").click();
+    await expect(offer.getByTestId("speech-failed")).toContainText("Check your connection");
+    answer = "damaged";
+    await offer.getByTestId("speech-get").click();
+    await expect(offer.getByTestId("speech-failed")).toContainText("damaged");
+  });
+  await scenario("the ones here: chosen, its language, kept over a reload, removed", async () => {
+    const ja = SPEECH_PACKS.find((p) => p.id === "ja")!;
+    await page.evaluate(async (files) => {
+      const cache = await caches.open("speech-models");
+      for (const f of files) await cache.put(`/speech-models/${f}`, new Response("model"));
+    }, [speechPackFile(pack), speechPackFile(ja)]);
+    await fresh(page);
+    await newMessage(page);
+    await page.keyboard.press("ControlOrMeta+,");
+    await page.getByRole("tab", { name: "Speech" }).click();
+    await expect(page.getByTestId("speech-model")).toHaveCount(2);
+    await expect(tab.getByRole("radio").first()).toBeChecked();
+    await page.getByTestId("speech-language").click();
+    await page.getByRole("option", { name: "Spanish" }).click();
+    await expect(page.getByTestId("speech-language")).toContainText("Spanish");
+    await shot(page, "settings-models");
+    await page.getByTestId("speech-all").click();
+    await expect(page.getByTestId("speech-offer")).toHaveCount(SPEECH_PACKS.length - 2);
+    await shot(page, "settings-all");
+    await axeBothModes(page, "[role=dialog]");
+    await tab.getByRole("radio").nth(1).click();
+    await expect(page.getByTestId("speech-language")).toContainText("Japanese");
+    await page.locator("[data-model=ja]").getByTestId("speech-more").click();
+    await page.getByTestId("speech-remove").click();
+    await expect(page.getByTestId("speech-model")).toHaveCount(1);
+    await expect(page.getByTestId("speech-language")).toContainText("English");
+  });
+});

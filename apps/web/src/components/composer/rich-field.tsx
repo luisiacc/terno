@@ -74,6 +74,9 @@ export function formatOnlyController(view: EditorView, o: { getState: () => Form
     fillRun: () => null,
     fillsSoFar: () => [],
     clearFilled: () => {},
+    // dictation is the draft's (plan 587)
+    heard: () => {},
+    insertHeard: () => {},
     docToken: () => view.state.doc,
     // no draft: nothing is done outside its text
     stepBetween: () => {},

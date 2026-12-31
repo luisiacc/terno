@@ -18,6 +18,7 @@ import { MyAccountTab } from "./settings/my-account-tab";
 import { AgentsTab } from "./settings/agents-tab";
 import { FiltersTab } from "./settings/filters-tab";
 import { SnippetsTab } from "./settings/snippets-tab";
+import { SpeechTab } from "./settings/speech-tab";
 import { SignaturesTab } from "./settings/signatures-tab";
 import { useSignatureEditor } from "~/lib/signatures";
 import { closeSnippetEditor, setDeletedSnippet, useSnippetEditor } from "~/lib/snippet-editor-state";
@@ -294,6 +295,10 @@ export function SettingsDialog() {
 
               <TabsContent value="ai">
                 <AiTab settings={settings} update={update} />
+              </TabsContent>
+
+              <TabsContent value="speech">
+                <SpeechTab />
               </TabsContent>
 
               <TabsContent value="storage">

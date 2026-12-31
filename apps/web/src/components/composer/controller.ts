@@ -129,6 +129,10 @@ export interface ComposerController {
   fillsSoFar(run: string): (string | null)[];
   /** plan 163: the tint on what was filled goes (the strip went) */
   clearFilled(): void;
+  /** plan 587: what's being heard, shown where it will go, the document untouched (null: nothing any more) */
+  heard(heard: { words: string; hint: string } | null): void;
+  /** plan 587: a finished phrase into the text, one undo step */
+  insertHeard(phrase: string): void;
   /** plan 133: an opaque identity of the document: a change of anything but the selection changes it, in O(1) */
   docToken(): unknown;
   /** a step outside the text came or went (Remove quoted text): typing after it is an undo step of its own, and the format bar's Undo reads it */

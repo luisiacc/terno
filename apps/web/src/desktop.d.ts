@@ -117,6 +117,8 @@ export interface DesktopBridge {
   openAttachment?(name: string, bytes: ArrayBuffer): Promise<{ status: "opened" | "busy" | "failed" }>;
   /** plan 468: the files on the system clipboard (a Finder copy), read by main; older shells don't have it */
   clipboardFiles?: DesktopClipboardFiles;
+  /** plan 587: dictation (older shells don't have it) */
+  speech?: import("@terno/core/speech").DesktopSpeech;
   /** plan 107: a folder's .mbox, written by main (older shells don't have it) */
   mboxExport?: DesktopMboxExport;
   /** the menu's commands (Archivo, Ver) */
