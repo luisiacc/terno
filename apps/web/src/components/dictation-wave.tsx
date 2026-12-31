@@ -11,7 +11,7 @@ const HEIGHT = 22;
 const SLIDE_MS = 64;
 
 /** A bar's height for a loudness of 0…1: a dot for a quiet room, most of the row for a speaking voice. */
-export const barHeight = (level: number): number => Math.max(BAR, Math.round(HEIGHT * Math.min(1, level * 1.15) ** 1.6));
+export const barHeight = (level: number): number => Math.max(BAR, Math.round(HEIGHT * level ** 1.8));
 
 /**
  * Plan 588: the voice as it's heard, newest at the right, moving left; dots where nothing is. Drawn on the canvas from
@@ -41,7 +41,7 @@ export function DictationWave({ live, className }: { live: boolean; className?: 
       }
     };
     const slide = (now: number) => {
-      const slid = Math.min(1, Math.max(0, (now - since) / SLIDE_MS));
+      const slid = motionMs() === 0 ? 1 : Math.min(1, Math.max(0, (now - since) / SLIDE_MS));
       draw(slid);
       frame = slid < 1 ? requestAnimationFrame(slide) : 0;
     };
@@ -65,8 +65,7 @@ export function DictationWave({ live, className }: { live: boolean; className?: 
           if (levels.current.length > most) levels.current.splice(0, levels.current.length - most);
           if (flat) return;
           since = performance.now();
-          if (motionMs() === 0) draw(1);
-          else frame ||= requestAnimationFrame(slide);
+          frame ||= requestAnimationFrame(slide);
         })
       : undefined;
     return () => {

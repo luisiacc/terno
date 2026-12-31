@@ -112,6 +112,24 @@ describe("dictation in a draft (plan 587)", () => {
     expect(text(w)).toBe("Oh. Hi twooo three");
   });
 
+  it("Discard: a word written on to stays whole; a list replaced is the same list again (Codex's review of plan 588)", () => {
+    const v = draft("<p>Please</p>", 7);
+    showHeard(v, words(""));
+    insertHeard(v, "review the report");
+    v.dispatch(v.state.tr.insertText("s", v.state.doc.content.size - 1));
+    discardHeard(v);
+    expect(text(v)).toBe("Please review the reports");
+
+    const w = draft("<p>Three things</p><ol><li>one</li><li>two</li><li>three</li></ol>", 1, 20);
+    const before = w.state.doc;
+    showHeard(w, words(""));
+    insertHeard(w, "Friday");
+    insertHeard(w, "at noon");
+    expect(w.state.doc.eq(before)).toBe(false);
+    discardHeard(w);
+    expect(w.state.doc.eq(before)).toBe(true);
+  });
+
   it("Discard with nothing landed changes nothing", () => {
     const v = draft("<p>Hi</p>", 3);
     showHeard(v, words("one"));

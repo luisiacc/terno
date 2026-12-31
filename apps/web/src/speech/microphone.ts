@@ -85,12 +85,12 @@ export async function openMicrophone(events: MicrophoneEvents, signal: AbortSign
   }
 }
 
-/** The loudness of a frame, 0 to 1, as an ear would place it: a whisper shows, a shout doesn't leave the scale. */
+/** The loudness of a frame, 0 to 1, as an ear would place it: nothing for a quiet room, about half for a speaking voice, so it still moves when it's loud. */
 export function loudness(frame: Float32Array): number {
   let sum = 0;
   for (const s of frame) sum += s * s;
   const db = 10 * Math.log10(sum / Math.max(1, frame.length) + 1e-10);
-  return Math.min(1, Math.max(0, (db + 55) / 40));
+  return Math.min(1, Math.max(0, (db + 50) / 45));
 }
 
 export function pcm16(frame: Float32Array): ArrayBuffer {

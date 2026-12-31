@@ -62,8 +62,8 @@ async function dictate(): Promise<{ text: string; stopMs: number; partials: bool
   // words show as they're said, before the phrase is over
   await expect(body).toContainText(/hello/i, { timeout: 45_000 });
   const partials = await composer.getByTestId("compose-heard").isVisible();
-  if (SHOTS) await page.screenshot({ path: join(SHOTS, `packaged-${Date.now()}.png`) });
   await expect(body).toContainText(/friday/i, { timeout: 30_000 });
+  if (SHOTS) await page.screenshot({ path: join(SHOTS, `packaged-${Date.now()}.png`) });
   await page.waitForTimeout(800);
   const from = Date.now();
   await composer.getByTestId("compose-dictate-done").click();

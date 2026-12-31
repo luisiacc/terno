@@ -28,6 +28,9 @@ interface DictateProps {
   after?: React.ReactNode;
 }
 
+// the caret stays where the words go
+const hold = (e: React.MouseEvent) => e.preventDefault();
+
 /** a double-click's second half this soon after the end is still the ✓'s or ×'s */
 const SAME_PRESS_MS = 500;
 
@@ -38,27 +41,22 @@ const SAME_PRESS_MS = 500;
  */
 function Dictate({ place, onStart, onDiscard, toText, disabled, testId, className, waveClassName, onKeyDown, before, after }: DictateProps) {
   const phase = useDictation((s) => (s.place === place ? s.phase : null));
-  const bar = useRef<HTMLSpanElement>(null);
   const endedAt = useRef(-Infinity);
   useLayoutEffect(() => {
     if (phase) return () => void (endedAt.current = performance.now());
   }, [phase]);
-  const press = (act: () => void) => () => {
-    if (bar.current?.contains(document.activeElement)) toText();
-    act();
+  // Discard draft, or Ask's ×, came back under a double-click: not its press, nor its focus
+  const guard = (e: React.MouseEvent) => {
+    if (e.detail < 2 || performance.now() - endedAt.current > SAME_PRESS_MS) return;
+    e.preventDefault();
+    e.stopPropagation();
   };
-  // the caret stays where the words go
-  const hold = (e: React.MouseEvent) => e.preventDefault();
   return (
     <>
       <span
         className={cn("contents", phase && "[&>*:not([data-urgent])]:hidden")}
-        onClickCapture={(e) => {
-          // Discard draft, or Ask's ×, came back under a double-click
-          if (e.detail < 2 || performance.now() - endedAt.current > SAME_PRESS_MS) return;
-          e.preventDefault();
-          e.stopPropagation();
-        }}
+        onMouseDownCapture={guard}
+        onClickCapture={guard}
       >
         {before}
         <IconButton type="button" label={t("dictation.start")} disabled={disabled} onMouseDown={hold} onClick={onStart} onKeyDown={onKeyDown} data-testid={testId} className={cn(quiet, className)}>
@@ -66,19 +64,32 @@ function Dictate({ place, onStart, onDiscard, toText, disabled, testId, classNam
         </IconButton>
         {after}
       </span>
-      {phase && (
-        <span ref={bar} className={cn("flex items-center gap-1", waveClassName)} data-testid={`${testId}-bar`} data-phase={phase}>
-          <DictationWave live={phase === "listening"} className="mx-1.5 flex-1" />
-          <IconButton type="button" label={t("dictation.discard")} onMouseDown={hold} onClick={press(onDiscard)} onKeyDown={onKeyDown} data-testid={`${testId}-discard`} className={quiet}>
-            <X />
-          </IconButton>
-          <IconButton type="button" label={t("dictation.done")} shortcut="escape" aria-busy={phase === "finishing" || undefined} onMouseDown={hold} onClick={press(stopDictation)} onKeyDown={onKeyDown} data-testid={`${testId}-done`} className="rounded-full bg-primary/12 text-primary hover:bg-primary/20 hover:text-primary">
-            {phase === "finishing" ? <Spinner aria-hidden /> : <Check />}
-          </IconButton>
-        </span>
-      )}
+      {phase && <Bar phase={phase} onDiscard={onDiscard} toText={toText} testId={testId} className={waveClassName} onKeyDown={onKeyDown} />}
       <span role="status" className="sr-only">{phase === "listening" ? t("dictation.listening") : null}</span>
     </>
+  );
+}
+
+/** The voice, and the two ways to end it. */
+function Bar({ phase, onDiscard, toText, testId, className, onKeyDown }: Pick<DictateProps, "onDiscard" | "toText" | "testId" | "onKeyDown"> & { phase: string; className: string }) {
+  const bar = useRef<HTMLSpanElement>(null);
+  const back = useRef(toText);
+  useLayoutEffect(() => void (back.current = toText));
+  // however it ends (a button, Esc), focus that was here goes to the text
+  useLayoutEffect(() => {
+    const el = bar.current;
+    return () => void (el?.contains(document.activeElement) && back.current());
+  }, []);
+  return (
+    <span ref={bar} className={cn("flex items-center gap-1", className)} data-testid={`${testId}-bar`} data-phase={phase}>
+      <DictationWave live={phase === "listening"} className="mx-1.5 flex-1" />
+      <IconButton type="button" label={t("dictation.discard")} onMouseDown={hold} onClick={onDiscard} onKeyDown={onKeyDown} data-testid={`${testId}-discard`} className={quiet}>
+        <X />
+      </IconButton>
+      <IconButton type="button" label={t("dictation.done")} shortcut="escape" aria-busy={phase === "finishing" || undefined} onMouseDown={hold} onClick={stopDictation} onKeyDown={onKeyDown} data-testid={`${testId}-done`} className="rounded-full bg-primary/12 text-primary hover:bg-primary/20 hover:text-primary">
+        {phase === "finishing" ? <Spinner aria-hidden /> : <Check />}
+      </IconButton>
+    </span>
   );
 }
 

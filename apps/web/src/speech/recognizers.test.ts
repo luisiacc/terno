@@ -95,4 +95,8 @@ it("samples and loudness stay in range", () => {
   expect([...new Int16Array(pcm16(new Float32Array([0, 1, -1, 3])))]).toEqual([0, 32767, -32767, 32767]);
   expect(loudness(frame(100))).toBe(0);
   expect(loudness(frame(100).fill(1))).toBe(1);
+  // a loud voice still has room to move (plan 588: every bar stood at its top)
+  expect(loudness(frame(100).fill(0.003))).toBe(0);
+  expect(loudness(frame(100).fill(0.1))).toBeCloseTo(0.67, 1);
+  expect(loudness(frame(100).fill(0.3))).toBeLessThan(0.9);
 });

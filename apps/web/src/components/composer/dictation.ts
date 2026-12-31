@@ -2,15 +2,18 @@ import { spaced } from "@terno/client/dictation";
 import { closeHistory } from "prosemirror-history";
 import type { Slice } from "prosemirror-model";
 import { Plugin, PluginKey, TextSelection, type EditorState, type Transaction } from "prosemirror-state";
+import type { ReplaceAroundStep, ReplaceStep } from "prosemirror-transform";
 import { Decoration, DecorationSet, type EditorView } from "prosemirror-view";
 
-/** a phrase that went in, where it is now, and what it replaced */
+/** a phrase that went in, where it is now, and the way back */
 interface Said {
   from: number;
   to: number;
   /** as it went in: changed since, in its words or their look, it's the person's */
   was: Slice;
-  over: Slice;
+  /** what takes it out again, whatever it replaced (a list's items, say) with it; null once that was changed */
+  back: (ReplaceStep | ReplaceAroundStep) | null;
+  span: number;
 }
 
 /**
@@ -45,7 +48,7 @@ function fitted(state: EditorState, from: number, to: number, words: string): st
 const moved = (said: readonly Said[], tr: Transaction): Said[] =>
   said.map((s) => {
     const from = tr.mapping.map(s.from, 1);
-    return { ...s, from, to: Math.max(from, tr.mapping.map(s.to, -1)) };
+    return { ...s, from, to: Math.max(from, tr.mapping.map(s.to, -1)), back: (s.back?.map(tr.mapping) ?? null) as Said["back"] };
   });
 
 export const dictationPlugin = new Plugin<Heard | null>({
@@ -123,10 +126,22 @@ export function insertHeard(view: EditorView, phrase: string): void {
   const tr = view.state.tr.insertText(text, from, to);
   const end = from + text.length;
   if (follows) tr.setSelection(TextSelection.create(tr.doc, end));
-  const said = now && [...moved(now.said, tr), { from, to: end, was: tr.doc.slice(from, end), over: view.state.doc.slice(from, to) }];
+  // one step wrote it, so one takes it out
+  const back = tr.steps.length === 1 ? (tr.steps[0]!.invert(tr.docs[0]!) as NonNullable<Said["back"]>) : null;
+  const said = now && [...moved(now.said, tr), { from, to: end, was: tr.doc.slice(from, end), back, span: back ? back.to - back.from : 0 }];
   tr.setMeta(heardKey, now && said && { from: end, to: end, words: "", hint: "", said });
   view.dispatch(closeHistory(follows && view.hasFocus() ? tr.scrollIntoView() : tr));
   view.dispatch(closeHistory(view.state.tr));
+}
+
+/** two words run together, where dictation would have left a space: someone went on writing the word */
+const joined = (a: string, b: string): boolean => a !== "" && b !== "" && !/\s$/.test(a) && !/^\s/.test(b) && spaced(a, a.length, b) !== b;
+
+/** as it was said, in its words, their look and where they end */
+function untouched(state: EditorState, { from, to, was }: Said): boolean {
+  if (!state.doc.slice(from, to).eq(was)) return false;
+  const text = state.doc.textBetween(from, to);
+  return !joined(lineBefore(state, from), text) && !joined(text, lineAfter(state, to));
 }
 
 /** Discard (plan 588): each phrase still as it was said goes and what it replaced is back; one changed since stays. */
@@ -135,8 +150,10 @@ export function discardHeard(view: EditorView): void {
   if (!now) return;
   const { tr } = view.state;
   // last first: the places before it hold
-  for (const { from, to, was, over } of [...now.said].reverse()) {
-    if (view.state.doc.slice(from, to).eq(was)) tr.replace(from, to, over);
+  for (const said of [...now.said].reverse()) {
+    const back = untouched(view.state, said) ? (said.back?.map(tr.mapping) as Said["back"] | undefined) : null;
+    // something was written inside what it would take out: it stays
+    if (back && back.to - back.from === said.span) tr.maybeStep(back);
   }
   if (!tr.docChanged) return;
   view.dispatch(closeHistory(view.hasFocus() ? tr.scrollIntoView() : tr));

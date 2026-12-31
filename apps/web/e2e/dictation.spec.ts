@@ -130,16 +130,17 @@ test("a draft: what's heard shows where it will go, phrases land and undo one by
     await page.keyboard.press("ControlOrMeta+z");
     await expect(body(page)).not.toContainText("wrong words");
     await mic(page).click();
-    // a draft that couldn't be saved says so meanwhile, with its way out
-    const status = page.getByTestId("draft-status-slot");
-    await expect(status).toBeHidden();
-    await status.evaluate((el) => el.setAttribute("data-urgent", "true"));
-    await expect(status).toBeVisible();
-    await status.evaluate((el) => el.removeAttribute("data-urgent"));
     await page.getByTestId("compose-dictate-done").dblclick();
     await expect(bar(page)).toHaveCount(0);
     await expect(page.getByTestId("compose-discard")).toBeVisible();
     await expect(body(page)).toContainText("Hello and many thanks!");
+    await expect(body(page)).toBeFocused();
+    // Esc from one of its buttons: the text has the focus too
+    await mic(page).click();
+    await page.getByTestId("compose-dictate-done").focus();
+    await page.keyboard.press("Escape");
+    await expect(bar(page)).toHaveCount(0);
+    await expect(body(page)).toBeFocused();
   });
 
   await test.step("pinned and unpinned, the words go with the draft", async () => {
@@ -170,6 +171,25 @@ test("a draft with nothing but what's being heard is kept when it's closed; a de
     await expect(page.locator("[data-testid=composer][data-mode=new]")).toHaveCount(0);
     expect(await listening(page)).toBe(false);
     await expect.poll(() => sqlDb(server.backend.store).get<{ n: number }>("SELECT count(*) AS n FROM drafts WHERE body_text LIKE '%remember the keys%'")!.n).toBe(1);
+  });
+  await scenario("a draft that can't be saved says so while someone dictates, with its way out", async () => {
+    await fresh(page);
+    await hook(page, "speechStandIn");
+    await newMessage(page);
+    await body(page).click();
+    await page.keyboard.type("the unsaved one");
+    const saved = async () => (await server.backend.store.drafts.list()).find((d) => d.body_text?.includes("the unsaved one"));
+    await expect.poll(async () => !!(await saved())).toBe(true);
+    await server.backend.store.drafts.delete((await saved())!.id);
+    await mic(page).click();
+    await expect(page.getByTestId("draft-status-slot")).toBeHidden();
+    await final(page, "goes on");
+    await expect(page.getByTestId("draft-save-copy")).toBeVisible();
+    await expect(bar(page)).toBeVisible();
+    await shot(page, "new-unsaved");
+    await page.getByTestId("compose-dictate-done").click();
+    await page.getByTestId("draft-save-copy").click();
+    await expect(page.getByTestId("draft-status")).toHaveAttribute("data-status", "saved");
   });
   await scenario("denied: what to do, and where", async () => {
     await fresh(page);
