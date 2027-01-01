@@ -1,0 +1,82 @@
+# 590: In List, an email opens beside the list
+
+- **Status:** built, 2026-12-31. The UI rating (plan 158) is owed.
+- **Builds on:** plan 24 (the List layout), 21 and 236 (pane widths), 210 (What matters' feed), 573 (List's selection bar), 580 (an email opens at once).
+
+## The request (owner, 2026-12-31, verbatim)
+
+> on the list view, lets remove the recipient account, lets also remove teh column that says if it has attachments
+>
+> lets also remove the dividers that show on some palettes, no palette light or dark should have dividers on that list .
+>
+> also lets make it so opening one doesn't replace the view with the detail, instead it opens to the right (similar to the split view) and they can close it and goes back, then they canalso go back and forward like the split view, but by default it opens on 50% of the width available for the list, they can change it and we remember  it
+
+And, while it was being built:
+
+> thw what matters view should also open to the side the items like it does when split is active
+
+## What exists
+
+- List's pane is one card. A conversation or a new message is a *page* laid over it (`ListPage`, `absolute inset-0`), the list under it inert and unpainted (`listCovered`). About thirty places ask `listLayout()` to do something other than Split because of that: an archive closes the page, checks are refused under it, a refresh waits for it to go, nothing on screen is warmed.
+- What matters in Split is already what's asked for: the feed has the whole width until something opens, then the reader comes in on the right and closes again.
+- A wide row (≥ 720 px) has the columns account, category, attachment, star, date. Rows with no avatar (`classic`: Graphite, macOS, Relief, Prism) have a hairline between them; the styles with avatars have none.
+
+## Design
+
+**One rule: List with nothing open is the full-width list, its cursor only a place. With something open it is Split**, with its own width. What was List's own way of leaving a page goes.
+
+1. **The reader opens in a second card on the right**, for mail, What matters and People alike, and for a new message. The list stays live beside it: scroll, click another, check rows, search.
+2. **Width.** By default the two cards are equal (50 %). The edge between them is Split's (drag, arrow keys, double-click or Enter for the default), the width kept apart from Split's (`terno:panes` → `beside`), one for whatever fills the list. No 640 px cap there: the limits are the list's 300 px and the reader's own minimum. Nothing animates.
+3. **Closing:** × at the toolbar's end (the one What matters has in Split, replacing "‹ Inbox", which named a list now in plain sight), Esc, ⌘[, the mouse's back button, a swipe. The list has its full width again, its cursor on that row. Forward opens it again. ˄ ˅ (newer, older) stay in the toolbar; j and k, the arrows and a click on another row open that one beside, as in Split.
+4. **Rows.** Under 720 px the rows are three lines, as they already are in a narrow List. The open row stays where it is on screen through that change, both ways, so what was clicked doesn't move from under the pointer and Close puts the list back as it was.
+5. **Archive, Trash, Done** on what's open go on to the next, as in Split; with none left the reader closes. Mark as unread leaves it open.
+6. **Selection:** List's bar at the foot of the list stays (plan 573), the reader beside it. Esc ends the selection first, then closes the reader.
+7. **Focus** stays in the list on a click (so the arrows go on from there) and goes into the conversation on Enter, as in Split.
+8. **Another list** (a mailbox, a pill, a search) closes the reader, as now.
+9. **List's rows**, at any width and density: no account, no attachment mark, no divider, in every style and palette. Split's rows are as they were. A screen reader isn't told what the row doesn't show. The star keeps its column.
+
+## Code
+
+- `lib/page.ts`: `listCovered` and `uncoverList` go. `readerShown()` (Split, or List with a conversation open) is what decides behaviour; `listLayout()` is left only where the full-width list differs. Invariant: in List, no selection means no open reader.
+- `app.tsx`: List's reading pane is one element that is either the right card or, with nothing open, a layer over the list's card. The pinned draft, the pinned answer, the toasts and the page drawn ahead all live in it, so none remounts (and loses a half-typed address) as something opens. CSS: `app-panes-beside`.
+- `lib/panes.ts`: a third `Column`, `beside`.
+- `state/list.ts`: the refresh that waited behind a page goes (`refreshList(covered)`, `flushDeferredRefresh`).
+- `select.ts`, `keyboard.ts`, `actions.ts`, `categorize.ts`, `feed-leave.ts`, `feed-pane.ts`, `warm.ts`, `today.ts`: `listLayout()` → `readerShown()` where the reason was the cover.
+- `thread-row.tsx`: `pick` becomes `inList`, which also drops the account, the clip and the divider.
+- Copy: the two sentences that say a conversation opens "in its place".
+
+## Tests
+
+- Unit: `panes` (the third width, no cap, 50 % in the CSS rule), `page`, `actions`, `select`, `warm`, `keyboard`, the row (no account, clip or divider in List; all three in Split).
+- e2e (`list-layout.spec.ts`): opens at half, both panes live, the clicked row doesn't move, drag and reload keep the width, close/Forward, archive goes on, checks beside an open reader, a pinned draft keeps its state through an open; What matters in List opens beside and toggles.
+- Perf: `list-open.perf.spec.ts` unchanged budgets (33 ms pressed, 50–66 tapped): the list now lays out again on each open.
+
+## Out of scope
+
+Split, the phone app, People's own row lines, drawing the next conversation ahead while one is open.
+
+## Revisions after the Codex review (of the plan)
+
+1. What matters and People in List have no list to select from: every way of checking rows asks `selectable()` first.
+2. The reader's shortcut hints go while the keys act on something else (a scope, several checked, one other checked).
+3. A press on a row changes nothing while a new message is open beside the list; the click decides, after the draft is kept.
+4. "The selection replaces the reader" is one question with one answer, `selectionInstead` in `lib/page-of.ts`, for the composer, pinned and AI drafts, print and the palette. `layoutNow` is set by `page.ts`, so the draft code doesn't load the appearance store.
+5. Forward after Close opens the conversation that was last open, not the one first opened (`leftOn` in `nav-history.ts`).
+6. The header waits to change shape while a word is being composed in the search field; typing keeps its focus and caret.
+7. Esc in a mail's frame clears the checked rows first, as it does elsewhere; × doesn't offer Esc then.
+8. Mark as read or unread on several with one open marks by hand, so the open one isn't read again at once.
+9. No newer and older steps in What matters (its items aren't the list's rows), as in Split.
+10. Focusing the reader goes through the one function Split uses.
+11. The feed alone keeps room at its foot for what floats there.
+12. The perf gate for round trips counts again (below).
+
+Found while building:
+
+- **Narrow windows** (under 880 px, the web only: the desktop's least is 980) have no room for both: what's open takes the list's place, the list unseen under it with its width and scroll.
+- **The toolbar** has the steps and × besides everything Split's has: where it still doesn't fit, the dividers go, then Spam, Star and Pin (the row's menu and the keys still reach them), the last no longer only on Windows.
+- **No blank frame:** the rows changed shape in one frame and were drawn where the scroll landed in the next. They're drawn for it at once now; the e2e watches every frame.
+
+## Results
+
+- `list-open.perf.spec.ts`: 13 to 15 ms after a pressed click (budget 33), 15 and 53 tapped (50, 66).
+- 1,500 rows deep: Enter to the conversation 36 ms, p95 41 to 44; Esc to the list 30, p95 33 to 36 (budget 50). A round trip renders 201 rows and the list 10 times, where it was the cursor's row alone: each way every mounted row changes shape. The gate holds it at 240 and 12.
