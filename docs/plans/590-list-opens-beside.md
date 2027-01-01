@@ -96,3 +96,9 @@ Twelve findings, all fixed, each with a test (`list-beside.spec.ts`, `today.spec
 10. A row clicked with the list at its top stays under the pointer as well. Only the very first row may move, with the header.
 11. Forward in What matters reopens the item that was put away, not the one the keys are on since.
 12. Closing goes back to the last conversation chosen in the list beside, not the first.
+
+Second round, six findings. Fixed: a selection brought back by Undo in List's What matters or People is dropped as well; Split to List on a person's page leaves no conversation selected behind it; Trash goes last from a Windows toolbar that holds Move to Inbox too; `/` from a person's page focuses People's search at once; Skip to list there goes to the page's own way back. Left: in a list too short to scroll, the row clicked moves down as the rows above it grow. Holding it would need blank space over the list.
+
+**Flaky before this plan as well** (checked on `d02845717`, same machine): `people-filter.test.ts` (always fails), `motion.spec.ts` plan 271's Done (always), `what-matters-feed.spec.ts` plan 222, `selection.spec.ts` selections of many, `people-view.spec.ts` the first test, `today.spec.ts` plan 457's Automated mail.
+
+**Holding j with one open** has one long frame, where the list beside first scrolls (33 to 50 ms with the machine at a load of 17; 33 before, when the list was unpainted under the page). It is the browser's paint, not script. The gate stays at 50 and is at its edge on a busy machine.

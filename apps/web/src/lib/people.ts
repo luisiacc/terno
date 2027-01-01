@@ -1,3 +1,4 @@
+import { flushSync } from "react-dom";
 import { PEOPLE_LAST_MAX, personItemId, personKey, personSince, sortPeopleOpen, type PeopleFilter, type PeopleOpenOrder, type PeopleList, type PersonItem, type PersonPage } from "@terno/core";
 import { t } from "@terno/i18n";
 import { peopleAllAccounts, spaceAccounts, windowAccountList } from "~/state/space-scope";
@@ -730,8 +731,12 @@ export function focusPeopleSearch(): void {
   showList();
   // at once where the field is on screen (a frame's wait loses what's typed next); after the page gives way in List
   if (!listLayout() || getApp().person === null) return void peopleList.focusSearch?.();
-  if (currentPage() !== "list") closePage();
-  leavePerson("search");
+  // (drawn before this returns: the next key typed is the field's, never a command)
+  flushSync(() => {
+    if (currentPage() !== "list") closePage();
+    leavePerson("search");
+  });
+  peopleList.focusSearch?.();
 }
 
 /**

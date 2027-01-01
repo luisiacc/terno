@@ -274,7 +274,17 @@ describe("what the Codex code review found", () => {
       layout("list");
       expect(getApp().checked.size).toBe(kept);
     }
-    setApp({ today: false, people: false });
+    // brought back later (Undo of what was done to them in Split)
+    layout("list");
+    setApp({ view: "all", today: true });
+    setApp({ checked: new Set([1, 2]) });
+    expect(getApp().checked.size).toBe(0);
+    // and a person's page has no conversation selected behind it
+    layout("split");
+    setApp({ view: "all", today: false, people: true, person: "a@b.c", selectedId: 2, readerOpen: true });
+    layout("list");
+    expect(getApp().selectedId).toBeNull();
+    setApp({ today: false, people: false, person: null });
   });
 
   it("plan 590: marking all N unread is by hand for the one open beside them: its dwell doesn't read it back", async () => {

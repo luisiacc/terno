@@ -57,9 +57,10 @@ useApp.subscribe((s, p) => (shownSurface(p) === "calendar" && shownSurface(s) ==
  * desktop's least is 980). Nothing is selected in it then: what's checked, and the bar that says so, couldn't be seen.
  */
 export const listHidden = (): boolean => listLayout() && currentPage() !== "list" && typeof window !== "undefined" && window.innerWidth < 880;
+/** Nor in List's What matters and People, which have no bar to say so: a selection left from Split, or brought back by Undo. */
 const dropHiddenSelection = () => {
-  const { checked, scope } = getApp();
-  if ((checked.size || scope) && listHidden()) setApp({ checked: EMPTY, scope: null });
+  const { checked, scope, today, people } = getApp();
+  if ((checked.size || scope) && (listHidden() || ((today || people) && listLayout()))) setApp({ checked: EMPTY, scope: null });
 };
 useApp.subscribe(dropHiddenSelection);
 
@@ -188,10 +189,10 @@ useAppearance.subscribe((s, p) => {
     if (!scope && checked.size === 1 && !checked.has(selectedId ?? 0)) setApp({ checked: EMPTY });
     return;
   }
-  // (What matters and People have no bar in List for what Split's reader showed selected: an action would take it unseen)
-  const { today, people, checked, scope } = getApp();
-  if ((today || people) && (checked.size || scope)) setApp({ checked: EMPTY, scope: null });
+  dropHiddenSelection();
   if (getApp().readerOpen) setApp({ readerOpen: false });
+  // (as `closePage`: a person's page shows, and the conversation it had open isn't what a key acts on)
+  if (getApp().people && getApp().person !== null && getApp().selectedId !== null) setApp({ selectedId: null, anchorId: null });
   landCursor();
 });
 

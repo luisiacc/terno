@@ -1474,7 +1474,7 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
             </IconButton>
           </>
         )}
-        <IconButton className={tool} label={t("actions.trash")} shortcut={keysHere("#")} onClick={() => act("trash", shownIds(selectedId))} data-testid="action-trash">
+        <IconButton className={cn(tool, "group-data-least/tb:hidden")} label={t("actions.trash")} shortcut={keysHere("#")} onClick={() => act("trash", shownIds(selectedId))} data-testid="action-trash">
           <Trash2 />
         </IconButton>
         <IconButton className={cn(tool, "group-data-tighter/tb:hidden")} label={t("reader.markSpam")} shortcut={keysHere("!")} onClick={() => act("spam", shownIds(selectedId))} data-testid="action-spam">

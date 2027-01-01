@@ -465,6 +465,18 @@ test.describe("List layout", () => {
     await expect(page.getByTestId("list-page")).toHaveCount(0);
     await expect(other).toBeFocused();
     await expect(page.getByTestId("person-name")).toHaveText("Ana Ruiz");
+    // in a window too narrow for both, / then a letter at once: the letter is the search's, never a command
+    const size = page.viewportSize()!;
+    await page.setViewportSize({ width: 800, height: 700 });
+    await other.click();
+    await expect(page.getByTestId("reader-subject")).toBeVisible();
+    await page.evaluate(() => {
+      document.dispatchEvent(new KeyboardEvent("keydown", { key: "/", bubbles: true, cancelable: true }));
+      (window as unknown as { __at: string | undefined }).__at = (document.activeElement as HTMLElement).dataset.testid;
+    });
+    expect(await page.evaluate(() => (window as unknown as { __at: string }).__at)).toBe("people-search");
+    await page.setViewportSize(size);
+    await openPerson(page, "Ana Ruiz");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("person-page")).toHaveCount(0);
     await expect(page.getByTestId("people")).toBeVisible();

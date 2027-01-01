@@ -55,6 +55,7 @@ export function fitWords(row: HTMLElement): number {
   delete row.dataset.plain;
   delete row.dataset.tighter;
   delete row.dataset.tightest;
+  delete row.dataset.least;
   const style = getComputedStyle(row);
   // setup's picture of the toolbar is drawn scaled down: its edges are measured so, its padding and margin aren't (plan 500)
   const box = row.getBoundingClientRect();
@@ -79,6 +80,8 @@ export function fitWords(row: HTMLElement): number {
   if (!fits()) row.dataset.tighter = "";
   // both at once (Windows, List's narrowest): the newer and older steps go too (k and j, and the list beside it), so × stays
   if (!fits()) row.dataset.tightest = "";
+  // (and with Move to Inbox there as well, Trash: # and the row menu)
+  if (!fits()) row.dataset.least = "";
   return 0;
 }
 

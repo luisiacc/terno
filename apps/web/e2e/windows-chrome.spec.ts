@@ -114,6 +114,16 @@ test.describe("plan 366: room for Windows' window buttons", () => {
       expect(await right(page.getByTestId("reader-close"))).toBeLessThanOrEqual(1180 - REACH);
       await expect(page.getByTestId("action-archive")).toBeVisible();
       await shot(page, "list-reader-narrow");
+      // one more button in the row (Move to Inbox, from a Gmail tab): × stays clear still
+      await page.evaluate(() => {
+        const archive = document.querySelector("[data-testid=action-archive]")!;
+        archive.after(archive.cloneNode(true));
+        const bar = document.querySelector<HTMLElement>("[data-reader-toolbar]")!;
+        bar.style.paddingInlineEnd = `${parseFloat(getComputedStyle(bar).paddingRight) + 1}px`;
+        bar.style.width = `${bar.clientWidth - 1}px`;
+      });
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect(await right(page.getByTestId("reader-close"))).toBeLessThanOrEqual(1180 - REACH);
     });
   });
 

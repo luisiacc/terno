@@ -584,6 +584,8 @@ export function skipToList(): void {
   showList();
   if (getApp().today && focusFeed()) return;
   // plan 281: People's selected row, else its first, else its search field
+  // (List: a person's page is over the list, its way back first on it)
+  if (getApp().people && getApp().person !== null && listLayout()) return void document.querySelector<HTMLElement>("[data-testid=person-back]")?.focus();
   if (getApp().people) return void document.querySelector<HTMLElement>("[data-testid=person-row][aria-current=true], [data-testid=person-row], [data-testid=people-search]")?.focus();
   if (useList.getState().items.length) return focusRows();
   document.querySelector<HTMLElement>("[data-testid=thread-list] :is(button, input):not([disabled])")?.focus();
