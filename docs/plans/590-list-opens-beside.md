@@ -113,9 +113,26 @@ The owner, on seeing it (2026-12-31, verbatim):
 
 1. **The slide** (`lib/slide-open.ts`). A click that opens something with nothing open slides it in from the window's right edge, the list giving it room as it comes. It is for mail, a What matters item, a person and a new message (whose fade goes). The grid's columns are what move, so the page keeps its final width and nothing in it is laid out on the way. It lasts `slideInMs()` (263 ms at the default speed, 300 at most), the owner's exception to the 100 ms cap, as new mail's slide is.
    At once, as before: another one opened after it, what a key opens (plan 460), Close, a switch of layout, reduced or no motion, a window too narrow for both, and with a draft or an answer pinned (it floats over the last pane and would fly in with it). The edge's handle isn't there until the page lands.
-2. **One line at every width.** List's rows are never three lines, and no row moves or changes height as something opens or closes. As the list narrows, the subject takes what it needs and the preview has the rest; under 34 rem an ordinary preview goes whole and the category is its dot (what says why a row is there keeps its room); under 26 rem gaps tighten and no column is kept for a mark the row hasn't. At the list's least, 300 px, some 64 px of subject are left.
-3. **The header keeps its line too** (`HeaderRoom`): from 720 px everything, from 360 the search is behind its button, and only under that is it Split's stacked header.
+2. **One line at every width.** List's rows are never three lines, and no row moves or changes height as something opens or closes. As the list narrows, the subject takes what it needs and the preview has the rest; under 34 rem an ordinary preview goes whole and the category is its dot (what says why a row is there keeps its share, to 26 rem); under 26 rem gaps tighten and no column is kept for a mark the row hasn't. At the list's least, 300 px, some 64 px of subject are left.
+3. **The header keeps its line too** (`HeaderRoom`): from 720 px everything, from 376 the search is behind its button, and only under that is it Split's stacked header.
 
 Results: opening and closing renders no row at all (201 a round trip before) and the list 4 times; the gate is 2 and 5. Enter 26 ms, Esc 30 (p95, budget 50). The slide's frames are 16.7 ms with no long one (`perf.spec.ts`). A pressed click still has its page drawn in 15 to 18 ms (`list-open.perf.spec.ts`, now with motion reduced: what it measures is the drawing, which the slide then shows).
 
+### Revisions after the Codex code review
+
+Ten findings, all fixed, each with a test that fails without the fix (`list-beside`, `review-row-actions`, `followups`, `codes` and `motion` specs):
+
+1. A search emptied beside what it found keeps its field, and so the keys.
+2. "1 more" shows on a one-line row too (the full-width list never had it).
+3. Review's answers are their glyphs when the list is narrow, always whole and clear of the date, which goes under 34 rem. Their buttons are measured again when the list's width changes. The header keeps the category's name and drops the total.
+4. The header on one line fits at every width, in English and Spanish: New message loses its words sooner, and an open search takes the title's place and, in the narrowest, New message's.
+5. What's owed and the subject share a narrow row, neither at nothing, until under 26 rem only the subject fits. At the least the Late tag goes as well.
+6. Words a search found in a message's preview stay as an excerpt does.
+7. A code is its copy button alone under 26 rem, so the sender reads.
+8. Another one opened while the page is still sliding lands it at once, and so does
+9. a resize of the window.
+10. The test reads the search field as it was before, so it holds for Lumen.
+
 Failing on `d02845717` as well, same machine: `controls` in Prism, the Settings and first-run screenshots (`designs`, `themes`, `visual`), `hand-to`, `what-matters-mute`, `what-matters-words`, `print` Escape's focus, and, now and then, `ask-pin` with a pinned draft and `composer` drafts keep their formatting.
+
+Holding j with one open kept its one long frame, over the gate's 50 ms on this machine at a load of 15 to 40: 83 ms in all three runs, and 67, 83 and 167 on the commit before, run in turns. The gate passed once the load was lower (33 ms). It should be run again on a quiet machine. `forward-sync-notices.test.tsx` fails on both since the year turned (it prints the year of a 2026 date).

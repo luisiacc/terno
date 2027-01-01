@@ -1,6 +1,7 @@
 import type { AlwaysScope } from "@terno/core";
 import { CloseButton, closeButtonVariants } from "@terno/ui/components/close-button";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuGroup, DropdownMenuItem, DropdownMenuLabel } from "@terno/ui/components/dropdown-menu";
+import { cn } from "@terno/ui/lib/utils";
 import { t } from "@terno/i18n";
 import { Check, ChevronDown, MessageSquareText, UserRound, X } from "@terno/ui/icons";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
@@ -42,15 +43,15 @@ const RING = "[:root[data-focus-ring]_&[data-focus]]:ring-2 [:root[data-focus-ri
  * layer outside the scroller is placed again only after the scroll, so what it drew trailed the rows. y / n and the
  * thread menu answer too.
  */
-export function ReviewControls({ threadId, category, count = 0 }: { threadId: number; category: string; /** plan 323: a folded row's threads */ count?: number }) {
+export function ReviewControls({ threadId, category, count = 0, inline = false }: { threadId: number; category: string; /** plan 323: a folded row's threads */ count?: number; /** plan 590: on a one-line row: beside what's open only their glyphs are left (the header says the category, the buttons their names) */ inline?: boolean }) {
   return (
-    <span aria-hidden data-review-slot={threadId} className="flex min-w-0 items-center gap-1.5">
+    <span aria-hidden data-review-slot={threadId} className={cn("flex min-w-0 items-center gap-1.5", inline && "@max-[46rem]/rows:shrink-0 @max-[46rem]/rows:gap-1 @max-[46rem]/rows:[&_[data-words]]:hidden @max-[46rem]/rows:[&>*]:size-6 @max-[46rem]/rows:[&>*]:justify-center @max-[46rem]/rows:[&>*]:px-0")}>
       <span className={`${PILL} ${ACCEPT} ${ACCEPT_HOT} ${RING}`}>
         <Check className="size-3.5 shrink-0" />
-        <span className="truncate">{acceptLabel(category, count)}</span>
+        <span data-words className="truncate">{acceptLabel(category, count)}</span>
       </span>
       <span className={`${PILL} ${ALWAYS} ${ALWAYS_HOT} ${RING}`}>
-        {t("review.similar")}
+        <span data-words>{t("review.similar")}</span>
         <ChevronDown className="size-3.5" />
       </span>
       <span className={`${REJECT} ${REJECT_HOT} ${RING}`}>
@@ -127,6 +128,15 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
   // plan 323: the folded rows' sizes, so a group's pills measured again when only its number changes (Codex critique #11)
   const groups = useReviewGroups((s) => s.groups);
   const sizes = [...groups].map(([id, g]) => `${id}:${g.rows.length}`).join();
+  // (and when the list's width changes, which moves its rows' ends and renders nothing: plan 590)
+  const [width, setWidth] = useState(0);
+  useEffect(() => {
+    const list = scroller.current;
+    if (!list) return;
+    const ro = new ResizeObserver(() => setWidth(list.clientWidth));
+    ro.observe(list);
+    return () => ro.disconnect();
+  }, [scroller]);
   useLayoutEffect(() => {
     const list = scroller.current, host = layer.current?.parentElement;
     if (!list || !host) return;
@@ -145,7 +155,7 @@ export function ReviewButtons({ scroller, tick, show }: { scroller: React.RefObj
     setLaid((was) => (JSON.stringify(was) === JSON.stringify(next) ? was : next));
     for (const kind of ["hover", "focus"] as const) if (!spots.some((s) => s.id === marks.current[kind]?.id)) marks.current[kind] = null;
     light();
-  }, [tick, scroller, sizes]);
+  }, [tick, scroller, sizes, width]);
   const name = category?.name ?? "";
   // only a row of the list on screen now: never one a layer not yet measured again kept from another list
   const live = (id: number) => scroller.current?.querySelector(`[data-review-slot="${id}"]`) != null;

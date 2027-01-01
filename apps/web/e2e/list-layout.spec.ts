@@ -867,7 +867,10 @@ test.describe("the List layout: what stays put", () => {
       await expect.poll(() => remote.some((u) => u.endsWith("open.gif"))).toBe(true);
       await expect.poll(async () => (await server.backend.store.threads.get(id))!.thread.unread).toBe(false);
       // (by a dwell of its own, from the click: the 700 ms it was held unseen count for nothing)
-      const read = sent.find((c) => /^threads\.(act|markRead)/.test(c.m))!;
+      // (the store can say so before the page's own log of what it sent arrives)
+      const marked = () => sent.find((c) => /^threads\.(act|markRead)/.test(c.m));
+      await expect.poll(marked).toBeTruthy();
+      const read = marked()!;
       expect(read.at - opened).toBeGreaterThanOrEqual(400);
       // the AI's work on it waits for the click too
       await expect.poll(() => sent.some((c) => c.m.startsWith("ai."))).toBe(true);

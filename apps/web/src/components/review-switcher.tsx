@@ -33,10 +33,11 @@ export function ReviewSwitcher() {
   const items = choices.map(({ category, count }) => ({ value: String(category.id), label: `${category.name} ${formatNumber(count)}` }));
   return (
     <div data-testid="review-bar" className="type-list-subtitle flex min-w-0 items-center gap-2 text-muted-foreground tabular">
-      <span data-testid="review-total" className="shrink-0">
+      {/* (List's line beside what's open, plan 590: the category first, its own number with it) */}
+      <span data-testid="review-total" className="shrink-0 group-data-tight/bar:@max-[34rem]:hidden">
         {t("review.total", { count: total })}
       </span>
-      <span aria-hidden>·</span>
+      <span aria-hidden className="group-data-tight/bar:@max-[34rem]:hidden">·</span>
       <Select value={String(current.id)} onValueChange={(v) => switchReview(Number(v))} onOpenChange={(on) => {
           open.current = on;
           setApp({ menuOpen: on });

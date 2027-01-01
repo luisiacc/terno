@@ -148,7 +148,7 @@ function holdCursorRow(el: HTMLElement, rows: () => { height: number; spacing: R
  * 0, too narrow for one line: Split's header. 16 px of hysteresis, so a width near a line doesn't flip back and forth.
  */
 export type HeaderRoom = 0 | 1 | 2;
-export const HEADER_ROOM = [360, 720] as const;
+export const HEADER_ROOM = [376, 720] as const;
 export function nextRoom(room: HeaderRoom, width: number): HeaderRoom {
   const [one, all] = HEADER_ROOM;
   return width >= all - (room === 2 ? 16 : 0) ? 2 : width >= one - (room >= 1 ? 16 : 0) ? 1 : 0;
@@ -930,10 +930,10 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
             render={
               // the mail's own action in words, where the row has them: a raised button, not a loud one
               // plan 158: under 25rem (a 1100 px window) its words go first, so the title is never what's cut ("In…")
-              <Button data-testid="compose-button" variant="outline" size="sm" aria-label={t("compose.newMessage")} className="no-drag shrink-0 @max-[25rem]:aspect-square @max-[25rem]:px-0" onClick={() => openCompose("new")}>
+              <Button data-testid="compose-button" variant="outline" size="sm" aria-label={t("compose.newMessage")} className={cn("no-drag shrink-0 @max-[25rem]:aspect-square @max-[25rem]:px-0", tight && "@max-[34rem]:aspect-square @max-[34rem]:px-0", tight && showField && "@max-[28rem]:hidden")} onClick={() => openCompose("new")}>
                 <SquarePen />
                 {/* plan 158: the same in a search: the header keeps its shape, only the title changes */}
-                <span className="@max-[25rem]:hidden">{t("compose.newMessage")}</span>
+                <span className={cn("@max-[25rem]:hidden", tight && "@max-[34rem]:hidden")}>{t("compose.newMessage")}</span>
               </Button>
             }
           />
@@ -974,15 +974,16 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
     // every fill starts at 8 px, as a row's selection does; every line of text at 20 px, as a row's does
     <div ref={hairlineRef} data-testid="list-header" data-kind={kind} className="drag-region scroll-hairline @container shrink-0 pr-4 pb-1.5 pl-2">
       {oneRow ? (
-        <div className={cn("flex h-(--pane-bar) min-w-0 items-center gap-3 pr-1.5 pl-3", LIST_BAR_ROOM)}>
-          <h1 className={cn("min-w-0 max-w-[40cqw] truncate", LIST_TITLE[kind])} data-testid="list-title">
+        <div data-tight={tight || undefined} className={cn("group/bar flex h-(--pane-bar) min-w-0 items-center pr-1.5 pl-3", tight ? "gap-2" : "gap-3", LIST_BAR_ROOM)}>
+          {/* (an open field says where you are in a list too narrow for both; New message is its key's then, or the field's Esc away) */}
+          <h1 className={cn("min-w-0 max-w-[40cqw] truncate", LIST_TITLE[kind], tight && (showField ? "@max-[34rem]:sr-only" : review && "@max-[34rem]:max-w-[30cqw]"))} data-testid="list-title">
             {title}
             {accountSuffix}
             {filterSuffix}
           </h1>
           {help}
           {query && (searchMs !== null || searchAll) ? (
-            <p className={cn("flex items-center gap-2", tight ? "min-w-0 [&>*]:min-w-0 [&>*]:shrink [&>*]:truncate" : "shrink-0")}>
+            <p className={cn("flex items-center gap-2", tight ? "min-w-0 [&>*]:min-w-0 [&>*]:shrink [&>*]:truncate @max-[46rem]:[&>[data-testid=search-stats]]:sr-only" : "shrink-0")}>
               {stats}
               {searchAll}
             </p>
@@ -998,7 +999,7 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
           {!pills && !(tight && showField) && <div className="min-w-0 flex-1" />}
           {filterControl}
           {showField && (
-            <div className={tight ? "min-w-36 flex-1" : "w-[clamp(14.5rem,24cqw,20rem)] shrink-0"}>
+            <div className={tight ? "min-w-28 flex-1" : "w-[clamp(14.5rem,24cqw,20rem)] shrink-0"}>
               <ListSearch />
             </div>
           )}
@@ -1565,8 +1566,8 @@ export function ThreadList() {
       roomRef.current = next;
       flushSync(() => {
         setRoom(next);
-        // behind its button from here, unless it's in use
-        if (next === 1) useSearchOpen.setState({ open: typing !== null });
+        // behind its button from here, unless it's in use (being typed in, or what the list shows: emptied, it stays)
+        if (next === 1) useSearchOpen.setState({ open: typing !== null || getApp().query !== "" });
       });
       restore?.();
       // (the scroll's own event comes a frame later: the rows where it landed are drawn now, before the paint, never a blank one)

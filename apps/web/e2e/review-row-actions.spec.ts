@@ -390,3 +390,46 @@ test.describe("To sort folds look-alike mail and leaves out hidden accounts (pla
     await expect.poll(() => suggestedIn(page, facturas)).toBe(1);
   });
 });
+
+test.describe("To sort in List, beside what's open (plan 590)", () => {
+  test.use({ layout: "list" });
+  test("a one-line row's answers are whole, clear of its date and inside the list at every width; each button is over its own; “1 more” unfolds", async ({ app: page, server }) => {
+    const { threads, filed } = await reviewing(page, server, { unfold: false });
+    await expect(page.getByTestId("row-review-more")).toBeVisible();
+    const head = Number(await page.getByTestId("row-review-more").getAttribute("data-thread-id"));
+    const other = threads[2]!;
+    await row(page, other).getByTestId("row-subject").click();
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    const edge = page.getByTestId("pane-handle-list");
+    await edge.focus();
+    await page.keyboard.press("Home");
+    await page.keyboard.press("Shift+ArrowRight");
+    await page.keyboard.press("ArrowRight");
+    // the answers are glyphs here: the header says of which category
+    await expect.poll(() => page.getByTestId("review-category").getByText("Facturas").first().evaluate((el) => el.scrollWidth <= el.clientWidth + 1 && el.getBoundingClientRect().width > 30)).toBe(true);
+    await page.keyboard.press("Home");
+    for (const step of ["", "Shift+ArrowRight", "Shift+ArrowRight", "Shift+ArrowRight"]) {
+      if (step) await page.keyboard.press(step);
+      // the buttons follow the rows' pills, and nothing is over another
+      await expect.poll(() => page.evaluate((id) => {
+        const list = document.querySelector("[data-testid=thread-list] [role=listbox]")!.getBoundingClientRect();
+        const r = document.querySelector(`[data-testid=thread-row][data-thread-id="${id}"]`)!;
+        const pills = [...r.querySelector("[data-review-slot]")!.children].map((el) => el.getBoundingClientRect());
+        const buttons = ["accept", "always", "reject"].map((w) => document.querySelector(`[data-testid=row-review-${w}][data-thread-id="${id}"]`)!.getBoundingClientRect());
+        const date = r.querySelector("[data-testid=row-date]")!.getBoundingClientRect();
+        const subject = r.querySelector("[data-testid=row-subject]")!.getBoundingClientRect();
+        return {
+          whole: pills.every((p) => p.width >= 24 && p.right <= list.right),
+          clear: date.width === 0 || pills[2]!.right <= date.left,
+          over: pills.every((p, i) => Math.abs(p.left - buttons[i]!.left) < 1 && Math.abs(p.width - buttons[i]!.width) < 1),
+          subject: subject.width > 20 && subject.right <= pills[0]!.left,
+        };
+      }, other)).toEqual({ whole: true, clear: true, over: true, subject: true });
+    }
+    await expect(answer(page, head, "accept")).toHaveAccessibleName("Add 2 to Facturas");
+    await page.getByTestId("row-review-more").click();
+    await expect(page.getByTestId("thread-row")).toHaveCount(3);
+    await answer(page, threads[1]!, "accept").click();
+    await expect.poll(() => filed(threads[1]!)).toBe("suggestion");
+  });
+});

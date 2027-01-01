@@ -1,6 +1,6 @@
 import { CheckboxMark } from "@terno/ui/components/checkbox";
 import { toggleRow, useActionPreview, useActionRows } from "~/state/action-preview";
-import { listFilterOf, localDay, bodyFocus, matchesFilter, mostUrgent, senderParts, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
+import { listFilterOf, localDay, bodyFocus, matchesFilter, mostUrgent, rowExplains, senderParts, type CategoryColor, type FollowupRow, type Placement, type RowMatch, type ThreadSummary } from "@terno/core";
 import { Badge } from "@terno/ui/components/badge";
 import { CategoryDot, CategoryPill } from "@terno/ui/components/category-dot";
 import type { RowLines } from "@terno/ui/designs/rows";
@@ -376,12 +376,14 @@ function RowSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, mat
 
 /**
  * A wide row's preview: right after the subject, a step smaller and in the preview's ink, and the first thing cut. In a list
- * too narrow for a few words of it (plan 590) it goes whole, and the subject has its room; what says why the row is here stays.
+ * too narrow for a few words of it (plan 590) it goes whole, and the subject has its room; what says why the row is here (what's owed, a preview's reason, the words a
+ * search found) keeps its share until the list is at its narrowest.
  */
 function WideSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
   if (placed) return <span data-testid="row-snippet" className={cn("ml-1.5 min-w-[45%] flex-1 truncate text-xs", quiet)}><PlacedLine placed={placed} /></span>;
+  const why = line || reason || excerpt || (match && !rowExplains(match, [thread.fromName, thread.subject]));
   return (
-    <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", line || reason || excerpt ? "@max-[34rem]/rows:min-w-[45%]" : "@max-[34rem]/rows:hidden", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
+    <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", why ? "@max-[46rem]/rows:min-w-[45%] @max-[26rem]/rows:hidden" : "@max-[34rem]/rows:hidden", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
       {line ?? withReason(reason, quiet, ink, matchLine(match, thread, excerpt ?? thread.snippet, LEAD.wide))}
     </span>
   );
@@ -603,7 +605,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   const chip = code && <CodeChip threadId={thread.id} code={code} />;
   const reviewed = review !== null ? categories.find((c) => c.id === review) : undefined;
   const folded = (group ?? 0) > 1 ? group! : 0;
-  const answer = reviewed && <ReviewControls threadId={thread.id} category={reviewed.name} count={folded} />;
+  const answer = reviewed && <ReviewControls threadId={thread.id} category={reviewed.name} count={folded} inline={wide} />;
   // plan 323: what else a folded row stands for, after its subject; a button over it unfolds them (ReviewButtons), so the
   // row says it in its own sentence instead
   const more = answer && folded > 0 && (
@@ -807,26 +809,29 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
           <span className="flex w-[clamp(8rem,15%,12rem)] shrink-0 items-center gap-1.5 @max-[26rem]/rows:w-24 @max-[22rem]/rows:w-20">
             {from}
             {count}
-            {chip}
+            {/* (in the narrowest its copy button alone, so the sender reads: the digits are on the conversation) */}
+            {chip && <span className="contents @max-[26rem]/rows:[&_[data-code-digits]]:hidden @max-[26rem]/rows:[&_[data-testid=row-code]]:px-1">{chip}</span>}
           </span>
           {/* plan 193: subject then preview, one flowing line (plan 160's subject column left a gap before every short
               subject's preview); the preview is what gives way; the meta columns follow it on the right */}
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
             <span data-testid="row-subject" className={cn(WIDE_SUBJECT, subjectInk)}>{subjectWords}</span>
+            {more}
             {/* what a row is, not a column: beside the subject, so the columns on the right never move */}
             {draft}
-            {lateTag}
+            {/* (at the list's least, its date says when it was owed) */}
+            {lateTag && <span className="contents @max-[22rem]/rows:hidden">{lateTag}</span>}
             {keptTag}
             {placeTag}
             {reminder && !reminderTop && bell}
-            {/* (Review's answers and the subject share what's short, so neither goes whole) */}
-            {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
+            {/* (Review's answers and the subject share what's short, so neither goes whole; beside what's open the answers are glyphs, whole) */}
+            {answer ? <span className="ml-auto flex min-w-0 justify-end @max-[46rem]/rows:shrink-0">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
           <span data-testid="row-marks" className="flex shrink-0 items-center justify-end gap-1.5">
             {wideCategory}
             <span className="flex w-3 justify-center @max-[26rem]/rows:empty:hidden">{star}</span>
           </span>
-          <span className="flex w-[3.75rem] shrink-0 justify-end">{date}</span>
+          <span className={cn("flex w-[3.75rem] shrink-0 justify-end", answer && "@max-[34rem]/rows:hidden")}>{date}</span>
         </div>
       ) : line ? (
         <div className={cn("relative flex min-w-0 items-center", classic ? "gap-2" : "gap-2.5")}>

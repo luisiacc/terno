@@ -116,5 +116,13 @@ test.describe("the full-width list", () => {
     const subject = (await row.getByText("Your Acme wide code").boundingBox())!;
     expect(chip.x).toBeGreaterThan(from.x + from.width);
     expect(chip.x + chip.width).toBeLessThan(subject.x);
+    // plan 590: in the narrowest list beside one open, its copy button alone, and who it's from still reads
+    await row.click();
+    await page.getByTestId("pane-handle-list").focus();
+    await page.keyboard.press("Home");
+    const at = async (id: string) => (await row.getByTestId(id).boundingBox())!;
+    await expect.poll(async () => (await at("row-code")).width).toBeLessThan(30);
+    expect((await at("row-from")).width).toBeGreaterThan(25);
+    expect((await at("row-code")).x + (await at("row-code")).width).toBeLessThanOrEqual((await at("row-subject")).x);
   });
 });

@@ -418,6 +418,19 @@ test.describe("follow-ups (plan 142)", () => {
     await expect(rows(page).first().getByTestId("row-date")).toHaveAttribute("data-due-at", /\d+/);
     // plan 285: List's row says it's late too
     await expect(rows(page).first().getByTestId("row-late")).toBeVisible();
+    // plan 590: one open beside it, what it is and why both read, until only what it is fits
+    const words = async () => Promise.all(["row-subject", "row-snippet"].map(async (id) => Math.round((await rows(page).first().getByTestId(id).boundingBox())?.width ?? 0)));
+    await rows(page).first().click();
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    await expect.poll(async () => (await words()).every((w) => w > 60)).toBe(true);
+    await page.getByTestId("pane-handle-list").focus();
+    await page.keyboard.press("Home");
+    await expect.poll(words).toEqual([expect.any(Number), 0]);
+    expect((await words())[0]).toBeGreaterThan(20);
+    await page.keyboard.press("Enter");
+    await focusList(page);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
     // Follow-ups is "all" underneath, but All Mail isn't where you are: it stays behind More
     await expect(page.getByTestId("nav-followups")).toHaveAttribute("aria-current", "page");
     await expect(page.locator('[data-more-slot="all"]')).toHaveAttribute("inert", "");

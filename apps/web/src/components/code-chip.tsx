@@ -45,7 +45,7 @@ export function CodeChip({ threadId, code, className }: { threadId: number; code
 function Label({ code }: { code: string }) {
   return (
     <>
-      {code}
+      <span data-code-digits>{code}</span>
       {/* the copy icon makes way and the check draws itself in */}
       <span className="relative size-3 shrink-0">
         <Copy className="code-chip-copy size-3" />

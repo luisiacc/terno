@@ -93,9 +93,9 @@ export function PillStrip({ pills, chosen, counts, onChoose, wayOf, onMoreOpenCh
           <DropdownMenuTrigger
             render={
               cramped ? (
-                <button type="button" data-testid="inbox-pill-more" aria-label={t("list.pills.label")} className={cn(pill, "flex items-center gap-1 bg-muted px-3 text-foreground")}>
-                  {pillLabel(chosen)}
-                  <ChevronDown aria-hidden className="size-3" />
+                <button type="button" data-testid="inbox-pill-more" aria-label={t("list.pills.label")} className={cn(pill, "flex min-w-0 shrink items-center gap-1 bg-muted px-3 text-foreground")}>
+                  <span className="truncate">{pillLabel(chosen)}</span>
+                  <ChevronDown aria-hidden className="size-3 shrink-0" />
                 </button>
               ) : (
                 <button type="button" data-testid="inbox-pill-more" aria-label={t("list.pills.more")} className={cn(pill, "ml-0.5 flex items-center gap-0.5")}>

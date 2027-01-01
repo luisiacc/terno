@@ -1,7 +1,8 @@
 /** Plan 590: what opens beside List's list: where the keys, the checks and the history are, at any width (the Codex code review). */
 import type { Page } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, rows, scenario, test } from "./fixtures";
+import { E2E_NOW } from "./constants";
+import { expect, ingestConversation, rows, scenario, search, test } from "./fixtures";
 
 test.use({ layout: "list" });
 
@@ -26,11 +27,13 @@ test("beside the list: its rows stay as they were; Esc ends the checks before a 
       rows: [...document.querySelectorAll<HTMLElement>("[data-testid=thread-row]")].slice(0, 12).map((r) => { const b = r.getBoundingClientRect(); return [r.dataset.threadId, r.dataset.wide, b.top, b.height]; }),
     }));
     const was = await look();
+    // (Lumen's search is behind its button either way)
+    const field = await page.getByTestId("search-input").isVisible();
     await openRow(page, 4);
     await expect(page.getByTestId("search-input")).toBeHidden();
     expect(await look()).toEqual(was);
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("search-input")).toBeVisible();
+    await expect(page.getByTestId("search-input")).toBeVisible({ visible: field });
     expect(await look()).toEqual(was);
   });
   await scenario("in a narrow list the subject has the preview's room; nothing runs into the date", async () => {
@@ -107,4 +110,64 @@ test("a window too narrow for both: no command takes rows under what's open, and
   await page.keyboard.type("e");
   await expect(page.getByTestId("search-input")).toHaveValue("e");
   expect(inbox()).toBe(before);
+});
+
+/** The list `width` px wide, by its edge's keys (16 px a step, 64 with Shift, from its least). */
+async function listWidth(page: Page, width: number) {
+  await edge(page, "Home");
+  for (let w = 300; w < width; w += w + 64 <= width ? 64 : 16) await page.keyboard.press(w + 64 <= width ? "Shift+ArrowRight" : "ArrowRight");
+  await expect.poll(async () => Math.round((await page.locator("#app-list").boundingBox())!.width)).toBe(width);
+}
+
+/** The header's controls that run past it or over one another. */
+const crowded = (page: Page) => page.getByTestId("list-header").evaluate((header) => {
+  const edge = header.getBoundingClientRect();
+  const shown = [...header.querySelectorAll<HTMLElement>("button, input, [data-testid=list-title]")]
+    .filter((el) => !el.closest("[inert]") && el.getBoundingClientRect().width > 2)
+    // (the field's own clear button is inside it)
+    .filter((el) => el.tagName !== "BUTTON" || !el.parentElement?.querySelector("input"))
+    .map((el) => ({ name: el.dataset.testid ?? el.textContent, r: el.getBoundingClientRect() }));
+  const out = shown.filter(({ r }) => r.left < edge.left - 1 || r.right > edge.right + 1).map(({ name }) => `${name} is cut`);
+  for (const [i, a] of shown.entries()) for (const b of shown.slice(i + 1)) if (a.r.left < b.r.right - 1 && b.r.left < a.r.right - 1 && a.r.top < b.r.bottom - 1 && b.r.top < a.r.bottom - 1) out.push(`${a.name} over ${b.name}`);
+  return out;
+});
+
+for (const lang of ["en", "es"] as const)
+  test(`the header's controls fit one line at every width, with its search open too (${lang})`, async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { language: lang }, { clientId: "setup", origin: "dev" });
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await expect(page.getByTestId("list-title")).toHaveText(lang === "es" ? "Entrada" : "Inbox");
+    const widths = [300, 364, 380, 428, 492, 556, 604];
+    await openRow(page, 1);
+    for (const w of widths) {
+      await listWidth(page, w);
+      expect.soft(await crowded(page), `${w} px`).toEqual([]);
+    }
+    await page.locator("[data-testid=thread-list] [role=listbox]").focus();
+    await page.keyboard.press("Escape");
+    await search(page, "design");
+    await openRow(page, 1);
+    for (const w of widths) {
+      await listWidth(page, w);
+      expect.soft(await crowded(page), `${w} px, searching`).toEqual([]);
+      expect((await page.getByTestId("search-input").boundingBox())!.width, `${w} px`).toBeGreaterThan(70);
+    }
+  });
+
+test("a search beside what it found: emptied, the field keeps the keys; the words found in a message's text still show", async ({ app: page, server }) => {
+  await ingestConversation(server, { subject: "An order with a subject long enough to take the whole of its line", count: 1, says: "The zanahoria is ready to go out today", now: E2E_NOW });
+  await search(page, "zanahoria");
+  await expect(rows(page)).toHaveCount(1);
+  await openRow(page, 0);
+  await listWidth(page, 492);
+  await expect(rows(page).first().locator("mark")).toBeVisible();
+  await expect(page.getByTestId("search-input")).toBeVisible();
+  await page.getByTestId("search-input").click();
+  await page.keyboard.press("ControlOrMeta+a");
+  await page.keyboard.press("Backspace");
+  await expect(page.getByTestId("search-input")).toBeFocused();
+  await page.keyboard.type("c");
+  await expect(page.getByTestId("search-input")).toHaveValue("c");
+  await expect(page.getByTestId("compose-title")).toHaveCount(0);
 });

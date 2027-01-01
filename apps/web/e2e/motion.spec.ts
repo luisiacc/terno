@@ -973,6 +973,27 @@ test.describe("plans 460 and 590: List's page by a key or a click", () => {
     await page.getByTestId("compose-button").locator("visible=true").first().click();
     await expect(page.getByTestId("list-page")).toHaveAttribute("data-page", "compose");
     expect(await slides(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+
+    // on its way in, slowed twenty times: another one, or the window resized, and it's in its place at once
+    const cdp = await page.context().newCDPSession(page);
+    await cdp.send("Animation.enable");
+    await cdp.send("Animation.setPlaybackRate", { playbackRate: 0.05 });
+    const sliding = page.locator("[data-sliding]");
+    await rows(page).nth(1).click();
+    await expect(sliding).toHaveCount(1);
+    await page.keyboard.press("j");
+    await expect(sliding).toHaveCount(0, { timeout: 1500 });
+    expect((await page.getByTestId("list-page").boundingBox())!.x).toBeLessThan(900);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    await rows(page).nth(2).click();
+    await expect(sliding).toHaveCount(1);
+    await page.setViewportSize({ width: 1000, height: 800 });
+    await expect(sliding).toHaveCount(0, { timeout: 1500 });
+    const page2 = (await page.getByTestId("list-page").boundingBox())!;
+    expect(page2.x + page2.width).toBeLessThanOrEqual(1000);
   });
 });
 
