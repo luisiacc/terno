@@ -36,7 +36,7 @@ afterEach(() => {
 
 const chip = () => host.querySelector<HTMLElement>('[data-testid="row-code"]');
 const { useThreadCode } = await import("./codes");
-const { CodeChip } = await import("~/components/code-chip");
+const { CodeButton, CodeChip } = await import("~/components/code-chip");
 // one component type, so showing a changed thread updates the mounted row (as the list does)
 function Row({ th }: { th: ThreadSummary }) {
   const code = useThreadCode(th);
@@ -178,4 +178,17 @@ it("a Sent row judges its code by when the code came, not by when you last sent"
   expect(chip()).not.toBeNull();
   await act(async () => vi.advanceTimersByTime(1001));
   expect(chip()).toBeNull();
+});
+
+it("the header's button (plan 590): outlined from the start, named, one copied state with the row's, gone at two hours", async () => {
+  const th = thread();
+  await act(async () => root.render(<><Row th={th} /><CodeButton thread={th} /></>));
+  const button = () => host.querySelector<HTMLButtonElement>('[data-testid="reader-code"]');
+  expect(button()!.querySelector(".code-chip-fill")).toBeNull();
+  expect(button()!.getAttribute("aria-label")).toBe("Copy verification code 048291");
+  await click();
+  expect(button()!.hasAttribute("data-copied")).toBe(true);
+  expect(button()!.getAttribute("aria-label")).toBe("Copied 048291");
+  await act(async () => vi.advanceTimersByTime(HOURS_2));
+  expect(button()).toBeNull();
 });

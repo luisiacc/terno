@@ -1,5 +1,6 @@
 import { newEventFromMail } from "~/calendar/from-mail";
 import { useSchedulingRead, useSchedulingWait } from "~/calendar/mail-scheduling";
+import { CodeButton } from "./code-chip";
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
 import { backToDigest } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
@@ -1045,6 +1046,7 @@ function ThreadChips({ detail, account, cats, fold, followups, className }: { de
     <div data-testid="thread-chips" className={cn("flex items-start gap-x-2.5 text-xs text-muted-foreground", className)}>
     <div className="flex min-h-[inherit] min-w-0 flex-1 flex-wrap items-center gap-x-2.5 gap-y-1.5">
       {account && <ThreadAccount account={account} />}
+      <CodeButton thread={thread} />
       {cats.map((c) => {
         // plan 282: a filing the box below explains has no mark of its own (the box says it, with its reasons)
         const explained = !!detail.putAway && stillPutAway(detail.putAway.at) && detail.putAway.detail.by === "terno" && detail.putAway.detail.categoryId === c.id;

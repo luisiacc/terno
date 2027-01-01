@@ -43,6 +43,15 @@ test("a fresh verification code copies from its row", { tag: "@variant" }, async
   await expect(row).toContainText("Verification code 048291");
   await stabilize(page);
   await axeBothModes(page, "[data-testid=thread-list]");
+  // the open one's, in its header on the account's line: a named button, outlined from the start
+  const header = page.getByTestId("reader-code");
+  await expect(header).toHaveAccessibleName("Copy verification code 731406");
+  await expect(header).toHaveText("731406");
+  await expect(header.locator(".code-chip-fill")).toHaveCount(0);
+  const [mark, button] = [(await page.getByTestId("reader-account").boundingBox())!, (await header.boundingBox())!];
+  expect(button.x).toBeGreaterThan(mark.x + mark.width);
+  expect(Math.abs(button.y + button.height / 2 - (mark.y + mark.height / 2))).toBeLessThanOrEqual(1);
+  await axeBothModes(page, "[data-testid=thread-chips]");
 
   await expect(row).toHaveAttribute("data-unread", "true");
   await chip.click();
@@ -86,6 +95,17 @@ test("a code: from the menu, under a drag, too old", async ({ app: page, server,
     await expect(row.getByTestId("row-code")).toHaveAttribute("data-copied", "true");
     await expect(row).not.toHaveAttribute("data-unread", "true");
   });
+  await scenario("the open conversation's header copies it with the keyboard, and the row shows the same check", async () => {
+    const row = rowOf(page, await ingestCode(server, { id: "code-header", subject: "Your Acme header code", ageMs: 60_000, code: "604417" }));
+    await search(page, '"Acme header code"');
+    await row.click();
+    const button = page.getByTestId("reader-code");
+    await button.focus();
+    await page.keyboard.press("Enter");
+    expect(await page.evaluate(() => navigator.clipboard.readText())).toBe("604417");
+    await expect(button).toHaveAccessibleName("Copied 604417");
+    await expect(row.getByTestId("row-code")).toHaveAttribute("data-copied", "true");
+  });
   await scenario("dragging from the chip doesn't drag the row", async () => {
     const id = await ingestCode(server, { id: "code-drag", subject: "Your Acme drag code", ageMs: 60_000 });
     await search(page, '"Acme drag code"');
@@ -101,6 +121,9 @@ test("a code: from the menu, under a drag, too old", async ({ app: page, server,
     await search(page, '"old Acme code"');
     await expect(rowOf(page, id)).toBeVisible();
     await expect(rowOf(page, id).getByTestId("row-code")).toHaveCount(0);
+    await rowOf(page, id).click();
+    await expect(page.getByTestId("reader-subject")).toHaveText("Your old Acme code");
+    await expect(page.getByTestId("reader-code")).toHaveCount(0);
   });
 });
 
@@ -123,6 +146,7 @@ test.describe("the full-width list", () => {
     await row.getByTestId("row-subject").click();
     await expect(page.getByTestId("list-page")).toBeVisible();
     await expect(row.getByTestId("row-code").locator("[data-code-digits]").first()).toBeVisible();
+    await expect(page.getByTestId("reader-code")).toHaveText("048291");
     const beside = await inOrder();
     expect(beside.x + beside.width).toBeLessThan((await at("row-snippet")).x);
     // the narrowest: its copy button alone, clear of the date

@@ -1,7 +1,11 @@
 import { cn } from "@terno/ui/lib/utils";
 import { Copy } from "@terno/ui/icons";
-import { codeKey, copyCode, useCodeState } from "~/lib/codes";
+import type { ThreadSummary } from "@terno/core";
+import { t } from "@terno/i18n";
+import { codeKey, copyCode, useCodeState, useThreadCode } from "~/lib/codes";
 import "./code-chip.css";
+
+const CHIP = "code-chip -my-0.5 inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border pr-1.5 pl-2 text-xs font-medium tracking-wide text-foreground tabular";
 
 /**
  * A row's verification code, one click from the clipboard (plan 72). A pointer target, not a control: a row is an
@@ -28,10 +32,7 @@ export function CodeChip({ threadId, code, className }: { threadId: number; code
         void copyCode(threadId, code);
       }}
       data-code={code}
-      className={cn(
-        "code-chip -my-0.5 inline-flex h-5 shrink-0 cursor-pointer items-center gap-1 rounded-full border border-border pr-1.5 pl-2 text-xs font-medium tracking-wide text-foreground tabular",
-        className,
-      )}
+      className={cn(CHIP, className)}
     >
       {/* outlined underneath; the accent above it, which shrinks away into the icon once copied (code-chip.css) */}
       <Label code={code} />
@@ -39,6 +40,28 @@ export function CodeChip({ threadId, code, className }: { threadId: number; code
         <Label code={code} />
       </span>
     </span>
+  );
+}
+
+/**
+ * The same code in the conversation's header (plan 590): a real button there, and always the outline, never the accent,
+ * which is for finding it among rows. One copied state with the row's: a copy in either place shows its check in both.
+ */
+export function CodeButton({ thread }: { thread: ThreadSummary }) {
+  const code = useThreadCode(thread);
+  const { copied } = useCodeState(codeKey(thread.id, code ?? ""));
+  if (!code) return null;
+  return (
+    <button
+      type="button"
+      data-testid="reader-code"
+      data-copied={copied || undefined}
+      aria-label={t(copied ? "codes.copied" : "codes.copy", { code })}
+      onClick={() => void copyCode(thread.id, code)}
+      className={cn(CHIP, "outline-none focus-visible:ring-2 focus-visible:ring-ring")}
+    >
+      <Label code={code} />
+    </button>
   );
 }
 
