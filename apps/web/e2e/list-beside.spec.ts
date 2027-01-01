@@ -171,3 +171,25 @@ test("a search beside what it found: emptied, the field keeps the keys; the word
   await expect(page.getByTestId("search-input")).toHaveValue("c");
   await expect(page.getByTestId("compose-title")).toHaveCount(0);
 });
+
+test("no category column beside what's open (the owner, 2027-01-01), back as it closes; a date of another year stays on its line", async ({ app: page }) => {
+  await page.clock.setFixedTime(new Date(E2E_NOW + 120 * 86_400_000));
+  await page.reload();
+  await page.locator("[data-ready]").waitFor();
+  const filed = page.getByTestId("row-category").locator("visible=true");
+  const dates = () => rows(page).evaluateAll((els) => els.slice(0, 12).map((r) => {
+    const d = r.querySelector("[data-testid=row-date]")!, b = d.getBoundingClientRect();
+    const marks = r.querySelector("[data-testid=row-marks]")!.getBoundingClientRect();
+    return { dated: /20\d\d/.test(d.textContent!), oneLine: b.height < 24, clear: marks.right <= b.left, inside: b.right <= r.getBoundingClientRect().right };
+  }));
+  const good = Array.from({ length: 12 }, () => ({ dated: true, oneLine: true, clear: true, inside: true }));
+  await expect(filed.first()).toBeVisible();
+  expect(await dates()).toEqual(good);
+  await openRow(page, 2);
+  await expect(filed).toHaveCount(0);
+  await expect(rows(page).locator("[data-cat-dot]").locator("visible=true")).toHaveCount(0);
+  expect(await dates()).toEqual(good);
+  await page.locator("[data-testid=thread-list] [role=listbox]").focus();
+  await page.keyboard.press("Escape");
+  await expect(filed.first()).toBeVisible();
+});

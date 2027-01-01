@@ -543,9 +543,10 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
     </>
   );
   // a wide row names its category, never only colors it (plan 158): on the narrowest the
-  // name is shorter, and beside what's open only its dot is left (plan 590)
+  // name is shorter, then only its dot. Beside what's open there's no such column (the owner, 2027-01-01): the subject has
+  // its room, and the conversation says its categories
   const wideCategory = wide && (
-    <span title={cats.map((c) => c.name).join(", ") || undefined} className="flex w-[5.5rem] items-center gap-1.5 @max-[46rem]/rows:w-16 @max-[34rem]/rows:w-auto @max-[34rem]/rows:min-w-2 @max-[26rem]/rows:empty:hidden">
+    <span title={cats.map((c) => c.name).join(", ") || undefined} className="flex w-[5.5rem] items-center gap-1.5 in-data-beside:hidden @max-[46rem]/rows:w-16 @max-[34rem]/rows:w-auto @max-[34rem]/rows:min-w-2 @max-[26rem]/rows:empty:hidden">
       {/* two at most in this slot: every name is in the title and said to a screen reader */}
       {dots.slice(0, 2)}
       {cats[0] && <span aria-hidden data-testid="row-category" className={cn("min-w-0 truncate text-xs @max-[34rem]/rows:hidden", quiet)}>{cats[0].name}</span>}
@@ -831,7 +832,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
             {wideCategory}
             <span className="flex w-3 justify-center @max-[26rem]/rows:empty:hidden">{star}</span>
           </span>
-          <span className={cn("flex w-[3.75rem] shrink-0 justify-end", answer && "@max-[34rem]/rows:hidden")}>{date}</span>
+          {/* (room for a date of another year, "Oct 22, 2026", on its one line; beside what's open, only when there is one) */}
+          <span className={cn("flex w-20 shrink-0 justify-end whitespace-nowrap in-data-beside:w-auto in-data-beside:min-w-[3.75rem]", answer && "@max-[34rem]/rows:hidden")}>{date}</span>
         </div>
       ) : line ? (
         <div className={cn("relative flex min-w-0 items-center", classic ? "gap-2" : "gap-2.5")}>

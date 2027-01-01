@@ -280,7 +280,7 @@ export function App() {
           transparent too, since a part that sets its own visibility (the sidebar's folds when open) would show through a
           translucent window (macOS's) */}
       {/* (clip, not hidden: focus in a page still on its way in must not scroll the window to it) */}
-      <div ref={shellRef} className={cn("relative grid h-screen overflow-clip app-panes-carded", alone ? "app-panes-list" : list ? "app-panes-beside max-[879px]:app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
+      <div ref={shellRef} data-beside={(list && !alone) || undefined} className={cn("relative grid h-screen overflow-clip app-panes-carded", alone ? "app-panes-list" : list ? "app-panes-beside max-[879px]:app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
         {/* plan 158: the first Tab stop, seen only then: past the sidebar, straight to the mail (while the list is what shows) */}
         <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
           {t("list.skipTo")}

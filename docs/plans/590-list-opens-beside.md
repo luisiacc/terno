@@ -136,3 +136,7 @@ Ten findings, all fixed, each with a test that fails without the fix (`list-besi
 Failing on `d02845717` as well, same machine: `controls` in Prism, the Settings and first-run screenshots (`designs`, `themes`, `visual`), `hand-to`, `what-matters-mute`, `what-matters-words`, `print` Escape's focus, and, now and then, `ask-pin` with a pinned draft and `composer` drafts keep their formatting.
 
 Holding j with one open kept its one long frame, over the gate's 50 ms on this machine at a load of 15 to 40: 83 ms in all three runs, and 67, 83 and 167 on the commit before, run in turns. The gate passed once the load was lower (33 ms). It should be run again on a quiet machine. `forward-sync-notices.test.tsx` fails on both since the year turned (it prints the year of a 2026 date).
+
+## No labels beside what's open
+
+The owner (2027-01-01): "remove the column forlabels once the panel is opened". While something is open beside the list its rows have no category column, name or dot: the subject has the room, and the conversation says its categories. It is back when the page closes. A screen reader still hears them. It is CSS on the shell (`data-beside`), so no row renders. Seen in the same screenshot and fixed: a date of another year ("Oct 22, 2026") wrapped onto two lines.
