@@ -7,7 +7,7 @@ import { actOnTask, taskOf } from "~/lib/dated";
 import { actOnFollowup } from "~/lib/followups";
 import { go, wayTo } from "~/lib/going";
 import { morph, morphSettled } from "~/lib/morph";
-import { closePage, currentPage, listLayout, openThread } from "~/lib/page";
+import { closePage, currentPage, listLayout, openThread, showList } from "~/lib/page";
 import { focusReader } from "~/lib/pane-focus";
 import { noteOpen } from "~/lib/reminders";
 import { effectivePeopleFilter, savePeopleFilter, type PeopleFilterChoice } from "~/lib/people-filter";
@@ -727,6 +727,7 @@ export function returnFromPeople(): boolean {
  * the list gives way first (the field is the list's).
  */
 export function focusPeopleSearch(): void {
+  showList();
   // at once where the field is on screen (a frame's wait loses what's typed next); after the page gives way in List
   if (!listLayout() || getApp().person === null) return void peopleList.focusSearch?.();
   if (currentPage() !== "list") closePage();

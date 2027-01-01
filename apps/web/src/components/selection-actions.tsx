@@ -107,9 +107,9 @@ export function useSelection() {
 /** Plan 573: what's used most, in the order List's bar shows it. Fixed: a button that moves is one pressed by mistake. */
 const FIRST: readonly SelectionActionId[] = ["not-spam", "inbox", "archive", "trash", "move", "read", "unread"];
 
-/** List's bar: what it shows, and what waits behind its ⋯ (Mark as unread too, while there's something to mark read). */
-export function splitActions(actions: readonly SelectionAction[]): { first: SelectionAction[]; rest: SelectionAction[] } {
+/** List's bar: what it shows, and what waits behind its ⋯ (Mark as unread too, while there's something to mark read); `most`: as many as a narrow list's bar has room for. */
+export function splitActions(actions: readonly SelectionAction[], most = Infinity): { first: SelectionAction[]; rest: SelectionAction[] } {
   const reads = actions.some((a) => a.id === "read");
-  const first = FIRST.flatMap((id) => (id === "unread" && reads ? [] : (actions.find((a) => a.id === id) ?? [])));
+  const first = FIRST.flatMap((id) => (id === "unread" && reads ? [] : (actions.find((a) => a.id === id) ?? []))).slice(0, most);
   return { first, rest: actions.filter((a) => !first.includes(a)) };
 }

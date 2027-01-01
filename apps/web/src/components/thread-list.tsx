@@ -73,7 +73,7 @@ import { SelectionDock } from "./selection-dock";
 import ActionPreviewHeader from "./action-preview-header";
 import { renderProbe } from "~/lib/render-probe";
 import { LIST_TITLE } from "~/lib/list-title";
-import { currentPage, listLayout, readerShown, usePage } from "~/lib/page";
+import { currentPage, listLayout, readerShown, showList, usePage } from "~/lib/page";
 import { focusFeed } from "~/lib/feed-focus";
 
 /**
@@ -132,13 +132,13 @@ function holdCursorRow(el: HTMLElement, rows: () => { height: number; spacing: R
   if (i === undefined) return null;
   const was = rows(), at = rowStart(i, was.height, was.spacing) - el.scrollTop;
   if (at + was.height <= 0 || at >= el.clientHeight) return null;
-  const y = el.getBoundingClientRect().top + at, atTop = el.scrollTop === 0;
+  const y = el.getBoundingClientRect().top + at, first = i === 0 && el.scrollTop === 0;
   return () => {
     const { height, spacing } = rows();
     const room = el.clientHeight - listInset() - height, start = rowStart(i, height, spacing);
     const back = y - el.getBoundingClientRect().top;
-    // (a list at its top stays there if the row, now under a taller header, still shows: nothing above it goes out of view)
-    el.scrollTop = atTop && back < start && start <= room ? 0 : start - Math.max(0, Math.min(room, back));
+    // (the list's first row stays whole at its top, under a header that may be taller now)
+    el.scrollTop = first && start <= room ? 0 : start - Math.max(0, Math.min(room, back));
   };
 }
 
@@ -528,6 +528,7 @@ function typeQuery(q: string): void {
 
 /** "/" and ⌘F: the search field, opened first where the design keeps it behind a button. */
 export function focusSearch(): void {
+  showList();
   // plan 210 (Codex code review): What matters' feed has no field: a search is the Inbox's list's, looking everywhere
   if (getApp().today) flushSync(() => navigate({ view: "inbox" }));
   if (!searchInputRef.current) flushSync(() => useSearchOpen.setState({ open: true }));
@@ -580,6 +581,7 @@ export function returnToRows(): void {
 
 /** Plan 158, the skip link: the rows, or with none the list's own first control (its header, or a preview's), never a wait. */
 export function skipToList(): void {
+  showList();
   if (getApp().today && focusFeed()) return;
   // plan 281: People's selected row, else its first, else its search field
   if (getApp().people) return void document.querySelector<HTMLElement>("[data-testid=person-row][aria-current=true], [data-testid=person-row], [data-testid=people-search]")?.focus();

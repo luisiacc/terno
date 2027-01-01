@@ -1240,7 +1240,7 @@ function StepButtons({ id }: { id: number }) {
   const more = useList((s) => s.nextCursor !== null);
   const busy = useList((s) => s.loadingMore);
   return (
-    <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label={t("reader.group.navigate")}>
+    <div className="flex shrink-0 items-center gap-0.5 group-data-tightest/tb:hidden" role="group" aria-label={t("reader.group.navigate")}>
       <IconButton className={tool} label={t("reader.newer")} shortcut="k" onClick={() => move(-1)} data-testid="reader-newer" disabled={at === undefined || at === 0}>
         <ChevronUp />
       </IconButton>

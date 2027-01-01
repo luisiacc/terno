@@ -19,7 +19,7 @@ import { focusQuietly } from "~/lib/quiet-focus";
 import { COLUMN as FEED_COLUMN } from "./what-matters/feed";
 import { routeOf } from "~/lib/ai";
 import { listDate } from "~/lib/format";
-import { closeDigestPage } from "~/lib/page";
+import { closeDigestPage, listHidden } from "~/lib/page";
 import { PANE_TITLE, PANE_TITLE_TOP } from "~/lib/pane-lines";
 import { act, deferred, trackJob, undoAction, undoActions } from "~/lib/actions";
 import { registerUndo, snack, snackPublication, undoNow, useSnack } from "~/lib/snack";
@@ -399,6 +399,8 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       if (!s.compose && s.heldView === null) return void focusReader();
       if (s.compose) leaveNewDraft();
       if (getApp().heldView !== null) setApp({ heldView: null });
+      // (List: what's open beside the column is the newsletter again)
+      if (!getApp().readerOpen) setApp({ readerOpen: true });
       return;
     }
     const opening = () => {
@@ -482,6 +484,7 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
       },
       toggle: () => {
         const id = cursor() ?? keys.current.current;
+        if (beside && listHidden()) return;
         if (id !== null && canTick.current.has(id)) keys.current.toggle(id);
       },
       open: () => {
@@ -504,8 +507,11 @@ export default function DigestPage({ place = "page" }: { place?: "page" | "colum
         keepDigestPick({ ...digestPick(keys.current.day), anchor });
       },
       // plan 457: the page's own e, ⌘A and Esc
-      archive: () => keys.current.archiveKey(beside ? null : cursor()),
-      selectAll: () => keys.current.tickAll(true),
+      // (plan 590: the column under the newsletter in a narrow window: nothing ticked or taken there unseen)
+      archive: () => !(beside && listHidden()) && keys.current.archiveKey(beside ? null : cursor()),
+      selectAll: () => {
+        if (!(beside && listHidden())) keys.current.tickAll(true);
+      },
       clearTicks: (esc) => {
         // a digest's rows come ticked: Esc there is the way out, as it was (* n still unticks them)
         if ((esc && !keys.current.automated) || !keys.current.anyTicked) return false;

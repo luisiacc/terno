@@ -15,6 +15,7 @@ export function closeFeedConversation(): boolean {
   const s = getApp();
   if (s.selectedId === null || !readerShown() || !s.today) return false;
   const row = feedPlace();
+  leftRow = { threadId: s.selectedId, row: useFeedRow.getState().opened ?? row };
   // plan 210 (iteration 4): a row held only because its conversation was open (it left the backend's answer meanwhile: handed
   // on by a confirmed forward, settled) is held no longer once that conversation is put away: the list reads again
   const held = feedRow(useFeedRow.getState().opened)?.held === true;
@@ -33,9 +34,12 @@ export function closeFeedConversation(): boolean {
   return true;
 }
 
+/** The conversation last put away, and the item it was open on: the keys may be on another by the time Forward reopens it. */
+let leftRow: { threadId: number; row: string | null } | null = null;
+
 /** Forward opens the conversation just put away again: on the row it was put away from, not the conversation's first (plan 590). */
 export function reopenFeedRow(id: number): void {
-  const row = feedRow(useFeedRow.getState().cursor);
+  const row = leftRow?.threadId === id ? feedRow(leftRow.row) : null;
   if (getApp().today && row?.threadId === id) openFeedRow(row.id);
 }
 

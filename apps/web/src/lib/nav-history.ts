@@ -367,7 +367,14 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
       if (next.page !== "list") pushPage(next);
       return;
     }
-    if (prev.page === next.page && prev.id === next.id) return;
+    if (prev.page === next.page && prev.id === next.id) {
+      // the list beside it is another now (Unread, All): the page's entry is over that one, so Forward finds it
+      if (next.page !== "list" && prev.list !== next.list) {
+        flushReplace(false);
+        replacePage(next);
+      }
+      return;
+    }
     if (next.page === "list") return void closeOver();
     if (prev.page === "list") {
       flushReplace(false);

@@ -245,6 +245,38 @@ describe("what the Codex code review found", () => {
     expect(selectionInstead({ ...several, checked: new Set([3]), readerOpen: true })).toBe(false);
   });
 
+  it("plan 590: in a window too narrow for both, nothing is selected under what's open: not by a key, nor as the window narrows; the list alone selects as ever", () => {
+    const wide = window.innerWidth;
+    try {
+      window.innerWidth = 800;
+      selectAll();
+      expect(getApp().checked.size).toBe(4);
+      openThread(2);
+      selectAll();
+      toggleCurrent();
+      expect(getApp().checked.size).toBe(0);
+      window.innerWidth = 1200;
+      selectAll();
+      expect(getApp().checked.size).toBe(4);
+      window.innerWidth = 800;
+      setApp({ draftFocus: null });
+      expect(getApp().checked.size).toBe(0);
+    } finally {
+      window.innerWidth = wide;
+    }
+  });
+
+  it("plan 590: Split → List in What matters or People: what was selected goes, having no bar there to say so; a mailbox keeps it", () => {
+    for (const [state, kept] of [[{ view: "all", today: true }, 0], [{ view: "all", people: true }, 0], [{ view: "inbox" }, 2]] as const) {
+      layout("split");
+      setApp({ today: false, people: false, ...state });
+      setApp({ checked: new Set([1, 2]) });
+      layout("list");
+      expect(getApp().checked.size).toBe(kept);
+    }
+    setApp({ today: false, people: false });
+  });
+
   it("plan 590: marking all N unread is by hand for the one open beside them: its dwell doesn't read it back", async () => {
     const { onReadSetByHand } = await import("./read-by-hand");
     const said: number[] = [];

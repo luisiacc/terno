@@ -248,6 +248,17 @@ describe("List's pages (plan 24, kept)", () => {
     expect(t.opened.at(-1)).toBe(3);
   });
 
+  it("the list filtered beside an open page (Unread): its entry follows, so Forward opens it again after a close (plan 590)", () => {
+    const t = harness();
+    t.show({ page: "thread", id: 7 });
+    t.show({ list: "unread" });
+    expect(t.top()).toMatchObject({ kind: "thread", id: 7, list: "unread" });
+    t.show({ page: "list", id: null, list: "unread" });
+    t.deliver();
+    t.browser(1);
+    expect(t.opened).toEqual([7]);
+  });
+
   it("a Forward onto a page over another list of the place (its search's) is skipped: the list stays (R6)", () => {
     const t = harness();
     t.show({ page: "thread", id: 7, list: "results" });

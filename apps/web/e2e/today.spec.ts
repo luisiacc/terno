@@ -518,6 +518,35 @@ test.describe("What matters and its digest (plan 145)", () => {
     await expect(await digestRow(page)).toContainText("1 automated message");
   });
 
+  test.describe("in List (plan 590)", () => {
+    test.use({ layout: "list" });
+    test("automated mail's column beside a newsletter: one chosen past a new message is read there; under it in a narrow window, ⌘A and e take nothing but the open one", async ({ app: page, server }) => {
+      const { db } = await withMail(server);
+      await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" } }, dev);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await page.getByTestId("nav-today").click();
+      await (await digestRow(page)).click();
+      const opens = page.getByTestId("digest-item").getByTestId("digest-open");
+      await opens.first().click();
+      await expect(page.getByTestId("reader-subject")).toBeVisible();
+      await page.keyboard.press("c");
+      await expect(page.getByTestId("compose-title")).toBeVisible();
+      await page.locator(BESIDE).getByTestId("digest-open").nth(1).click();
+      await expect(page.getByTestId("compose-title")).toHaveCount(0);
+      await expect(page.getByTestId("reader-subject")).toBeVisible();
+
+      const inbox = () => db.get<{ n: number }>("SELECT count(*) AS n FROM threads WHERE in_inbox = 1")!.n;
+      const before = inbox();
+      await page.setViewportSize({ width: 800, height: 700 });
+      await page.keyboard.press("ControlOrMeta+a");
+      await page.keyboard.press("e");
+      await expect.poll(inbox).toBe(before - 1);
+      await page.waitForTimeout(300);
+      expect(inbox()).toBe(before - 1);
+    });
+  });
+
   test("plan 457 (the owner, revising decisions (2)): Archive, e, Trash and Spam on a newsletter opened from the digest move on to the next one in place, with Undo", async ({ app: page, server }) => {
     const { db } = await withMail(server);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, today: { digest: true, prepareAt: "00:00" } });

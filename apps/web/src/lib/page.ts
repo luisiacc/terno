@@ -6,6 +6,7 @@
  * pages. Plan 473: Back and Forward also go through places, in
  * both layouts (lib/nav-history).
  */
+import { flushSync } from "react-dom";
 import { useDateReturn } from "~/calendar/date-return";
 import { dwellOn, resumeDwell } from "~/lib/open-dwell";
 import { returnFromMailReaderView } from "~/components/mail-reader-back";
@@ -50,6 +51,25 @@ export const readerShown = (): boolean => !listLayout() || currentPage() === "th
 dwellOn.shown = () => readerShown() && !mailHidden();
 dwellOn.hidden = mailHidden;
 useApp.subscribe((s, p) => (shownSurface(p) === "calendar" && shownSurface(s) === "mail" ? resumeDwell() : undefined));
+
+/**
+ * Plan 590: List's list is under what's open, the window too narrow for both (app.tsx: `max-[879px]`; the web's only, the
+ * desktop's least is 980). Nothing is selected in it then: what's checked, and the bar that says so, couldn't be seen.
+ */
+export const listHidden = (): boolean => listLayout() && currentPage() !== "list" && typeof window !== "undefined" && window.innerWidth < 880;
+const dropHiddenSelection = () => {
+  const { checked, scope } = getApp();
+  if ((checked.size || scope) && listHidden()) setApp({ checked: EMPTY, scope: null });
+};
+useApp.subscribe(dropHiddenSelection);
+
+/** What's asked of the list itself (its search, Skip to list) needs it on screen: what's over it in a narrow window goes first. */
+export function showList(): void {
+  if (!listHidden()) return;
+  flushSync(() => {
+    if (currentPage() !== "thread" || !closeFeedConversation()) closePage();
+  });
+}
 
 /**
  * Opens a conversation. In List it comes in beside the list, and a
@@ -168,6 +188,9 @@ useAppearance.subscribe((s, p) => {
     if (!scope && checked.size === 1 && !checked.has(selectedId ?? 0)) setApp({ checked: EMPTY });
     return;
   }
+  // (What matters and People have no bar in List for what Split's reader showed selected: an action would take it unseen)
+  const { today, people, checked, scope } = getApp();
+  if ((today || people) && (checked.size || scope)) setApp({ checked: EMPTY, scope: null });
   if (getApp().readerOpen) setApp({ readerOpen: false });
   landCursor();
 });
@@ -286,9 +309,11 @@ export function installPage(): () => void {
     const was = prev.page;
     const moved = !samePlace(next.place, prev.place);
     prev = next;
-    if (was === "list" && next.page !== "list") {
+    if (next.page !== "list") {
+      // (the list is live beside it: another row of it chosen is where focus goes back to)
       const a = document.activeElement as HTMLElement | null;
-      returnTo = a && a !== document.body && listSection()?.contains(a) ? a : null;
+      if (a && a !== document.body && listSection()?.contains(a)) returnTo = a;
+      else if (was === "list") returnTo = null;
     }
     h.sync(next, moved && takeVisit());
     if (was !== "list" && next.page === "list" && restoreFocus) {
@@ -297,7 +322,7 @@ export function installPage(): () => void {
       requestAnimationFrame(focusList);
     }
   };
-  const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId || s.query !== p.query || s.actionPreview !== p.actionPreview || PLACE_KEYS.some((k) => s[k] !== p[k]) ? onChange() : undefined));
+  const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId || s.query !== p.query || s.listFilters !== p.listFilters || s.actionPreview !== p.actionPreview || PLACE_KEYS.some((k) => s[k] !== p[k]) ? onChange() : undefined));
   const offLayout = useAppearance.subscribe((s, p) => (s.layout !== p.layout ? onChange() : undefined));
   // plan 475: the browser's own Back or Forward under Calendar moves Mail: Mail comes up to show it (Astra review #14)
   const onPop = (e: PopStateEvent) => {
@@ -305,6 +330,7 @@ export function installPage(): () => void {
     h.onPop(e.state);
   };
   window.addEventListener("popstate", onPop);
+  window.addEventListener("resize", dropHiddenSelection);
   // the desktop's mouse side buttons (the web's browser handles them itself, with a popstate)
   const onMouse = (e: MouseEvent) => {
     if (e.button !== 3 && e.button !== 4) return;
@@ -317,6 +343,7 @@ export function installPage(): () => void {
     offApp();
     offLayout();
     window.removeEventListener("popstate", onPop);
+    window.removeEventListener("resize", dropHiddenSelection);
     window.removeEventListener("mouseup", onMouse, true);
     history = null;
   };

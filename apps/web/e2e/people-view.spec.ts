@@ -457,8 +457,13 @@ test.describe("List layout", () => {
     await items(page).filter({ hasText: "Phase 2 scope" }).getByTestId("person-item-open").click();
     await expect(page.getByTestId("list-page")).toBeVisible();
     await expect(page.getByTestId("reader-subject")).toContainText("Phase 2 scope");
-    await page.keyboard.press("Escape");
+    // plan 590: another of theirs opened from the page beside it: × goes back to that one
+    const other = items(page).filter({ hasNotText: "Phase 2 scope" }).getByTestId("person-item-open").first();
+    await other.click();
+    await expect(page.getByTestId("reader-subject")).not.toContainText("Phase 2 scope");
+    await page.getByTestId("reader-close").click();
     await expect(page.getByTestId("list-page")).toHaveCount(0);
+    await expect(other).toBeFocused();
     await expect(page.getByTestId("person-name")).toHaveText("Ana Ruiz");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("person-page")).toHaveCount(0);

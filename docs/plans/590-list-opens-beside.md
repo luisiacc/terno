@@ -80,3 +80,19 @@ Found while building:
 
 - `list-open.perf.spec.ts`: 13 to 15 ms after a pressed click (budget 33), 15 and 53 tapped (50, 66).
 - 1,500 rows deep: Enter to the conversation 36 ms, p95 41 to 44; Esc to the list 30, p95 33 to 36 (budget 50). A round trip renders 201 rows and the list 10 times, where it was the cursor's row alone: each way every mounted row changes shape. The gate holds it at 240 and 12.
+
+## Revisions after the Codex code review
+
+Twelve findings, all fixed, each with a test (`list-beside.spec.ts`, `today.spec.ts`, `people-view.spec.ts`, `windows-chrome.spec.ts` and the unit files):
+
+1. and 2. **Narrow windows:** ⌘A under what's open took rows nobody could see, in the mail list and in the digest's column. `listHidden()` says so in one place: nothing is selected there, and what was is let go as the window narrows.
+3. Split to List in What matters or People lets go of what was selected, which has no bar there.
+4. `/`, Skip to list and People's search put what's over the list away first, so what's typed reaches the field.
+5. A newsletter chosen from the digest's column past a new message opens, rather than only being marked read.
+6. On Windows, List's narrowest reader drops the newer and older steps too, so × stays clear of the window's buttons.
+7. The selection's bar shows as many actions as the list has room for, the rest behind ⋯.
+8. A filter chosen with one open moves the page's history entry to the filtered list, so Forward finds it.
+9. Esc in the list ends the checks before it leaves a new message.
+10. A row clicked with the list at its top stays under the pointer as well. Only the very first row may move, with the header.
+11. Forward in What matters reopens the item that was put away, not the one the keys are on since.
+12. Closing goes back to the last conversation chosen in the list beside, not the first.

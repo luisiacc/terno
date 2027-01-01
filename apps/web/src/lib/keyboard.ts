@@ -264,10 +264,12 @@ function escape() {
   if (closePersonConversation() || returnFromPeople() || backToRow() || clearPeopleSearch()) return;
   if (s.people && s.person !== null && listLayout() && currentPage() === "list") return leavePerson();
   const open = listLayout() ? currentPage() : "list";
-  if (open === "compose" || (open === "thread" && !s.checked.size && !s.scope)) closeReader();
+  // (plan 590: rows checked beside it go first; from inside a new message, Esc is the message's)
+  const picked = s.checked.size > 0 || s.scope !== null;
+  if (open !== "list" && (!picked || (open === "compose" && document.activeElement?.closest("[data-testid=list-page]")))) closeReader();
   // plan 161, pass 2: a matched conversation open in the reader closes first, back to the rule; then the preview ends
   else if (s.actionPreview) { if (listLayout() || !closePreviewRow()) leavePreview(); }
-  else if (s.checked.size || s.scope) clearSelection();
+  else if (picked) clearSelection();
   else if (s.query) focusSearch();
   // plan 159: Review is a place Esc leaves, for where it was entered from
   else if (s.reviewCategoryId !== null) leaveReview();

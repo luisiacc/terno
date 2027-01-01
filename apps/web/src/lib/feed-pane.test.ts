@@ -11,7 +11,7 @@ vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, remo
 vi.stubGlobal("requestAnimationFrame", (cb: FrameRequestCallback) => frames.push(cb));
 vi.mock("~/rpc/connection", () => ({ client: { call: vi.fn(async () => null), on: () => () => {}, connectionVersion: 1 } }));
 
-const { closeFeedConversation } = await import("./feed-pane");
+const { closeFeedConversation, reopenFeedRow } = await import("./feed-pane");
 const { focusedFeedItem } = await import("./feed-focus");
 const { setApp } = await import("~/state/app");
 const { openFeedRow, useFeedRow, useToday } = await import("~/state/today");
@@ -54,4 +54,16 @@ it("a row opened, or another put-away, before the frames came: the older one's f
   button("dated:2").blur();
   runFrames();
   expect(focusedFeedItem()).toBeNull();
+});
+
+it("plan 590: Forward reopens the item that was put away, the keys on another since; another conversation reopens on none", () => {
+  useToday.setState({ rows: [{ id: "dated:1", threadId: 4 }, { id: "dated:2", threadId: 4 }, { id: "dated:3", threadId: 9 }] as never });
+  setApp({ view: "all", today: true, selectedId: 4 });
+  useFeedRow.setState({ opened: "dated:2", cursor: null });
+  closeFeedConversation();
+  useFeedRow.setState({ cursor: "dated:3" });
+  reopenFeedRow(9);
+  expect(useFeedRow.getState().opened).toBeNull();
+  reopenFeedRow(4);
+  expect(useFeedRow.getState().opened).toBe("dated:2");
 });

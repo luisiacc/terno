@@ -48,6 +48,9 @@ const passEsc: ComponentProps<typeof Tooltip>["onOpenChange"] = (_open, details)
   details.allowPropagation();
 };
 
+/** Plan 590: the icon buttons a bar this wide holds beside its count, ⋯ and ×, which always show; the rest wait behind ⋯. */
+export const dockButtons = (width: number): number => (width >= 440 ? Infinity : Math.max(1, Math.floor((width - 204) / 34)));
+
 function DockButton({ action: { id, label, icon: Icon, command, run, disabled, tone }, fold: [word, pad] }: { action: SelectionAction; fold: Fold }) {
   const keys = keysOf(command);
   return (
@@ -94,7 +97,10 @@ function MoreRow({ icon: Icon, label, command, run, disabled, testId }: { icon: 
 export const SelectionDock = memo(function SelectionDock() {
   renderProbe("SelectionDock");
   const { count, title, actions, more } = useSelection();
-  const { first, rest } = splitActions(actions);
+  const wrapRef = useRef<HTMLDivElement>(null);
+  // plan 590: how many buttons the list has room for (beside a reader it can be 300 px)
+  const [most, setMost] = useState(Infinity);
+  const { first, rest } = splitActions(actions, most);
   const folds = foldsOf(first);
   const barRef = useRef<HTMLDivElement>(null);
   const menuRef = useRef<HTMLDivElement>(null);
@@ -124,8 +130,18 @@ export const SelectionDock = memo(function SelectionDock() {
     };
   }, []);
 
+  useLayoutEffect(() => {
+    const wrap = wrapRef.current;
+    if (!wrap) return;
+    const read = () => setMost(dockButtons(wrap.clientWidth));
+    read();
+    const ro = new ResizeObserver(read);
+    ro.observe(wrap);
+    return () => ro.disconnect();
+  }, []);
+
   return (
-    <div className="pointer-events-none absolute inset-x-(--float-inset) bottom-(--float-inset) z-10 @container/dock flex justify-center">
+    <div ref={wrapRef} className="pointer-events-none absolute inset-x-(--float-inset) bottom-(--float-inset) z-10 @container/dock flex justify-center">
       <Toolbar
         ref={barRef}
         aria-label={title}
@@ -133,7 +149,7 @@ export const SelectionDock = memo(function SelectionDock() {
         data-testid="selection-dock"
         className={cn("snack-surface no-drag pointer-events-auto max-w-full gap-0.5 rounded-xl py-1.5 ps-3.5 pe-2", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
       >
-        <span className="me-1 shrink-0 text-sm font-medium tabular" data-testid="selection-count">
+        <span className="me-1 min-w-0 truncate text-sm font-medium tabular" data-testid="selection-count">
           {t("selection.short", { count })}
         </span>
         <ToolbarSeparator className="me-1.5" />

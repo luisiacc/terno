@@ -106,6 +106,14 @@ test.describe("plan 366: room for Windows' window buttons", () => {
       await windowsChrome(page, "[data-testid=list-reading]");
       expect(await right(last)).toBeLessThanOrEqual(1180 - REACH);
       await shot(page, "list-reader");
+      // the reader at its narrowest, the buttons taking a third of its bar: × still ends the row, and Archive starts it
+      await page.getByTestId("pane-handle-list").focus();
+      await page.keyboard.press("End");
+      await expect.poll(async () => (await page.getByTestId("list-reading").boundingBox())!.width).toBeLessThan(420);
+      await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+      expect(await right(page.getByTestId("reader-close"))).toBeLessThanOrEqual(1180 - REACH);
+      await expect(page.getByTestId("action-archive")).toBeVisible();
+      await shot(page, "list-reader-narrow");
     });
   });
 

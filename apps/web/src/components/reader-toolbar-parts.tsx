@@ -54,6 +54,7 @@ export function fitWords(row: HTMLElement): number {
   delete row.dataset.tight;
   delete row.dataset.plain;
   delete row.dataset.tighter;
+  delete row.dataset.tightest;
   const style = getComputedStyle(row);
   // setup's picture of the toolbar is drawn scaled down: its edges are measured so, its padding and margin aren't (plan 500)
   const box = row.getBoundingClientRect();
@@ -76,6 +77,8 @@ export function fitWords(row: HTMLElement): number {
   // plan 366: where Windows' window buttons take a narrow reader's end, and in List's narrowest: Spam, Star and Pin give
   // their place as well (!, s, p and the row menu still reach them; Codex code review #1)
   if (!fits()) row.dataset.tighter = "";
+  // both at once (Windows, List's narrowest): the newer and older steps go too (k and j, and the list beside it), so × stays
+  if (!fits()) row.dataset.tightest = "";
   return 0;
 }
 

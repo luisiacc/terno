@@ -66,3 +66,10 @@ it("“all N”: what needs the conversations' ids stays in its place, unavailab
   expect(find(s, "star").command).toBeUndefined();
   expect([s.title, s.count, s.more]).toEqual(["All 3,948 conversations in Inbox", 3948, false]);
 });
+
+it("plan 590: a narrow list's bar leads with as many as it has room for, and the rest wait in the menu, none lost", async () => {
+  const s = await selection({ accountId: 1, gmailTab: "promotions" });
+  const { first, rest } = splitActions(s.actions, 2);
+  expect(first.map((a) => a.id)).toEqual(["inbox", "archive"]);
+  expect([...first, ...rest].map((a) => a.id).sort()).toEqual(s.actions.map((a) => a.id).sort());
+});

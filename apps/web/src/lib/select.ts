@@ -19,7 +19,7 @@ import { folderName } from "~/lib/account-folders";
 import { viewLabel } from "~/lib/format";
 import { addRange, categoryScopeName, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
 import { inCategoryArchive } from "~/lib/unread-filter";
-import { currentPage, listLayout, openThread, readerShown } from "~/lib/page";
+import { currentPage, listHidden, listLayout, openThread, readerShown } from "~/lib/page";
 import { noteOpen } from "~/lib/reminders";
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -132,9 +132,9 @@ export function releaseRow(id: number): void {
 
 /**
  * Whether the rows a selection is made of are on screen, or the selection itself is. In List, What matters and People have
- * neither (Split's reader lists what's selected): nothing is selected there that an action would then take unseen (plan 590).
+ * neither (Split's reader lists what's selected): nothing is selected there that an action would then take unseen (plan 590). Nor in a list what's open is over.
  */
-const selectable = (s: AppState = getApp()): boolean => !s.actionPreview && !(listLayout() && (s.today || s.people));
+const selectable = (s: AppState = getApp()): boolean => !s.actionPreview && !(listLayout() && (s.today || s.people)) && !listHidden();
 
 /** x */
 export function toggleCurrent(): void {

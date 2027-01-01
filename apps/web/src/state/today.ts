@@ -429,7 +429,8 @@ export function openFromDigest(day: string, threadId: number, scroll: number, ti
   useToday.setState({ fromDigest: threadId });
   // plan 457 (Codex review): the feed's checks go (out of sight under the list beside, they'd be what e and the toolbar act on)
   const s = getApp();
-  setApp({ selectedId: threadId, ...(s.checked.size || s.scope ? { checked: new Set(), scope: null } : {}) });
+  // (open: a new message over List's column closes it, and what was chosen is read beside the column again)
+  setApp({ selectedId: threadId, readerOpen: true, ...(s.checked.size || s.scope ? { checked: new Set(), scope: null } : {}) });
 }
 
 /**
