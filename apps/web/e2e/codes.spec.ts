@@ -106,23 +106,31 @@ test("a code: from the menu, under a drag, too old", async ({ app: page, server,
 
 test.describe("the full-width list", () => {
   test.use({ layout: "list" });
-  test("puts the code next to the sender, before the subject", async ({ app: page, server }) => {
+  test("the code starts the preview, after the subject; the sender reads whole, beside an open one too", async ({ app: page, server }) => {
     const id = await ingestCode(server, { id: "code-wide", subject: "Your Acme wide code", ageMs: 60_000 });
     await search(page, '"Acme wide code"');
     const row = rowOf(page, id);
-    await expect(row).toHaveAttribute("data-wide", "true");
-    const chip = (await row.getByTestId("row-code").boundingBox())!;
-    const from = (await row.getByTestId("row-from").boundingBox())!;
-    const subject = (await row.getByText("Your Acme wide code").boundingBox())!;
-    expect(chip.x).toBeGreaterThan(from.x + from.width);
-    expect(chip.x + chip.width).toBeLessThan(subject.x);
-    // plan 590: in the narrowest list beside one open, its copy button alone, and who it's from still reads
-    await row.click();
+    const at = async (part: string) => (await row.getByTestId(part).boundingBox())!;
+    const inOrder = async () => {
+      const [from, subject, chip] = [await at("row-from"), await at("row-subject"), await at("row-code")];
+      expect(from.x + from.width).toBeLessThan(subject.x);
+      expect(subject.x + subject.width).toBeLessThan(chip.x);
+      expect(await row.getByTestId("row-from").evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+      return chip;
+    };
+    const chip = await inOrder();
+    expect(chip.x + chip.width).toBeLessThan((await at("row-snippet")).x);
+    await row.getByTestId("row-subject").click();
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    await expect(row.getByTestId("row-code").locator("[data-code-digits]").first()).toBeVisible();
+    const beside = await inOrder();
+    expect(beside.x + beside.width).toBeLessThan((await at("row-snippet")).x);
+    // the narrowest: its copy button alone, clear of the date
     await page.getByTestId("pane-handle-list").focus();
     await page.keyboard.press("Home");
-    const at = async (id: string) => (await row.getByTestId(id).boundingBox())!;
     await expect.poll(async () => (await at("row-code")).width).toBeLessThan(30);
-    expect((await at("row-from")).width).toBeGreaterThan(25);
-    expect((await at("row-code")).x + (await at("row-code")).width).toBeLessThanOrEqual((await at("row-subject")).x);
+    const narrow = await inOrder();
+    expect((await at("row-subject")).width).toBeGreaterThan(25);
+    expect(narrow.x + narrow.width).toBeLessThanOrEqual((await at("row-date")).x);
   });
 });

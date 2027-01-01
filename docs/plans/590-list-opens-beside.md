@@ -140,3 +140,5 @@ Holding j with one open kept its one long frame, over the gate's 50 ms on this m
 ## No labels beside what's open
 
 The owner (2027-01-01): "remove the column forlabels once the panel is opened". While something is open beside the list its rows have no category column, name or dot: the subject has the room, and the conversation says its categories. It is back when the page closes. A screen reader still hears them. It is CSS on the shell (`data-beside`), so no row renders. Seen in the same screenshot and fixed: a date of another year ("Oct 22, 2026") wrapped onto two lines.
+
+**The code's place** (the owner, the same day): "instead move the copy icon to the start of the preview , leaving the sender name". In List a verification code starts the preview, after the subject, at every width (so it doesn't move as one opens). Under 34 rem it is its copy button alone.

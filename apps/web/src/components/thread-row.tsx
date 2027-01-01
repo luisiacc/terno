@@ -806,12 +806,9 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         <div className="relative flex min-w-0 items-center gap-3 @max-[26rem]/rows:gap-2">
           {lead}
           {avatar}
-          {/* the full-width list's code sits with the sender, out of the subject's way (plan 72) */}
           <span className="flex w-[clamp(8rem,15%,12rem)] shrink-0 items-center gap-1.5 @max-[26rem]/rows:w-24 @max-[22rem]/rows:w-20">
             {from}
             {count}
-            {/* (in the narrowest its copy button alone, so the sender reads: the digits are on the conversation) */}
-            {chip && <span className="contents @max-[26rem]/rows:[&_[data-code-digits]]:hidden @max-[26rem]/rows:[&_[data-testid=row-code]]:px-1">{chip}</span>}
           </span>
           {/* plan 193: subject then preview, one flowing line (plan 160's subject column left a gap before every short
               subject's preview); the preview is what gives way; the meta columns follow it on the right */}
@@ -825,6 +822,9 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
             {keptTag}
             {placeTag}
             {reminder && !reminderTop && bell}
+            {/* the code starts the preview, so who it's from reads whole (the owner, 2027-01-01; it was by the sender, plan 72);
+                in a narrow list its copy button alone */}
+            {chip && <span className="contents @max-[34rem]/rows:[&_[data-code-digits]]:hidden @max-[34rem]/rows:[&_[data-testid=row-code]]:px-1">{chip}</span>}
             {/* (Review's answers and the subject share what's short, so neither goes whole; beside what's open the answers are glyphs, whole) */}
             {answer ? <span className="ml-auto flex min-w-0 justify-end @max-[46rem]/rows:shrink-0">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
