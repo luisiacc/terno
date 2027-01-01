@@ -6,7 +6,6 @@ import { expect, rows, scenario, test } from "./fixtures";
 test.use({ layout: "list" });
 
 const listPage = (page: Page) => page.getByTestId("list-page");
-const row = (page: Page, id: string) => page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`);
 async function openRow(page: Page, n: number): Promise<string> {
   const id = (await rows(page).nth(n).getAttribute("data-thread-id"))!;
   await rows(page).nth(n).click();
@@ -19,18 +18,36 @@ async function edge(page: Page, key: "Home" | "End") {
   await page.keyboard.press(key);
 }
 
-test("beside the list: the row clicked stays under the pointer; Esc ends the checks before a draft; Forward after Unread; the bar fits the narrowest list", async ({ app: page }) => {
-  await scenario("the fifth row of a list at its top, and back at the top after", async () => {
-    const at = async (id: string) => (await row(page, id).boundingBox())!.y;
-    const id = (await rows(page).nth(4).getAttribute("data-thread-id"))!;
-    const was = await at(id);
+test("beside the list: its rows stay as they were; Esc ends the checks before a draft; Forward after Unread; the bar fits the narrowest list", async ({ app: page }) => {
+  await scenario("every row is one line where it was, the header too, as one opens and closes (the owner, 2026-12-31)", async () => {
+    // the learned banner (a line of its own over the rows) may come and go
+    const look = () => page.evaluate(() => ({
+      header: document.querySelector("[data-testid=list-header]")!.getBoundingClientRect().height,
+      rows: [...document.querySelectorAll<HTMLElement>("[data-testid=thread-row]")].slice(0, 12).map((r) => { const b = r.getBoundingClientRect(); return [r.dataset.threadId, r.dataset.wide, b.top, b.height]; }),
+    }));
+    const was = await look();
     await openRow(page, 4);
-    await expect(row(page, id)).not.toHaveAttribute("data-wide");
-    expect(Math.abs((await at(id)) - was)).toBeLessThanOrEqual(1);
+    await expect(page.getByTestId("search-input")).toBeHidden();
+    expect(await look()).toEqual(was);
     await page.keyboard.press("Escape");
-    await expect(row(page, id)).toHaveAttribute("data-wide", "true");
-    await expect.poll(() => at(id)).toBe(was);
-    expect(await page.locator("[data-testid=thread-list] [role=listbox]").evaluate((el) => el.scrollTop)).toBe(0);
+    await expect(page.getByTestId("search-input")).toBeVisible();
+    expect(await look()).toEqual(was);
+  });
+  await scenario("in a narrow list the subject has the preview's room; nothing runs into the date", async () => {
+    await openRow(page, 4);
+    await edge(page, "Home");
+    await expect.poll(async () => (await page.locator("#app-list").boundingBox())!.width).toBeLessThan(310);
+    await expect(rows(page).first().getByTestId("row-snippet")).toBeHidden();
+    for (const r of await rows(page).all()) {
+      const [subject, date] = [(await r.getByTestId("row-subject").boundingBox())!, (await r.getByTestId("row-date").boundingBox())!];
+      expect(subject.width).toBeGreaterThan(28);
+      expect(subject.x + subject.width).toBeLessThanOrEqual(date.x);
+    }
+    await page.getByTestId("pane-handle-list").focus();
+    await page.keyboard.press("Enter");
+    await page.locator("[data-testid=thread-list] [role=listbox]").focus();
+    await page.keyboard.press("Escape");
+    await expect(listPage(page)).toHaveCount(0);
   });
   await scenario("a row checked beside a new message: Esc in the list ends the check, the next one leaves the message", async () => {
     await page.keyboard.press("c");

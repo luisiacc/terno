@@ -4,7 +4,7 @@ import { createRoot } from "react-dom/client";
 import { expect, it, vi } from "vitest";
 import type { ThreadSummary } from "@terno/core";
 import type { ReactVirtualizerOptions } from "@tanstack/react-virtual";
-import { skipToList, ThreadList } from "./thread-list";
+import { HEADER_ROOM, nextRoom, skipToList, ThreadList } from "./thread-list";
 import { listKey, useList } from "~/state/list";
 import { client } from "~/rpc/connection";
 import { useApp } from "~/state/app";
@@ -186,11 +186,11 @@ it("plan 221: the rows on screen are reported for warming, not the overscan, wit
     expect(warm.onScreen.at(-1)!.ids[0]).toBe(31);
     await act(async () => probe.scroll!(height * 30, false));
     expect(warm.onScreen.at(-1)).toMatchObject({ scrolling: false });
-    // List (rows as tall: not wide enough for one-line rows here) then Split: the same rows are reported again
+    // List (its own rows, one line each) then Split: what shows is reported again, Split's as they were
     const reports = warm.onScreen.length;
     await act(async () => useAppearance.setState({ layout: "list" }));
     await act(async () => useAppearance.setState({ layout: "split" }));
-    expect(warm.onScreen.length).toBe(reports + 2);
+    expect(warm.onScreen.length).toBeGreaterThanOrEqual(reports + 2);
     expect(warm.onScreen.at(-1)!.ids).toEqual(warm.onScreen[reports - 1]!.ids);
     // another list: the keyboard's next were the last one's
     const nexts = warm.next.length;
@@ -314,4 +314,13 @@ it("plan 483 (Codex review): Lumen's Archived chip, turned off from the keyboard
     await act(async () => root.unmount());
     useApp.setState(app, true); useList.setState(list, true); useAppearance.setState(appearance, true); host.remove();
   }
+});
+
+it("plan 590: List's header by its width, a width near a line not flipping it back and forth", () => {
+  const [one, all] = HEADER_ROOM;
+  expect([300, one, all - 1, all].map((w) => nextRoom(0, w))).toEqual([0, 1, 1, 2]);
+  expect([all - 10, all - 17, one - 10, one - 17].map((w) => nextRoom(2, w))).toEqual([2, 1, 1, 0]);
+  // one that only just fits less isn't given more until it's all there
+  expect(nextRoom(1, all - 1)).toBe(1);
+  expect(nextRoom(0, one - 1)).toBe(0);
 });

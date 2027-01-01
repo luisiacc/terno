@@ -1,12 +1,14 @@
 /**
  * Plan 580: in List, a click shows its conversation whole (page, subject and mail, with nothing moving) at once: the
  * press has already read and drawn it, unseen. Each sample is a conversation, and a mail's markup, never opened before.
+ * With motion reduced: what's measured is when it's drawn, not the slide that then brings it in (plan 590; its frames are
+ * perf.spec's).
  */
 import type { Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
 import { expect, ingestConversation, rows, scenario, test } from "./fixtures";
 
-test.use({ fixedClock: false, reducedMotion: "no-preference", design: "macos", layout: "list", viewport: { width: 1400, height: 900 } });
+test.use({ fixedClock: false, reducedMotion: "reduce", design: "macos", layout: "list", viewport: { width: 1400, height: 900 } });
 
 const MULT = Number(process.env.PERF_BUDGET_MULTIPLIER ?? "1");
 const SAMPLES = 7;

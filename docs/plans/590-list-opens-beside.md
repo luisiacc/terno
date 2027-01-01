@@ -26,9 +26,9 @@ And, while it was being built:
 **One rule: List with nothing open is the full-width list, its cursor only a place. With something open it is Split**, with its own width. What was List's own way of leaving a page goes.
 
 1. **The reader opens in a second card on the right**, for mail, What matters and People alike, and for a new message. The list stays live beside it: scroll, click another, check rows, search.
-2. **Width.** By default the two cards are equal (50 %). The edge between them is Split's (drag, arrow keys, double-click or Enter for the default), the width kept apart from Split's (`terno:panes` → `beside`), one for whatever fills the list. No 640 px cap there: the limits are the list's 300 px and the reader's own minimum. Nothing animates.
+2. **Width.** By default the two cards are equal (50 %). The edge between them is Split's (drag, arrow keys, double-click or Enter for the default), the width kept apart from Split's (`terno:panes` → `beside`), one for whatever fills the list. No 640 px cap there: the limits are the list's 300 px and the reader's own minimum. ~~Nothing animates.~~ (see "The slide and the single line")
 3. **Closing:** × at the toolbar's end (the one What matters has in Split, replacing "‹ Inbox", which named a list now in plain sight), Esc, ⌘[, the mouse's back button, a swipe. The list has its full width again, its cursor on that row. Forward opens it again. ˄ ˅ (newer, older) stay in the toolbar; j and k, the arrows and a click on another row open that one beside, as in Split.
-4. **Rows.** Under 720 px the rows are three lines, as they already are in a narrow List. The open row stays where it is on screen through that change, both ways, so what was clicked doesn't move from under the pointer and Close puts the list back as it was.
+4. **Rows.** (Undone the same day: they stay one line, see "The slide and the single line".) Under 720 px the rows are three lines, as they already are in a narrow List. The open row stays where it is on screen through that change, both ways, so what was clicked doesn't move from under the pointer and Close puts the list back as it was.
 5. **Archive, Trash, Done** on what's open go on to the next, as in Split; with none left the reader closes. Mark as unread leaves it open.
 6. **Selection:** List's bar at the foot of the list stays (plan 573), the reader beside it. Esc ends the selection first, then closes the reader.
 7. **Focus** stays in the list on a click (so the arrows go on from there) and goes into the conversation on Enter, as in Split.
@@ -97,8 +97,25 @@ Twelve findings, all fixed, each with a test (`list-beside.spec.ts`, `today.spec
 11. Forward in What matters reopens the item that was put away, not the one the keys are on since.
 12. Closing goes back to the last conversation chosen in the list beside, not the first.
 
-Second round, six findings. Fixed: a selection brought back by Undo in List's What matters or People is dropped as well; Split to List on a person's page leaves no conversation selected behind it; Trash goes last from a Windows toolbar that holds Move to Inbox too; `/` from a person's page focuses People's search at once; Skip to list there goes to the page's own way back. Left: in a list too short to scroll, the row clicked moves down as the rows above it grow. Holding it would need blank space over the list.
+Second round, six findings. Fixed: a selection brought back by Undo in List's What matters or People is dropped as well; Split to List on a person's page leaves no conversation selected behind it; Trash goes last from a Windows toolbar that holds Move to Inbox too; `/` from a person's page focuses People's search at once; Skip to list there goes to the page's own way back. Left: in a list too short to scroll, the row clicked moved down as the rows above it grew (gone since: rows no longer change height).
 
 **Flaky before this plan as well** (checked on `d02845717`, same machine): `people-filter.test.ts` (always fails), `motion.spec.ts` plan 271's Done (always), `what-matters-feed.spec.ts` plan 222, `selection.spec.ts` selections of many, `people-view.spec.ts` the first test, `today.spec.ts` plan 457's Automated mail.
 
 **Holding j with one open** has one long frame, where the list beside first scrolls (33 to 50 ms with the machine at a load of 17; 33 before, when the list was unpainted under the page). It is the browser's paint, not script. The gate stays at 50 and is at its edge on a busy machine.
+
+## The slide and the single line
+
+The owner, on seeing it (2026-12-31, verbatim):
+
+> we need a sliding animation when clicking and the email detals appear, only when it shows when tehre was nothing, going to another when it has opened before just opens it immediatly.
+>
+> also we are changing the ui of the list when i click one and it feels weird, lets leave that ui like it is in a single line
+
+1. **The slide** (`lib/slide-open.ts`). A click that opens something with nothing open slides it in from the window's right edge, the list giving it room as it comes. It is for mail, a What matters item, a person and a new message (whose fade goes). The grid's columns are what move, so the page keeps its final width and nothing in it is laid out on the way. It lasts `slideInMs()` (263 ms at the default speed, 300 at most), the owner's exception to the 100 ms cap, as new mail's slide is.
+   At once, as before: another one opened after it, what a key opens (plan 460), Close, a switch of layout, reduced or no motion, a window too narrow for both, and with a draft or an answer pinned (it floats over the last pane and would fly in with it). The edge's handle isn't there until the page lands.
+2. **One line at every width.** List's rows are never three lines, and no row moves or changes height as something opens or closes. As the list narrows, the subject takes what it needs and the preview has the rest; under 34 rem an ordinary preview goes whole and the category is its dot (what says why a row is there keeps its room); under 26 rem gaps tighten and no column is kept for a mark the row hasn't. At the list's least, 300 px, some 64 px of subject are left.
+3. **The header keeps its line too** (`HeaderRoom`): from 720 px everything, from 360 the search is behind its button, and only under that is it Split's stacked header.
+
+Results: opening and closing renders no row at all (201 a round trip before) and the list 4 times; the gate is 2 and 5. Enter 26 ms, Esc 30 (p95, budget 50). The slide's frames are 16.7 ms with no long one (`perf.spec.ts`). A pressed click still has its page drawn in 15 to 18 ms (`list-open.perf.spec.ts`, now with motion reduced: what it measures is the drawing, which the slide then shows).
+
+Failing on `d02845717` as well, same machine: `controls` in Prism, the Settings and first-run screenshots (`designs`, `themes`, `visual`), `hand-to`, `what-matters-mute`, `what-matters-words`, `print` Escape's focus, and, now and then, `ask-pin` with a pinned draft and `composer` drafts keep their formatting.

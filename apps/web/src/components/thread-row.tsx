@@ -374,11 +374,14 @@ function RowSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, mat
   );
 }
 
-/** A wide row's preview: right after the subject, a step smaller and in the preview's ink, and the first thing cut. */
+/**
+ * A wide row's preview: right after the subject, a step smaller and in the preview's ink, and the first thing cut. In a list
+ * too narrow for a few words of it (plan 590) it goes whole, and the subject has its room; what says why the row is here stays.
+ */
 function WideSnippet({ thread, owed: { line, quietLine }, reason, ink, quiet, match, excerpt, placed }: { thread: ThreadSummary; owed: RowOwed; reason: string | undefined; ink: string; quiet: string; match?: RowMatch | null; excerpt?: string; placed?: PlacedView }) {
   if (placed) return <span data-testid="row-snippet" className={cn("ml-1.5 min-w-[45%] flex-1 truncate text-xs", quiet)}><PlacedLine placed={placed} /></span>;
   return (
-    <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
+    <span data-testid="row-snippet" data-followup={line ? true : undefined} data-excerpt={!line && excerpt ? true : undefined} className={cn("ml-1.5 min-w-0 flex-1 truncate text-xs", line || reason || excerpt ? "@max-[34rem]/rows:min-w-[45%]" : "@max-[34rem]/rows:hidden", line ? (quietLine ? quiet : ink) : reason ? undefined : quiet)}>
       {line ?? withReason(reason, quiet, ink, matchLine(match, thread, excerpt ?? thread.snippet, LEAD.wide))}
     </span>
   );
@@ -398,6 +401,8 @@ function RowTail({ thread, owed: { line, quietLine }, reason, ink, quiet, match,
  * subject shrinks beside its marks: nothing paints over the date.
  */
 const FLOWING_SUBJECT = "max-w-[70%] min-w-0 truncate";
+/** List's: beside what's open (plan 590) the subject takes all it needs, the preview what's left */
+const WIDE_SUBJECT = cn(FLOWING_SUBJECT, "@max-[46rem]/rows:max-w-full");
 /** A one-line row's preview ink: a step darker than the quiet ink, since it runs on from the subject (plan 193) */
 const PREVIEW_INK = "text-row-preview";
 /** A compact row's sender, a column of the list's width (cqw: the same on every row; a wide row's is the table's own) */
@@ -536,12 +541,12 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
     </>
   );
   // a wide row names its category, never only colors it (plan 158): on the narrowest the
-  // name is shorter, not gone
+  // name is shorter, and beside what's open only its dot is left (plan 590)
   const wideCategory = wide && (
-    <span title={cats.map((c) => c.name).join(", ") || undefined} className="flex w-[5.5rem] items-center gap-1.5 @max-[46rem]/rows:w-16">
+    <span title={cats.map((c) => c.name).join(", ") || undefined} className="flex w-[5.5rem] items-center gap-1.5 @max-[46rem]/rows:w-16 @max-[34rem]/rows:w-auto @max-[34rem]/rows:min-w-2 @max-[26rem]/rows:empty:hidden">
       {/* two at most in this slot: every name is in the title and said to a screen reader */}
       {dots.slice(0, 2)}
-      {cats[0] && <span aria-hidden data-testid="row-category" className={cn("min-w-0 truncate text-xs", quiet)}>{cats[0].name}</span>}
+      {cats[0] && <span aria-hidden data-testid="row-category" className={cn("min-w-0 truncate text-xs @max-[34rem]/rows:hidden", quiet)}>{cats[0].name}</span>}
     </span>
   );
   // Apple Mail's "to which account" (plan 23): quiet text, at the end of the preview's line (before the date in
@@ -793,12 +798,13 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       )}
       {wide ? (
         // a table: sender, then subject and preview as one line, then fixed columns on the right edge (category, star,
-        // date; plan 590: no account, no attachment), so the eye runs down each. What's narrow gives way from the left of them, the preview first
-        <div className="relative flex min-w-0 items-center gap-3">
+        // date; plan 590: no account, no attachment), so the eye runs down each. What's narrow gives way from the left of them, the preview first;
+        // in the narrowest (plan 590: beside what's open) no column is kept for a mark the row hasn't, so a subject still reads
+        <div className="relative flex min-w-0 items-center gap-3 @max-[26rem]/rows:gap-2">
           {lead}
           {avatar}
           {/* the full-width list's code sits with the sender, out of the subject's way (plan 72) */}
-          <span className="flex w-[clamp(8rem,15%,12rem)] shrink-0 items-center gap-1.5">
+          <span className="flex w-[clamp(8rem,15%,12rem)] shrink-0 items-center gap-1.5 @max-[26rem]/rows:w-24 @max-[22rem]/rows:w-20">
             {from}
             {count}
             {chip}
@@ -806,7 +812,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
           {/* plan 193: subject then preview, one flowing line (plan 160's subject column left a gap before every short
               subject's preview); the preview is what gives way; the meta columns follow it on the right */}
           <span className="flex min-w-0 flex-1 items-center gap-1.5">
-            <span data-testid="row-subject" className={cn(FLOWING_SUBJECT, subjectInk)}>{subjectWords}</span>
+            <span data-testid="row-subject" className={cn(WIDE_SUBJECT, subjectInk)}>{subjectWords}</span>
             {/* what a row is, not a column: beside the subject, so the columns on the right never move */}
             {draft}
             {lateTag}
@@ -818,7 +824,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
           </span>
           <span data-testid="row-marks" className="flex shrink-0 items-center justify-end gap-1.5">
             {wideCategory}
-            <span className="flex w-3 justify-center">{star}</span>
+            <span className="flex w-3 justify-center @max-[26rem]/rows:empty:hidden">{star}</span>
           </span>
           <span className="flex w-[3.75rem] shrink-0 justify-end">{date}</span>
         </div>

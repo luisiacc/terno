@@ -142,10 +142,16 @@ function holdCursorRow(el: HTMLElement, rows: () => { height: number; spacing: R
   };
 }
 
-/** The scroller is wide enough for one-line rows (List only; 16 px of hysteresis so a width near the line doesn't flip back and forth). */
-export const WIDE_MIN = 720;
-export function nextWide(wide: boolean, width: number): boolean {
-  return wide ? width >= WIDE_MIN - 16 : width >= WIDE_MIN;
+/**
+ * List's header by the list's width (its rows are one line at every width, the owner's: plan 590): 2, everything on the
+ * title's line; 1, the same line with the search behind its button, so nothing below moves as something opens beside it;
+ * 0, too narrow for one line: Split's header. 16 px of hysteresis, so a width near a line doesn't flip back and forth.
+ */
+export type HeaderRoom = 0 | 1 | 2;
+export const HEADER_ROOM = [360, 720] as const;
+export function nextRoom(room: HeaderRoom, width: number): HeaderRoom {
+  const [one, all] = HEADER_ROOM;
+  return width >= all - (room === 2 ? 16 : 0) ? 2 : width >= one - (room >= 1 ? 16 : 0) ? 1 : 0;
 }
 
 /** the header's filter control, where focus goes when the empty state's "Clear filter" disappears */
@@ -854,7 +860,9 @@ function PutAwayHelp() {
   );
 }
 
-function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement>; /** List's full-width list: everything that fits sits on the title's line */ oneRow: boolean }) {
+function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>; /** List: what fits on the title's line (Split: 0) */ room: HeaderRoom }) {
+  const oneRow = room > 0;
+  const tight = room === 1;
   const view = useApp((s) => s.view);
   const category = useApp((s) => s.categories.find((c) => c.id === s.categoryId));
   const folder = useApp(folderName);
@@ -885,7 +893,7 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
   const grow = help ? "" : "flex-1";
   // the title names the mailbox; the greeting is the words under the inbox's (any account; not a Gmail tab of it, plan 86)
   const kind = design.variants.listHeader === "greeting" && view === "inbox" && !folder && !category && !review && !searching ? "greeting" : design.variants.listHeader === "title" ? "title" : "display";
-  const behindButton = design.variants.search === "button";
+  const behindButton = design.variants.search === "button" || tight;
   const quick = design.variants.quickFilters;
   const showField = !behindButton || searchOpen || query !== "";
   // in the field's own words (plan 158: "in saved mail" was a term nobody knew); the few-results note says what's looked through
@@ -974,23 +982,23 @@ function Header({ hairlineRef, oneRow }: { hairlineRef: React.Ref<HTMLDivElement
           </h1>
           {help}
           {query && (searchMs !== null || searchAll) ? (
-            <p className="flex shrink-0 items-center gap-2">
+            <p className={cn("flex items-center gap-2", tight ? "min-w-0 [&>*]:min-w-0 [&>*]:shrink [&>*]:truncate" : "shrink-0")}>
               {stats}
               {searchAll}
             </p>
           ) : review ? (
             <ReviewSwitcher />
-          ) : pills ? (
+          ) : pills && tight && showField ? null : pills ? (
             // what the row leaves is the pills': the controls keep the right edge
             <InboxPills className="flex-1" />
           ) : (
             kind !== "title" && <Subtitle filter={filter} />
           )}
           {/* what the row leaves stays empty: the controls keep the right edge */}
-          {!pills && <div className="min-w-0 flex-1" />}
+          {!pills && !(tight && showField) && <div className="min-w-0 flex-1" />}
           {filterControl}
           {showField && (
-            <div className="w-[clamp(14.5rem,24cqw,20rem)] shrink-0">
+            <div className={tight ? "min-w-36 flex-1" : "w-[clamp(14.5rem,24cqw,20rem)] shrink-0"}>
               <ListSearch />
             </div>
           )}
@@ -1350,9 +1358,9 @@ export function ThreadList() {
   const searching = useApp((s) => s.query.trim() !== "" && s.reviewCategoryId === null);
   const coverage = useCoverageNote();
   const design = useDesign();
-  // plan 24: List's full-width list draws one-line rows once its scroller is wide enough for them
-  const [wideEnough, setWideEnough] = useState(false);
-  const wide = list && wideEnough;
+  // plan 24: List's rows are one line, at every width (plan 590, the owner: opening one beside them changes none)
+  const wide = list;
+  const [room, setRoom] = useState<HeaderRoom>(0);
   // plan 158: the search these rows answer, not what's being typed by now (the row height and marks change with the rows they're for)
   const resultsOf = searchOfKey(itemsKey);
   // plan 285: in Follow-ups a row the sidebar counts says Late; read from the rows on screen (leaving or arriving, the old
@@ -1379,7 +1387,7 @@ export function ThreadList() {
     if (emptied && document.activeElement === parentRef.current) leaveEmptyList();
   }, [emptied]);
   const anchorRef = useRef<(() => (() => void) | void) | null>(null);
-  const wideRef = useRef(false);
+  const roomRef = useRef<HeaderRoom>(0);
   const headerRef = useRef<HTMLDivElement>(null);
   const sectionRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
@@ -1541,21 +1549,25 @@ export function ThreadList() {
     };
   }, [virtualizer]);
 
-  // one-line rows from WIDE_MIN px: the switch keeps the cursor's row where it is on screen, when it's in view (plan 590: what
+  // the header's shape by its room: the switch keeps the cursor's row where it is on screen, when it's in view (plan 590: what
   // was clicked stays under the pointer as the list makes room, and Close puts the list back), else the first visible row
   useLayoutEffect(() => {
     const el = parentRef.current;
     if (!el) return;
     const read = () => {
-      const next = nextWide(wideRef.current, el.clientWidth);
-      if (next === wideRef.current) return;
+      const next = nextRoom(roomRef.current, el.clientWidth);
+      if (next === roomRef.current) return;
       if (searchIme.composing && searchInputRef.current === document.activeElement) return;
       const restore = holdCursorRow(el, () => ({ height: measuredHeight.current, spacing: { lead: leadRef.current, ...spacingRef.current } })) ?? anchorRef.current?.();
-      // (the header changes shape with the rows, and its field with it: one being typed in keeps the keys and the caret)
       const typing = searchInputRef.current === document.activeElement ? searchInputRef.current : null;
+      // (one being typed in keeps the keys and the caret, whichever header it's in)
       const caret = typing && ([typing.selectionStart, typing.selectionEnd] as const);
-      wideRef.current = next;
-      flushSync(() => setWideEnough(next));
+      roomRef.current = next;
+      flushSync(() => {
+        setRoom(next);
+        // behind its button from here, unless it's in use
+        if (next === 1) useSearchOpen.setState({ open: typing !== null });
+      });
       restore?.();
       // (the scroll's own event comes a frame later: the rows where it landed are drawn now, before the paint, never a blank one)
       el.dispatchEvent(new Event("scroll"));
@@ -1740,7 +1752,7 @@ export function ThreadList() {
         <ActionPreviewHeader />
       ) : (
         <>
-          <Header hairlineRef={headerRef} oneRow={wide} />
+          <Header hairlineRef={headerRef} room={list ? room : 0} />
           <ReportRow />
           <ForwardQuestion />
           <ForwardSyncNotices />

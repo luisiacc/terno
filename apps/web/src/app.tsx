@@ -1,7 +1,7 @@
 import { t } from "@terno/i18n";
 import { TooltipProvider } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
-import { Activity, useEffect, useLayoutEffect, useState } from "react";
+import { Activity, useEffect, useLayoutEffect, useRef } from "react";
 import { Announcer } from "~/lib/announce";
 import { installListSpeech } from "~/lib/list-speech";
 import { reviewDrafts, useDraftRecovery } from "~/lib/draft-recovery-ui";
@@ -15,7 +15,6 @@ import { onFiled, undoFiled } from "~/lib/categorize";
 import { installFiledPills, withdrawFiledPills } from "~/lib/filed-pill";
 import { registerUndo } from "~/lib/snack";
 import { installKeyboard } from "~/lib/keyboard";
-import { openedByKey } from "~/lib/input-way";
 import { installCategoryTips } from "~/lib/category-tips";
 import { installSnippetsTip } from "~/lib/snippets-tip";
 import { installShortcutNudges } from "~/lib/shortcut-nudge";
@@ -70,6 +69,7 @@ import { ProOfferDialog } from "./components/pro-offer-dialog";
 import { PrintSheet } from "./components/print-sheet";
 import MailboxCover from "./components/mailbox-cover";
 import { WebGate } from "~/lib/web-parts";
+import { useSlideOpen } from "~/lib/slide-open";
 import { windowsChrome } from "~/lib/window-controls";
 
 
@@ -125,8 +125,8 @@ function ComposePage() {
 /**
  * List's page (plan 24): the conversation or a new message, beside the list
  * (plan 590). Keyed by nothing: moving between conversations never remounts it.
- * A conversation is there at once however it's opened (plan 580); only a new
- * message coming in fades in, and only by a click (plan 460).
+ * It's drawn whole at once (plan 580); what a click opens with nothing open
+ * slides in with its column (`useSlideOpen`).
  */
 function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: drawn unseen, for this conversation (null: the page is open) */ ahead: number | null }) {
   const selectedId = useApp((s) => s.selectedId);
@@ -136,9 +136,8 @@ function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: 
   // plan 115: and of the pinned draft over it (plan 165: and the pinned answer)
   const pinnedInset = usePinnedInset(page === "compose");
   const inset = bottomInset(snackInset, pinnedInset);
-  const [enters] = useState(() => page === "compose" && !openedByKey());
   return (
-    <div data-testid={ahead === null ? "list-page" : "list-page-ahead"} data-page={page} data-unopened={ahead !== null || undefined} inert={ahead !== null} className={cn("pane-card-clip absolute inset-0 z-[5] flex flex-col bg-(--pane-reader-fill)", enters && "animate-in fade-in-0 slide-in-from-right-1 duration-base")} style={inset ? { paddingBottom: inset } : undefined}>
+    <div data-testid={ahead === null ? "list-page" : "list-page-ahead"} data-page={page} data-unopened={ahead !== null || undefined} inert={ahead !== null} className="pane-card-clip absolute inset-0 z-[5] flex flex-col bg-(--pane-reader-fill)" style={inset ? { paddingBottom: inset } : undefined}>
       <PaneBoundary area="reader" resetKey={page === "compose" ? page : threadId} readerThreadId={page === "thread" ? threadId : null}>
         {page === "compose" ? <ComposePage /> : <Unopened value={ahead !== null}><Reader ahead={ahead} /></Unopened>}
       </PaneBoundary>
@@ -216,6 +215,9 @@ export function App() {
   const page = usePage();
   // plan 590: List has its list alone, the full width; or one open beside it, as Split
   const alone = list && page === "list";
+  const shellRef = useRef<HTMLDivElement>(null);
+  // (a pinned draft or answer floats over whichever pane is last: it stays put rather than fly in with the page)
+  useSlideOpen(shellRef, list ? !alone : null, pinned !== null || pinnedAsk);
   // plan 475: the window's surface (Calendar only while it's on)
   const calendarShown = useApp(shownSurface) === "calendar";
   // plan 210: What matters is a feed (the owner made it the only view). In Split, with nothing open beside it, it takes
@@ -277,7 +279,8 @@ export function App() {
       {/* plan 475: under Calendar, Mail stays laid out (its place, scroll and drafts as they were) but isn't painted or reachable;
           transparent too, since a part that sets its own visibility (the sidebar's folds when open) would show through a
           translucent window (macOS's) */}
-      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", alone ? "app-panes-list" : list ? "app-panes-beside max-[879px]:app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
+      {/* (clip, not hidden: focus in a page still on its way in must not scroll the window to it) */}
+      <div ref={shellRef} className={cn("relative grid h-screen overflow-clip app-panes-carded", alone ? "app-panes-list" : list ? "app-panes-beside max-[879px]:app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
         {/* plan 158: the first Tab stop, seen only then: past the sidebar, straight to the mail (while the list is what shows) */}
         <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
           {t("list.skipTo")}

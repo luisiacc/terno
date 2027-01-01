@@ -182,7 +182,7 @@ test.describe("the table (plan 158)", () => {
         }, id);
         await page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`).click();
         await expect(listPage(page)).toBeVisible();
-        await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).not.toHaveAttribute("data-wide");
+        await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).toHaveAttribute("data-wide", "true");
         await page.keyboard.press("Escape");
         await expect(listPage(page)).toHaveCount(0);
         await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).toHaveAttribute("data-wide", "true");

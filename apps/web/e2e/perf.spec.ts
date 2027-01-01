@@ -1528,10 +1528,10 @@ async function pageCycles(page: import("@playwright/test").Page, n: number): Pro
 }
 
 /**
- * Plan 590: opening one narrows the list and closing it gives the width back, and each changes the shape of the rows mounted:
- * once for the shape and once for where the scroll then lands, in two heights of row. Measured 10 and 201 a round trip.
+ * Plan 590: opening one narrows the list and closing it gives the width back; its rows are one line at every width, so CSS
+ * alone fits them and none renders. Measured 4 and 0 a round trip.
  */
-const TRIP = { list: 12, rows: 240 };
+const TRIP = { list: 5, rows: 2 };
 
 /** The gate's verdict on a run of round trips (the twin below must fail it). */
 function pageCyclesPass(c: PageCycles, n: number): boolean {
@@ -1603,6 +1603,19 @@ for (const id of ["macos"] as const) {
         expect(pageCyclesPass(c, N)).toBe(true);
         expect(open.p95).toBeLessThanOrEqual(50 * MULT);
         expect(back.p95).toBeLessThanOrEqual(50 * MULT);
+      });
+      // plan 590: each frame of it lays out a list getting narrower and the page beside it
+      await scenario("a click's page sliding in", async () => {
+        await startFrames(page);
+        for (let i = 0; i < 4; i++) {
+          await rows(page).nth(12 + i).click();
+          await expect(page.getByTestId("list-page")).toBeVisible();
+          await page.waitForTimeout(350);
+          await page.keyboard.press("Escape");
+          await expect(page.getByTestId("list-page")).toHaveCount(0);
+          await page.waitForTimeout(100);
+        }
+        frameGate(`List, a page sliding in (${id})`, await stopFrames(page));
       });
       await scenario("holding j with a conversation open", async () => {
         await page.keyboard.press("Enter");

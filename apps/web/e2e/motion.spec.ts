@@ -615,7 +615,7 @@ async function watchMoves(page: Page) {
       for (const a of document.getAnimations()) {
         const el = (a.effect as KeyframeEffect | null)?.target as Element | null;
         const at = el?.closest("[data-testid], [data-slot]");
-        const name = (a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty;
+        const name = (a as CSSAnimation).animationName ?? (a as CSSTransition).transitionProperty ?? a.id;
         w.__moves.add(`${name}@${at?.getAttribute("data-testid") ?? at?.getAttribute("data-slot")}`);
         // and what it wraps (an Expand's rows hold the composer or the reply bar, and have no test id of their own)
         const inner = el?.querySelector("[data-testid]")?.getAttribute("data-testid");
@@ -937,28 +937,42 @@ test.describe("plan 460, third pass: what a key brings back or opens is there at
     });
 });
 
-test.describe("plan 460: List's page by a key or a click", () => {
+test.describe("plans 460 and 590: List's page by a key or a click", () => {
   test.use({ reducedMotion: "no-preference", layout: "list" });
 
-  test("a conversation opens at once, by Enter or a click (plan 580); New message by a click still slides in", async ({ app: page }) => {
+  /** the page sliding in with its column, among what moved since `watchMoves` */
+  const slides = async (page: Page) => (await movesSeen(page)).some((m) => m.startsWith("slide-open"));
+
+  test("a click with nothing open slides its page in; the next one, a key's and Close are at once; a new message as a mail", async ({ app: page }) => {
     await focusList(page);
     await watchMoves(page);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("list-page")).toBeVisible();
-    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page"))).toEqual([]);
+    expect(await slides(page)).toBe(false);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("list-page")).toHaveCount(0);
+
     await watchMoves(page);
     await rows(page).nth(1).click();
     await expect(page.getByTestId("list-page")).toBeVisible();
-    await page.waitForTimeout(200);
-    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page"))).toEqual([]);
-    await page.keyboard.press("Escape");
+    expect(await slides(page)).toBe(true);
+    // landed: where it is without the slide, its edge's handle back
+    await expect(page.locator("[data-sliding]")).toHaveCount(0);
+    await expect(page.getByTestId("pane-handle-list")).toBeVisible();
+    const [list, opened] = [(await page.locator("#app-list").boundingBox())!, (await page.getByTestId("list-page").boundingBox())!];
+    expect(Math.abs(list.width - opened.width)).toBeLessThanOrEqual(2);
+
+    await watchMoves(page);
+    await rows(page).nth(3).click();
+    await expect(rows(page).nth(3)).toHaveAttribute("aria-selected", "true");
+    await page.getByTestId("reader-close").locator("visible=true").first().click();
     await expect(page.getByTestId("list-page")).toHaveCount(0);
+    expect(await slides(page)).toBe(false);
+
     await watchMoves(page);
     await page.getByTestId("compose-button").locator("visible=true").first().click();
     await expect(page.getByTestId("list-page")).toHaveAttribute("data-page", "compose");
-    expect((await movesSeen(page)).filter((m) => m.endsWith("@list-page")).length).toBeGreaterThan(0);
+    expect(await slides(page)).toBe(true);
   });
 });
 
