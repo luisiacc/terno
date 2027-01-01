@@ -14,7 +14,7 @@ import { type RefObject, useLayoutEffect } from "react";
 export const tool = "no-drag size-8 rounded-md text-foreground-soft hover:text-foreground @max-[560px]:size-7 [&_svg]:[--icon-line:var(--icon-line-toolbar)]";
 
 /** Between the toolbar's groups; a narrow reader has no room for it. */
-export const ToolbarDivider = ({ className }: { className?: string }) => <Separator orientation="vertical" className={cn("my-auto h-4 @max-[420px]:hidden group-data-tighter/tb:hidden", className)} />;
+export const ToolbarDivider = ({ className }: { className?: string }) => <Separator orientation="vertical" className={cn("my-auto h-4 @max-[420px]:hidden group-data-plain/tb:hidden", className)} />;
 
 /**
  * The toolbar's words, by priority (plan 158): 1 Reply, 2 Back's mailbox, 3 Forward. Triage stays icons, its names in tooltips:
@@ -52,6 +52,7 @@ const TIERS = 3;
  */
 export function fitWords(row: HTMLElement): number {
   delete row.dataset.tight;
+  delete row.dataset.plain;
   delete row.dataset.tighter;
   const style = getComputedStyle(row);
   // setup's picture of the toolbar is drawn scaled down: its edges are measured so, its padding and margin aren't (plan 500)
@@ -70,9 +71,11 @@ export function fitWords(row: HTMLElement): number {
   row.dataset.words = "0";
   // still too wide (the narrowest reader): Remind me gives its place; h, the row menu and the palette still reach it
   if (!fits()) row.dataset.tight = "";
-  // plan 366: on Windows the window buttons take a narrow reader's end too: Spam, Star, Pin and the dividers give their
-  // place as well (!, s, p and the row menu still reach them; Codex code review #1). Nowhere else steps this far
-  if (!fits() && row.closest("[data-window-controls]")) row.dataset.tighter = "";
+  // plan 590: beside List's list there are the steps and × as well: the dividers go before any button does
+  if (!fits()) row.dataset.plain = "";
+  // plan 366: where Windows' window buttons take a narrow reader's end, and in List's narrowest: Spam, Star and Pin give
+  // their place as well (!, s, p and the row menu still reach them; Codex code review #1)
+  if (!fits()) row.dataset.tighter = "";
   return 0;
 }
 
