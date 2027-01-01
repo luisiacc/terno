@@ -122,21 +122,21 @@ test("copying a link to an email: a message's, and a conversation's from the rea
 
 test.describe("in List (Codex code review)", () => {
   test.use({ layout: "list" });
-  test("the palette copies the conversation on its page, and offers nothing once back on the list", async ({ app: page, server, context }) => {
+  test("the palette copies the open conversation, and offers nothing once it is closed", async ({ app: page, server, context }) => {
     await context.grantPermissions(["clipboard-read", "clipboard-write"]);
     const { thread } = await ingest(server);
     await search(page, 'subject:"Q3 plan"');
     await page.locator(`[data-testid=thread-row][data-thread-id="${thread}"]`).click();
-    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await expect(page.getByTestId("reader-close")).toBeVisible();
     await blank(page);
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("backlink");
     await page.getByTestId("palette-copy-link").click();
     expect((await copied(page)).text).toBe("terno://message/second%40link.test");
 
-    // back on the list the row stays selected, but no conversation is on screen to copy
-    await page.getByTestId("reader-back").click();
-    await expect(page.getByTestId("reader-back")).toHaveCount(0);
+    // closed, the row stays selected, but no conversation is on screen to copy
+    await page.getByTestId("reader-close").click();
+    await expect(page.getByTestId("reader-close")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+k");
     await page.keyboard.type("backlink");
     await expect(page.getByRole("option").first()).toBeVisible();

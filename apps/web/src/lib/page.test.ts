@@ -26,6 +26,7 @@ vi.mock("~/rpc/connection", () => ({
 
 const { useAppearance } = await import("~/lib/appearance");
 const { closePage, currentPage, forwardNavKey, openThread, pageOf } = await import("./page");
+const { selectionInstead } = await import("./page-of");
 const { act, toggleStar } = await import("./actions");
 const { extendSelection, pickRow, pressRow, releaseRow, selectAll, selectWhere, toggleCurrent } = await import("./select");
 const { loadThread, useThreads } = await import("~/state/threads");
@@ -33,7 +34,7 @@ const { openCompose } = await import("./compose");
 const { useDrafts } = await import("./drafts");
 const { getApp, navigate, setApp, setListAutoSelection, travelOf } = await import("~/state/app");
 const { move, reply } = await import("./keyboard");
-const { editCount, flushDeferredRefresh, listAnchor, listKey, patchRows, refreshList, reloadList, syncRow, useList } = await import("~/state/list");
+const { editCount, listAnchor, listKey, patchRows, refreshList, reloadList, syncRow, useList } = await import("~/state/list");
 
 const row = (id: number): ThreadSummary => ({ id, unread: true, starred: false, categoryIds: [], lastDate: 1000 - id }) as unknown as ThreadSummary;
 const layout = (l: "split" | "list") => useAppearance.setState({ layout: l });
@@ -110,10 +111,11 @@ describe("the page (plan 24)", () => {
     setApp({ checked: new Set(), anchorId: 1 });
     pickRow(3, true);
     expect([...getApp().checked]).toEqual([3]);
-    // never under a page
+    // plan 590: beside an open conversation too, which stays open
     setApp({ checked: new Set(), readerOpen: true });
     pickRow(2, false);
-    expect(getApp().checked.size).toBe(0);
+    expect([...getApp().checked]).toEqual([2]);
+    expect(getApp()).toMatchObject({ selectedId: 1, readerOpen: true });
   });
 
   it("navigating to another list closes the page", async () => {
@@ -124,19 +126,19 @@ describe("the page (plan 24)", () => {
     await new Promise((r) => setTimeout(r, 0));
   });
 
-  it("an action that takes the open thread away returns to the list, the cursor on the next thread", async () => {
+  it("plan 590: an action that takes the open thread away opens the next one beside the list, as Split does", async () => {
     setApp({ selectedId: 2, readerOpen: true });
     await act("archive");
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("thread");
     expect(getApp().selectedId).toBe(3);
   });
 
-  it("mark unread is done reading it: back to the list; a star stays on the page", async () => {
+  it("plan 590: a star and mark unread keep it open, as in Split", async () => {
     setApp({ selectedId: 2, readerOpen: true });
     await act("star");
     expect(currentPage()).toBe("thread");
     await act("markUnread");
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("thread");
     expect(getApp().selectedId).toBe(2);
   });
 
@@ -172,17 +174,85 @@ describe("the page (plan 24)", () => {
 });
 
 describe("what the Codex code review found", () => {
-  it("no selection can be made under a page (the reader's actions would act on it, unseen): ⌘A, x, ⇧J, * r", () => {
+  it("plan 590: a selection is made beside an open conversation as on the list alone; in List's What matters and People, where no row or bar would show it, none is (⌘A, x, ⇧J, * r), so nothing unseen is acted on", async () => {
     setApp({ selectedId: 2, readerOpen: true });
     selectAll();
-    toggleCurrent();
-    extendSelection(1);
-    selectWhere(() => true);
-    expect(getApp().checked.size).toBe(0);
-    // on the list they work as ever
-    closePage();
+    expect(getApp().checked.size).toBe(4);
+    expect(currentPage()).toBe("thread");
+    const rows = [row(1), row(2), row(3), row(4)];
+    for (const place of [{ today: true }, { people: true }] as const) {
+      const acted: unknown[] = [];
+      fake.handlers["threads.act"] = async (params) => (acted.push((params as { threadIds: number[] }).threadIds), { undoId: null });
+      setApp({ ...place, checked: new Set(), selectedId: null, readerOpen: false });
+      useList.setState({ items: rows, index: new Map(rows.map((r, i) => [r.id, i])), key: listKey(), itemsKey: listKey() });
+      selectAll();
+      toggleCurrent();
+      extendSelection(1);
+      selectWhere(() => true);
+      expect(getApp().checked.size).toBe(0);
+      await act("trash");
+      expect(acted).toEqual([]);
+      setApp({ today: false, people: false });
+    }
+    // Split's reader says what's selected there: as ever
+    layout("split");
+    setApp({ today: true });
+    useList.setState({ items: rows, index: new Map(rows.map((r, i) => [r.id, i])), key: listKey(), itemsKey: listKey() });
     selectAll();
     expect(getApp().checked.size).toBe(4);
+    setApp({ today: false });
+  });
+
+  it("plan 590: a press beside a new message is only a press (it may be a drag): the click is what leaves the message", () => {
+    setApp({ selectedId: 1, compose: { key: "k", seq: 1 } });
+    pressRow(3, { meta: false, ctrl: false, shift: false });
+    expect(getApp()).toMatchObject({ selectedId: 1, compose: { key: "k" } });
+    releaseRow(3);
+    expect(getApp()).toMatchObject({ selectedId: 3, compose: null });
+    expect(currentPage()).toBe("thread");
+  });
+
+  it("plan 590: with one open beside the list, the press opens the next, as in Split; a press on a checked row opens it on the click alone", () => {
+    setApp({ selectedId: 1, readerOpen: true });
+    pressRow(3, { meta: false, ctrl: false, shift: false });
+    expect(getApp()).toMatchObject({ selectedId: 3, readerOpen: true });
+    setApp({ checked: new Set([2, 4]) });
+    pressRow(2, { meta: false, ctrl: false, shift: false });
+    expect(getApp()).toMatchObject({ selectedId: 3, readerOpen: true });
+    expect(getApp().checked.size).toBe(2);
+    releaseRow(2);
+    expect(getApp()).toMatchObject({ selectedId: 2, readerOpen: true });
+    expect(getApp().checked.size).toBe(0);
+  });
+
+  it("plan 590: Esc inside the mail clears the rows checked beside it first, then closes it", () => {
+    const esc = () => forwardNavKey(new KeyboardEvent("keydown", { key: "Escape", cancelable: true }));
+    setApp({ selectedId: 2, readerOpen: true, checked: new Set([3, 4]) });
+    esc();
+    expect(getApp()).toMatchObject({ readerOpen: true, selectedId: 2 });
+    expect(getApp().checked.size).toBe(0);
+    esc();
+    expect(currentPage()).toBe("list");
+    expect(getApp().selectedId).toBe(2);
+  });
+
+  it("plan 590: rows checked beside an open conversation leave it the reader's: a reply there still opens, and only List's list alone or Split's selection refuses one", () => {
+    const several = { scope: null, checked: new Set([3, 4]), compose: null, heldView: null, selectedId: 2 };
+    expect(selectionInstead({ ...several, readerOpen: true })).toBe(false);
+    expect(selectionInstead({ ...several, readerOpen: false })).toBe(true);
+    layout("split");
+    expect(selectionInstead({ ...several, readerOpen: true })).toBe(true);
+    expect(selectionInstead({ ...several, checked: new Set([3]), readerOpen: true })).toBe(false);
+  });
+
+  it("plan 590: marking all N unread is by hand for the one open beside them: its dwell doesn't read it back", async () => {
+    const { onReadSetByHand } = await import("./read-by-hand");
+    const said: number[] = [];
+    const off = onReadSetByHand((ids) => void said.push(...ids));
+    setApp({ selectedId: 2, readerOpen: true, checked: new Set([1, 2, 3, 4]), scope: { key: listKey(), scope: { kind: "view", view: "inbox" }, label: "", count: 4 } as never });
+    void act("markUnread").catch(() => {});
+    off();
+    expect(said).toContain(2);
   });
 
   it("⇧J while the list's first page is on its way moves and writes nothing (Codex code review)", async () => {
@@ -213,7 +283,7 @@ describe("what the Codex code review found", () => {
     expect(getApp().selectedId).toBe(3);
   });
 
-  it("plan 68 (Codex R5): another folder of the same account under a page is another list", () => {
+  it("plan 68 (Codex R5): another folder of the same account with one open is another list", () => {
     setApp({ view: "all", accountId: 2, folder: "Label_1" });
     setApp({ selectedId: 2, readerOpen: true });
     expect(currentPage()).toBe("thread");
@@ -221,7 +291,7 @@ describe("what the Codex code review found", () => {
     expect(currentPage()).toBe("list");
   });
 
-  it("a search under a page (the palette's, a sender's): the list shows with its results", () => {
+  it("a search with one open (the palette's, a sender's): the list shows with its results", () => {
     setApp({ selectedId: 2, readerOpen: true });
     setApp({ query: "factura" });
     expect(currentPage()).toBe("list");
@@ -237,7 +307,7 @@ describe("what the Codex code review found", () => {
       const start = cursor ? cursor.id : 0;
       return { items: many.slice(start, start + limit), nextCursor: { lastDate: 0, id: start + limit } };
     };
-    refreshList(false);
+    refreshList();
     await vi.waitFor(() => expect(limits).toEqual([500, 500, 200]));
     // an undo's refresh, a bulk result's: the same (third Codex review)
     limits.length = 0;
@@ -248,7 +318,7 @@ describe("what the Codex code review found", () => {
     limits.length = 0;
     await vi.waitFor(() => expect(useList.getState().items).toHaveLength(1200));
     layout("split");
-    refreshList(false);
+    refreshList();
     await vi.waitFor(() => expect(limits).toEqual([500]));
   });
 });
@@ -304,11 +374,11 @@ describe("what the third Codex review found", () => {
     await vi.waitFor(() => expect(acts).toEqual(["unstar"]));
   });
 
-  it("archiving a search result from its page returns to the results (the row stays: it's a search)", async () => {
+  it("archiving a search result keeps it open beside the results (the row stays: it's a search), as in Split", async () => {
     setApp({ query: "concierto" });
     setApp({ selectedId: 2, readerOpen: true });
     await act("archive");
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("thread");
     expect(useList.getState().index.has(2)).toBe(true);
   });
 });
@@ -363,8 +433,7 @@ describe("what the second Codex review found", () => {
       const start = cursor ? cursor.id : 0;
       return { items: now.slice(start, start + limit), nextCursor: start + limit < now.length ? { lastDate: 0, id: start + limit } : null };
     };
-    refreshList(true);
-    flushDeferredRefresh();
+    refreshList();
     // the refresh landed (the new mail is in), and it reaches the rows that were on screen
     await vi.waitFor(() => expect(useList.getState().index.has(1000)).toBe(true));
     expect(useList.getState().index.has(95)).toBe(true);
@@ -373,8 +442,8 @@ describe("what the second Codex review found", () => {
   });
 });
 
-describe("the covered list's refresh (R4)", () => {
-  it("waits while a page covers the list, then reloads its whole loaded window once, in pieces of at most 500", async () => {
+describe("the list's refresh beside what's open (plan 590)", () => {
+  it("new mail refreshes the list while a conversation is open: its whole loaded window, in pieces of at most 500", async () => {
     const many = Array.from({ length: 1200 }, (_, i) => row(i + 1));
     useList.setState({ items: many, index: new Map(many.map((t, i) => [t.id, i])) });
     const limits: number[] = [];
@@ -385,21 +454,10 @@ describe("the covered list's refresh (R4)", () => {
       const items = many.slice(start, start + limit);
       return { items, nextCursor: start + limit < 2000 ? { lastDate: 0, id: start + limit } : null };
     };
-    refreshList(true);
-    await Promise.resolve();
-    expect(fake.calls.filter((c) => c === "threads.list")).toHaveLength(0);
-    flushDeferredRefresh();
+    setApp({ selectedId: 2, readerOpen: true });
+    refreshList();
     await vi.waitFor(() => expect(limits).toEqual([500, 500, 200]));
     await vi.waitFor(() => expect(useList.getState().items).toHaveLength(1200));
-    // once
-    flushDeferredRefresh();
-    await Promise.resolve();
-    expect(limits).toHaveLength(3);
-  });
-
-  it("not covered: today's refresh", async () => {
-    refreshList(false);
-    await vi.waitFor(() => expect(fake.calls).toContain("threads.list"));
   });
 });
 
@@ -423,13 +481,13 @@ describe("plan 395: a removal steps on the way the cursor was moving", () => {
     useList.setState({ items, index: new Map(items.map((t, i) => [t.id, i])), key: listKey(), itemsKey: listKey() });
   };
 
-  it("after k, Archive opens the row above, and the next Archive goes on up (List's page and Split)", async () => {
+  it("after k, Archive opens the row above, and the next Archive goes on up (List and Split)", async () => {
     five();
     setApp({ selectedId: 4, readerOpen: true });
     move(-1, true);
     expect(getApp().selectedId).toBe(3);
     await act("archive");
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("thread");
     expect(getApp().selectedId).toBe(2);
     await act("archive");
     expect(getApp().selectedId).toBe(1);

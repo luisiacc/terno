@@ -15,8 +15,9 @@ vi.mock("~/rpc/connection", () => ({
   },
 }));
 vi.stubGlobal("matchMedia", (media: string) => ({ media, matches: false, addEventListener() {}, removeEventListener() {} }));
-const layout = vi.hoisted(() => ({ list: false, reader: true, covered: false }));
-vi.mock("./page", () => ({ listLayout: () => layout.list, readerShown: () => layout.reader, listCovered: () => layout.covered }));
+// (List: `reader` is a conversation open beside it)
+const layout = vi.hoisted(() => ({ list: false, reader: true }));
+vi.mock("./page", () => ({ listLayout: () => layout.list, readerShown: () => layout.reader, currentPage: () => (layout.list && layout.reader ? "thread" : "list") }));
 
 const { setApp } = await import("~/state/app");
 const { useDrawnAhead } = await import("~/state/drawn-ahead");
@@ -37,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   calls.length = 0;
   pending.length = 0;
-  Object.assign(layout, { list: false, reader: true, covered: false });
+  Object.assign(layout, { list: false, reader: true });
   visibility = "visible";
   vi.spyOn(document, "visibilityState", "get").mockImplementation(() => visibility);
   setApp({ selectedId: null });
@@ -132,7 +133,7 @@ it("the keyboard's next go first, without waiting, and replace the last ones", a
   expect(calls).toEqual([10, 11, 20, 1]);
 });
 
-it("R12: List's list page warms nothing; under a conversation's page in List only the keyboard's next are", async () => {
+it("R12: List's list alone warms nothing; with one open beside it, the keyboard's next and the rows on screen are, as in Split (plan 590)", async () => {
   layout.reader = false;
   layout.list = true;
   warmOnScreen([1, 2]);
@@ -143,7 +144,7 @@ it("R12: List's list page warms nothing; under a conversation's page in List onl
   warmOnScreen([1, 2]);
   warmNext([3]);
   await vi.advanceTimersByTimeAsync(500);
-  expect(calls).toEqual([3]);
+  expect(calls).toEqual([3, 1]);
 });
 
 it("a hidden window warms nothing and waits on one listener, which goes when it shows or when nothing is left", async () => {
@@ -184,7 +185,7 @@ it("a conversation that changed while it was warming is fetched again when the s
 });
 
 // plan 472: the pointer's row, and Split's successor
-const listPage = () => Object.assign(layout, { list: true, reader: false, covered: false });
+const listPage = () => Object.assign(layout, { list: true, reader: false });
 
 it("a row the pointer rests on is warmed after INTENT_MS; a sweep warms none, and the same row again doesn't restart the wait", async () => {
   warmPointer(1);
@@ -230,7 +231,7 @@ it("the pointer's row goes first, then the keyboard's next, then the successor, 
   expect(calls.slice(2)).toEqual([20, 10, 30, 42]);
 });
 
-it("on List's list page (R12's one exception) the pointer's row warms, the cursor's too; the screen, the successor and the keyboard's next don't, not even later", async () => {
+it("on List's list page (R12's one exception) the pointer's row warms, the cursor's too; the screen, the successor and the keyboard's next don't until one is open", async () => {
   listPage();
   setApp({ selectedId: 7 });
   warmOnScreen([6, 7, 8, 9]);
@@ -239,24 +240,14 @@ it("on List's list page (R12's one exception) the pointer's row warms, the curso
   warmPointer(7, true);
   await vi.advanceTimersByTimeAsync(500);
   expect(calls).toEqual([7]);
-  // the click opens it: its page is up when the read lands, and the keyboard's next from the list page weren't kept
-  // to start then (Codex critique #8, review #6)
-  Object.assign(layout, { reader: true, covered: true });
+  // the click opens it beside the list: the successor and the screen warm then, as in Split (plan 590)
+  layout.reader = true;
   await answer(7);
   await vi.advanceTimersByTimeAsync(500);
-  expect(calls).toEqual([7]);
+  expect(calls).toEqual([7, 9, 6]);
 });
 
-it("under a page that covers the list nothing is aimed at, not even once it's gone; a scroll or rows moving under the pointer drop the aim", async () => {
-  Object.assign(layout, { list: true, reader: true, covered: true });
-  warmPointer(1, true);
-  warmPointer(2);
-  await vi.advanceTimersByTimeAsync(INTENT_MS);
-  layout.covered = false;
-  warmNext([]);
-  await vi.advanceTimersByTimeAsync(500);
-  expect(calls).toEqual([]);
-  Object.assign(layout, { list: false, reader: true, covered: false });
+it("a scroll or rows moving under the pointer drop the aim", async () => {
   warmOnScreen([3, 4]);
   warmPointer(3);
   warmOnScreen([3, 4], true);
@@ -288,18 +279,6 @@ it("the open conversation and cached ones aren't aimed at; nothing left waiting 
   expect(calls).toEqual([6, 20, 21]);
 });
 
-it("an aim waiting while a page covers the list, both slots busy, isn't kept for when the list shows again", async () => {
-  warmNext([20, 21]);
-  warmPointer(8);
-  layout.covered = true;
-  await vi.advanceTimersByTimeAsync(INTENT_MS);
-  layout.covered = false;
-  await answer(20);
-  await answer(21);
-  await vi.advanceTimersByTimeAsync(500);
-  expect(calls).toEqual([20, 21]);
-});
-
 it("a row that moved under the pointer (new mail above it) isn't the aim any more, though still on screen", async () => {
   warmOnScreen([5, 6, 7, 8]);
   warmPointer(7);
@@ -316,7 +295,7 @@ it("a row that moved under the pointer (new mail above it) isn't the aim any mor
 // plan 580: List's page of the conversation about to be opened, drawn unseen
 const drawnId = () => useDrawnAhead.getState().id;
 
-it("plan 580: on List's list page a row rested on or pressed is drawn ahead once it's read; in Split, or under a page, nothing is", async () => {
+it("plan 580: on List's list page a row rested on or pressed is drawn ahead once it's read; in Split, or with one open beside the list, nothing is", async () => {
   listPage();
   warmOnScreen([6, 7, 8]);
   warmPointer(7);
@@ -336,10 +315,10 @@ it("plan 580: on List's list page a row rested on or pressed is drawn ahead once
   expect(drawnId()).toBeNull();
   // the click came before the read: its page is up, and draws itself
   warmPointer(6, true);
-  layout.covered = true;
+  layout.reader = true;
   await answer(6);
   expect(drawnId()).toBeNull();
-  Object.assign(layout, { list: false, reader: true, covered: false });
+  Object.assign(layout, { list: false, reader: true });
   warmPointer(7, true);
   await vi.advanceTimersByTimeAsync(0);
   expect(drawnId()).toBeNull();

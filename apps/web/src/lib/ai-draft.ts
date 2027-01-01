@@ -1,3 +1,4 @@
+import { selectionInstead } from "~/lib/page-of";
 import { BODY_READ_MAX, bodyAction, type AskTaskHandoff, FILL_GAPS_MAX, formatAddressList, parseAddressList, readBody, settleBody, WRITING_ONE_OFF_MAX, type BodyGap, type BodyRead, type BodyVerdict, type AiComposeResult, type AiErrorKind, type PreparedReply, type ReplyAnswerOffer, type AiIntentResult, type IntentPerson, type IntentQuestion } from "@terno/core";
 import { SHORTER, WARMER } from "@terno/client/ai-write";
 import { askAudienceMismatch, replySender, sameDraftSender } from "@terno/client/compose-fields";
@@ -457,7 +458,7 @@ const aiSettings = () => getApp().settings?.ai;
 
 const threadInFront = (): number | null => {
   const app = getApp();
-  if (app.selectedId === null || app.scope !== null || app.checked.size >= 2 || app.compose) return null;
+  if (app.selectedId === null || selectionInstead(app) || app.compose) return null;
   return listLayout() && currentPage() === "list" ? null : app.selectedId;
 };
 

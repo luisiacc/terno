@@ -444,8 +444,8 @@ describe("list destination intent", () => {
   });
 });
 
-describe("Reader Back and the list's first page", () => {
-  it("keeps the selected thread when Reader toolbar Back precedes an older first page", async () => {
+describe("the reader's Close and the list's first page", () => {
+  it("keeps the selected thread when the reader's Close precedes an older first page", async () => {
     const h = await setup("list", true), waiting = deferred<{ items: typeof h.detail.thread[]; nextCursor: null }>();
     const { useList, reloadList } = await import("~/state/list");
     const next = { ...h.detail.thread, id: 8 };
@@ -455,7 +455,7 @@ describe("Reader Back and the list's first page", () => {
       const page = reloadList();
       try {
         expect(gate.call).toHaveBeenCalledWith("threads.list", expect.anything());
-        const button = h.host.querySelector<HTMLButtonElement>('[data-testid="reader-back"]')!;
+        const button = h.host.querySelector<HTMLButtonElement>('[data-testid="reader-close"]')!;
         expect(button).not.toBeNull(); await act(async () => button.click());
         expect(h.app.getApp().readerOpen).toBe(false);
         await act(async () => { waiting.resolve({ items: [next], nextCursor: null }); await page; });
@@ -482,7 +482,7 @@ describe("Reader Back and the list's first page", () => {
 });
 
 describe("mail landmarks", () => {
-  it("keeps one main and the same list DOM, focus and scroll through layouts and covered pages", async () => {
+  it("keeps one main and the same list DOM, focus and scroll through layouts and what opens beside it", async () => {
     const h = await setup("list", true);
     const { useAppearance } = await import("~/lib/appearance");
     const mains = () => h.host.querySelectorAll('main, [role="main"]');
@@ -492,13 +492,14 @@ describe("mail landmarks", () => {
     const sameList = (stripped = true) => {
       expect(h.host.querySelector("#app-list")).toBe(list);
       expect(h.host.querySelector("[data-list-section]")).toBe(section);
-      // the draft being written isn't in the strip (plan 158): it's on the page over it
+      // the draft being written isn't in the strip (plan 158): it's beside it
       if (stripped) expect(h.host.querySelector('[data-testid="strip-item"]')).toBe(draft);
       expect(section.scrollTop).toBe(128);
       expect(mains()).toHaveLength(1);
       expect(mains()[0]!.querySelector('main, [role="main"]')).toBeNull();
     };
     try {
+      await act(async () => h.app.setApp({ readerOpen: false }));
       section.scrollTop = 128; draft.focus();
       expect(mains()).toHaveLength(1);
       expect(mains()[0]).toBe(list);
@@ -514,7 +515,9 @@ describe("mail landmarks", () => {
       for (const page of ["thread", "compose"] as const) {
         await act(async () => h.app.setApp({ selectedId: 7, readerOpen: true, compose: page === "compose" ? { key: h.key, seq: 0 } : null }));
         sameList(page !== "compose");
-        expect(section.hasAttribute("inert")).toBe(true);
+        // plan 590: the list stays in reach, named as what it is
+        expect(section.hasAttribute("inert")).toBe(false);
+        expect(list.getAttribute("aria-label")).toBe(t("list.label"));
         expect(mains()[0]!.contains(h.host.querySelector('[data-testid="list-page"]'))).toBe(true);
         expect(h.host.querySelector('[data-testid="list-page"]')?.getAttribute("data-page")).toBe(page);
       }

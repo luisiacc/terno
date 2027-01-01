@@ -17,7 +17,11 @@ import { installFeedMoves, slotComes, slotGoes } from "~/lib/feed-moves";
 import { historySentence, historyWhen, todaySentence, todayWhen, type TodayTone } from "~/lib/today-sentence";
 import { feedScroller, placeFeedKeys } from "~/lib/feed-focus";
 import { closeFeedConversation } from "~/lib/feed-pane";
-import { listLayout } from "~/lib/page";
+import { useAppearance } from "~/lib/appearance";
+import { readerShown, usePage } from "~/lib/page";
+import { bottomInset, usePinnedInset } from "~/lib/pinned-draft-state";
+import { usePinnedAsk } from "~/lib/pinned-ask-state";
+import { useSnack } from "~/lib/snack";
 import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
@@ -55,7 +59,7 @@ const pillFocus: { which: "coming" | "earlier" | null } = { which: null };
 const opensHere = (which: "coming" | "earlier", d: Drawn) => d.type === "item" && (which === "earlier" ? d.row.group === "history" : comingBucket(d.row.group) !== null);
 
 /**
- * Opens the row's conversation beside the feed (List: as its page), as a click on a list's row does; on the row already
+ * Opens the row's conversation beside the feed, as a click on a list's row does; on the row already
  * open beside it, puts it away again, as Esc does (the owner: one toggle). Plan 210 (iteration 2): another row of the
  * conversation already open only moves the reader's line to its item, nothing reopened.
  */
@@ -63,7 +67,7 @@ function openItem(row: FeedRow): void {
   const open = useFeedRow.getState().opened === row.id && getApp().selectedId === row.threadId;
   if (open && closeFeedConversation()) return;
   openFeedRow(row.id);
-  if (getApp().selectedId === row.threadId && !listLayout()) return;
+  if (getApp().selectedId === row.threadId && readerShown()) return;
   pressRow(row.threadId, { meta: false, ctrl: false, shift: false });
   releaseRow(row.threadId);
 }
@@ -107,6 +111,10 @@ export function WhatMattersFeed() {
   const headerRef = useRef<HTMLElement>(null);
   const sentinelRef = useRef<HTMLDivElement>(null);
   const [lead, setLead] = useState(0);
+  // plan 590: what floats over its foot in List, the feed alone: its last item scrolls clear of it
+  const list = useAppearance((s) => s.layout === "list");
+  const alone = usePage() === "list" && list;
+  const foot = bottomInset(useSnack((s) => (alone ? s.inset : 0)), Math.max(usePinnedInset(alone), usePinnedAsk((s) => (list && !alone && s.overList ? s.inset : 0))));
   const virtualizer = useVirtualizer({
     count: rows.length,
     getScrollElement: () => scrollRef.current,
@@ -117,7 +125,7 @@ export function WhatMattersFeed() {
     getItemKey: (i) => rows[i]!.key,
     overscan: 6,
     paddingStart: lead,
-    paddingEnd: 24,
+    paddingEnd: 24 + foot,
   });
 
   // the owner (2026-12-10): a clear feed's horizon and its pills sit in the middle of the pane, whatever is drawn under

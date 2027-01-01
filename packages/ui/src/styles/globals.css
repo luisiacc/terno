@@ -617,7 +617,13 @@
   --pane-list-eff: clamp(300px, min(640px, var(--pane-list, max(var(--list-min), var(--list-max)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - var(--pane-sidebar-eff));
   grid-template-columns: var(--pane-sidebar-eff) var(--pane-list-eff) minmax(0, 1fr);
 }
-/* plan 24, the List layout: the same sidebar (its width, its clamp), then one pane for the list or the page over it; the list's own width is Split's */
+/* plan 590, List with something open beside it: the same sidebar, then the list and the reader, half each until the edge between them is moved */
+@utility app-panes-beside {
+  --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 0.19 * var(--shell-w, 100vw)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - 300px);
+  --pane-list-eff: clamp(300px, var(--pane-list, (var(--shell-w, 100vw) - var(--shell-chrome) - var(--pane-sidebar-eff)) / 2), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - var(--pane-sidebar-eff));
+  grid-template-columns: var(--pane-sidebar-eff) var(--pane-list-eff) minmax(0, 1fr);
+}
+/* plan 24, the List layout with nothing open: the same sidebar (its width, its clamp), then the list */
 @utility app-panes-list {
   --pane-sidebar-eff: clamp(200px, min(360px, var(--pane-sidebar, min(var(--sidebar-w), 0.19 * var(--shell-w, 100vw)))), var(--shell-w, 100vw) - var(--shell-chrome) - var(--reader-min) - 300px);
   grid-template-columns: var(--pane-sidebar-eff) minmax(0, 1fr);

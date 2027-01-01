@@ -206,6 +206,8 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
   let paged = false;
   let replace: { id: number; list: string; timer: unknown } | null = null;
   const visits = new Map<string, P>();
+  /** the conversation a visit's page was on when it closed, its entry still an earlier one's (j, then Esc within the debounce): Forward's */
+  const leftOn = new Map<string, number>();
   /** plan 581: the entries written or landed on, by their place in the stack (what `history` won't say until it's there) */
   const seen = new Map<number, EntryState>();
   const writes: number[] = [];
@@ -278,12 +280,14 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
   }
   /** a page pushed: over budget, none (closing it then finds its place on top, and goes nowhere) */
   function pushPage(s: Shown): void {
-    if (write("push", pageEntry(s))) paged = true;
+    if (!write("push", pageEntry(s))) return;
+    paged = true;
+    leftOn.delete(at.key);
   }
   /** the page's own entry rewritten; one that has none (its push held back) gets it now */
   function replacePage(s: Shown): void {
-    if (hasPage()) write("replace", pageEntry(s));
-    else pushPage(s);
+    if (!hasPage()) return pushPage(s);
+    if (write("replace", pageEntry(s))) leftOn.delete(at.key);
   }
 
   function remember(key: string, position: P | null) {
@@ -296,7 +300,12 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
   function flushReplace(write: boolean) {
     if (!replace) return;
     deps.clearTimer(replace.timer);
+    const { id } = replace;
     replace = null;
+    if (!write) {
+      leftOn.set(at.key, id);
+      cap(leftOn);
+    }
     if (write && shown && shown.page === "thread" && (top()?.kind === "thread" || (top()?.kind === "place" && !paged))) replacePage(shown);
   }
 
@@ -460,8 +469,9 @@ export function createNavHistory<P = unknown>(deps: NavHistoryDeps<P>): NavHisto
       // Forward onto the page over this list: it opens again
       at = { idx: e.idx - 1, key: e.key };
       paged = true;
-      shown = { ...shown, list, page: "thread", id: e.kind === "digest" ? DIGEST_ID : e.id! };
-      if (e.list !== list || e.place !== place) replacePage(shown);
+      const last = leftOn.get(e.key);
+      shown = { ...shown, list, page: "thread", id: e.kind === "digest" ? DIGEST_ID : (last ?? e.id!) };
+      if (e.list !== list || e.place !== place || (last !== undefined && last !== e.id)) replacePage(shown);
       return deps.open(shown.id!);
     }
     if (here && shown.page !== "list") {

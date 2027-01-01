@@ -13,7 +13,7 @@ import { badgeCount, noticeText, type MailNotice } from "@terno/core";
 import { client } from "~/rpc/connection";
 import { setSurface } from "~/lib/surface";
 import { reconcileSettings } from "~/lib/appearance";
-import { closePage, listCovered, openThread } from "~/lib/page";
+import { openThread } from "~/lib/page";
 import { getApp, getSelectionWriteRevision, navigate, overInbox, ownList, setApp, useApp } from "~/state/app";
 import { pillAt } from "~/lib/pill-memory";
 import { focusIntent, installFocusIntent } from "~/lib/focus-intent";
@@ -105,11 +105,7 @@ function openNotice(threadId: number | null, accountId?: number): void {
   if (s.view !== "inbox" || s.accountId !== inbox || s.categoryId !== null || s.reviewCategoryId !== null || s.query !== "" || s.gmailTab !== null || s.folder !== null || ownList(s) || (inboxPill && inboxPill !== s.inboxPill)) navigate({ view: "inbox", accountId: inbox, categoryId: null, reviewCategoryId: null, inboxPill });
   // a selection (Split shows its bar in the reader) ends: the conversation is what was asked for (Codex code review #7)
   else if (s.checked.size || s.scope) setApp({ checked: new Set(), scope: null });
-  if (threadId === null) {
-    // List: the Inbox itself, not the page over it (a draft is kept the way Esc keeps it) (Codex code review #8)
-    if (listCovered()) closePage();
-    return;
-  }
+  if (threadId === null) return;
   openThread(threadId);
   // supersedes the navigation's own reload (which would select row 0)
   void reloadList({ keepSelection: true });

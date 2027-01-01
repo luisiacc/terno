@@ -39,7 +39,7 @@ import { showChristmasOfferForDev } from "~/lib/christmas-offer";
 import { openProOffer } from "~/lib/pro-offer";
 import { useAskOffer } from "~/lib/ask-offer";
 import { markKeyed } from "~/lib/input-way";
-import { closePage, currentPage, goBack, goForward, listLayout, menuNav, openThread, readerShown, uncoverList } from "~/lib/page";
+import { closeReader, currentPage, goBack, goForward, listLayout, menuNav, openThread, readerShown } from "~/lib/page";
 import type { DraftMode } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { snack } from "~/lib/snack";
@@ -78,10 +78,9 @@ function followCursor(id: number, before: Element | null): void {
   const reader = () => document.querySelector<HTMLElement>("[data-testid=reader]");
   // (a full message over the conversation is the conversation's too: Codex review)
   const inReader = !!before && (!!reader()?.contains(before) || !!before.closest("[data-testid=full-message]"));
-  const listShown = !(listLayout() && currentPage() !== "list");
   if (!inReader) {
     // (with focus nowhere, the page itself, nothing is pulled: the list's keys work from there as they always did)
-    if (listShown && before && before !== document.body && !before.closest("[data-list-section]")) focusRows();
+    if (before && before !== document.body && !before.closest("[data-list-section]")) focusRows();
     // plan 210 (Codex code review): the feed's items are buttons of their own: the keys go with the item j/k opened, so
     // Enter and D are that one's
     else if (getApp().today && before?.closest("[data-testid=wm-feed]")) requestAnimationFrame(() => getApp().selectedId === id && focusFeed({ quiet: true }));
@@ -140,14 +139,12 @@ export function move(delta: number, byKey = false, fromPagination = false) {
   const s = getApp();
   const from = s.selectedId;
   const current = from !== null ? (index.get(from) ?? -1) : -1;
-  // List's conversation page: a thread that isn't in the loaded list (a reload, a draft's) has no neighbours to step to (R10)
   const onPage = listLayout() && currentPage() === "thread";
-  if (onPage && current === -1) return;
   const pastEnd = onPage && delta > 0 && current + delta > items.length - 1 && nextCursor;
   // the same step again while its page is on its way: one step (it doesn't cancel the first)
   if (pastEnd && stepping) return;
   const mine = ++moves;
-  // past the last loaded row on the page: the next page first (the covered list's own scrolling may not ask for it)
+  // past the last loaded row with one open beside List: the next page first, then its first row opens
   if (pastEnd) {
     stepping = true;
     void loadMore().then((ok) => {
@@ -191,7 +188,7 @@ function onMessageHeader(): boolean {
   return header instanceof HTMLElement && header.dataset.testid === "message-toggle";
 }
 
-/** Enter / o: in List the cursor's conversation becomes the page. */
+/** Enter / o: into the conversation; in List, it opens beside the list first. */
 function openCurrent() {
   // on a message's header (N and P put you there), o opens it as Enter does
   const header = document.activeElement;
@@ -210,7 +207,15 @@ function openCurrent() {
     if (id !== null) focusReader();
     return;
   }
-  if (id !== null) openThread(id);
+  if (id === null) return;
+  openThread(id);
+  if (focusReader()) return;
+  // it's drawn by the next frame: the keys go into it then, unless they've gone somewhere else meanwhile
+  const from = document.activeElement;
+  requestAnimationFrame(() => {
+    const at = document.activeElement;
+    if (getApp().selectedId === id && readerShown() && (at === from || !at || at === document.body)) focusReader();
+  });
 }
 
 /** r / a / f (and the palette's Reply): on List's list page, the conversation opens first (its draft is in it; R3). */
@@ -218,7 +223,6 @@ function openCurrent() {
 export function focusSearchField(): void {
   // plan 281: People's field finds people
   if (getApp().people) return focusPeopleSearch();
-  uncoverList();
   focusSearch();
 }
 
@@ -234,13 +238,12 @@ export function reply(mode: DraftMode) {
   void openCompose(mode);
 }
 
-/** ⇧U / ⇧A: the list's quick filter, while the list is what's on screen (List's conversation page shows none). */
+/** ⇧U / ⇧A: the list's quick filter. */
 function filterList(filter: "unread" | undefined) {
-  if (listLayout() && currentPage() !== "list") return;
   setListFilter(filter);
 }
 
-/** Esc: Back from a page (List), else a preview's open conversation, else the preview, else the multi-selection ends, else from a search's results to its field (plan 158: the query kept, the field's own Esc leaves). */
+/** Esc: in List, what's open beside the list goes (a selection made beside it first), else a preview's open conversation, else the preview, else the multi-selection ends, else from a search's results to its field (plan 158: the query kept, the field's own Esc leaves). */
 function escape() {
   // an open popover or menu takes Esc first (its own document listener closes it), even while the keyboard is still on
   // what opened it: the reader's Change… or Later, opened and Esc'd before focus moved in, never puts the conversation away
@@ -251,16 +254,17 @@ function escape() {
   // plan 161, pass 2: a newsletter the digest opened goes back to the digest first (plan 251: the list beside it glides back)
   if (backToDigest(digestMorph)) return;
   // plan 204 (the feed), plan 210: What matters' feed puts away what's open beside it, a conversation or the digest's page
-  // (whose keys were the page's), back on its item; List's digest is a page over the feed: Esc closes it as any page
+  // (whose keys were the page's), back on its item
   // plan 457: the page's ticks go first, as a list's selection does; the next Esc puts the page away
   if (digestHasKeys() && !digestListBeside() && digestKeys.current!.clearTicks(true)) return;
   if (!s.checked.size && !s.scope && closeFeedConversation()) return;
-  // plan 281: a conversation opened from a person's page goes back to the page (Split); in List, the page over the list
-  // closes as any page does, and from a person's page there, Esc goes back to the list
+  // plan 281: a conversation opened from a person's page goes back to the page (Split); in List, it
+  // closes as any does, and from a person's page there, Esc goes back to the list
   // (from "Open in People": back to that conversation first)
   if (closePersonConversation() || returnFromPeople() || backToRow() || clearPeopleSearch()) return;
   if (s.people && s.person !== null && listLayout() && currentPage() === "list") return leavePerson();
-  if (listLayout() && currentPage() !== "list") { markSelectionIntent(); closePage({ focus: true }); }
+  const open = listLayout() ? currentPage() : "list";
+  if (open === "compose" || (open === "thread" && !s.checked.size && !s.scope)) closeReader();
   // plan 161, pass 2: a matched conversation open in the reader closes first, back to the rule; then the preview ends
   else if (s.actionPreview) { if (listLayout() || !closePreviewRow()) leavePreview(); }
   else if (s.checked.size || s.scope) clearSelection();

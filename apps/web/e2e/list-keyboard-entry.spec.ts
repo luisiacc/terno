@@ -73,12 +73,14 @@ for (const layout of ["list", "split"] as const) {
         expect(after.indexOf("action-archive")).toBeLessThan(handle);
         expect(after[handle + 1]).toBe("pane-handle-list");
       });
-      if (layout === "list") test("the skip link is there only while the list shows; on an empty list it lands in the list's header", async ({ app: page, server }) => {
+      if (layout === "list") test("the skip link stays with one open beside the list (plan 590); on an empty list it lands in the list's header", async ({ app: page, server }) => {
         const skip = page.getByTestId("skip-to-list");
         await expect(skip).toHaveCount(1);
         await rows(page).first().click();
         await expect(page.getByTestId("list-page")).toBeVisible();
-        await expect(skip).toHaveCount(0);
+        await skip.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByRole("listbox", { name: "Conversations", exact: true })).toBeFocused();
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("list-page")).toHaveCount(0);
         const c = (await server.backend.server.invoke("categories.create", { name: "Vacía", color: "violet" }, { clientId: "setup", origin: "dev" })) as { id: number };

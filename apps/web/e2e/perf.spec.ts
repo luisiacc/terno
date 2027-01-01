@@ -1527,9 +1527,15 @@ async function pageCycles(page: import("@playwright/test").Page, n: number): Pro
   return { ...r, rowRenders: (await renders(page, "ThreadRow")) - before.rows, listRenders: (await renders(page, "ThreadList")) - before.list };
 }
 
+/**
+ * Plan 590: opening one narrows the list and closing it gives the width back, and each changes the shape of the rows mounted:
+ * once for the shape and once for where the scroll then lands, in two heights of row. Measured 10 and 201 a round trip.
+ */
+const TRIP = { list: 12, rows: 240 };
+
 /** The gate's verdict on a run of round trips (the twin below must fail it). */
 function pageCyclesPass(c: PageCycles, n: number): boolean {
-  return c.sameList && c.sameScroll && c.sameRows && c.listRenders <= 2 * n && c.rowRenders <= 2 * n && c.maxRows <= 80;
+  return c.sameList && c.sameScroll && c.sameRows && c.listRenders <= TRIP.list * n && c.rowRenders <= TRIP.rows * n && c.maxRows <= 80;
 }
 
 /** List, the All Mail list loaded 1,500 rows deep, the cursor on a row in view. */
@@ -1578,7 +1584,7 @@ for (const id of ["macos"] as const) {
     const design = designOf(id);
     test.use({ design: id, viewport: { width: 1400, height: 900 } });
 
-    test(`1,500 rows deep (${id}): opening and closing a conversation each within a frame, the list never remounts or scrolls, rows render only for the cursor; holding j on its page keeps frames smooth, one history write per 300 ms; scrolling 1,000 one-line rows keeps frames smooth, the DOM bounded; a remounted list fails the round trip's gate`, async ({ app: page, server }) => {
+    test(`1,500 rows deep (${id}): opening and closing a conversation each within a frame, the list never remounts and comes back where it was, its rows rendering for their change of shape alone; holding j with it open keeps frames smooth, one history write per 300 ms; scrolling 1,000 one-line rows keeps frames smooth, the DOM bounded; a remounted list fails the round trip's gate`, async ({ app: page, server }) => {
       test.setTimeout(90_000);
       await deepInList(page, server, design);
       await scenario("opening and closing a conversation", async () => {
@@ -1592,13 +1598,13 @@ for (const id of ["macos"] as const) {
         expect(c.sameScroll, "scrollTop unchanged after Back").toBe(true);
         expect(c.sameRows, "the same rows mounted after Back").toBe(true);
         expect(c.maxRows).toBeLessThanOrEqual(80);
-        expect(c.listRenders).toBeLessThanOrEqual(2 * N);
-        expect(c.rowRenders).toBeLessThanOrEqual(2 * N);
+        expect(c.listRenders).toBeLessThanOrEqual(TRIP.list * N);
+        expect(c.rowRenders).toBeLessThanOrEqual(TRIP.rows * N);
         expect(pageCyclesPass(c, N)).toBe(true);
         expect(open.p95).toBeLessThanOrEqual(50 * MULT);
         expect(back.p95).toBeLessThanOrEqual(50 * MULT);
       });
-      await scenario("holding j on the conversation page", async () => {
+      await scenario("holding j with a conversation open", async () => {
         await page.keyboard.press("Enter");
         await expect(page.getByTestId("list-page")).toBeVisible();
         await page.evaluate(() => {
@@ -1622,7 +1628,7 @@ for (const id of ["macos"] as const) {
         stats.push({ name: `List (${id}): history writes while holding j for ${held} ms: ${writes.length}`, budgetMs: 0, p50: 0, p95: 0, max: 0, iterations: 1 });
         expect(writes.length).toBeLessThanOrEqual(Math.ceil((held + 400) / 300));
         for (let i = 1; i < writes.length; i++) expect(writes[i]! - writes[i - 1]!).toBeGreaterThanOrEqual(290);
-        frameGate(`List holding j on the page (${id})`, f);
+        frameGate(`List holding j with one open (${id})`, f);
         await page.keyboard.press("Escape");
         await expect(page.getByTestId("list-page")).toHaveCount(0);
       });

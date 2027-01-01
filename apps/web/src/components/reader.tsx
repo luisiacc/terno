@@ -1,13 +1,12 @@
 import { newEventFromMail } from "~/calendar/from-mail";
 import { useSchedulingRead, useSchedulingWait } from "~/calendar/mail-scheduling";
 import { DIGEST_ROW_ID, messageParts } from "@terno/core";
-import { backToDigest, useToday } from "~/state/today";
+import { backToDigest } from "~/state/today";
 import { digestMorph } from "~/lib/morph";
 import { useOpenedByKey } from "~/lib/input-way";
 import { useInvitationsRead } from "~/lib/invitations";
 import { conversationInvitationKey } from "@terno/client/invitations";
 import "~/lib/replies";
-import { folderName } from "~/lib/account-folders";
 import { ReaderAttachments, ThreadAttachments } from "./attachments";
 import { ThreadPeople } from "./thread-people";
 import type { Account, Category, CategoryColor, MessageDetail, Reason, ThreadDetail } from "@terno/core";
@@ -24,7 +23,7 @@ import { TernoMark } from "@terno/ui/brand/terno-mark";
 import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { cn } from "@terno/ui/lib/utils";
 import { useReplies } from "~/lib/replies";
-import { Archive, AlarmClock, Ban, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, CalendarDays, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, SquarePen, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
+import { Archive, AlarmClock, Ban, ChevronDown, ChevronRight, ChevronUp, Copy, Ellipsis, Eye, EyeOff, CalendarDays, FileDown, Inbox, Layers, Link, Mail, OctagonAlert, Paperclip, PinTop, Printer, Reply, ReplyAll, Star, SummaryDoc, Trash2, X } from "@terno/ui/icons";
 import { memo, type ReactNode, type RefCallback, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Popover, PopoverContent, PopoverTrigger } from "@terno/ui/components/popover";
 import { reminderShort, useReminders, useRemindPopover } from "~/lib/reminders";
@@ -33,7 +32,7 @@ import { cancelReaderScroll, keepComposerOnResize, keepInView, revealMessage } f
 import { locateMessage } from "~/lib/flash";
 import { takeSent } from "~/lib/sent-reveal";
 import { OpenHead, REVEAL, Recipients, SenderAddress } from "./message-head";
-import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, SQUARE, tool, ToolbarDivider, useToolbarWords, WORDS } from "./reader-toolbar-parts";
+import { ForwardFace, forwardItem, ReplyFace, replyGroup, replyItem, tool, ToolbarDivider, useToolbarWords } from "./reader-toolbar-parts";
 import { HeldMessages } from "./held-message";
 import { Expand } from "./expand";
 import { DraftSlot, draftTitle, useInlineComposerOpen } from "./inline-draft";
@@ -50,7 +49,7 @@ import { closePersonConversation } from "~/lib/people";
 import { PersonPage } from "./people/person-page";
 import { comingHomeKey, shownDraftKey, useDrafts } from "~/lib/drafts";
 import { answered, ownAddresses, replySender, reachesSeveral, replyName } from "~/lib/compose-fields";
-import { composeFocusPending, composeLanding, registerReaderFocusDestination, returnDraftsTo, subscribeComposeFocus } from "~/lib/compose";
+import { composeLanding, registerReaderFocusDestination, returnDraftsTo } from "~/lib/compose";
 import { groupsOf } from "~/state/review-groups";
 import { act, openCompose, toggleStar } from "~/lib/actions";
 import { useReadOnShow } from "~/lib/read-on-show";
@@ -84,11 +83,9 @@ import { OriginalHost } from "./original-message";
 import { reasonText, shownReasons } from "~/lib/reasons";
 import { useDesign, variant } from "~/lib/design";
 import { renderProbe } from "~/lib/render-probe";
-import { usePeople } from "~/state/people";
 import { useAppearance } from "~/lib/appearance";
-import { goBack } from "~/lib/page";
+import { closeReader } from "~/lib/page";
 import { move } from "~/lib/keyboard";
-import { viewLabel } from "~/lib/format";
 import { listKey, useList } from "~/state/list";
 import { useReviewGroups } from "~/state/review-groups";
 import { Badge } from "@terno/ui/components/badge";
@@ -179,9 +176,9 @@ const COLUMN = READING_COLUMN;
  */
 const shownIds = (threadId: number): number[] => groupsOf([threadId]);
 
-/** A key beside a button says what that key does: nothing said while the keys act on another conversation (a row checked). */
+/** A key beside a button says what that key does: nothing said while the keys act on more or other than this conversation (rows checked beside it). */
 const useKeysHere = (): ((key: string) => string | undefined) => {
-  const elsewhere = useApp((s) => s.checked.size > 0 && s.selectedId !== null && !s.checked.has(s.selectedId));
+  const elsewhere = useApp((s) => s.selectedId !== null && (s.scope !== null || s.checked.size > 1 || (s.checked.size === 1 && !s.checked.has(s.selectedId))));
   return (key) => (elsewhere ? undefined : key);
 };
 
@@ -1236,55 +1233,14 @@ function ReaderHeader({ detail, account, cats, fold, followups }: { detail: Thre
   });
 }
 
-/** Where Back goes: the list's own title ("Inbox", "Invoices", "Review · Invoices", a search's “query”). */
-function useListTitle(): string {
-  // plan 251: a newsletter the digest opened goes back to the digest's page (`goBack`): its title
-  const back = useToday((s) => s.fromDigest);
-  const automated = useToday((s) => s.digest?.automated === true);
-  const toDigest = useApp((s) => back !== null && s.selectedId === back);
-  // plan 281: from a person's page, back to them (People, when there's no page)
-  const person = usePeople((p) => p.page?.name || p.page?.email || null);
-  return useApp((s) => {
-    if (toDigest) return t(automated ? "today.digest.automatedTitle" : "today.digest.title");
-    if (s.people) return (s.person !== null && person) || t("people.title");
-    const review = s.categories.find((c) => c.id === s.reviewCategoryId);
-    if (review) return t("list.reviewTitle", { category: review.name });
-    if (s.query.trim()) return t("list.scope.quoted", { label: s.query.trim() });
-    return folderName(s) ?? s.categories.find((c) => c.id === s.categoryId)?.name ?? viewLabel(s.view);
-  });
-}
-
-/** List's page (plan 24): Back to the list, at the toolbar's start on the column, saying where to when the toolbar has room (tier 2). */
-function BackButton() {
-  const title = useListTitle();
-  const label = t("reader.back", { mailbox: title });
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button variant="ghost" size="sm" aria-label={label} onClick={goBack} data-testid="reader-back" className={cn(tool, "w-auto gap-1 px-2 @max-[560px]:w-auto @max-[560px]:px-1.5", SQUARE[2])}>
-            <ChevronLeft className="size-4" />
-            <span aria-hidden className={cn("max-w-24 truncate text-[length:var(--ds-text-control)]", WORDS[2])}>{title}</span>
-          </Button>
-        }
-      />
-      <TooltipContent className="flex items-center gap-2">
-        {label}
-        <Shortcut keys="escape" />
-      </TooltipContent>
-    </Tooltip>
-  );
-}
-
-/** List's page: the newer and older conversations (k and j), at the toolbar's end; nothing to step from a thread the list doesn't hold. */
+/** In List, the newer and older conversations (k and j), at the toolbar's end; nothing to step from a thread the list doesn't hold. */
 function StepButtons({ id }: { id: number }) {
   const at = useList((s) => s.index.get(id));
   const last = useList((s) => s.items.length - 1);
   const more = useList((s) => s.nextCursor !== null);
   const busy = useList((s) => s.loadingMore);
   return (
-    // the toolbar's last glyph, on the column's right edge
-    <div className="-mr-2 flex shrink-0 items-center gap-0.5 @max-[560px]:-mr-1.5" role="group" aria-label={t("reader.group.navigate")}>
+    <div className="flex shrink-0 items-center gap-0.5" role="group" aria-label={t("reader.group.navigate")}>
       <IconButton className={tool} label={t("reader.newer")} shortcut="k" onClick={() => move(-1)} data-testid="reader-newer" disabled={at === undefined || at === 0}>
         <ChevronUp />
       </IconButton>
@@ -1364,37 +1320,6 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
   const sectionRef = useRef<HTMLElement>(null);
   const destination = useRef({});
   useLayoutEffect(() => selectedId === null ? undefined : registerReaderFocusDestination(selectedId, destination.current), [selectedId]);
-  // List's page opened: focus starts on the conversation (named by its subject), unless something in it already took it (a draft asked for)
-  useEffect(() => {
-    if (!page) return;
-    let unsubscribe = () => {};
-    const activeAtMount = document.activeElement;
-    let focusMoved = false;
-    const moved = (event: FocusEvent) => {
-      if (event.target instanceof Node && event.target.isConnected && event.target !== document.body && event.target !== activeAtMount) focusMoved = true;
-    };
-    document.addEventListener("focusin", moved, true);
-    const frame = requestAnimationFrame(() => {
-      document.removeEventListener("focusin", moved, true);
-      const section = sectionRef.current;
-      const state = useApp.getState();
-      const threadId = state.selectedId;
-      // plan 165: a source opened from the pinned answer leaves focus on the card, where the next source is
-      if (!section || focusMoved || threadId === null || state.dialog || state.fatal || useDrafts.getState().held || section.closest("[inert]") || document.activeElement?.closest("[data-testid=pinned-ask]")) return;
-      if (composeFocusPending(threadId)) {
-        const active = document.activeElement;
-        unsubscribe = subscribeComposeFocus((finishedThread, fallback) => {
-          if (finishedThread !== threadId) return;
-          unsubscribe();
-          const state = useApp.getState();
-          if (fallback && section.isConnected && !section.closest("[inert]") && state.selectedId === threadId && !state.dialog && !state.fatal && !useDrafts.getState().held && !composeFocusPending(threadId) && document.activeElement === active && !section.contains(active)) section.focus({ preventScroll: true });
-        });
-        return;
-      }
-      if (!section.contains(document.activeElement)) section.focus({ preventScroll: true });
-    });
-    return () => { cancelAnimationFrame(frame); document.removeEventListener("focusin", moved, true); unsubscribe(); };
-  }, [page]);
   const design = useDesign();
   const detail = useThread(selectedId);
   const gone = useThreadGone(selectedId);
@@ -1498,12 +1423,12 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
   // the toolbar's words: measured again when its width or its set of buttons changes (never on a thread that keeps the same set);
   // what the fit itself resizes is skipped
   const toolbarRowRef = useRef<HTMLDivElement>(null);
-  const listTitle = useListTitle();
   const keysHere = useKeysHere();
+  const selecting = useApp((s) => s.scope !== null || s.checked.size > 0);
   const myEmails = ownAddresses(accounts);
   const replyAll = detail ? reachesSeveral(detail, myEmails) : false;
   // plan 209: Reply's chevron comes and goes with Reply all
-  const toolbarSet = `${page}|${design.id}|${replyAll}|${t("actions.archive")}|${detail?.thread.inTrash || detail?.thread.inSpam}|${!!detail && inSeparateTab(detail.thread, accounts)}|${summarizeOffered && summarizable(detail?.thread)}|${listTitle}`;
+  const toolbarSet = `${page}|${design.id}|${replyAll}|${t("actions.archive")}|${detail?.thread.inTrash || detail?.thread.inSpam}|${!!detail && inSeparateTab(detail.thread, accounts)}|${summarizeOffered && summarizable(detail?.thread)}`;
   useToolbarWords(toolbarRowRef, `${open}|${toolbarSet}`);
 
   // plan 161: a sentence's preview has its rule here while no row is open
@@ -1520,23 +1445,11 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
   const summarize = summarizeOffered && summarizable(thread);
 
   return (
-    <section ref={sectionRef} tabIndex={page ? -1 : undefined} data-page={page ? "" : undefined} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container relative flex h-full min-h-0 flex-col bg-(--pane-reader-fill) outline-none" data-testid="reader">
+    <section ref={sectionRef} aria-labelledby={detail ? "reader-subject" : undefined} aria-label={detail ? undefined : listedSubject !== undefined ? listedSubject || t("common.noSubject") : t("reader.label")} aria-busy={selectedId !== null && !detail && !gone ? true : undefined} onPointerDownCapture={chooseOpenThread} className="@container relative flex h-full min-h-0 flex-col bg-(--pane-reader-fill) outline-none" data-testid="reader">
       {/* the same gutter as the conversation below, so the two columns share their edges */}
       <div ref={toolbarRef} className="drag-region scroll-hairline data-context:after:opacity-0! relative shrink-0 overflow-hidden [scrollbar-gutter:stable]">
         {/* on the conversation's column: the first glyph on its left edge, the last control on its right, whatever the width; words as they fit */}
         <div ref={toolbarRowRef} data-reader-toolbar className={cn(COLUMN, READING_BAR_ROOM, "group/tb relative flex h-(--pane-bar) items-center gap-2 @max-[420px]:gap-1 [&>*]:shrink-0 [&>:first-child]:-ml-2 @max-[560px]:[&>:first-child]:-ml-1.5")}>
-        {page && (
-          <div className="flex items-center gap-2 @max-[420px]:gap-1">
-            <BackButton />
-            {/* List's page hides the list, and with it the one place this design has New message */}
-            {design.variants.compose === "list-header" && (
-              <IconButton className={tool} label={t("list.compose")} shortcut="c" onClick={() => void openCompose("new")} data-testid="reader-compose">
-                <SquarePen />
-              </IconButton>
-            )}
-          </div>
-        )}
-        {page && <ToolbarDivider />}
         <div className="flex items-center gap-0.5" role="group" aria-label={t("reader.group.organize")}>
         {thread?.inTrash || thread?.inSpam ? (
           <IconButton className={tool} label={t("actions.moveToInbox")} onClick={() => (placedHere && !thread.inSpam ? keepFocusThrough(() => backToInbox([{ threadId: thread.id, at: placedHere.at }])) : act(thread.inSpam ? "notSpam" : "moveToInbox", shownIds(selectedId)))} data-testid="action-inbox">
@@ -1583,22 +1496,24 @@ function ReaderContent({ selectedId }: { selectedId: number | null }) {
         <ToolbarDivider />
         <ToolbarMore threadId={selectedId} />
         <ReplyGroup replyTo={detail ? replyName(detail, myEmails) : ""} everyone={everyone} quiet={composing && !!detail} />
-        {/* plan 204, the UI experiment: beside Today's feed the pane is the feed's, and closes back to it, as Esc does: a
-            newsletter the digest opened goes back to the digest's page first (plan 161's way back, the owner's ask) */}
-        {feedPane && <ToolbarDivider />}
-        {feedPane && (
+        {(page || feedPane) && <ToolbarDivider />}
+        {/* (What matters' items aren't the list's rows: none there, as in Split) */}
+        {page && !inToday && <StepButtons id={selectedId} />}
+        {/* plan 204: beside Today's feed the pane is the feed's, and closes back to it, as Esc does: a newsletter the digest
+            opened goes back to the digest's page first (plan 161's way back, the owner's ask); plan 590: in List, back to the
+            whole list */}
+        {(page || feedPane) && (
           <Tooltip>
-            <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("whatMatters.closeEmail")} aria-keyshortcuts="Escape" onClick={() => backToDigest(digestMorph) || closeFeedConversation() || closePersonConversation()} data-testid="reader-close" className={cn(tool, "-mr-2 @max-[560px]:-mr-1.5")} />}>
+            <TooltipTrigger render={<Button variant="ghost" size="icon-sm" aria-label={t("whatMatters.closeEmail")} aria-keyshortcuts={page && selecting ? undefined : "Escape"} onClick={() => backToDigest(digestMorph) || (page ? closeReader() : closeFeedConversation() || closePersonConversation())} data-testid="reader-close" className={cn(tool, "-mr-2 @max-[560px]:-mr-1.5")} />}>
               <X />
             </TooltipTrigger>
             <TooltipContent className="flex items-center gap-2">
               {t("common.close")}
-              <Shortcut keys="escape" />
+              {/* (rows checked beside it: Esc clears those first) */}
+              {!(page && selecting) && <Shortcut keys="escape" />}
             </TooltipContent>
           </Tooltip>
         )}
-        {page && <ToolbarDivider />}
-        {page && <StepButtons id={selectedId} />}
         </div>
         {/* a search's matches on a slim line of their own, so the toolbar is the same with and without one; plan 317: the find bar there too */}
         {bodyMarks || finding ? <ReaderMatches key={selectedId} scroller={scrollerRef} bottomInset={dock} find={finding} matchKey={bodyMarks?.key ?? null} /> : null}

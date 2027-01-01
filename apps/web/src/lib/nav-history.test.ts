@@ -232,13 +232,20 @@ describe("List's pages (plan 24, kept)", () => {
     expect(t.calls).toEqual(["push #/thread/7"]);
   });
 
-  it("j → Back → Forward within 300 ms: the replace still waiting is dropped, Forward reopens the entry as written", () => {
+  it("j → Back (or ×) → Forward within 300 ms: Forward reopens the one it was on, though its entry was never written (plan 590)", () => {
     const t = harness();
     t.thread(1);
     t.thread(2);
     t.browser(-1);
     t.browser(1);
-    expect(t.opened).toEqual([1]);
+    expect(t.opened).toEqual([2]);
+    expect(t.top()).toMatchObject({ kind: "thread", id: 2 });
+    // closed by the app itself (×, Esc)
+    t.thread(3);
+    t.list();
+    t.deliver();
+    t.browser(1);
+    expect(t.opened.at(-1)).toBe(3);
   });
 
   it("a Forward onto a page over another list of the place (its search's) is skipped: the list stays (R6)", () => {

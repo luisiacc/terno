@@ -7,7 +7,7 @@ import { useSnack } from "~/lib/snack";
  * Plan 188: F6 and ⇧F6 move between the app's panes, as in Mail and every desktop app: the sidebar, the conversation list,
  * the main pane (the conversation, or what's written there), and the snack dock while a snack is up. A snack that's up is
  * F6's first stop, once (what it was before: the dock never takes focus by itself); from the dock, F6 goes on from the pane
- * focus came from. A pane that isn't on screen (List's covered list, an empty main) is passed over.
+ * focus came from. A pane that isn't on screen (an empty main) is passed over.
  */
 type Pane = "sidebar" | "list" | "main" | "dock";
 const ORDER: readonly Pane[] = ["sidebar", "list", "main", "dock"];
@@ -15,13 +15,13 @@ const ORDER: readonly Pane[] = ["sidebar", "list", "main", "dock"];
 /**
  * Plan 188: focus on the conversation itself (named by its subject), for the keys that go there (Enter, F6, j and k in
  * it). In Split it is focusable only for that moment: a section that's always tabindex=-1 takes focus from every click
- * in it, and a reply on its way reads that as the user gone elsewhere (ai-draft.spec). List's page keeps its own.
+ * in it, and a reply on its way reads that as the user gone elsewhere (ai-draft.spec).
  */
 export function focusReader(section: HTMLElement | null = document.querySelector<HTMLElement>("[data-testid=reader]")): boolean {
   if (!section) return false;
   if (!section.hasAttribute("tabindex")) {
     section.tabIndex = -1;
-    section.addEventListener("blur", () => section.dataset.page === undefined && section.removeAttribute("tabindex"), { once: true });
+    section.addEventListener("blur", () => section.removeAttribute("tabindex"), { once: true });
   }
   section.focus({ preventScroll: true });
   return document.activeElement === section;
@@ -31,7 +31,7 @@ export function focusReader(section: HTMLElement | null = document.querySelector
 const visited: { seq: number | undefined } = { seq: undefined };
 
 const listSection = () => document.querySelector<HTMLElement>("[data-list-section]");
-/** The main pane's element: Split's <main>, List's page over the list (List's list itself is the list pane). */
+/** The main pane's element: Split's <main>, what List has open beside its list. */
 const mainPane = () => document.querySelector<HTMLElement>("main, [data-testid=list-page]");
 
 function paneOf(el: Element | null): Pane | null {
@@ -57,7 +57,7 @@ function focusIn(pane: Pane): boolean {
     }
     case "list": {
       const section = listSection();
-      if (!shown(section) || section.hasAttribute("data-covered")) return false;
+      if (!shown(section)) return false;
       if (useList.getState().items.length) focusRows();
       else skipToList();
       break;

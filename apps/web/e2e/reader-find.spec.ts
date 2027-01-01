@@ -211,22 +211,22 @@ test("⌘F finds in the open conversation: marks, counts, steps, closes where it
 
 test.describe("in List (plan 317, Codex code review)", () => {
   test.use({ layout: "list" });
-  test("Back puts the bar away: the conversation opened again shows none until ⌘F, which keeps its phrase", async ({ app: page }) => {
+  test("Close puts the bar away: the conversation opened again shows none until ⌘F, which keeps its phrase", async ({ app: page }) => {
     await rows(page).first().click();
-    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await expect(page.getByTestId("reader-close")).toBeVisible();
     await page.keyboard.press("ControlOrMeta+f");
     await field(page).fill("e");
-    await page.getByTestId("reader-back").click();
-    await expect(page.getByTestId("reader-back")).toHaveCount(0);
+    await page.getByTestId("reader-close").click();
+    await expect(page.getByTestId("reader-close")).toHaveCount(0);
     await rows(page).first().click();
-    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await expect(page.getByTestId("reader-close")).toBeVisible();
     await expect(page.getByTestId("reader-find")).toHaveCount(0);
     await page.keyboard.press("ControlOrMeta+f");
     await expect(field(page)).toHaveValue("e");
-    // Esc from Done closes the bar, never the page
+    // Esc from Done closes the bar, never the conversation
     await page.getByTestId("reader-find-done").focus();
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("reader-find")).toHaveCount(0);
-    await expect(page.getByTestId("reader-back")).toBeVisible();
+    await expect(page.getByTestId("reader-close")).toBeVisible();
   });
 });

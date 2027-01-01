@@ -15,7 +15,6 @@ import { deferred, trackJob, undoAction } from "~/lib/actions";
 import { scopeRows } from "~/lib/select";
 import { dismissSnack, patchSnack, registerUndo, snack, useSnack, type Undo } from "~/lib/snack";
 import { chainUndo } from "~/lib/offers";
-import { closePage, currentPage, listLayout } from "~/lib/page";
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -205,9 +204,6 @@ async function reconcileCounts(b: Bump): Promise<void> {
  */
 export function leaveView(ids: readonly number[]): void {
   const s = getApp();
-  // List's conversation page (plan 24): the open thread moved out of this list, so the list comes back
-  const backToList = s.selectedId !== null && ids.includes(s.selectedId) && listLayout() && currentPage() === "thread";
-  if (backToList) closePage({ focus: true });
   const { items, index } = useList.getState();
   const leaving = new Set(ids);
   if (s.selectedId !== null && leaving.has(s.selectedId)) {

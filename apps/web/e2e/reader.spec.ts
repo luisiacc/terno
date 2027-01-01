@@ -340,17 +340,20 @@ test.describe("plan 158: the reader's masthead, measure and reply controls", () 
     await page.locator("[data-ready]").waitFor();
     await search(page, 'subject:"Una conversación con un asunto"');
     await page.getByTestId("thread-row").first().click();
-    await page.getByTestId("reader-back").waitFor();
+    await page.getByTestId("reader-close").waitFor();
     await check("list, 1440");
-    // Back starts the column and the steps end it (the checks above): the same form at every width, saying where to
-    const where = (await page.getByTestId("reader-back").innerText()).trim();
-    expect(where.length).toBeGreaterThan(0);
+    // (plan 590: beside the list; the steps and × end the column, the checks above)
     await page.setViewportSize({ width: 1100, height: 700 });
     await check("list, 1100");
-    await expect(page.getByTestId("reader-back")).toHaveText(where);
+    // the narrowest the user can make it
+    await page.getByTestId("pane-handle-list").focus();
+    await page.keyboard.press("End");
+    await expect.poll(async () => (await page.getByTestId("list-reading").boundingBox())!.width).toBeLessThan(420);
+    await check("list, 1100, its narrowest");
+    await page.keyboard.press("Home");
     await page.setViewportSize({ width: 1440, height: 900 });
     // New message is reachable from the reader, wherever this design keeps it
-    await page.getByTestId("reader-compose").or(page.getByTestId("compose-button")).locator("visible=true").first().click();
+    await page.getByTestId("compose-button").locator("visible=true").first().click();
     await expect(page.getByTestId("compose-title")).toBeVisible();
   });
 

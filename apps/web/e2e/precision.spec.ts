@@ -169,7 +169,7 @@ async function toast(page: Page, design: string, where: string): Promise<void> {
     const column = dock.dataset.over === "reader" ? document.querySelector("[data-testid=reader] [data-reader-column], [data-testid=composer] [data-reader-column], [data-testid=selection-bar] [data-reader-column]") : null;
     const c = column?.getBoundingClientRect();
     const list = document.querySelector("[role=listbox]")?.getBoundingClientRect();
-    const covered = list && !document.querySelector("[data-list-section][data-covered]")
+    const covered = list
       ? [...document.querySelectorAll("[data-testid=thread-row]")].filter((row) => {
           const b = row.getBoundingClientRect();
           // the part of the row the list shows

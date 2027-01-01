@@ -4,6 +4,7 @@
  * Archivo menu, the toolbar, the palette, a menu) ends here, under one set of
  * rules.
  */
+import { selectionInstead } from "~/lib/page-of";
 import { chordOf } from "@terno/core";
 import { isMac } from "~/lib/select";
 import { linkAt, type MenuLink } from "@terno/reader/menu-link";
@@ -22,7 +23,7 @@ export interface PrintTarget {
 export function printableThread(): number | null {
   const s = getApp();
   if (document.getElementById("root")?.inert) return null;
-  if (s.dialog !== null || s.menuOpen || s.compose !== null || s.scope !== null || s.checked.size >= 2) return null;
+  if (s.dialog !== null || s.menuOpen || s.compose !== null || selectionInstead(s)) return null;
   return s.selectedId;
 }
 

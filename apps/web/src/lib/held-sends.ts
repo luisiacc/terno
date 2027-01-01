@@ -1,3 +1,4 @@
+import { layoutNow } from "~/lib/page-of";
 import type { Address, AttachmentRef } from "@terno/core";
 import type { DraftMode, ScheduledSent } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
@@ -403,5 +404,5 @@ export function resetHeldSends(): void {
 // the sent view is the pane's while nothing else takes it: a composer opened, rows checked (a click on a row is openThread)
 useApp.subscribe((s, p) => {
   if (s.heldView === null || s.heldView !== p.heldView) return;
-  if (s.compose || (s.checked.size >= 2 && p.checked.size < 2) || (s.scope !== null && p.scope === null) || s.selectedId !== p.selectedId) setApp({ heldView: null });
+  if (s.compose || (!layoutNow.list() && ((s.checked.size >= 2 && p.checked.size < 2) || (s.scope !== null && p.scope === null))) || s.selectedId !== p.selectedId) setApp({ heldView: null });
 });

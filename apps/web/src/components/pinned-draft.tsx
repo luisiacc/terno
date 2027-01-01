@@ -19,7 +19,7 @@ import { warmAutocomplete } from "~/lib/autocomplete";
 import { focusReading, pinDraft, unpinDraft } from "~/lib/pinned-draft";
 import { draftMaxHeight, usePinned } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
-import { dockLift, selectionDockIn, toastFoot, useSelectionDock } from "~/lib/selection-dock";
+import { dockLift, selectionDock, toastFoot, useSelectionDock } from "~/lib/selection-dock";
 import { registerUndo, snack, useSnack } from "~/lib/snack";
 import { setApp, useApp } from "~/state/app";
 import { DraftFieldsForm, DraftPin, focusSoon, DraftTail, SaveState } from "./inline-draft";
@@ -51,7 +51,7 @@ const answered = { focus: 0 };
  * its height so the reader's end scrolls clear of it.
  */
 export function PinnedDraft({ overList, beside }: {
-  /** List's rows show under it (the dock moves to the reader's column with List's page, and back) */
+  /** it's over List's rows, its list alone (the dock is on the reader's column once one is open beside) */
   overList: boolean;
   /** plan 165: an answer is pinned to its left: the draft is a little narrower, and stands where the answer must */
   beside: boolean;
@@ -79,7 +79,7 @@ export function PinnedDraft({ overList, beside }: {
   useEffect(() => () => move.current?.cancel(), []);
 
   // the snack dock is at the bottom left; where the pane is too narrow for both, the card stands on it
-  const lift = Math.max(narrow ? toastFoot(snackInset, barInset) : 0, overBar ? dockLift(barInset) : 0);
+  const lift = Math.max(narrow ? toastFoot(snackInset, overList ? barInset : 0) : 0, overBar ? dockLift(barInset) : 0);
   // feet on one line with the pinned answer: where the dock meets that card, the draft stands there too
   const askFloor = usePinnedAsk((s) => (beside ? s.floor : 0));
   const bottom = Math.max(GAP + lift, askFloor);
@@ -96,7 +96,7 @@ export function PinnedDraft({ overList, beside }: {
       else if (pane) setNarrow(pane.clientWidth < DOCK_WIDTH + card.offsetWidth + GAP * 3);
       setOverBar(!!bar && bar.getBoundingClientRect().right + GAP > card.getBoundingClientRect().left);
     };
-    const bar = barInset > 0 ? selectionDockIn(pane) : null;
+    const bar = overList && barInset > 0 ? selectionDock() : null;
     measure();
     const ro = new ResizeObserver(measure);
     ro.observe(card);
@@ -150,7 +150,7 @@ export function PinnedDraft({ overList, beside }: {
       data-draft-key={key}
       style={{ bottom, maxHeight: draftMaxHeight(bottom) }}
       // beside a pinned answer, 28.5 rem: its foot (27.25 rem) still holds Generate's word on one line (composer/ai-slot)
-      className={cn("absolute right-3 z-[6] flex flex-col", beside ? "w-[min(28.5rem,calc(100%-1.5rem))]" : "w-[min(32rem,calc(100%-1.5rem))]", "overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
+      className={cn("pointer-events-auto absolute right-3 z-[6] flex flex-col", beside ? "w-[min(28.5rem,calc(100%-1.5rem))]" : "w-[min(32rem,calc(100%-1.5rem))]", "overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base")}
     >
       <form
         ref={rootRef}

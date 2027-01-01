@@ -1906,3 +1906,32 @@ test("plan 222: nothing needs you: the horizon heads the feed and says what you'
     await expect(feed(page).locator("[data-cursor], [data-open]")).toContainText("Shipfast Summit keynote");
   });
 });
+
+test.describe("in List (plan 590)", () => {
+  test.use({ layout: "list" });
+  test("an item opens beside the feed, half the room each; its own row, ×, or Back puts it away, and Forward brings it back", async ({ app: page }) => {
+    await page.getByTestId("nav-today").click();
+    const pane = page.locator("#app-list");
+    const item = feed(page).locator("[data-testid=wm-item][data-thread-id] [data-testid=wm-item-open]");
+    await expect(item.first()).toBeVisible();
+    const width = async () => Math.round((await pane.boundingBox())!.width);
+    const wide = await width();
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    for (const how of ["row", "close", "escape", "back"] as const) {
+      await item.nth(1).click();
+      await expect(page.getByTestId("reader-subject")).toBeVisible();
+      await expect(feed(page)).toBeVisible();
+      await expect.poll(async () => Math.abs((await width()) - wide / 2)).toBeLessThanOrEqual(4);
+      // the feed's items aren't the list's rows to step through: as in Split
+      await expect(page.getByTestId("reader-newer")).toHaveCount(0);
+      if (how === "row") await item.nth(1).click();
+      else if (how === "close") await page.getByTestId("reader-close").click();
+      else await page.keyboard.press(how === "escape" ? "Escape" : "ControlOrMeta+BracketLeft");
+      await expect(page.getByTestId("list-page")).toHaveCount(0);
+      await expect.poll(width).toBe(wide);
+    }
+    await page.keyboard.press("ControlOrMeta+BracketRight");
+    await expect(page.getByTestId("reader-subject")).toBeVisible();
+    await expect(feed(page).locator("[data-testid=wm-item][data-open]")).toHaveCount(1);
+  });
+});

@@ -272,7 +272,7 @@ function Row({ design, threads, categories, height, wide, compact, lines, select
       remindersList={false}
       interactive={false}
       onPress={onOpen && (() => onOpen(thread.id))}
-      pick={wide}
+      inList={wide}
     />
   );
 }

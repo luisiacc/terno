@@ -7,14 +7,16 @@ import { local } from "~/lib/storage";
  * this module keeps the limits, the stored widths and the math a drag or a
  * key press needs. Unset, each pane is its design's default. Plan 236: the
  * list's column keeps a width for each thing that fills it (the mail list,
- * What matters' feed), behind the one edge and the one variable.
+ * What matters' feed), behind the one edge and the one variable. Plan 590: so
+ * does List once something is open beside it, whatever fills it: half the room
+ * until the edge is moved.
  */
 import { create } from "zustand";
 import type { DesignDefinition } from "@terno/ui/designs/index";
 
 export type Pane = "sidebar" | "list";
-/** what fills the list's column (plan 236): each has its own width */
-export type Column = "list" | "feed";
+/** what the list's column is (plans 236, 590: Split's list, Split's feed, List with something open beside it): each has its own width */
+export type Column = "list" | "feed" | "beside";
 
 /** px; globals.css repeats them in `app-panes` (a unit test keeps the two in step). The reader's minimum is the design's (`layout.readerMin`). */
 export const LIMITS: Record<Pane, { min: number; max: number }> = {
@@ -30,17 +32,17 @@ export const PANES_KEY = "terno:panes";
 export const PANE_VAR: Record<Pane, string> = { sidebar: "--pane-sidebar", list: "--pane-list" };
 
 export type PaneWidths = Record<"sidebar" | Column, number | null>;
-const NONE: PaneWidths = { sidebar: null, list: null, feed: null };
+const NONE: PaneWidths = { sidebar: null, list: null, feed: null, beside: null };
 
-const valid = (pane: Pane, v: unknown): number | null => (typeof v === "number" && Number.isFinite(v) && v >= LIMITS[pane].min && v <= LIMITS[pane].max ? Math.round(v) : null);
+const valid = (pane: Pane, v: unknown, max = LIMITS[pane].max): number | null => (typeof v === "number" && Number.isFinite(v) && v >= LIMITS[pane].min && v <= max ? Math.round(v) : null);
 
 /** What was stored, each pane on its own: anything unreadable or out of range is that pane's default. */
 export function parsePanes(raw: string | null): PaneWidths {
   try {
-    const v = (raw === null ? null : JSON.parse(raw)) as { v?: unknown; sidebar?: unknown; list?: unknown; feed?: unknown } | null;
+    const v = (raw === null ? null : JSON.parse(raw)) as { v?: unknown; sidebar?: unknown; list?: unknown; feed?: unknown; beside?: unknown } | null;
     if (!v || typeof v !== "object" || v.v !== 1) return NONE;
-    // `feed` came later (plan 236): a value stored before it has none, the design's width
-    return { sidebar: valid("sidebar", v.sidebar), list: valid("list", v.list), feed: valid("list", v.feed) };
+    // `feed` and `beside` came later (plans 236, 590): a value stored before them has none, the default width
+    return { sidebar: valid("sidebar", v.sidebar), list: valid("list", v.list), feed: valid("list", v.feed), beside: valid("list", v.beside, Infinity) };
   } catch {
     return NONE;
   }
@@ -56,8 +58,8 @@ export function loadPanes(storage: Pick<Storage, "getItem"> | null = local()): P
 
 export function savePanes(w: PaneWidths, storage: Pick<Storage, "setItem" | "removeItem"> | null = local()): void {
   try {
-    if (w.sidebar === null && w.list === null && w.feed === null) storage?.removeItem(PANES_KEY);
-    else storage?.setItem(PANES_KEY, JSON.stringify({ v: 1, sidebar: w.sidebar, list: w.list, feed: w.feed }));
+    if (w.sidebar === null && w.list === null && w.feed === null && w.beside === null) storage?.removeItem(PANES_KEY);
+    else storage?.setItem(PANES_KEY, JSON.stringify({ v: 1, sidebar: w.sidebar, list: w.list, feed: w.feed, beside: w.beside }));
   } catch {
     // full or unavailable storage: the width holds for this session
   }
@@ -76,7 +78,9 @@ export const shellChrome = (room: Pick<PaneRoom, "paneGap">): number => SHELL_GA
 
 export function maxWidth(pane: Pane, viewport: number, sidebarNow: number, design: PaneRoom): number {
   const room = (pane === "sidebar" ? viewport - design.readerMin - LIMITS.list.min : viewport - design.readerMin - sidebarNow) - shellChrome(design);
-  return Math.max(LIMITS[pane].min, Math.min(LIMITS[pane].max, Math.floor(room)));
+  // (List beside what's open shares the window: only the reader's minimum holds it back)
+  const most = widthKey(pane) === "beside" ? Infinity : LIMITS[pane].max;
+  return Math.max(LIMITS[pane].min, Math.min(most, Math.floor(room)));
 }
 
 export function clampWidth(pane: Pane, width: number, viewport: number, sidebarNow: number, design: PaneRoom): number {

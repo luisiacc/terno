@@ -102,6 +102,8 @@ test.describe("plan 366: room for Windows' window buttons", () => {
       await rows(page).first().click();
       const last = page.locator("[data-reader-toolbar] > *").last();
       await expect(last).toBeVisible();
+      // plan 590: beside the list, it is the rightmost card
+      await windowsChrome(page, "[data-testid=list-reading]");
       expect(await right(last)).toBeLessThanOrEqual(1180 - REACH);
       await shot(page, "list-reader");
     });

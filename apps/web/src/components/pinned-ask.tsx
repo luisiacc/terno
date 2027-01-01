@@ -16,7 +16,7 @@ import { focusReading } from "~/lib/pinned-draft";
 import { usePinned } from "~/lib/pinned-draft-state";
 import { usePage } from "~/lib/page";
 import { useApp } from "~/state/app";
-import { selectionDockIn, useSelectionDock } from "~/lib/selection-dock";
+import { selectionDock, useSelectionDock } from "~/lib/selection-dock";
 import { useSnack } from "~/lib/snack";
 import { AiCopyButton } from "./ai-provenance";
 import { AnswerText, Armed, Checks, SameName, unlinkedClaims, Visited } from "./ask-page";
@@ -54,7 +54,7 @@ export function PinnedAsk() {
   const [floor, setFloor] = useState(0);
   const [top, setTop] = useState(0);
   const [listTop, setListTop] = useState(0);
-  // reaching over Split's list, the card keeps clear of its header too (its title line, a selection's toolbar)
+  // reaching over the list beside the reader, the card keeps clear of its header too (its title line, a selection's toolbar)
   const base = pinnedAskPlace(pane, draft, 0, top, pane);
   const overList = base.past > 0 && pane.list > pane.width;
   const place = pinnedAskPlace(pane, draft, floor, overList ? Math.max(top, listTop) : top, pane);
@@ -106,7 +106,7 @@ export function PinnedAsk() {
   useLayoutEffect(() => {
     const el = cardRef.current?.parentElement;
     const toast = snackInset > 0 ? el?.querySelector<HTMLElement>(":scope > [data-testid=snack-dock] [data-snack-card]") : null;
-    const under = [toast, barInset > 0 ? selectionDockIn(el) : null].filter((x) => !!x);
+    const under = [toast, barInset > 0 ? selectionDock() : null].filter((x) => !!x);
     if (!el || !under.length) return setFloor(0);
     const measure = () => {
       const box = el.getBoundingClientRect();
@@ -163,7 +163,7 @@ export function PinnedAsk() {
       data-collapsed={collapsed || undefined}
       style={{ right: place.right, bottom: place.bottom, width: place.width, maxHeight: collapsed ? undefined : place.maxHeight }}
       // past the reading pane it's over the list and its pane edge (z-20): above them; in the pane, the draft's level
-      className={cn("absolute flex flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base", place.past > 0 ? "z-[21]" : "z-[6]", !pane.width && "invisible")}
+      className={cn("pointer-events-auto absolute flex flex-col overflow-hidden rounded-xl bg-popover text-popover-foreground shadow-popover", !still && "animate-in fade-in-0 slide-in-from-bottom-1 duration-base", place.past > 0 ? "z-[21]" : "z-[6]", !pane.width && "invisible")}
       onKeyDown={(e) => {
         // a popup's keys (its menu, its provenance: portaled, React still bubbles them here) aren't the card's
         if (e.key !== "Escape" || e.nativeEvent.isComposing || !e.currentTarget.contains(e.target as Node) || (e.target as Element).closest("[data-popup-open]")) return;

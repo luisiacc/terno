@@ -73,17 +73,21 @@ import { SelectionDock } from "./selection-dock";
 import ActionPreviewHeader from "./action-preview-header";
 import { renderProbe } from "~/lib/render-probe";
 import { LIST_TITLE } from "~/lib/list-title";
-import { listCovered, listLayout, usePage } from "~/lib/page";
+import { currentPage, listLayout, readerShown, usePage } from "~/lib/page";
 import { focusFeed } from "~/lib/feed-focus";
 
 /**
- * What covers the list's last rows now: List's pinned draft (Split's is over the reader, plan 158), and Split's pinned
- * answer where it reaches over the list (plan 165). Plan 160: List's toast covers none, the list's viewport ends above it;
+ * What covers the list's last rows now: with List's list alone, the pinned draft (beside a reader it's over that, plan 158),
+ * and a reader's pinned answer where it reaches over the list (plan 165). Plan 160: List's toast covers none, the list's viewport ends above it;
  * the draft covers only what reaches past the toast's room. Plan 573: List's selection bar covers them as a pinned draft does.
  */
 const pinnedOver = (snack: number, pinned: number): number => Math.max(0, bottomInset(snack, pinned) - snack);
 const askOverList = (): number => (usePinnedAsk.getState().overList ? usePinnedAsk.getState().inset : 0);
-const listInset = (): number => (useAppearance.getState().layout === "list" ? pinnedOver(listCovered() ? 0 : toastFoot(useSnack.getState().inset, useSelectionDock.getState().inset), Math.max(pinnedInsetNow(), useSelectionDock.getState().inset)) : askOverList());
+const listAlone = (): boolean => listLayout() && currentPage() === "list";
+const listInset = (): number => {
+  const alone = listAlone(), bar = useSelectionDock.getState().inset;
+  return pinnedOver(toastFoot(alone ? useSnack.getState().inset : 0, bar), Math.max(alone ? pinnedInsetNow() : askOverList(), bar));
+};
 
 /** plan 282: the room Put away's footer line takes under the rows (one or two lines) */
 const PUT_AWAY_FOOTER = 56;
@@ -116,6 +120,26 @@ function pointListCursor(el: HTMLElement | null, id: number | null) {
   const option = id === null ? null : el.ownerDocument.getElementById(`thread-${Math.trunc(id)}`);
   if (option && el.contains(option)) el.setAttribute("aria-activedescendant", option.id);
   else el.removeAttribute("aria-activedescendant");
+}
+
+/**
+ * Plan 590: the cursor's row, if it's in view, for a change of the rows' shape: run after it, puts the row back where it was
+ * on screen (the header above changes height too), whole. Null when it isn't in view.
+ */
+function holdCursorRow(el: HTMLElement, rows: () => { height: number; spacing: RowSpacing }): (() => void) | null {
+  const id = getApp().selectedId;
+  const i = id === null ? undefined : useList.getState().index.get(id);
+  if (i === undefined) return null;
+  const was = rows(), at = rowStart(i, was.height, was.spacing) - el.scrollTop;
+  if (at + was.height <= 0 || at >= el.clientHeight) return null;
+  const y = el.getBoundingClientRect().top + at, atTop = el.scrollTop === 0;
+  return () => {
+    const { height, spacing } = rows();
+    const room = el.clientHeight - listInset() - height, start = rowStart(i, height, spacing);
+    const back = y - el.getBoundingClientRect().top;
+    // (a list at its top stays there if the row, now under a taller header, still shows: nothing above it goes out of view)
+    el.scrollTop = atTop && back < start && start <= room ? 0 : start - Math.max(0, Math.min(room, back));
+  };
 }
 
 /** The scroller is wide enough for one-line rows (List only; 16 px of hysteresis so a width near the line doesn't flip back and forth). */
@@ -597,6 +621,9 @@ function useAskRow(question: string): { label: string; open: () => void } | unde
     : { label: t("search.help.askAll"), open: () => openAsk(undefined, back()) };
 }
 
+/** A word being composed in the field (Japanese, an accent held): the field stays the one it's composed in, so the header waits to change shape. */
+const searchIme: { composing: boolean; ended?: () => void } = { composing: false };
+
 function ListSearch() {
   const query = useApp((s) => s.query);
   // plan 108: focused on an account, the field says whose mail it looks in
@@ -626,6 +653,11 @@ function ListSearch() {
           searchInputRef.current = el;
         }}
         data-testid="search-input"
+        onCompositionStart={() => void (searchIme.composing = true)}
+        onCompositionEnd={() => {
+          searchIme.composing = false;
+          searchIme.ended?.();
+        }}
         value={query}
         placeholder={placeholder}
         aria-label={placeholder}
@@ -1277,7 +1309,7 @@ const NOT_AIM = "[data-row-control], [data-testid=row-include-avatar], button, a
 function warmSuccessor(): void {
   queueMicrotask(() => {
     const { selectedId, today } = getApp();
-    warmAfter(!listLayout() && !today && selectedId !== null && selectedId !== 0 ? (successorOf(selectedId)?.id ?? null) : null);
+    warmAfter(readerShown() && !today && selectedId !== null && selectedId !== 0 ? (successorOf(selectedId)?.id ?? null) : null);
   });
 }
 
@@ -1303,7 +1335,9 @@ export function ThreadList() {
   const previewSetting = useAppearance((s) => s.previewLines);
   const composing = useApp((s) => s.compose !== null);
   // results can span accounts: any search (it looks everywhere), or a mailbox of every account
-  const showAccount = useApp((s) => (s.accountId === null || (s.query.trim() !== "" && s.reviewCategoryId === null)) && s.accounts.length > 1);
+  // (never in List: plan 590, the owner)
+  const list = useAppearance((s) => s.layout === "list");
+  const showAccount = useApp((s) => !list && (s.accountId === null || (s.query.trim() !== "" && s.reviewCategoryId === null)) && s.accounts.length > 1);
   // plan 22: no sender icons in spam (no request to a spammer's site, no borrowed logo on a phish), the view or a search in it
   const iconsHere = useApp((s) => iconsAllowed(s.view, s.query));
   // and the rows on screen allow them too (leaving Spam, its rows stay until the new ones arrive)
@@ -1313,7 +1347,6 @@ export function ThreadList() {
   const coverage = useCoverageNote();
   const design = useDesign();
   // plan 24: List's full-width list draws one-line rows once its scroller is wide enough for them
-  const list = useAppearance((s) => s.layout === "list");
   const [wideEnough, setWideEnough] = useState(false);
   const wide = list && wideEnough;
   // plan 158: the search these rows answer, not what's being typed by now (the row height and marks change with the rows they're for)
@@ -1348,15 +1381,14 @@ export function ThreadList() {
   const sentinelRef = useRef<HTMLDivElement>(null);
   const pressing = useRef(false);
 
-  // List's docked snackbar sits over the last rows: the list keeps room below them (scroll room, no row moves), and j/k
-  // stop above it; so does List's pinned draft (plan 115). Split's are over the reader, never the rows (plan 158)
-  const over = useAppearance((s) => s.layout === "list");
-  // (a page over List's rows has the toast: the rows keep their viewport under it)
+  // With List's list alone, the docked snackbar sits over the last rows: the list keeps room below them (scroll room, no row
+  // moves), and j/k stop above it; so does the pinned draft (plan 115). Beside a reader they're over that, never the rows
+  // (plans 158, 590)
   const page = usePage();
-  const toastOver = over && page === "list";
+  const over = list && page === "list";
   // plan 573: List's selection bar floats at the same foot, the toast on it
   const barInset = useSelectionDock((s) => s.inset);
-  const toastRoom = toastFoot(useSnack((s) => (toastOver ? s.inset : 0)), barInset);
+  const toastRoom = toastFoot(useSnack((s) => (over ? s.inset : 0)), barInset);
   const askOver = usePinnedAsk((s) => (!over && s.overList ? s.inset : 0));
   const dock = pinnedOver(toastRoom, Math.max(usePinnedInset(over), askOver, barInset));
   const getItemKey = useCallback((i: number) => items[i]!.id, [items]);
@@ -1469,7 +1501,7 @@ export function ThreadList() {
           return el.scrollTop !== at;
         };
     };
-    // the same capture keeps the first row through a refresh that waited behind a page, and a switch to or from one-line rows (plan 24)
+    // the same capture keeps the first row through a switch to or from one-line rows (plan 24)
     anchorRef.current = capture;
     listAnchor.capture = capture;
     listAnchor.scrolled = () => (parentRef.current?.scrollTop ?? 0) > 0;
@@ -1505,22 +1537,37 @@ export function ThreadList() {
     };
   }, [virtualizer]);
 
-  // one-line rows from WIDE_MIN px: the switch keeps the first visible row where it was (heights change under it)
+  // one-line rows from WIDE_MIN px: the switch keeps the cursor's row where it is on screen, when it's in view (plan 590: what
+  // was clicked stays under the pointer as the list makes room, and Close puts the list back), else the first visible row
   useLayoutEffect(() => {
     const el = parentRef.current;
     if (!el) return;
     const read = () => {
       const next = nextWide(wideRef.current, el.clientWidth);
       if (next === wideRef.current) return;
-      const restore = anchorRef.current?.();
+      if (searchIme.composing && searchInputRef.current === document.activeElement) return;
+      const restore = holdCursorRow(el, () => ({ height: measuredHeight.current, spacing: { lead: leadRef.current, ...spacingRef.current } })) ?? anchorRef.current?.();
+      // (the header changes shape with the rows, and its field with it: one being typed in keeps the keys and the caret)
+      const typing = searchInputRef.current === document.activeElement ? searchInputRef.current : null;
+      const caret = typing && ([typing.selectionStart, typing.selectionEnd] as const);
       wideRef.current = next;
       flushSync(() => setWideEnough(next));
       restore?.();
+      // (the scroll's own event comes a frame later: the rows where it landed are drawn now, before the paint, never a blank one)
+      el.dispatchEvent(new Event("scroll"));
+      if (caret && searchInputRef.current !== typing) {
+        searchInputRef.current?.focus({ preventScroll: true });
+        searchInputRef.current?.setSelectionRange(...caret);
+      }
     };
     read();
+    searchIme.ended = read;
     const ro = new ResizeObserver(read);
     ro.observe(el);
-    return () => ro.disconnect();
+    return () => {
+      searchIme.ended = undefined;
+      ro.disconnect();
+    };
   }, []);
 
   // the dock came up over the open thread's row, or the toast's room grew over it: it moves up into view, once (after the
@@ -1602,14 +1649,14 @@ export function ThreadList() {
   // plan 221: the rows on screen (not the overscan) are warmed once the list rests, so a click opens from the cache
   const onScreen = virtualizer.range, scrolling = virtualizer.isScrolling;
   const screenFrom = onScreen?.startIndex ?? 0, screenTo = onScreen?.endIndex ?? -1;
-  // (again when the layout changes: a list that warmed nothing in List does in Split, on the same rows)
+  // (again when the layout changes, or List's reader opens: a list alone warmed nothing, on the same rows)
   useEffect(() => {
     warmOnScreen(items.slice(screenFrom, screenTo + 1).map((t) => t.id), scrolling);
-  }, [items, screenFrom, screenTo, scrolling, list]);
+  }, [items, screenFrom, screenTo, scrolling, over]);
   // another list: the keyboard's next were the last one's (Codex review)
   useEffect(() => warmNext([]), [itemsKey]);
-  useEffect(warmSuccessor, [items, list]);
-  // plan 472: a page over the list ends any aim at its rows, queued or waiting (Codex review #2)
+  useEffect(warmSuccessor, [items, over]);
+  // plan 472: something opening beside the list ends any aim at its rows, queued or waiting (Codex review #2): they move
   useEffect(() => {
     if (page !== "list") warmPointer(null);
   }, [page]);
@@ -1732,7 +1779,7 @@ export function ThreadList() {
               </p>
             )}
             {virtualItems.map((v) => (
-              <ThreadRow key={v.key} thread={items[v.index]!} top={v.start} height={height} compact={compact} wide={wide} showAccount={showAccount} icons={icons} layout={layout} review={review} pinnedTop={v.index < pinnedTop} reminderTop={v.index >= pinnedTop && v.index < top} match={match} lines={lines} pick={list} position={v.index + 1} lateTags={lateTags} placed={putAway ? placed.get(items[v.index]!.id) : undefined} returned={putAway ? returned.get(items[v.index]!.id) : undefined} />
+              <ThreadRow key={v.key} thread={items[v.index]!} top={v.start} height={height} compact={compact} wide={wide} showAccount={showAccount} icons={icons} layout={layout} review={review} pinnedTop={v.index < pinnedTop} reminderTop={v.index >= pinnedTop && v.index < top} match={match} lines={lines} inList={list} position={v.index + 1} lateTags={lateTags} placed={putAway ? placed.get(items[v.index]!.id) : undefined} returned={putAway ? returned.get(items[v.index]!.id) : undefined} />
             ))}
           </div>
         )}
@@ -1744,9 +1791,9 @@ export function ThreadList() {
       {filter && !loading && !failed && items.length === 0 && itemsKey === listKey() && <UnreadEmptyState filter={filter} />}
       {coverage && items.length > 0 && <CoverageNote className="pointer-events-none absolute inset-x-0 px-5 pt-3" style={{ top: virtualizer.getTotalSize() }} />}
       </div>
-      {/* List has no reader pane for a selection: its actions float at the foot of the list, by the rows (plan 573); no row
+      {/* List's selection keeps its actions at the foot of the list, by the rows (plan 573), one open beside it or not; no row
           moves for them (plan 158) */}
-      {list && many && !previewing && page === "list" && <SelectionDock />}
+      {list && many && !previewing && <SelectionDock />}
     </section>
   );
 }

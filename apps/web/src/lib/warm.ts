@@ -3,7 +3,7 @@ import { getApp, mailHidden } from "~/state/app";
 import { drawAhead, letGoOfDrawn, useDrawnAhead } from "~/state/drawn-ahead";
 import { loadThread, threadCached } from "~/state/threads";
 import { INTENT_MS } from "./intent";
-import { listCovered, listLayout, readerShown } from "./page";
+import { currentPage, listLayout, readerShown } from "./page";
 
 /**
  * Plan 221: conversations warmed ahead of a click, so one opens from the cache. Callers say what is likely next (the rows
@@ -13,7 +13,9 @@ import { listCovered, listLayout, readerShown } from "./page";
  * Plan 472: the row the pointer rests on (or presses, in List) is the likeliest next of all: it goes first, and it is
  * R12's one exception, on List's list page too (the user is aiming at that row; nothing passive warms there).
  *
- * Plan 580: there, once it's read, its page is drawn ahead too (`state/drawn-ahead`), so the click only shows it.
+ * Plan 590: R12 is List with nothing open. With a conversation open beside the list, everything warms as in Split.
+ *
+ * Plan 580: on List's list alone, once it's read, its page is drawn ahead too (`state/drawn-ahead`), so the click only shows it.
  */
 
 /** a fling or a held scroll warms nothing until the list rests this long */
@@ -43,7 +45,7 @@ const work = {
   /** the rows on screen as last reported, unfiltered */
   shown: [] as readonly number[],
   aimTimer: null as ReturnType<typeof setTimeout> | null,
-  /** plan 472: in Split, the conversation an action on the open one would open (one) */
+  /** plan 472: the conversation an action on the open one would open (one) */
   after: [] as number[],
   timer: null as ReturnType<typeof setTimeout> | null,
   running: 0,
@@ -105,14 +107,12 @@ export function warmPointer(id: number | null, now = false): void {
   work.aimTimer = setTimeout(() => {
     work.aimTimer = null;
     work.aimed = null;
-    // (a page came over the list meanwhile: nothing is kept for when it goes, Codex review #2)
-    if (listCovered()) return quiet();
     work.pointer = work.held = id;
     pump();
   }, INTENT_MS);
 }
 
-/** Plan 472: in Split, what an action on the open conversation would open next (its successor), even past the screen. */
+/** Plan 472: what an action on the open conversation would open next (its successor), even past the screen. */
 export function warmAfter(id: number | null): void {
   work.after = id !== null && id !== 0 ? [id] : [];
   if (work.after.length) pump();
@@ -138,7 +138,7 @@ function dropPointer(): void {
 
 /** Plan 580: a conversation just read is drawn ahead if it's still the one aimed at, on List's list page, seen. */
 function drawIfHeld(id: number, detail: ThreadDetail | null): void {
-  if (detail && work.held === id && !work.scrolling && listLayout() && !listCovered() && !mailHidden() && getApp().dialog === null) drawAhead(detail);
+  if (detail && work.held === id && !work.scrolling && listLayout() && currentPage() === "list" && !mailHidden() && getApp().dialog === null) drawAhead(detail);
 }
 
 function settle(): void {
@@ -157,20 +157,19 @@ function quiet(): void {
 function take(): number | undefined {
   // (on List's list page the cursor is only a place, not an open conversation: its row can be aimed at, Codex critique #1)
   const open = readerShown() ? getApp().selectedId : null;
-  // plan 472: the pointer's row first; never under a page that covers the list (List's), nor while it scrolls
+  // plan 472: the pointer's row first; never while it scrolls
   if (work.pointer !== null && !work.scrolling) {
     const id = work.pointer;
     work.pointer = null;
-    if (!listCovered() && id !== open) {
+    if (id !== open) {
       if (!threadCached(id)) return id;
       // (cached, or already on its way: nothing to read, only to draw)
       void loadThread(id).then((detail) => drawIfHeld(id, detail));
     }
   }
-  // R12 (plan 24): no other conversation work while List's list page is up; there, the rows on screen never warm either,
-  // as opening one covers them
+  // R12 (plan 24): no other conversation work while List shows its list alone
   if (!readerShown()) return undefined;
-  for (const queue of listLayout() || work.scrolling ? [work.next] : [work.next, work.after, work.screen]) {
+  for (const queue of work.scrolling ? [work.next] : [work.next, work.after, work.screen]) {
     while (queue.length) {
       const id = queue.shift()!;
       if (id !== open && !threadCached(id)) return id;

@@ -14,5 +14,5 @@ export const dockLift = (inset: number): number => Math.max(0, inset - FLOAT_INS
 /** What a toast takes of the list's foot, with the bar under it: List's rows end above both. */
 export const toastFoot = (toast: number, bar: number): number => (toast > 0 ? toast + dockLift(bar) : 0);
 
-/** The bar in this pane, for what must stand clear of it. */
-export const selectionDockIn = (pane: Element | null | undefined): HTMLElement | null => pane?.querySelector<HTMLElement>("[data-selection-dock]") ?? null;
+/** The bar, for what must stand clear of it. */
+export const selectionDock = (): HTMLElement | null => document.querySelector<HTMLElement>("[data-selection-dock]");

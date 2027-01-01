@@ -1,3 +1,4 @@
+import { selectionInstead } from "~/lib/page-of";
 import { bodyFocus, chordOf, DIGEST_ROW_ID, rowMatchOf, senderParts, shortcutsFor, type Command as KeyCommand, type RowMatch, type ThreadSummary } from "@terno/core";
 import { conversationKeys } from "~/lib/conversation-keys";
 import { findHost, openFind } from "~/lib/reader-find";
@@ -348,7 +349,7 @@ export function CommandPalette() {
   // what the actions and "Add to" apply to: all N of a view, the checked threads, else the selected one
   const targets = useApp((s) => (mailOpen ? (s.scope ? s.scope.count : s.checked.size ? s.checked.size : s.selectedId !== null ? 1 : 0) : 0));
   // printing takes the conversation the reader shows (one, with no new message in the pane)
-  const printable = useApp((s) => mailOpen && s.selectedId !== null && !s.scope && s.checked.size < 2 && s.compose === null);
+  const printable = useApp((s) => mailOpen && s.selectedId !== null && !selectionInstead(s) && s.compose === null);
   const onDigest = useApp((s) => s.selectedId === DIGEST_ROW_ID);
   // plan 458: a conversation on screen (in List, only on its page: a row still selected under the list isn't one)
   const mailPage = usePage();

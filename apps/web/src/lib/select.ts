@@ -19,7 +19,7 @@ import { folderName } from "~/lib/account-folders";
 import { viewLabel } from "~/lib/format";
 import { addRange, categoryScopeName, extend, pick, scopeLabel, targetsOf, toggle, type Order } from "~/lib/selection";
 import { inCategoryArchive } from "~/lib/unread-filter";
-import { listCovered, listLayout, openThread } from "~/lib/page";
+import { currentPage, listLayout, openThread, readerShown } from "~/lib/page";
 import { noteOpen } from "~/lib/reminders";
 
 export const isMac = typeof navigator !== "undefined" && /Mac|iPhone|iPad/.test(navigator.platform);
@@ -63,9 +63,9 @@ export function pressRow(id: number, m: PressModifiers): void {
   if (s.actionPreview || id === 0) m = { meta: false, ctrl: false, shift: false };
   const toggleKey = isMac ? m.meta : m.ctrl;
   collapseOnClick = null;
-  // the open thread counts as selected when a multi-selection starts from it; on List's list the cursor is only a place, nothing's open
+  // the open thread counts as selected when a multi-selection starts from it; with List's list alone the cursor is only a place, nothing's open
   // (plan 578: a row of this list, not one opened over it, a newsletter's over Important: a selection is of what shows)
-  const base = (): ReadonlySet<number> => (s.checked.size ? s.checked : !listLayout() && s.selectedId !== null && s.selectedId !== 0 && s.selectedId !== id && useList.getState().index.has(s.selectedId) ? new Set([s.selectedId]) : EMPTY);
+  const base = (): ReadonlySet<number> => (s.checked.size ? s.checked : readerShown() && s.selectedId !== null && s.selectedId !== 0 && s.selectedId !== id && useList.getState().index.has(s.selectedId) ? new Set([s.selectedId]) : EMPTY);
   // the open thread (the cursor) stays where it is: a toggle re-renders the one row it changes
   if (m.shift) {
     setApp({ checked: addRange(base(), listOrder(), s.anchorId ?? s.selectedId, id), scope: null });
@@ -89,16 +89,19 @@ export function pressRow(id: number, m: PressModifiers): void {
   forgetTravel();
   if (s.checked.size > 1 && s.checked.has(id)) {
     collapseOnClick = id;
-    if (s.selectedId !== id) {
+    // (List, one open beside: it stays through a drag of the group; the click that ends the press opens)
+    if (s.selectedId !== id && currentPage() === "list") {
       clearRapidSelection();
       if (!listLayout()) void loadThread(id);
       setApp({ selectedId: id, anchorId: id });
     } else markSelectionIntent();
     return;
   }
-  // List (plan 24): the press only moves the cursor; the click that ends it opens (a press may be a drag starting)
-  if (listLayout()) {
-    setApp({ selectedId: id, anchorId: id });
+  // List with no conversation open (plan 24): the press only moves the cursor; the click that ends it opens (a press may be
+  // a drag starting, and the list makes room as it opens)
+  if (!readerShown()) {
+    // (a new message open beside the list stays through a drag: the click is what leaves it)
+    if (currentPage() === "list") setApp({ selectedId: id, anchorId: id });
     return;
   }
   clearRapidSelection();
@@ -111,11 +114,13 @@ export function pressRow(id: number, m: PressModifiers): void {
   setApp(patch);
 }
 
-/** The click that ends a plain press without a drag: List opens the conversation; on a selected row (Split) the selection becomes that row. */
+/** The click that ends a plain press without a drag: List opens the conversation (or has: one was open beside); on a selected row (Split) the selection becomes that row. */
 export function releaseRow(id: number): void {
   if (listLayout()) {
     collapseOnClick = null;
-    return openThread(id);
+    const s = getApp();
+    // (one already open beside: the press opened it)
+    return readerShown() && s.selectedId === id && !s.checked.size && !s.scope ? undefined : openThread(id);
   }
   if (collapseOnClick !== id) return;
   collapseOnClick = null;
@@ -125,12 +130,18 @@ export function releaseRow(id: number): void {
   setApp({ checked: EMPTY, scope: null, selectedId: id, readerOpen: true });
 }
 
+/**
+ * Whether the rows a selection is made of are on screen, or the selection itself is. In List, What matters and People have
+ * neither (Split's reader lists what's selected): nothing is selected there that an action would then take unseen (plan 590).
+ */
+const selectable = (s: AppState = getApp()): boolean => !s.actionPreview && !(listLayout() && (s.today || s.people));
+
 /** x */
 export function toggleCurrent(): void {
   const s = getApp();
-  // a page covers the list (List): a selection made there would be invisible, and the reader's actions would act on it
-  if (s.selectedId === null || s.selectedId === 0 || listCovered()) return;
+  if (s.selectedId === null || s.selectedId === 0) return;
   if (s.actionPreview) return toggleRow(s.selectedId);
+  if (!selectable(s)) return;
   // (plan 578: a row of the list, as pressRow's: one open over it, from a notice, has no row to show its check)
   if (!s.today && !s.people && !s.checked.has(s.selectedId) && !useList.getState().index.has(s.selectedId)) return;
   setApp({ checked: toggle(s.checked, s.selectedId), anchorId: s.selectedId, scope: null });
@@ -142,7 +153,7 @@ export function toggleCurrent(): void {
  */
 export function pickRow(id: number, shift: boolean): void {
   const s = getApp();
-  if (s.actionPreview || id === 0 || listCovered()) return;
+  if (s.actionPreview || id === 0) return;
   // "all N" shows every loaded row of it checked, those paged in since too: what's shown is what a click starts from
   const shown = s.scope ? new Set([...s.checked, ...scopeRows(useList.getState().items, s.scope.scope).map((t) => t.id)]) : s.checked;
   const checked = shift && shown.size ? addRange(shown, listOrder(), s.anchorId, id) : toggle(shown, id);
@@ -152,22 +163,20 @@ export function pickRow(id: number, shift: boolean): void {
 /** ⌘A / `* a`: every loaded row (more may exist: the banner offers the whole view). */
 export function selectAll(): void {
   const { items } = useList.getState();
-  if (items.length === 0 || listCovered() || getApp().actionPreview) return;
+  if (items.length === 0 || !selectable()) return;
   const s = getApp();
   setApp({ checked: pick(items), anchorId: s.anchorId ?? items[0]!.id, scope: null });
 }
 
 /** `* r` / `* u` / `* s` */
 export function selectWhere(keep: (t: { unread: boolean; starred: boolean }) => boolean): void {
-  if (getApp().actionPreview) return;
-  if (listCovered()) return;
+  if (!selectable()) return;
   setApp({ checked: pick(useList.getState().items, keep), scope: null });
 }
 
 /** ⇧J / ⇧K: the cursor moves and the anchor→cursor range is selected. */
 export function extendSelection(delta: number): void {
-  if (getApp().actionPreview) return;
-  if (listCovered()) return;
+  if (!selectable()) return;
   // nothing to extend over while the list asked for hasn't come (another mailbox's rows aren't on screen, Codex code review)
   if (useList.getState().itemsKey !== useList.getState().key) return;
   const s = getApp();
@@ -188,7 +197,7 @@ export function extendSelection(delta: number): void {
 /** "Select all N conversations in “…”": the whole view or search, by scope. */
 export function selectScope(count: number): void {
   const scope = currentScope();
-  if (!scope || listCovered()) return;
+  if (!scope || !selectable()) return;
   const s = getApp();
   const name = s.categories.find((c) => c.id === s.categoryId)?.name;
   const category = name === undefined ? undefined : categoryScopeName(name, inCategoryArchive(s));

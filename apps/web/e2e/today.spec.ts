@@ -1065,7 +1065,7 @@ test.describe("What matters and its digest (plan 145)", () => {
 
 test.describe("What matters in List (plan 162, after ai162-r02, Codex review)", () => {
   test.use({ layout: "list" });
-  test("the digest is a page over the feed: Esc closes it, back to the feed at its way in", async ({ app: page, server }) => {
+  test("the digest opens beside the feed: Esc closes it, back to the feed at its way in", async ({ app: page, server }) => {
     await withMail(server);
     await settingUp(page, server, { ai: { provider: "fake", model: "demo" }, today: { digest: true, prepareAt: "00:00" } });
     await page.getByTestId("nav-today").click();
@@ -1090,14 +1090,13 @@ test.describe("What matters in List (plan 162, after ai162-r02, Codex review)", 
       await expect(page.getByTestId("digest-page")).toHaveCount(0);
       await expect(page.locator(DIGEST)).toBeInViewport();
     });
-    await scenario("plan 251: a newsletter opened from it is a page: no list beside, and the toolbar's Back says the digest and goes back to it", async () => {
+    await scenario("plans 251, 590: a newsletter opened from it has the digest's list beside it, as in Split, and the reader's × goes back to the digest", async () => {
       await (await digestRow(page)).click();
       const subject = (await page.getByTestId("digest-subject").nth(1).innerText()).trim();
       await page.getByTestId("digest-open").nth(1).click();
       await expect(page.getByTestId("reader-subject")).toHaveText(subject);
-      await expect(page.locator(BESIDE)).toHaveCount(0);
-      await expect(page.getByTestId("reader-back")).toHaveAccessibleName("Back to Today's digest");
-      await page.getByTestId("reader-back").click();
+      await expect(page.locator(BESIDE)).toHaveCount(1);
+      await page.getByTestId("reader-close").click();
       await expect(page.getByTestId("digest-page")).toBeVisible();
       await expect(page.getByTestId("digest-open").nth(1)).toBeFocused();
       // and its Back from there is the feed's again

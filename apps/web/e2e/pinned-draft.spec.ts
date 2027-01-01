@@ -224,7 +224,7 @@ test.describe("a pinned draft in the List layout", () => {
   test.use({ layout: "list" });
 
   test("plan 130: a new message's foot clears a tall pinned card, in a short window", async ({ app: page }) => {
-    await newMessageUnderTallPin(page, () => page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click());
+    await newMessageUnderTallPin(page, () => page.getByTestId("reader-close").click());
   });
 
   test("stays over the list and the conversations opened from it; their end scrolls clear of it", async ({ app: page }) => {
@@ -236,7 +236,7 @@ test.describe("a pinned draft in the List layout", () => {
     await expect(card(page)).toBeVisible();
     await page.keyboard.press("Escape");
     // back to the list: the card stays
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await page.getByTestId("reader-close").click();
     await expect(card(page)).toBeVisible();
     await rows(page).nth(0).click();
     await expect(page.getByTestId("reader-subject")).toBeVisible();
@@ -251,7 +251,7 @@ test.describe("a pinned draft in the List layout", () => {
     await page.keyboard.type("Beside the dock");
     await page.getByTestId("reader").getByTestId("compose-pin").click();
     await page.keyboard.press("Escape");
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await page.getByTestId("reader-close").click();
     await expect(card(page)).toBeVisible();
     await rows(page).nth(0).click();
     await expect(page.getByTestId("reader-subject")).toBeVisible();
@@ -276,7 +276,7 @@ test.describe("a pinned draft in the List layout", () => {
     await page.getByTestId("reader").getByTestId("compose-pin").click();
     await expect(card(page)).toBeVisible();
     await page.keyboard.press("Escape");
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await page.getByTestId("reader-close").click();
     await expect(page.getByTestId("list-page")).toHaveCount(0);
     const box = async (id: string) => (await page.getByTestId(id).boundingBox())!;
     const rest = await box("pinned-draft");
@@ -326,7 +326,6 @@ test.describe("a pinned draft in the List layout", () => {
     await page.getByTestId("compose-subject").fill("Parked in the strip");
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("drafts-strip")).toBeVisible();
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click().catch(() => {});
     // a reply pinned, back on the list
     await rows(page).nth(1).click();
     await focusList(page);
@@ -334,7 +333,7 @@ test.describe("a pinned draft in the List layout", () => {
     await page.keyboard.type("Pinned over the strip");
     await page.getByTestId("reader").getByTestId("compose-pin").click();
     await page.keyboard.press("Escape");
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await page.getByTestId("reader-close").click();
     await expect(page.getByTestId("drafts-strip")).toBeVisible();
     // a snack over the list
     await rows(page).nth(3).dispatchEvent("mousedown");
@@ -349,14 +348,14 @@ test.describe("a pinned draft in the List layout", () => {
     }).toBe(true);
   });
 
-  test("Esc in the card over a new message goes to that message, not the hidden list (Codex code review 3)", async ({ app: page }) => {
+  test("Esc in the card over a new message goes to that message, not the list (Codex code review 3)", async ({ app: page }) => {
     await rows(page).nth(1).click();
     await focusList(page);
     await page.keyboard.press("r");
     await page.keyboard.type("Pinned first");
     await page.getByTestId("reader").getByTestId("compose-pin").click();
     await page.keyboard.press("Escape");
-    await page.getByTestId("reader").getByRole("button", { name: /back/i }).first().click();
+    await page.getByTestId("reader-close").click();
     await focusList(page);
     await page.keyboard.press("c");
     await expect(page.getByTestId("list-page")).toHaveAttribute("data-page", "compose");

@@ -1,7 +1,7 @@
 /**
- * Plan 24: the List layout. The list takes the full width (its categories are
- * the sidebar's, as in Split); opening a thread makes the conversation the page, and Esc, ⌘[,
- * the menu's Back and the browser's Back return to the list exactly as it
+ * Plan 24, 590: the List layout. The list takes the full width (its categories are
+ * the sidebar's, as in Split); opening a thread puts the conversation beside it, half the room each until the edge is
+ * moved, and ×, Esc, ⌘[, the menu's Back and the browser's Back give the list its width back exactly as it
  * was (scroll, cursor, focus). The round trip and the look run in every design (@design): row
  * height, scroll and focus depend on it; the filters go through a variant (@variant).
  */
@@ -87,7 +87,7 @@ test.describe("the table (plan 158)", () => {
       expect(await size("row-snippet")).toBeLessThan(await size("row-subject"));
       expect((await box(row)).height).toBeLessThanOrEqual(40);
     });
-    await scenario("narrow, the same columns: the category's slot keeps its name (never a color alone), the account column gives way first", async () => {
+    await scenario("narrow, the same columns: the category's slot keeps its name (never a color alone), and no account (plan 590)", async () => {
       const row = rows(page).nth(3);
       const id = Number(await row.getAttribute("data-thread-id"));
       const all = sqlDb(server.backend.store).all<{ id: number }>("SELECT id FROM categories").map((c) => c.id);
@@ -101,9 +101,7 @@ test.describe("the table (plan 158)", () => {
       const dots = await row.locator("[data-cat-dot]").last().boundingBox();
       const marks = await row.getByTestId("row-marks").evaluate((el) => (el.children[0] as HTMLElement).getBoundingClientRect().right);
       expect(dots!.x + dots!.width).toBeLessThanOrEqual(marks + 0.5);
-      // plan 158: the name stays, the account goes
       await expect(row.getByTestId("row-category")).toBeVisible();
-      await expect(row.getByTestId("account-label")).toBeHidden();
       await page.setViewportSize({ width: 1440, height: 900 });
     });
     await scenario("the header: no category tabs (they're the sidebar's); the title starts on the rows' content line; with the filters in a menu, title, filter and search share one line", async () => {
@@ -171,12 +169,26 @@ test.describe("the table (plan 158)", () => {
           return [...el.querySelectorAll<HTMLElement>("[data-testid=thread-row]")].find((r) => r.getBoundingClientRect().top > top + height / 2)!.dataset.threadId!;
         });
         const before = await box(page.locator(`[data-thread-id="${id}"]`));
-        await page.locator(`[data-thread-id="${id}"]`).click();
+        // every frame of it: the row is never gone from the list (a blank one while its rows change shape)
+        await page.evaluate((id) => {
+          const w = window as unknown as { __gone: number; __watch: boolean };
+          Object.assign(w, { __gone: 0, __watch: true });
+          const look = () => {
+            const r = document.querySelector(`[data-testid=thread-row][data-thread-id="${id}"]`)?.getBoundingClientRect();
+            if (!r || r.bottom < 0 || r.top > innerHeight) w.__gone++;
+            if (w.__watch) requestAnimationFrame(look);
+          };
+          requestAnimationFrame(look);
+        }, id);
+        await page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`).click();
         await expect(listPage(page)).toBeVisible();
+        await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).not.toHaveAttribute("data-wide");
         await page.keyboard.press("Escape");
         await expect(listPage(page)).toHaveCount(0);
-        await expect.poll(async () => (await box(page.locator(`[data-thread-id="${id}"]`))).y).toBe(before.y);
-        expect(await list.evaluate((el) => el.scrollTop)).toBe(at);
+        await expect(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`)).toHaveAttribute("data-wide", "true");
+        await expect.poll(async () => (await box(page.locator(`[data-testid=thread-row][data-thread-id="${id}"]`))).y).toBe(before.y);
+        await expect.poll(() => list.evaluate((el) => el.scrollTop)).toBe(at);
+        expect(await page.evaluate(() => { const w = window as unknown as { __gone: number; __watch: boolean }; w.__watch = false; return w.__gone; })).toBe(0);
       }
     });
   });
@@ -580,7 +592,7 @@ test.describe("the pointer's checkbox: Split (2026-11-07)", () => {
 });
 
 test.describe("the List layout", () => {
-  test("the list is full width; a click opens the conversation as the page; Esc comes back to the same scroll, row and focus", { tag: "@design" }, async ({ app: page }) => {
+  test("the list is full width; a click opens the conversation beside it, half each; Esc comes back to the same scroll, row and focus", { tag: "@design" }, async ({ app: page }) => {
     await expect(page.locator("html")).toHaveAttribute("data-layout", "list");
     await expect(page.locator("main")).toHaveCount(0);
     await expect(page.getByTestId("pane-handle-list")).toHaveCount(0);
@@ -600,20 +612,25 @@ test.describe("the List layout", () => {
         return b.top >= r.top + 100 && b.bottom <= r.bottom - 100;
       })!.dataset.threadId!;
     });
-    const id = await openRow(page, page.locator(`[data-thread-id="${onScreen}"]`));
-    expect(await scrollTop(page)).toBe(2400);
+    const clicked = page.locator(`[data-testid=thread-row][data-thread-id="${onScreen}"]`);
+    const was = (await clicked.boundingBox())!;
+    const wide = (await page.locator("#app-list").boundingBox())!.width;
+    const id = await openRow(page, clicked);
+    // what was clicked is still under the pointer, though the rows are three lines now
+    expect(Math.abs((await clicked.boundingBox())!.y - was.y)).toBeLessThanOrEqual(1);
+    // half the room each
+    const [left, right] = [(await page.locator("#app-list").boundingBox())!, (await page.getByTestId("list-reading").boundingBox())!];
+    expect(Math.abs(left.width - right.width)).toBeLessThanOrEqual(10);
+    expect(left.width + right.width).toBeGreaterThan(wide - 20);
+    expect(right.x).toBeGreaterThanOrEqual(left.x + left.width);
     await expect(page).toHaveURL(new RegExp(`#/thread/${id}$`));
-    // the list is still there underneath: not painted, not reachable, its rows still mounted
-    await expect(section(page)).toHaveAttribute("inert", "");
-    await expect(section(page)).toHaveAttribute("data-covered");
-    expect(await page.locator(`[data-thread-id="${id}"]`).count()).toBe(1);
-    // focus starts on the conversation, named by its subject
-    await expect(page.getByTestId("reader")).toBeFocused();
-    await expect(page.getByTestId("reader-back")).toHaveAccessibleName("Back to Inbox");
+    // the list stays live, and keeps the keys
+    await expect(section(page)).not.toHaveAttribute("inert");
+    await expect(listbox(page)).toBeFocused();
+    await expect(page.getByRole("main")).toHaveCount(1);
 
     await page.keyboard.press("Escape");
     await expect(listPage(page)).toHaveCount(0);
-    await expect(section(page)).not.toHaveAttribute("inert");
     expect(await scrollTop(page)).toBe(2400);
     await expect(selectedRow(page)).toHaveAttribute("data-thread-id", id);
     await expect(listbox(page)).toBeFocused();
@@ -621,14 +638,14 @@ test.describe("the List layout", () => {
     await expect(page).not.toHaveURL(/#\/thread/);
   });
 
-  test("on a conversation's page: ⌘[ and Back, j and k, e and z, r and c, a reload", async ({ app: page }) => {
+  test("with a conversation open: ⌘[ and Back, j and k, e and z, r and c, a reload", async ({ app: page }) => {
     const fresh = async () => {
       await page.evaluate(() => (location.hash = ""));
       await page.reload();
       await page.locator("[data-ready]").waitFor();
       await rows(page).first().waitFor();
     };
-    await scenario("j and k on the page step through conversations; one Back returns to the list with the cursor in view", async () => {
+    await scenario("j and k step through conversations; one Back returns to the list with the cursor in view", async () => {
       const length = await page.evaluate(() => history.length);
       await openRow(page, rows(page).first());
       for (let i = 0; i < 6; i++) await page.keyboard.press("j");
@@ -658,26 +675,28 @@ test.describe("the List layout", () => {
       await page.goForward();
       await expect(listPage(page)).toBeVisible();
       await expect(page).toHaveURL(new RegExp(`#/thread/${id}$`));
-      // the back button in the toolbar
-      await page.getByTestId("reader-back").click();
+      // the × in the toolbar
+      await page.getByTestId("reader-close").click();
       await expect(listPage(page)).toHaveCount(0);
       // back on the base entry (a Back from the list would leave the app): one Terno entry at most
       expect(await page.evaluate(() => location.hash)).not.toContain("thread");
     });
-    await scenario("e on the page archives and returns to the list, the cursor on the next thread; z brings it back and stays on the list", async () => {
+    await scenario("e archives and goes on to the next, open beside the list; z brings it back, open again (plan 590)", async () => {
       await fresh();
       const first = (await rows(page).first().getAttribute("data-thread-id"))!;
       const second = (await rows(page).nth(1).getAttribute("data-thread-id"))!;
       await openRow(page, rows(page).first());
       await page.keyboard.press("e");
-      await expect(listPage(page)).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`#/thread/${second}$`));
+      await expect(listPage(page)).toBeVisible();
       await expect(selectedRow(page)).toHaveAttribute("data-thread-id", second);
       await expect(page.locator(`[data-thread-id="${first}"]`)).toHaveCount(0);
       await expect(page.getByTestId("snack-dock")).toContainText("Archived");
       await focusList(page);
       await page.keyboard.press("z");
       await expect(page.locator(`[data-thread-id="${first}"]`)).toHaveCount(1);
-      await expect(listPage(page)).toHaveCount(0);
+      await expect(page).toHaveURL(new RegExp(`#/thread/${first}$`));
+      await expect(listPage(page)).toBeVisible();
     });
     await scenario("a reload on a conversation comes back to it, and Back lands on the list", async () => {
       await fresh();
@@ -690,7 +709,7 @@ test.describe("the List layout", () => {
       await expect(listPage(page)).toHaveCount(0);
       await expect(rows(page).first()).toBeVisible();
     });
-    await scenario("r opens the inline draft on the page (also from the list); Esc collapses it, a second Esc goes back", async () => {
+    await scenario("r opens the inline draft (also from the list); Esc collapses it, a second Esc goes back", async () => {
       await fresh();
       await focusList(page);
       const id = (await selectedRow(page).getAttribute("data-thread-id"))!;
@@ -707,7 +726,7 @@ test.describe("the List layout", () => {
       await page.keyboard.press("Escape");
       await expect(listPage(page)).toHaveCount(0);
     });
-    await scenario("c opens the new message as the page; Esc lands on the list (also when it was opened from a conversation) with the draft in the strip", async () => {
+    await scenario("c opens the new message beside the list; Esc lands on the list (also when it was opened from a conversation) with the draft in the strip", async () => {
       await fresh();
       await openRow(page, rows(page).first());
       await focusList(page);
@@ -733,18 +752,18 @@ test.describe("the List layout: what stays put", () => {
       await page.locator("[data-ready]").waitFor();
       await rows(page).first().waitFor();
     };
-    await scenario("⇧U and ⇧A filter the list on the list, and do nothing on a conversation's page", async () => {
+    await scenario("⇧U and ⇧A filter the list, with one open beside it too (it stays open: plan 590)", async () => {
       const read = page.locator("[data-testid=thread-row]:not([data-unread=true])");
       const unfiltered = await read.count();
       expect(unfiltered).toBeGreaterThan(1);
       await openRow(page, read.first());
       await page.keyboard.press("Shift+U");
+      await expect.poll(() => read.count()).toBeLessThanOrEqual(1);
+      await expect(listPage(page)).toBeVisible();
+      await page.keyboard.press("Shift+A");
+      await expect.poll(() => read.count()).toBeGreaterThan(1);
       await page.keyboard.press("Escape");
       await expect(listPage(page)).toHaveCount(0);
-      await expect.poll(() => read.count()).toBe(unfiltered);
-      await page.keyboard.press("Shift+U");
-      await expect.poll(() => read.count()).toBeLessThanOrEqual(1);
-      await page.keyboard.press("Shift+A");
       await expect.poll(() => read.count()).toBe(unfiltered);
     });
     await scenario("Enter with checked rows opens only the cursor's thread, and e archives just it (R2)", async () => {
@@ -807,7 +826,8 @@ test.describe("the List layout: what stays put", () => {
       await expect(listPage(page)).toHaveAttribute("data-page", "thread");
       await expect(page.getByTestId("reader-subject")).toHaveText(subject);
       await page.waitForTimeout(300);
-      expect(gets()).toEqual([id]);
+      // (read once; then what's likely next, as in Split)
+      expect(gets().filter((g) => g === id)).toEqual([id]);
     });
     await scenario("plan 580: a press draws the page unseen: nothing is read, asked or fetched for it until the click, which shows that very page", async () => {
       await server.backend.server.invoke("settings.update", { remoteImages: "always", ai: { provider: "fake", model: "demo" } }, ctx);
@@ -832,7 +852,6 @@ test.describe("the List layout: what stays put", () => {
       await page.waitForTimeout(700);
       await expect(ahead).toBeHidden();
       await expect(listPage(page)).toHaveCount(0);
-      await expect(section(page)).not.toHaveAttribute("data-covered", "true");
       await expect(row).toBeVisible();
       expect(await scrollTop(page)).toBe(before);
       expect(sent.filter((c) => /^(reader\.|threads\.(act|markRead)|ai\.)/.test(c.m))).toEqual([]);
@@ -916,19 +935,18 @@ test.describe("the List layout: what stays put", () => {
       await page.locator("[data-ready]").waitFor();
       await rows(page).first().waitFor();
     };
-    await scenario("mail arriving while a conversation is open: Back finds the rows where they were, the cursor's row unmoved (Codex review)", async () => {
+    await scenario("mail arriving while a conversation is open joins the list beside it, which stays at its top (plan 590)", async () => {
       const first = rows(page).first();
-      const h = (await first.boundingBox())!.height;
       const id = await openRow(page, first);
       expect(await scrollTop(page)).toBe(0);
-      // a new thread lands above every row while the list is covered: its refresh waits for Back
       const arrived = await ingestConversation(server, { subject: "Llegó mientras leías", count: 1, now: E2E_NOW + 3 * 3_600_000 });
       server.backend.notifyChanged([arrived]);
-      await page.waitForTimeout(600);
+      await expect(page.locator(`[data-testid=thread-row][data-thread-id="${arrived}"]`)).toHaveCount(1);
+      // at the list's top the new row takes the first place, in view, as in Split; what was open stays open and selected
+      await expect(rows(page).first()).toHaveAttribute("data-thread-id", String(arrived));
+      await expect(rows(page).first()).toBeInViewport();
+      await expect(page).toHaveURL(new RegExp(`#/thread/${id}$`));
       await page.keyboard.press("Escape");
-      await expect(page.locator("[data-thread-id]").first()).not.toHaveAttribute("data-thread-id", id);
-      // the first row on screen is still the one that was there (the new one is just above, out of view)
-      await expect.poll(() => scrollTop(page)).toBe(Math.round(h));
       await expect(selectedRow(page)).toHaveAttribute("data-thread-id", id);
       await expect(selectedRow(page)).toBeInViewport();
     });
@@ -990,23 +1008,72 @@ test.describe("the List layout: what stays put", () => {
       await expect(page.locator("#app-list")).toHaveJSProperty("offsetWidth", 500);
       expect(await page.evaluate(() => localStorage.getItem("terno:panes"))).toBe(JSON.stringify({ v: 1, sidebar: 240, list: 500 }));
     });
+    await scenario("plan 590: rows checked beside an open conversation: the bar at the list's foot, and Esc ends them before it closes the reader", async () => {
+      await page.evaluate(() => (window as unknown as { __terno: { updateAppearance(p: object): Promise<unknown> } }).__terno.updateAppearance({ layout: "list" }));
+      const id = await openRow(page, rows(page).nth(1));
+      await rows(page).nth(3).click({ modifiers: ["ControlOrMeta"] });
+      await expect(page.getByTestId("selection-dock")).toBeVisible();
+      await expect(page).toHaveURL(new RegExp(`#/thread/${id}$`));
+      const [bar, list] = [(await page.getByTestId("selection-dock").boundingBox())!, (await page.locator("#app-list").boundingBox())!];
+      expect(bar.x).toBeGreaterThanOrEqual(list.x);
+      expect(bar.x + bar.width).toBeLessThanOrEqual(list.x + list.width + 1);
+      await page.keyboard.press("Escape");
+      await expect(page.getByTestId("selection-dock")).toHaveCount(0);
+      await expect(listPage(page)).toBeVisible();
+      await page.keyboard.press("Escape");
+      await expect(listPage(page)).toHaveCount(0);
+      await expect(selectedRow(page)).toHaveAttribute("data-thread-id", id);
+    });
+    await scenario("plan 590: the width between List's list and what's open is the user's, and is remembered, apart from Split's", async () => {
+      await page.evaluate(() => (window as unknown as { __terno: { updateAppearance(p: object): Promise<unknown> } }).__terno.updateAppearance({ layout: "list" }));
+      await openRow(page, rows(page).nth(1));
+      const pane = page.locator("#app-list");
+      const before = (await pane.boundingBox())!.width;
+      const edge = (await page.getByTestId("pane-handle-list").boundingBox())!;
+      const [x, y] = [edge.x + edge.width / 2, edge.y + 400];
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x + 60, y, { steps: 4 });
+      await page.mouse.move(x + 120, y, { steps: 4 });
+      await page.mouse.up();
+      await expect.poll(async () => Math.round((await pane.boundingBox())!.width - before)).toBeCloseTo(120, -1);
+      const mine = Math.round((await pane.boundingBox())!.width);
+      await page.keyboard.press("Escape");
+      await expect(listPage(page)).toHaveCount(0);
+      await openRow(page, rows(page).nth(2));
+      expect(Math.round((await pane.boundingBox())!.width)).toBe(mine);
+      await page.reload();
+      await page.locator("[data-ready]").waitFor();
+      await expect(listPage(page)).toBeVisible();
+      await expect.poll(async () => Math.round((await pane.boundingBox())!.width)).toBe(mine);
+      await page.evaluate(() => (window as unknown as { __terno: { updateAppearance(p: object): Promise<unknown> } }).__terno.updateAppearance({ layout: "split" }));
+      await expect(pane).toHaveJSProperty("offsetWidth", 500);
+    });
   });
 
 });
 
 test.describe("one-line rows", () => {
-  test("the right edge is straight: account, attachment, star and date hold their columns; the subject stands apart from its preview", { tag: "@design" }, async ({ app: page }) => {
+  test("the right edge is straight, with no account, attachment mark or divider; the subject stands apart from its preview", { tag: "@design" }, async ({ app: page }) => {
     const visible = rows(page);
     await expect(visible.first()).toBeVisible();
     const rights = await visible.evaluateAll((els) =>
       els.flatMap((row) => {
-        const left = (id: string) => row.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect().left;
         const right = (id: string) => row.querySelector(`[data-testid=${id}]`)?.getBoundingClientRect().right;
-        return [{ account: left("account-label"), date: right("row-date") }];
+        return [{ date: right("row-date") }];
       }),
     );
     expect(new Set(rights.map((r) => Math.round(r.date!))).size).toBe(1);
-    expect(new Set(rights.map((r) => Math.round(r.account!))).size).toBe(1);
+    // plan 590 (the owner): no account, no attachment mark and no line between rows, in any style
+    await expect(page.locator("[data-testid=thread-row] :is([data-testid=account-label], [data-testid=row-attachment])")).toHaveCount(0);
+    const lines = await visible.evaluateAll((els) => els.flatMap((el) => [el, ...el.querySelectorAll("*")].flatMap((n) => {
+      const wide = n.getBoundingClientRect().width > el.getBoundingClientRect().width / 2;
+      const painted = (c: string) => !/rgba\(.*, 0\)|transparent|\/ 0\)/.test(c);
+      const border = getComputedStyle(n);
+      const drawn = ["::before", "::after"].filter((p) => { const s = getComputedStyle(n, p); return s.content !== "none" && parseFloat(s.height) <= 1 && parseFloat(s.width) > 100 && painted(s.backgroundColor) && s.opacity !== "0"; });
+      return [...drawn, ...(wide && parseFloat(border.borderBottomWidth) > 0 && painted(border.borderBottomColor) ? ["border"] : [])].map((w) => `${n.tagName}.${n.className} ${w}`);
+    })));
+    expect(lines).toEqual([]);
     const row = visible.first();
     const color = (id: string) => row.getByTestId(id).evaluate((el) => getComputedStyle(el).color);
     expect(await color("row-subject")).not.toBe(await color("row-snippet"));
@@ -1090,6 +1157,8 @@ test.describe("List layout: accessibility and look", { tag: "@design" }, () => {
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("selection-dock")).toHaveCount(0);
       await openRow(page, rows(page).first());
+      // (a row's middle is where the two cards meet: off the edge's hover)
+      await page.mouse.move(2, 2);
       await check();
       await expect(page).toHaveScreenshot(`list-thread-${mode}.png`);
       await page.keyboard.press("Escape");

@@ -1,7 +1,7 @@
 import { DIGEST_ROW_ID, type FeedRowId, type ThreadAction } from "@terno/core";
 import { focusedFeedItem, focusFeedItem } from "~/lib/feed-focus";
 import { movingFeed } from "~/lib/feed-moves";
-import { closePage, currentPage, listLayout } from "~/lib/page";
+import { readerShown } from "~/lib/page";
 import { getApp, getSelectionWriteRevision, openedByApp, setApp, setAppOpened, useApp } from "~/state/app";
 import { listKey, noteEdit } from "~/state/list";
 import { comingBucket, feedRow, useFeedRow, useToday, type FeedRow } from "~/state/today";
@@ -14,12 +14,14 @@ export interface FeedBefore {
   cursor: FeedRowId | null;
   selectedId: number | null;
   byApp: boolean;
+  /** it was being read (in List, beside the feed): it's open again, not only where the keys are */
+  shown: boolean;
 }
 
 export function feedBefore(): FeedBefore {
   const s = getApp();
   const { opened, carried, cursor } = useFeedRow.getState();
-  return { opened, carried, cursor, selectedId: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId) };
+  return { opened, carried, cursor, selectedId: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), shown: s.selectedId !== null && readerShown() };
 }
 
 /**
@@ -47,10 +49,6 @@ export function dropFeedRows(ids: readonly FeedRowId[]): boolean {
   const stays = (r: FeedRow) => !gone.has(r.id) && r.threadId !== DIGEST_ROW_ID;
   const after = (at: number) => rows.slice(at + 1).find(stays) ?? rows.slice(0, at).reverse().find(stays);
   if (open && gone.has(open.id) && s.selectedId === open.threadId) {
-    if (listLayout() && currentPage() === "thread") {
-      closePage({ focus: true });
-      return true;
-    }
     const next = after(rows.indexOf(open));
     const byUser = !openedByApp(open.threadId) || useFeedRow.getState().carried === open.id;
     if (byUser || !next) {
@@ -110,6 +108,7 @@ export function reopenFeedRow(before: FeedBefore, then?: () => void): void {
     useFeedRow.setState(({ moves, cursor }) => ({ opened: before.opened, carried: before.carried, cursor: before.opened === null && want !== null ? want : cursor, moves: moves + 1 }));
     if (before.byApp) setAppOpened(before.selectedId);
     else setApp({ selectedId: before.selectedId });
+    if (before.shown && !readerShown()) setApp({ readerOpen: true });
     then?.();
   };
   if (here()) return apply();

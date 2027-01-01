@@ -125,7 +125,7 @@ export function landAhead(go: () => void): void {
   const { arrival, named } = held.ahead ?? { arrival: null };
   letGo();
   // (other mail changed since it was read, and some may belong here)
-  if (arriveWith(arrival, go) && named?.size) refreshList(false);
+  if (arriveWith(arrival, go) && named?.size) refreshList();
 }
 
 /** A gesture waiting for its list goes now: a key, a press or a command is about to act on what's on screen. */

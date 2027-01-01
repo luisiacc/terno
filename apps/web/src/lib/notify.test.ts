@@ -75,12 +75,11 @@ describe("a notification's click (plan 41)", () => {
     expect(getApp()).toMatchObject({ selectedId: 4, readerOpen: true });
   });
 
-  it("Codex code review #8: List, a conversation's page over the Inbox: a summary's click (no thread) shows the Inbox itself", () => {
+  it("Codex code review #8: List, a conversation open beside the Inbox: a summary's click (no thread) leaves it, the Inbox being there (plan 590)", () => {
     layout("list");
     setApp({ selectedId: 2, readerOpen: true });
-    expect(currentPage()).toBe("thread");
     openFromNotice(null);
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("thread");
   });
 
   it("plan 578: several new messages show Important, not the Newsletters or Promotions pill last chosen; All stays; one conversation leaves the pill alone", () => {
@@ -124,12 +123,11 @@ describe("a notification's click (plan 41)", () => {
     setApp({ devAi: null, settings: null });
   });
 
-  it("Codex code review #8: List, a new message over the Inbox: a summary's click shows the Inbox (the draft kept)", () => {
+  it("Codex code review #8: List, a new message beside the Inbox: a summary's click leaves it open (plan 590)", () => {
     layout("list");
     setApp({ compose: { key: "draft-1", seq: 1 } as never });
-    expect(currentPage()).toBe("compose");
     openFromNotice(null);
-    expect(currentPage()).toBe("list");
+    expect(currentPage()).toBe("compose");
   });
 });
 

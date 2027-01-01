@@ -692,12 +692,14 @@ describe("before Reader's first frame", () => {
     } finally { waiting.resolve(h.detail); later.remove(); await h.cleanup(); }
   });
 
-  it("focuses Reader on an ordinary list-page open", async () => {
+  it("plan 590: opening beside List's list takes no focus from it", async () => {
     const h = await setup("list"), { openThread } = await import("~/lib/page");
     try {
+      h.other.focus();
       await act(async () => { h.app.setApp({ selectedId: 7, readerOpen: false }); openThread(7); });
       await h.flush();
-      expect(document.activeElement).toBe(h.host.querySelector('[data-testid="reader"]'));
+      expect(h.host.querySelector('[data-testid="reader"]')).not.toBeNull();
+      expect(document.activeElement).toBe(h.other);
     } finally { await h.cleanup(); }
   });
 });

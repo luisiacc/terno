@@ -111,13 +111,15 @@ test.describe("Prism (plan 585)", () => {
 
   test.describe("in List", () => {
     test.use({ layout: "list" });
-    test("a conversation open over the list is on the page's own glass, not the list's (Codex's second look)", async ({ app: page }) => {
+    test("plan 590: a conversation opens on a glass of its own, beside the list's, as in Split", async ({ app: page }) => {
       const card = page.locator("#app-list");
       await expect(card).toHaveClass(/pane-card-list/);
       await rows(page).nth(2).click();
       await expect(page.getByTestId("reader-subject")).toBeVisible();
-      await expect(card.locator("[data-list-section]")).toHaveAttribute("data-covered");
-      await expect(card).not.toHaveClass(/pane-card-list/);
+      await expect(card).toHaveClass(/pane-card-list/);
+      await expect(page.getByTestId("list-reading")).toHaveClass(/pane-card(?!-)/);
+      const [list, reading] = [(await card.boundingBox())!, (await page.getByTestId("list-reading").boundingBox())!];
+      expect(reading.x).toBeGreaterThan(list.x + list.width);
     });
   });
 

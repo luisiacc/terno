@@ -5,7 +5,7 @@ import { invalidateListConnection, refreshList } from "~/state/list";
 import { invalidateThreadConnection, loadThread } from "~/state/threads";
 
 /** Installed once bootstrap has published; replacements refer to the same logical store. */
-export function installQueryRecovery(visibility: { covered(): boolean; readerShown(): boolean }): () => void {
+export function installQueryRecovery(visibility: { readerShown(): boolean }): () => void {
   let active = true;
   let countsRevision = 0;
   const offCounts = client.on("counts", (counts) => {
@@ -18,7 +18,7 @@ export function installQueryRecovery(visibility: { covered(): boolean; readerSho
     const revision = countsRevision;
     invalidateThreadConnection();
     invalidateListConnection();
-    refreshList(visibility.covered());
+    refreshList();
     const selected = getApp().selectedId;
     if (selected !== null && visibility.readerShown()) void loadThread(selected);
     void client.call("counts.get", {}).then((counts) => {

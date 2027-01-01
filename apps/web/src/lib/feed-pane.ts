@@ -1,11 +1,11 @@
-import { listLayout } from "~/lib/page";
+import { readerShown } from "~/lib/page";
 import { feedPlace, feedScroller, focusFeedItem } from "~/lib/feed-focus";
 import { getApp, setApp } from "~/state/app";
 import { reloadList } from "~/state/list";
-import { feedRow, useFeedRow } from "~/state/today";
+import { feedRow, openFeedRow, useFeedRow } from "~/state/today";
 
 /**
- * Plan 204 (the feed), plan 210: Esc, the reader's Close and a click on the open item, in Split: the conversation open
+ * Plan 204 (the feed), plan 210: Esc, the reader's Close and a click on the open item: the conversation open
  * beside Today's feed goes, and the feed has the room again; the keyboard is back on the row it was opened from (quietly:
  * no ring after a key or a click, plan 54), which keeps the place (`useFeedRow.cursor`). Iteration 2: that row, not its
  * conversation's first. False where there's none to put away. Here, not in the feed's component, so the keyboard and the
@@ -13,7 +13,7 @@ import { feedRow, useFeedRow } from "~/state/today";
  */
 export function closeFeedConversation(): boolean {
   const s = getApp();
-  if (s.selectedId === null || listLayout() || !s.today) return false;
+  if (s.selectedId === null || !readerShown() || !s.today) return false;
   const row = feedPlace();
   // plan 210 (iteration 4): a row held only because its conversation was open (it left the backend's answer meanwhile: handed
   // on by a confirmed forward, settled) is held no longer once that conversation is put away: the list reads again
@@ -31,6 +31,12 @@ export function closeFeedConversation(): boolean {
     });
   }
   return true;
+}
+
+/** Forward opens the conversation just put away again: on the row it was put away from, not the conversation's first (plan 590). */
+export function reopenFeedRow(id: number): void {
+  const row = feedRow(useFeedRow.getState().cursor);
+  if (getApp().today && row?.threadId === id) openFeedRow(row.id);
 }
 
 /** The latest put-away's place: an older one's frames still on their way land nowhere. */

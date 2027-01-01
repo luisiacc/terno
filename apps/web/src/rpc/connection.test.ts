@@ -52,7 +52,7 @@ beforeEach(async () => {
     queued = true;
     requestAnimationFrame(() => {
       queued = false;
-      refreshList(false, { arrived: e.arrived });
+      refreshList({ arrived: e.arrived });
     });
   });
 });

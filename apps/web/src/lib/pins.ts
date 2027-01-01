@@ -3,10 +3,9 @@ import type { PinsSnapshot } from "@terno/core/rpc";
 import { t } from "@terno/i18n";
 import { client } from "~/rpc/connection";
 import { registerUndo, snack } from "~/lib/snack";
-import { listCovered } from "~/lib/page";
 import { currentTargets } from "~/lib/select";
 import { getApp, inPlainInbox } from "~/state/app";
-import { refreshList, reloadList, useList } from "~/state/list";
+import { reloadList, useList } from "~/state/list";
 import { usePins } from "~/state/pins";
 
 /**
@@ -23,8 +22,7 @@ const errorText = (error: unknown) => (error instanceof Error ? error.message : 
  */
 function refreshTop(): void {
   if (!inPlainInbox(getApp())) return;
-  if (listCovered()) refreshList(true);
-  else void reloadList({ keepSelection: true, keepWindow: true });
+  void reloadList({ keepSelection: true, keepWindow: true });
 }
 
 export function applyPins(snapshot: PinsSnapshot): void {

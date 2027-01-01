@@ -8,7 +8,6 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { fitStrip } from "~/lib/fit-strip";
 import { go, goes, type Way } from "~/lib/going";
 import { useHoldsKeys } from "~/lib/holds-keys";
-import { usePage } from "~/lib/page";
 import { useStripRoom } from "~/lib/strip-room";
 import { shownSurface, useApp } from "~/state/app";
 import { barePosition, refreshPolicy } from "~/state/list";
@@ -29,13 +28,12 @@ export function InboxPills({ className }: { className?: string }) {
   const shownKey = useApp((s) => shownPills(s).join());
   const pills = useMemo(() => shownKey.split(",") as InboxPill[], [shownKey]);
   const parts = useScopeParts();
-  // the counts only while the pills are seen (plan 576 §5; the list stays mounted under a page and under Calendar: Codex's
+  // the counts only while the pills are seen (plan 576 §5; the list stays mounted under Calendar: Codex's
   // review, 12): asked when they show, then on the backend's counts event
-  const page = usePage();
   const calendar = useApp((s) => shownSurface(s) === "calendar");
   // (nor before the app knows its mailbox: Codex's critique of plan 578, 10)
   const booting = useApp((s) => !s.ready);
-  const hidden = booting || page !== "list" || calendar;
+  const hidden = booting || calendar;
   useEffect(() => (hidden ? undefined : watchInboxParts()), [hidden]);
   // an open More holds the list's keys, as every menu does (Codex's review, 4)
   const [moreOpen, setMoreOpen] = useState(false);

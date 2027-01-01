@@ -217,7 +217,7 @@ function useWatchers(card: React.RefObject<HTMLDivElement | null>, inRoom: boole
  * spares them: Base UI keeps [aria-live]). It never takes focus; F6 goes to
  * it, Esc there closes it.
  */
-export function SnackDock({ over }: { /** what it stands over: List's rows, or a conversation (Split's reader, List's page) */ over: "list" | "reader" }) {
+export function SnackDock({ over }: { /** what it stands over: List's rows, its list alone, or a conversation */ over: "list" | "reader" }) {
   const current = useSnack((s) => s.current);
   const last = useSnack((s) => s.last);
   const cardRef = useRef<HTMLDivElement>(null);
@@ -232,7 +232,7 @@ export function SnackDock({ over }: { /** what it stands over: List's rows, or a
   const inert = useWatchers(cardRef, inRoom);
   // plan 158: Split's dock is over the reader; List's over its one pane. Plan 162 (after ai162-r02): it stands on a
   // page's own foot bar (the digest's Archive), so neither hides the other; plan 573: and on List's selection bar
-  const lift = useSnack((s) => s.pageLift) + dockLift(useSelectionDock((s) => s.inset));
+  const lift = useSnack((s) => s.pageLift) + dockLift(useSelectionDock((s) => (over === "list" ? s.inset : 0)));
   /** an Undo on its way (its act and what it puts back): said on the dock, so a test can wait for it to land */
   const undoing = useSnack((s) => s.undoing > 0);
   /** over a conversation or a new message (Split's reader, List's page): on its column, its background */

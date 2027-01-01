@@ -700,8 +700,6 @@ export async function reloadList(options: { keepSelection?: boolean; grow?: bool
   if (!sameView) {
     // another list: a page still on its way for the last one is no longer anyone's, and the next one may start
     pageSeq++;
-    // and a refresh the last one was owed is this load
-    deferred = false;
     // and its cursor goes with it: a page asked for before the new list's first answer would continue the old one
     // and another mailbox's rows go now: Starred never shows What matters' or the Inbox's rows under its title while its
     // own are on their way (the same mailbox searched or filtered keeps them until its answer, so typing doesn't blank it)
@@ -1003,28 +1001,10 @@ export function invalidateListConnection(): void {
   useList.setState({ loading: false, loadingMore: false, nextCursor: null, unreadTotal: null, error: null });
 }
 
-/** a refresh that waited while a page covered the list (List layout) */
-let deferred = false;
-
-/**
- * The mailbox changed underneath (a backend `changed`): the list refreshes,
- * or, while a page covers it, once the list shows again (plan 24, R4: no
- * work for a list nobody sees, and its window and anchor survive).
- */
-export function refreshList(covered: boolean, { arrived }: { arrived?: readonly number[] } = {}): void {
-  if (covered) {
-    deferred = true;
-    return;
-  }
+/** The mailbox changed underneath (a backend `changed`): the list refreshes. */
+export function refreshList({ arrived }: { arrived?: readonly number[] } = {}): void {
   // (List keeps its whole window on a same-list refresh: reloadList)
   void reloadList({ keepSelection: true, arrived });
-}
-
-/** The list shows again: the refresh it missed, over its whole loaded window. */
-export function flushDeferredRefresh(): void {
-  if (!deferred) return;
-  deferred = false;
-  void reloadList({ keepSelection: true, window: true });
 }
 
 /**

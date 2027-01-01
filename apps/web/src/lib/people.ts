@@ -723,15 +723,14 @@ export function returnFromPeople(): boolean {
 }
 
 /**
- * `/` and the palette's search in People: its field, where it can be reached. In List, a conversation over the list and
- * a person's page over it give way first (the field is the list's).
+ * `/` and the palette's search in People: its field, where it can be reached. In List, a person's page over
+ * the list gives way first (the field is the list's).
  */
 export function focusPeopleSearch(): void {
   // at once where the field is on screen (a frame's wait loses what's typed next); after the page gives way in List
-  if (!listLayout() || (currentPage() === "list" && getApp().person === null)) return void peopleList.focusSearch?.();
+  if (!listLayout() || getApp().person === null) return void peopleList.focusSearch?.();
   if (currentPage() !== "list") closePage();
-  if (getApp().person !== null) leavePerson("search");
-  else requestAnimationFrame(() => peopleList.focusSearch?.());
+  leavePerson("search");
 }
 
 /**

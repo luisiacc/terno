@@ -237,7 +237,7 @@ test.describe("back to the answer, and the answer pinned (plan 165)", () => {
     await page.getByTestId("ask-pin").click();
     await expect(card(page)).toBeVisible();
     await expect(page.getByTestId("pinned-ask-body")).toBeFocused();
-    // the first source opened from the list: List's page opens, and doesn't take the keys from the card
+    // the first source opened from the list: it opens beside it, and doesn't take the keys from the card
     await page.getByTestId("pinned-ask-source").first().click();
     await expect(page.getByTestId("list-page")).toBeVisible();
     await expect(card(page)).toBeVisible();
@@ -250,8 +250,9 @@ test.describe("back to the answer, and the answer pinned (plan 165)", () => {
     // a note for AI: Generate shows its word, still on one line in the narrower draft
     await pinReply(page, 1, "fine by me, tell him that");
     await besideDraft(page, { word: true });
+    // (plan 590: the reader is half of what's there: no room for the word)
     await page.setViewportSize({ width: 1100, height: 700 });
-    await besideDraft(page, { word: true });
+    await besideDraft(page);
     // a window narrower than the desktop's least: still beside it, over the sidebar now (nothing else holds it), and
     // never over the toolbar of the page that opened under it (Codex review: the pane didn't change size when List's
     // page came, so the toolbar went unmeasured)

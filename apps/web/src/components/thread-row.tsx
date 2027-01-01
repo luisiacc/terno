@@ -55,8 +55,11 @@ export interface ThreadRowProps {
   match?: RowMatch | null;
   /** plan 187: a three-line row's lines of preview under its subject (the list works them out: previewLinesFor) */
   lines?: RowLines;
-  /** plan 24: List's rows offer the pointer a checkbox, in the avatar's place or the marks' column */
-  pick?: boolean;
+  /**
+   * A row of the List layout, at any width. It offers the pointer a checkbox, in the avatar's place or the marks' column
+   * (plan 24), and has no attachment mark and no divider (plan 590, the owner; its account isn't asked for either)
+   */
+  inList?: boolean;
   /** plan 188: its place in the list, from 1 (aria-posinset; the list writes the size) */
   position?: number;
   /** plan 282: in Put away, what put it there (the list passes it; no other list's rows read Put away) */
@@ -83,7 +86,7 @@ const NO_FOLDERS: AppState["folders"] = [];
  * checking one re-renders one. The design picks the layout inside it (classic,
  * avatar, large avatar); the shell, roles, ids and handlers are the same in all.
  */
-export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact, wide = false, showAccount, icons, layout, review = null, pinnedTop = false, reminderTop = false, match = null, lines = 1, pick = false, position, placed, returned, lateTags = false }: ThreadRowProps) {
+export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact, wide = false, showAccount, icons, layout, review = null, pinnedTop = false, reminderTop = false, match = null, lines = 1, inList = false, position, placed, returned, lateTags = false }: ThreadRowProps) {
   renderProbe("ThreadRow");
   /** the open thread (the cursor; the listbox's active descendant) */
   const selected = useApp((s) => s.selectedId === thread.id);
@@ -157,7 +160,7 @@ export const ThreadRow = memo(function ThreadRow({ thread, top, height, compact,
       match={match}
       excerpt={excerpt}
       lines={lines}
-      pick={pick}
+      inList={inList}
       position={position}
       placedView={placedView}
       late={late}
@@ -427,7 +430,7 @@ function LiveDate({ thread, draw }: { thread: ThreadSummary; draw: (owed: RowOwe
  * A row's markup from explicit state, nothing read from the stores (`live` aside): the list renders it through ThreadRow (its selectors),
  * plan 98's first-run preview and plan 297's setup step with sample mail.
  */
-export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, pick = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false, onPress }: ViewProps) {
+export function ThreadRowView({ thread, top, height, compact, wide, icons, layout, review, pinnedTop = false, reminderTop, selected, checked, included, pending, inSelection, account, categories, inCategory = null, kept = false, hasDraft, code, reminder, remindersList, interactive, match, excerpt, lines: previewLines = 1, inList = false, position, placedView: placed, late, filed, group, owed = NOTHING_OWED, debtor = null, reason, live = false, onPress }: ViewProps) {
   // what's owed and a preview's reason: the live row's leaves read them, a preview's are given
   const owedLeaf = (draw: (owed: RowOwed, reason: string | undefined) => React.ReactNode) => (live ? <LiveOwed thread={thread} draw={draw} /> : draw(owed, reason));
   const dateLeaf = (draw: (owed: RowOwed) => React.ReactNode) => (live ? <LiveDate thread={thread} draw={draw} /> : draw(owed));
@@ -475,7 +478,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       )}
     </>
   );
-  const clip = thread.hasAttachments && <Paperclip className="size-3 text-muted-foreground" />;
+  const attached = thread.hasAttachments && !inList;
+  const clip = attached && <Paperclip className="size-3 text-muted-foreground" />;
   const star = thread.starred && <Star className="size-3 fill-star text-star" />;
   const dots = cats.map((c, i) =>
     // plan 310: a filing's moment, said in the row's sentence and the snackbar already. Only as the first mark: its room is
@@ -531,8 +535,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       {keptTag}
     </>
   );
-  // a wide row names its category, never only colors it (plan 158): narrower, the account column goes first, and on the
-  // narrowest the name is shorter, not gone
+  // a wide row names its category, never only colors it (plan 158): on the narrowest the
+  // name is shorter, not gone
   const wideCategory = wide && (
     <span title={cats.map((c) => c.name).join(", ") || undefined} className="flex w-[5.5rem] items-center gap-1.5 @max-[46rem]/rows:w-16">
       {/* two at most in this slot: every name is in the title and said to a screen reader */}
@@ -540,8 +544,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
       {cats[0] && <span aria-hidden data-testid="row-category" className={cn("min-w-0 truncate text-xs", quiet)}>{cats[0].name}</span>}
     </span>
   );
-  // Apple Mail's "to which account" (plan 23): quiet text, at the end of the preview's line (a column of its own in a wide list, the first to go there when width is short, before the date in
-  // compact), within a share of the line so the preview keeps the rest; an address truncates its local part first (shrink 100 to 1: a factor under 1 leaves overflow unresolved), then its @domain. Screen readers get it once, at the end.
+  // Apple Mail's "to which account" (plan 23): quiet text, at the end of the preview's line (before the date in
+  // compact; never in List, plan 590), within a share of the line so the preview keeps the rest; an address truncates its local part first (shrink 100 to 1: a factor under 1 leaves overflow unresolved), then its @domain. Screen readers get it once, at the end.
   const accountTag = account && (
     <span
       aria-hidden
@@ -552,7 +556,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         line ? "self-center" : onMarksLine,
         quiet,
         // (three lines, plan 173: with marks beside it a smaller share, so the preview keeps its first words at the narrowest list)
-        wide ? "w-20 @max-[58rem]/rows:hidden" : line ? "max-w-[min(7rem,32%)]" : "ml-auto max-w-[min(8rem,40%)] pl-2",
+        line ? "max-w-[min(7rem,32%)]" : "ml-auto max-w-[min(8rem,40%)] pl-2",
       )}
     >
       {account.local !== undefined ? (
@@ -609,7 +613,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // what leaves shrinking and fading as what arrives pops in on the spring, within --motion-slow (composite only; motion
   // off makes it instant). Visibility rides the transition, so the leaving one stays drawn until it has faded. The row is the
   // option and `x` its key: this is for the pointer, and says nothing the row doesn't (no control inside an option)
-  const picking = pick && interactive && included === undefined;
+  const picking = inList && interactive && included === undefined;
   const pickBox = (className: string, swap: string = PICK_SWAP) => (
     <CheckboxMark
       data-testid="row-pick"
@@ -673,7 +677,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   // moves for the box: the unread dot sits in it, and over a hovered row or while a selection is made the full box
   // takes its place (one mark per slot)
   // (a picture's rows keep it too: plan 500)
-  const slot = pick && included === undefined && classic && (
+  const slot = inList && included === undefined && classic && (
     <span data-testid="row-pick-slot" className={cn("relative flex w-6 shrink-0 items-center justify-center", line ? "self-stretch" : "h-(--type-row-from-leading) self-start")}>
       {thread.unread && <span data-testid="row-unread-dot" className={cn("size-2 rounded-full bg-unread", FADE, "group-hover/row:invisible group-hover/row:opacity-0 group-data-many/list:invisible group-data-many/list:opacity-0")} />}
       {picking && pickBox("absolute inset-0 m-auto group-hover/row:visible group-hover/row:opacity-100", PICK_FADE)}
@@ -732,7 +736,7 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
   );
 
   // plan 188: the rest, said once at the end in one sentence (categories, Spam or Trash, attachments, account, code, reminder)
-  const tail = [folded > 0 ? t("review.group.sr", { count: folded - 1 }) : null, cats.length ? formatList(cats.map((c) => c.name)) : null, place && t(place === "spam" ? "list.row.inSpam" : "list.row.inTrash"), thread.hasAttachments ? t("list.row.attachments") : null, account ? t("list.row.account", { account: account.text }) : null, code ? t("codes.sr", { code }) : null, reminder ? (reminder.due ? t("remind.due") : t("remind.pending")) : null].filter(Boolean).join(", ");
+  const tail = [folded > 0 ? t("review.group.sr", { count: folded - 1 }) : null, cats.length ? formatList(cats.map((c) => c.name)) : null, place && t(place === "spam" ? "list.row.inSpam" : "list.row.inTrash"), attached ? t("list.row.attachments") : null, account ? t("list.row.account", { account: account.text }) : null, code ? t("codes.sr", { code }) : null, reminder ? (reminder.due ? t("remind.due") : t("remind.pending")) : null].filter(Boolean).join(", ");
   return (
     <div
       role="option"
@@ -760,8 +764,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         "flex flex-col justify-center",
         // the selection is an inset, rounded shape (the design's radius), wider at the start for the marks' column
         ROW_SHAPE,
-        // classic rows: one hairline separator, hidden under the selection and above it (rows render in list order, so the next sibling is the next row)
-        classic && "after:absolute after:right-4 after:bottom-0 after:left-5 after:h-(--hairline-w) after:bg-hairline [&:has(+[data-checked])]:after:hidden [&:has(+[data-cursor])]:after:hidden",
+        // classic rows, in Split (List has none: plan 590): one hairline separator, hidden under the selection and above it (rows render in list order, so the next sibling is the next row)
+        classic && !inList && "after:absolute after:right-4 after:bottom-0 after:left-5 after:h-(--hairline-w) after:bg-hairline [&:has(+[data-checked])]:after:hidden [&:has(+[data-cursor])]:after:hidden",
         // plan 158: one family. Open (List's cursor too) and checked share the selection's fill; the open row's mark is its
         // rail (none while several are checked: the reader shows them, not it), a checked row's its check. Among several,
         // a cursor outside them is only a place: the hover's fill, outlined once j/k moved it
@@ -788,8 +792,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
         </span>
       )}
       {wide ? (
-        // a table: sender, then subject and preview as one line, then fixed columns on the right edge (account, category,
-        // attachment, star, date), so the eye runs down each. What's narrow gives way from the left of them, the preview first
+        // a table: sender, then subject and preview as one line, then fixed columns on the right edge (category, star,
+        // date; plan 590: no account, no attachment), so the eye runs down each. What's narrow gives way from the left of them, the preview first
         <div className="relative flex min-w-0 items-center gap-3">
           {lead}
           {avatar}
@@ -812,10 +816,8 @@ export function ThreadRowView({ thread, top, height, compact, wide, icons, layou
             {/* (Review's answers and the subject share what's short, so neither goes whole) */}
             {answer ? <span className="ml-auto flex min-w-0 justify-end">{answer}</span> : owedLeaf((o, r) => <WideSnippet thread={thread} owed={o} reason={r} ink={owedInk} quiet={PREVIEW_INK} match={match} excerpt={excerpt} placed={placed} />)}
           </span>
-          {accountTag}
           <span data-testid="row-marks" className="flex shrink-0 items-center justify-end gap-1.5">
             {wideCategory}
-            <span className="flex w-3 justify-center">{clip}</span>
             <span className="flex w-3 justify-center">{star}</span>
           </span>
           <span className="flex w-[3.75rem] shrink-0 justify-end">{date}</span>

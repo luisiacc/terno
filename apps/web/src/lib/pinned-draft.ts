@@ -3,7 +3,8 @@ import { attachmentUploading } from "~/lib/attachments";
 import { focusDraft, openStoredDraft, supersedeCompose } from "~/lib/compose";
 import { authored, draftEditsHeld, draftPresentationThread, flushDraft, forgetDraft, landWords, setDraftUi, useDrafts } from "~/lib/drafts";
 import { useAppearance } from "~/lib/appearance";
-import { pageOf } from "~/lib/page";
+import { pageOf, selectionInstead } from "~/lib/page-of";
+import { focusReader } from "~/lib/pane-focus";
 import { snack } from "~/lib/snack";
 import { focusPinned, pinnedKey, pinning, usePinned } from "~/lib/pinned-draft-state";
 import { getApp, setApp } from "~/state/app";
@@ -50,9 +51,10 @@ pinning.pin = pinDraft;
 /** Is the draft's own conversation the one on screen? */
 function onScreen(threadId: number | null): boolean {
   const app = getApp();
-  if (threadId === null || app.selectedId !== threadId || app.compose || app.scope !== null || app.checked.size >= 2) return false;
-  // List shows it only on its page; Split's reader always shows the selected conversation
-  return useAppearance.getState().layout !== "list" || pageOf(app) === "thread";
+  if (threadId === null || app.selectedId !== threadId || app.compose) return false;
+  // List shows it while it's open, whatever is checked beside it; Split's reader always shows the selected conversation, but for
+  // a selection of several
+  return useAppearance.getState().layout === "list" ? pageOf(app) === "thread" : !selectionInstead(app);
 }
 
 /** Focus goes back to where reading happens (List's page, else the list); `left` only when the card took it away with it. */
@@ -60,7 +62,8 @@ export function focusReading(left = true): void {
   const active = document.activeElement;
   if (left && active && active !== document.body && active.isConnected) return;
   // List's page (a conversation, or a new message being written over the list); else the list, if it can take focus
-  const page = document.querySelector<HTMLElement>("[data-testid=list-page] [data-testid=reader]") ?? document.querySelector<HTMLElement>("[data-testid=list-page] [data-testid=compose-to]");
+  if (focusReader(document.querySelector<HTMLElement>("[data-testid=list-page] [data-testid=reader]"))) return;
+  const page = document.querySelector<HTMLElement>("[data-testid=list-page] [data-testid=compose-to]");
   const list = document.querySelector<HTMLElement>("[data-testid=thread-list] [data-keep-scroll=list]");
   const target = page ?? (list && !list.closest("[inert]") ? list : null);
   if (target) target.focus({ preventScroll: true });

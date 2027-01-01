@@ -172,17 +172,15 @@ test("each pill its own list and unread, Back between them, select-all, Not a ne
     }
   });
 
-  await scenario("no counts are asked while a page covers the list; once, when it's back (Codex's review, 12)", async () => {
+  await scenario("plan 590: counts follow new mail with one open beside the list, whose pills still show", async () => {
     await rows(page).first().click();
-    await expect(page.locator("[data-list-section][data-covered]")).toHaveCount(1);
+    await expect(page.getByTestId("list-page")).toBeVisible();
     const reads = () => sent.filter((c) => c.m === "counts.inboxParts").length;
     const before = reads();
     await server.backend.store.sync.ingest([msg({ accountId: accountOf(server, "Personal"), providerMsgId: "late-1", rfcMessageId: "late-1@pills.test", from: { name: "late", email: "late@x.example" }, subject: "late", date: E2E_NOW - 40 * 86_400_000, gmailLabels: ["INBOX", "UNREAD"] })], { applyFilters: false, now: E2E_NOW, classifier: null });
-    await page.waitForTimeout(1500);
-    expect(reads()).toBe(before);
-    await page.getByTestId("reader-back").click();
-    await expect(page.locator("[data-list-section][data-covered]")).toHaveCount(0);
     await expect.poll(reads).toBeGreaterThan(before);
+    await page.getByTestId("reader-close").click();
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
   });
 
   await scenario("the reader offers Not a newsletter for one of Newsletters' own, not for mail opened over it (Codex's review, 7)", async () => {
@@ -203,7 +201,7 @@ test("each pill its own list and unread, Back between them, select-all, Not a ne
     await expect(page.getByTestId("action-not-newsletter")).toHaveCount(0);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("reader-more-menu")).toHaveCount(0);
-    await page.getByTestId("reader-back").click();
+    await page.getByTestId("reader-close").click();
   });
 
   await scenario("to Split and back: the pill and its list stay, nothing asked again; a cursor the list doesn't hold lands on a row of it", async () => {

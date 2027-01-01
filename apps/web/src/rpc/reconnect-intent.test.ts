@@ -56,7 +56,7 @@ for (const adapter of ["SQL", "IDB"] as const) for (const action of ["markRead",
     await client.call("threads.act", { threadIds: [id], action: inverse });
     const queued = (await store.debug.snapshot()).ops.filter((o) => o.state === "queued");
     expect(queued.map((o) => ({ kind: o.kind, messageIds: o.messageIds }))).toEqual([{ kind: inverse, messageIds: [messageId] }]);
-    stop = installQueryRecovery({ covered: () => false, readerShown: () => true });
+    stop = installQueryRecovery({ readerShown: () => true });
     const previous = client.connectionVersion; attach();
     expect(client.connectionVersion).toBeGreaterThan(previous);
     await delayed; oldTransport.release();

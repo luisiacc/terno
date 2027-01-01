@@ -25,7 +25,7 @@ import { removeFromCategory } from "~/lib/categorize";
 import { getApp, navigate, setAccounts, setApp, setCategories, setFolders, type AppState } from "~/state/app";
 import { listAsks, refreshList, reloadList, useList } from "~/state/list";
 import { leftOnPill } from "~/state/inbox-pills";
-import { bootPage, installPage, listCovered, readerShown, reloadedPlace, reloadsConversation } from "~/lib/page";
+import { bootPage, installPage, readerShown, reloadedPlace, reloadsConversation } from "~/lib/page";
 import { invalidateThreads, loadThread, useThreads } from "~/state/threads";
 import { snack } from "~/lib/snack";
 import { adoptSettings, applyAppearance, installAppearanceListeners, launchSettings, updateAppearance } from "~/lib/appearance";
@@ -173,11 +173,11 @@ export async function boot(): Promise<void> {
         // plan 581: an Undo (or a visit) asked for the list since, after the change: that answer has it, and a second read
         // would only throw it away
         if (!arrivedIds.length && listAsks() !== heardAt.asks) return;
-        // a page covering the list: one refresh when it shows again (plan 24, R4); new mail in it arrives (plan 195)
-        refreshList(listCovered(), { arrived: arrivedIds });
+        // (plan 195: new mail in it arrives)
+        refreshList({ arrived: arrivedIds });
       });
     });
-    installQueryRecovery({ covered: listCovered, readerShown });
+    installQueryRecovery({ readerShown });
     const discover = discoverSenders(client);
     discover(initialAccounts, b.demo);
     offEarlyAccounts();

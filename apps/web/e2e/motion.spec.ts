@@ -663,7 +663,7 @@ test.describe("plan 460: what a key opens is there at once; a click still moves 
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("composer")).toHaveCount(0);
       await watchMoves(page);
-      await page.getByTestId("compose-button").or(page.getByTestId("reader-compose")).locator("visible=true").first().click();
+      await page.getByTestId("compose-button").locator("visible=true").first().click();
       await expect(page.getByTestId("composer")).toBeVisible();
       expect((await movesSeen(page)).filter((m) => m.endsWith("@composer")).length).toBeGreaterThan(0);
       await page.keyboard.press("Escape");

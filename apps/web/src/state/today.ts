@@ -468,10 +468,10 @@ function moveOnInDigest(threadId: number): void {
 }
 
 /**
- * Plan 251: Split, a newsletter the digest opened in the reader: the digest's list is beside it, in the list column, where
- * the feed was. List has no column beside: the newsletter is a page over the feed there.
+ * Plan 251: a newsletter the digest opened in the reader: the digest's list is beside it, in the list column, where the feed
+ * was. `reading`: the reader shows the selected conversation (always in Split; in List, while one is open: plan 590).
  */
-export const digestBeside = (selectedId: number | null, fromDigest: number | null, today: boolean, layout: string): boolean => today && layout !== "list" && fromDigest !== null && selectedId === fromDigest;
+export const digestBeside = (selectedId: number | null, fromDigest: number | null, today: boolean, reading: boolean): boolean => today && reading && fromDigest !== null && selectedId === fromDigest;
 
 /**
  * Plan 161: Esc, the reader's ×, List's Back, from the newsletter the digest opened: back to the page. Plan 251: `glide`

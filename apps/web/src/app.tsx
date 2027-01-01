@@ -116,19 +116,18 @@ function Fatal({ message }: { message: string }) {
   );
 }
 
-/**
- * List's page (plan 24): the conversation or a new message, over the list,
- * which stays mounted underneath (inert, unpainted) so Back finds it exactly
- * as it was. Keyed by nothing: moving between conversations never remounts it.
- * A conversation is there at once however it's opened (plan 580); only a new
- * message coming over the list fades in, and only by a click (plan 460).
- */
 /** List's compose page: the new message, or (plan 182) the one just sent from it, through its Undo window */
 function ComposePage() {
   const composing = useApp((s) => s.compose !== null);
   return composing ? <NewMessage /> : <HeldNewMessage />;
 }
 
+/**
+ * List's page (plan 24): the conversation or a new message, beside the list
+ * (plan 590). Keyed by nothing: moving between conversations never remounts it.
+ * A conversation is there at once however it's opened (plan 580); only a new
+ * message coming in fades in, and only by a click (plan 460).
+ */
 function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: drawn unseen, for this conversation (null: the page is open) */ ahead: number | null }) {
   const selectedId = useApp((s) => s.selectedId);
   const threadId = ahead ?? selectedId;
@@ -161,6 +160,32 @@ function ListPage({ page }: { page: Page }) {
   );
 }
 
+/**
+ * Plan 590: what List has beside its list, and what floats over the pane being read: the page's card once something is open;
+ * with nothing open, a layer over the list's own card that only what floats in it can be pressed through. One element either
+ * way, so a draft or an answer pinned in it, the toasts, and the page drawn ahead keep what they hold as it changes.
+ */
+function ListReading({ page, pinned, pinnedAsk, dock }: { page: Page; pinned: string | null; pinnedAsk: boolean; dock: boolean }) {
+  const open = page !== "list";
+  return (
+    <div
+      role={open ? "main" : undefined}
+      data-testid="list-reading"
+      // plan 366: the rightmost card keeps room for Windows' window buttons
+      data-window-controls={(open && windowsChrome()) || undefined}
+      // (both ends named: an absolute child's auto end is the grid's padding edge, past the card)
+      className={open ? "pane-card relative min-h-0 max-[879px]:col-start-2 max-[879px]:row-start-1" : "pointer-events-none absolute inset-0 col-[2/3] row-[1/2]"}
+    >
+      <ListPage page={page} />
+      {/* plan 115: the pinned draft, over the list or what's open beside it, kept while other mail is read */}
+      {pinnedAsk && <PinnedAsk />}
+      {pinned && <PinnedDraft key={pinned} overList={!open} beside={pinnedAsk} />}
+      {/* plan 158: toasts sit over the pane that isn't being worked in: the list alone keeps room under its rows for it */}
+      {dock && <SnackDock over={open ? "reader" : "list"} />}
+    </div>
+  );
+}
+
 export function App() {
   const ready = useApp((s) => s.ready);
   const fatal = useApp((s) => s.fatal);
@@ -189,19 +214,22 @@ export function App() {
   const askShown = useApp(askOffered);
   const pinnedAsk = usePinnedAsk((s) => s.pinned !== null) && askShown;
   const page = usePage();
-  const covered = page !== "list";
+  // plan 590: List has its list alone, the full width; or one open beside it, as Split
+  const alone = list && page === "list";
   // plan 475: the window's surface (Calendar only while it's on)
   const calendarShown = useApp(shownSurface) === "calendar";
   // plan 210: What matters is a feed (the owner made it the only view). In Split, with nothing open beside it, it takes
   // the reader's room too, and a conversation opened from it comes in on the right as the reader always does
   const feed = useApp((s) => s.today);
-  // plan 281: People's list is the list pane's (its person's page the reader's, in Split)
+  // plan 281: People's list is the list pane's (its person's page the reader's in Split, in its place in List)
   const people = useApp((s) => s.people);
   const feedWide = feed && !list && selectedId === null && !many && !composing && !heldView && !pinned && !pinnedAsk;
   // plan 251: a newsletter the digest opened has the digest's list beside it, over the feed (kept laid out under it)
-  const digestBeside = useToday((s) => digestBesideOf(selectedId, s.fromDigest, feed, list ? "list" : "split"));
-  // plan 236: the feed beside the reader keeps a width of its own, apart from the mail list's (set before the paint)
-  useLayoutEffect(() => showColumn(feed ? "feed" : "list"), [feed]);
+  const digestBeside = useToday((s) => digestBesideOf(selectedId, s.fromDigest, feed, !alone));
+  // plan 236: the feed beside the reader keeps a width of its own, apart from the mail list's (set before the paint); plan 590:
+  // so does List, one for whatever it shows
+  const column = list ? "beside" : feed ? "feed" : "list";
+  useLayoutEffect(() => showColumn(column), [column]);
   useEffect(() => installKeyboard(), []);
   // plan 188: the list's news where focus isn't (a mailbox opened from the sidebar, the selection's size)
   useEffect(() => installListSpeech(), []);
@@ -244,32 +272,30 @@ export function App() {
   return (
     <TooltipProvider delay={500}>
       {gate}
-      {/* plan 24: Split is three panes; List is the sidebar and one content pane (the list, or a page over it). The tree keeps its
-          shape across a switch, so the list (and its scroll) survives it. */}
+      {/* plan 24: Split is three panes; List is the sidebar and the list, and (plan 590) a third once something is open. The tree
+          keeps its shape across a switch, so the list (and its scroll) survives it. */}
       {/* plan 475: under Calendar, Mail stays laid out (its place, scroll and drafts as they were) but isn't painted or reachable;
           transparent too, since a part that sets its own visibility (the sidebar's folds when open) would show through a
           translucent window (macOS's) */}
-      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", list ? "app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
+      <div className={cn("relative grid h-screen overflow-hidden app-panes-carded", alone ? "app-panes-list" : list ? "app-panes-beside max-[879px]:app-panes-list" : "app-panes", (calendarShown || unopened) && "invisible opacity-0")} data-ready={ready || undefined} inert={calendarShown} data-covered-by-calendar={calendarShown || undefined}>
         {/* plan 158: the first Tab stop, seen only then: past the sidebar, straight to the mail (while the list is what shows) */}
-        {!covered && <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
+        <button type="button" data-testid="skip-to-list" onClick={skipToList} className="absolute top-2 left-2 z-50 rounded-md bg-popover px-3 py-1.5 text-sm text-popover-foreground opacity-0 shadow-menu outline-none pointer-events-none focus-reveal:pointer-events-auto focus-reveal:opacity-100 focus-visible:ring-2 focus-visible:ring-ring">
           {t("list.skipTo")}
-        </button>}
+        </button>
         {/* plan 250: the strip above the cards drags the window, as the title bands do */}
         <div aria-hidden className="shell-drag" />
         <Sidebar />
         {/* plan 188: the one polite voice for what changes where focus isn't */}
         <Announcer />
-        {/* plan 366: the rightmost card (this one in List, and when nothing is beside it) keeps room for Windows' window buttons */}
-        <section id="app-list" role={list || feedWide ? "main" : undefined} aria-label={list || feedWide ? undefined : t(people ? "people.title" : "list.label")} className={cn("pane-card relative min-h-0", !covered && "pane-card-list", feedWide && "col-span-2")} data-window-controls={(windows && (list || feedWide)) || undefined}>
-          {/* under a page the list stays laid out (scroll, measured rows, mounted rows) but isn't painted or reachable */}
+        {/* plan 366: the rightmost card (this one when nothing is beside it) keeps room for Windows' window buttons */}
+        <section id="app-list" role={alone || feedWide ? "main" : undefined} aria-label={alone || feedWide ? undefined : t(people ? "people.title" : "list.label")} // plan 590: a window too narrow for both (the web's; the desktop's is at least 980) shows what's open in the list's place, which keeps its width and scroll unseen
+            className={cn("pane-card pane-card-list relative min-h-0", feedWide && "col-span-2", list && !alone && "max-[879px]:invisible max-[879px]:col-start-2 max-[879px]:row-start-1")} data-window-controls={(windows && (alone || feedWide)) || undefined}>
           <div
             // test builds only: the perf gate's injected regression (a list remounted by every page change) must fail it
             key={import.meta.env.VITE_RENDER_PROBE && regressions.remountList ? page : undefined}
             data-list-section
             // plan 250: the list clips itself to the card's corners; what floats over it (a pinned Ask in List) doesn't
-            className="pane-card-clip relative h-full min-h-0 data-covered:[content-visibility:hidden]"
-            inert={covered}
-            data-covered={covered || undefined}
+            className="pane-card-clip relative h-full min-h-0"
           >
             {/* plan 251: under the digest's list the feed keeps its scroll and place, out of sight and reach */}
             {feed ? (
@@ -287,15 +313,10 @@ export function App() {
               </div>
             )}
           </div>
-          {list && <ListPage page={page} />}
-          {/* plan 115: the pinned draft, over the list or its page, kept while other mail is read */}
-          {list && pinnedAsk && <PinnedAsk />}
-          {list && pinned && <PinnedDraft key={pinned} overList={page === "list"} beside={pinnedAsk} />}
-          {/* plan 158: toasts sit over the pane that isn't being worked in: List's one pane keeps room under its rows for it */}
-          {list && !calendarShown && <SnackDock over={page === "list" ? "list" : "reader"} />}
           {/* the feed alone (plan 204's experiment): the toasts sit over it, there being no reader */}
           {feedWide && !calendarShown && <SnackDock over="list" />}
         </section>
+        {list && <ListReading page={page} pinned={pinned} pinnedAsk={pinnedAsk} dock={!calendarShown} />}
         {!list && !feedWide && (
           <main className="pane-card relative min-h-0" data-window-controls={windows || undefined} style={composeInset ? { paddingBottom: composeInset } : undefined}>
             {/* the reader pane: a bulk selection, else a new message being written, else the conversation; one that fails to render is that pane only */}
@@ -311,12 +332,12 @@ export function App() {
             {!calendarShown && <SnackDock over="reader" />}
           </main>
         )}
-        {/* plan 21: the panes' edges, over the hairlines; List has no list|reader edge (its width is Split's, kept for it).
+        {/* plan 21: the panes' edges, over the hairlines; the list alone has no list|reader edge.
             Plan 158: last in the page, so Tab goes sidebar, list, reader and only then to them; in a landmark of their own, as
             all content is (a box-less one: they're still placed on the grid) */}
         <div role="region" aria-label={t("panes.sizes")} className="contents">
           <PaneHandle pane="sidebar" />
-          {!list && !feedWide && <PaneHandle pane="list" column={feed ? "feed" : "list"} />}
+          {!alone && !feedWide && <div className={cn("contents", list && "max-[879px]:hidden")}><PaneHandle pane="list" column={feed ? "feed" : "list"} /></div>}
         </div>
       </div>
       {calendarShown && (

@@ -89,7 +89,7 @@ it("ready-state recovery refreshes unchanged queries, retains the selected detai
   const first = loadThread(706, true); await tick(); old.reply(old.requests[0]!, detail(706)); await first;
   setApp({ selectedId: 706, checked: new Set([706]), anchorId: 706 });
   const before = useThreads.getState().details.get(706);
-  const stop = installQueryRecovery({ covered: () => false, readerShown: () => true });
+  const stop = installQueryRecovery({ readerShown: () => true });
   try {
     const replacement = attach(); await tick();
     expect(useThreads.getState().details.get(706)).toBe(before);
@@ -111,24 +111,21 @@ it("ready-state recovery refreshes unchanged queries, retains the selected detai
   const afterDispose = attach(); await tick(); expect(afterDispose.requests).toEqual([]);
 });
 
-it("covered-list recovery retires cursors and negative detail state without loading invisible panes", async () => {
+it("recovery in List with nothing open retires cursors and negative detail state, and reads the list, never a conversation that isn't shown", async () => {
   const { installQueryRecovery } = await import("./reconnect");
-  const { flushDeferredRefresh } = await import("~/state/list");
   const { EMPTY_COUNTS } = await import("~/state/app");
   attach();
   useThreads.setState({ gone: new Set([707]) });
   useList.setState({ loadingMore: true, nextCursor: { id: 707, lastDate: 707 } });
-  const stop = installQueryRecovery({ covered: () => true, readerShown: () => false });
+  const stop = installQueryRecovery({ readerShown: () => false });
   try {
     const replacement = attach(); await tick();
-    expect(replacement.requests.map((r) => r.m)).toEqual(["counts.get"]);
+    expect(replacement.requests.map((r) => r.m)).toEqual(["threads.list", "counts.get"]);
     expect(useThreads.getState().gone.size).toBe(0);
     expect(useList.getState().nextCursor).toBeNull();
     expect(useList.getState().loadingMore).toBe(false);
-    replacement.reply(replacement.requests[0]!, EMPTY_COUNTS); await tick();
-    flushDeferredRefresh(); await tick();
-    expect(replacement.requests[1]?.m).toBe("threads.list");
-    replacement.reply(replacement.requests[1]!, { items: [], nextCursor: null }); await tick();
+    replacement.reply(replacement.requests[0]!, { items: [], nextCursor: null });
+    replacement.reply(replacement.requests[1]!, EMPTY_COUNTS); await tick();
   } finally { stop(); }
 });
 
@@ -183,7 +180,7 @@ it("plan 234: a push with the numbers on screen changes nothing; a different one
   const { installQueryRecovery } = await import("./reconnect");
   const { getApp, EMPTY_COUNTS } = await import("~/state/app");
   const peer = attach();
-  const stop = installQueryRecovery({ covered: () => true, readerShown: () => false });
+  const stop = installQueryRecovery({ readerShown: () => false });
   try {
     const a = () => ({ ...EMPTY_COUNTS, inboxUnread: 4, categoryUnread: { 1: 2 }, today: null });
     peer.event("counts", a()); await tick();
@@ -205,13 +202,14 @@ it("plan 234: a dropped push still outranks a reattach's older answer", async ()
   const { installQueryRecovery } = await import("./reconnect");
   const { getApp, EMPTY_COUNTS } = await import("~/state/app");
   attach();
-  const stop = installQueryRecovery({ covered: () => true, readerShown: () => false });
+  const stop = installQueryRecovery({ readerShown: () => false });
   try {
     setApp({ counts: { ...EMPTY_COUNTS, inboxUnread: 5 } });
     const replacement = attach(); await tick();
-    expect(replacement.requests.map((r) => r.m)).toEqual(["counts.get"]);
+    expect(replacement.requests.map((r) => r.m)).toEqual(["threads.list", "counts.get"]);
     replacement.event("counts", { ...EMPTY_COUNTS, inboxUnread: 5 }); await tick();
-    replacement.reply(replacement.requests[0]!, { ...EMPTY_COUNTS, inboxUnread: 9 }); await tick();
+    replacement.reply(replacement.requests[0]!, { items: [], nextCursor: null });
+    replacement.reply(replacement.requests[1]!, { ...EMPTY_COUNTS, inboxUnread: 9 }); await tick();
     expect(getApp().counts.inboxUnread).toBe(5);
   } finally { stop(); }
 });

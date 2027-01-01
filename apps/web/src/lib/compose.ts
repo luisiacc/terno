@@ -1,3 +1,4 @@
+import { selectionInstead } from "~/lib/page-of";
 import { create } from "zustand";
 import { shallow } from "zustand/shallow";
 import { windowAccountList } from "~/state/space-scope";
@@ -161,7 +162,7 @@ function beginFocusLease(owner: number, threadId: number | null, standalone?: { 
   };
   if (typeof document !== "undefined") document.addEventListener?.("focusin", moved, true);
   const unsubApp = useApp.subscribe((state, previous) => {
-    if (state.scope !== null || state.checked.size >= 2) {
+    if (selectionInstead(state)) {
       if (focusLease === lease && lease.intent === intent) supersedeCompose();
     } else if ((threadId === null ? state.selectedId !== selected || state.compose?.key !== lease.key || state.compose?.seq !== lease.composeSeq : state.selectedId !== threadId) || state.accountId !== account || (!lease.view?.missingAccount && lease.accountId !== undefined && !state.accounts.some((a) => a.id === lease.accountId)) || (state.dialog !== previous.dialog && state.dialog !== null) || (state.fatal !== previous.fatal && state.fatal !== null)) releaseFocusLease(lease, false);
   });
@@ -255,10 +256,10 @@ async function keepStrandedWords(threadId: number): Promise<void> {
   if (getApp().selectedId !== threadId) expireDraftPresentation(threadId);
 }
 
-/** Reader's passive focus must wait for this conversation's explicit compose focus. */
 /** How many opens have begun: one begun after a given count supersedes those before it (plan 175's drafts row). */
 export const composeIntent = (): number => intent;
 export const composeFocusPending = (threadId: number | null, key?: string, focusSeq?: number): boolean => focusLease?.threadId === threadId && focusLease.valid && focusLease.selectionRevision === getSelectionWriteRevision() && (threadId === null ? getApp().compose?.key === focusLease.key && getApp().compose?.seq === focusLease.composeSeq : getApp().selectedId === threadId) && (key === undefined || (focusLease.key === key && focusLease.seq === focusSeq));
+/** Each compose focus as it ends (`fallback`: nothing took it): what the focus tests watch. */
 export const subscribeComposeFocus = (listener: (threadId: number, fallback: boolean) => void): (() => void) => {
   focusLeaseListeners.add(listener);
   return () => { focusLeaseListeners.delete(listener); };
@@ -691,13 +692,13 @@ async function openLanding(mode: DraftMode, threadId: number | null, attempt: nu
     if (only && held && !goesOnlyTo(held, only.email)) snack(t("compose.pinnedKeepsRecipients", { name: only.name || only.email }));
     return cell.landing;
   }
-  const wantsLease = mode !== "new" && threadId !== null && state.selectedId === threadId && state.scope === null && state.checked.size < 2;
+  const wantsLease = mode !== "new" && threadId !== null && state.selectedId === threadId && !selectionInstead(state);
   const lease = wantsLease ? beginFocusLease(mine, threadId) : null;
   if (wantsLease && !lease) { finish(); return NOWHERE; }
   if (!lease && focusLease && releaseForAcquisition(focusLease, true)) { finish(); return NOWHERE; }
   if (mine !== intent) { finish(); return NOWHERE; }
   const unsubSelection = !lease && mode !== "new" && threadId !== null ? useApp.subscribe((current) => {
-    if (mine === intent && (current.scope !== null || current.checked.size >= 2)) supersedeCompose();
+    if (mine === intent && selectionInstead(current)) supersedeCompose();
   }) : undefined;
   if (lease) lease.mode = mode;
   if (lease && typeof document !== "undefined") lease.earlyInput = prepareEarlyComposeInput(
@@ -793,7 +794,7 @@ async function openComposeNow(mode: DraftMode, threadId: number | null, mine: nu
     setApp({ compose: { key, seq: ++seq, ...(cell.options?.target ? { target: cell.options.target } : {}) }, checked: new Set(), scope: null, readerOpen: false });
     return;
   }
-  if (s.scope !== null || s.checked.size >= 2) return;
+  if (selectionInstead(s)) return;
   const target: ComposeFocusTarget = cell.options?.target ?? (mode === "forward" ? "to" : "body");
   let drafts = useDrafts.getState().drafts;
   let existingKey = shownDraftKey(drafts, threadId, getApp().draftShown);
@@ -1269,7 +1270,7 @@ export function leaveNewDraftWithFocus(key: string): { valid: () => boolean; wat
 /** Opening a conversation (j/k, a click, the menu) while a new message is shown: the reader follows the conversation. */
 export function installComposeFollowsSelection(): () => void {
   return useApp.subscribe((s, prev) => {
-    if (prev.selectedId !== null && (s.selectedId !== prev.selectedId || (!prev.compose && s.compose) || (prev.checked.size < 2 && s.checked.size >= 2) || (prev.scope === null && s.scope !== null))) expireDraftPresentation(prev.selectedId);
+    if (prev.selectedId !== null && (s.selectedId !== prev.selectedId || (!prev.compose && s.compose) || (!selectionInstead(prev) && selectionInstead(s)))) expireDraftPresentation(prev.selectedId);
     if (s.compose && s.compose === prev.compose && s.selectedId !== prev.selectedId) leaveNewDraft();
   });
 }

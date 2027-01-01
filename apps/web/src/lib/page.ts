@@ -1,27 +1,29 @@
 /**
- * Plan 24: which page the List layout shows (the list, a conversation, a new
- * message), derived from app state, and the ways in and out of it. Split
- * never has pages. Plan 473: Back and Forward also go through places, in
+ * Plan 24: what the List layout shows with its list (nothing, a conversation, a
+ * new message: its "page"), derived from app state, and the ways in and out of
+ * it. Plan 590: the page is beside the list, as Split's reader is, and while a
+ * conversation is open List behaves as Split does (`readerShown`). Split has no
+ * pages. Plan 473: Back and Forward also go through places, in
  * both layouts (lib/nav-history).
  */
 import { useDateReturn } from "~/calendar/date-return";
 import { dwellOn, resumeDwell } from "~/lib/open-dwell";
 import { returnFromMailReaderView } from "~/components/mail-reader-back";
 import { focusSearch } from "~/components/thread-list";
-import { flushSync } from "react-dom";
 import { useAppearance } from "~/lib/appearance";
 import { leaveNewDraft, supersedeCompose } from "~/lib/compose";
 import { createNavHistory, entryOf, renameInList, type NavHistory, type Page } from "~/lib/nav-history";
 import { go, landAhead, stopGoing } from "~/lib/going";
+import { layoutNow, pageOf } from "~/lib/page-of";
 import { PLACE_KEYS, placeOf, placeValid, samePlace, type Place } from "~/lib/place";
 import { getApp, mailHidden, markSelectionIntent, setApp, shownSurface, takeVisit, useApp, type AppState } from "~/state/app";
 import { leftOnPill } from "~/state/inbox-pills";
 import { setSurface } from "~/lib/surface";
-import { flushDeferredRefresh, followedRename, landCursor, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
+import { followedRename, landCursor, listKey, positionOf, refreshPolicy, rememberShown, seedPosition, soloSearch, type ListPosition } from "~/state/list";
 import { noteOpen } from "~/lib/reminders";
 import { closePreviewRow } from "~/state/action-preview";
 import { backToDigest } from "~/state/today";
-import { closeFeedConversation } from "~/lib/feed-pane";
+import { closeFeedConversation, reopenFeedRow } from "~/lib/feed-pane";
 import { setHeldThreadOpener } from "~/lib/held-sends";
 import { clearRapidSelection, keepOpening, loadThread, useThreads } from "~/state/threads";
 import { digestMorph, morph } from "~/lib/morph";
@@ -31,23 +33,18 @@ export type { Page };
 const EMPTY: ReadonlySet<number> = new Set();
 
 export const listLayout = (): boolean => useAppearance.getState().layout === "list";
+layoutNow.list = listLayout;
 
-export function pageOf(s: Pick<AppState, "compose" | "heldView" | "readerOpen" | "selectedId">, layout = useAppearance.getState().layout): Page {
-  if (layout !== "list") return "list";
-  // plan 182: a new message just sent stays on its page through its Undo window
-  return s.compose || s.heldView !== null ? "compose" : s.readerOpen && s.selectedId !== null ? "thread" : "list";
-}
+export { pageOf };
 
 export const currentPage = (): Page => pageOf(getApp());
 
 export function usePage(): Page {
   const layout = useAppearance((s) => s.layout);
-  return useApp((s) => pageOf(s, layout));
+  return useApp((s) => pageOf(s, layout === "list"));
 }
 
-/** A page covers the list (List only). */
-export const listCovered = (): boolean => currentPage() !== "list";
-/** The conversation is on screen: always in Split, on its page in List. */
+/** The selected conversation is the one being read, and moving the cursor opens: always in Split, in List while one is open beside the list. */
 export const readerShown = (): boolean => !listLayout() || currentPage() === "thread";
 // (plan 475: and Mail is seen, not under Calendar; one that ends there waits for Mail to show again)
 dwellOn.shown = () => readerShown() && !mailHidden();
@@ -55,9 +52,9 @@ dwellOn.hidden = mailHidden;
 useApp.subscribe((s, p) => (shownSurface(p) === "calendar" && shownSurface(s) === "mail" ? resumeDwell() : undefined));
 
 /**
- * Opens a conversation. In List it becomes the page, and a multi-selection
- * ends (the page has no way to show it, and its actions must mean the open
- * thread only); a new message steps aside like it does for a click.
+ * Opens a conversation. In List it comes in beside the list, and a
+ * multi-selection ends, as a click on a row ends it; a new message steps aside
+ * like it does for a click.
  */
 export function openThread(id: number): void {
   const s = getApp();
@@ -88,15 +85,21 @@ let restoreFocus = false;
 /** what had focus in the list when the page opened */
 let returnTo: HTMLElement | null = null;
 
-/** Back to the list (List only). The history follows (§2.3); `focus` puts focus back where it was in the list. */
-/** The digest's page's Close, as Esc: beside What matters' feed it goes and the feed has the room again; in List, the page
- * over the feed closes, back on its way in. */
+/** The digest's page's Close, as Esc: beside What matters' feed it goes and the feed has the room again. */
 export function closeDigestPage(): void {
   if (closeFeedConversation() || !listLayout()) return;
   markSelectionIntent();
   closePage({ focus: true });
 }
 
+/** List: what's open beside the list goes (×, Esc, Back): What matters' own way where it's the feed's, back on its item. */
+export function closeReader(): void {
+  markSelectionIntent();
+  if (currentPage() === "thread" && closeFeedConversation()) return;
+  closePage({ focus: true });
+}
+
+/** The list has the whole width again (List only). The history follows (§2.3); `focus` puts focus back where it was in the list. */
 export function closePage(options: { focus?: boolean } = {}): void {
   const s = getApp();
   // what's open, not what the page says: the cursor may already be gone (the list's last thread just archived)
@@ -116,6 +119,8 @@ const listSection = () => document.querySelector<HTMLElement>("[data-list-sectio
 const listScroller = () => document.querySelector<HTMLElement>("[data-testid=thread-list] [data-keep-scroll=list]");
 
 function focusList() {
+  // (the list was there all along: what has focus in it keeps it)
+  if (listSection()?.contains(document.activeElement)) return void (returnTo = null);
   const el = returnTo?.isConnected && returnTo.checkVisibility?.() !== false && !returnTo.closest("[inert]") ? returnTo : listScroller();
   returnTo = null;
   el?.focus({ preventScroll: true });
@@ -130,8 +135,8 @@ refreshPolicy.keepWindow = listLayout;
 // and its cursor is on a row whatever is open
 refreshPolicy.cursor = listLayout;
 
-// Another list under a page (a search from the palette, a sender's "more from", a folder or category while writing):
-// the list shows, with its rows; a new message is left the way Esc leaves it (kept if written).
+// Another list with something open beside it (a search, a sender's "more from", a folder or category while writing):
+// the list has the whole width, with its rows; a new message is left the way Esc leaves it (kept if written).
 useApp.subscribe((s, p) => {
   // plan 107 (Codex code review round 2 #4): the folder you're in renamed is the same list: the page stays
   const renamed = s.folder !== p.folder && followedRename.from === p.folder && followedRename.to === s.folder;
@@ -140,9 +145,18 @@ useApp.subscribe((s, p) => {
   if (otherList && (s.readerOpen || s.compose || s.heldView !== null) && listLayout()) closePage();
 });
 // List's page closed (Esc, Back, g i): the cursor is a row of the list, not the conversation a notice opened over it
-// (plan 578, Codex's re-check)
+// (plan 578, Codex's re-check). (Nothing selected is the open one just gone with no row left: its row isn't landed on)
 useApp.subscribe((s, p) => {
-  if (p.readerOpen && !s.readerOpen && listLayout()) landCursor();
+  if (p.readerOpen && !s.readerOpen && s.selectedId !== null && listLayout()) landCursor();
+});
+// plan 590: in List, nothing selected is nothing open (the last row archived, What matters' conversation put away): the
+// list has its width back, and the next row the cursor lands on doesn't open by itself
+useApp.subscribe((s) => {
+  if (!s.readerOpen || s.selectedId !== null || !listLayout()) return;
+  // (What matters and People send the keys on themselves)
+  if (s.today || s.people) return setApp({ readerOpen: false });
+  const active = document.activeElement;
+  closePage({ focus: !active || active === document.body || active.closest("[data-testid=list-page]") !== null });
 });
 // Split → List lands on the list (the cursor kept): Split's open thread is its cursor, not a page.
 useAppearance.subscribe((s, p) => {
@@ -187,8 +201,7 @@ export function goBack(): void {
     // plan 251: List's Back from a newsletter the digest opened is the digest's page (the button above it went); only from
     // the newsletter's own page (a new message's page over it closes as it always has: Codex review)
     if (currentPage() === "thread" && backToDigest()) return;
-    markSelectionIntent();
-    return closePage({ focus: true });
+    return closeReader();
   }
   // plan 473: the place before (a search stays put: Esc is its way out)
   if (!searching()) traverse(-1);
@@ -211,14 +224,6 @@ export function goForward(): void {
   if (!searching()) traverse(1);
 }
 
-/**
- * "/" from a page: the list comes back first (its search field is in it), in
- * this same task so the field can take focus now.
- */
-export function uncoverList(): void {
-  if (listCovered()) flushSync(() => closePage());
-}
-
 /** plan 107: the list on screen was renamed (a folder's new key): the open page's history entry follows it */
 export function relistPage(from: string, to: string): void {
   history?.relist(from, to);
@@ -238,8 +243,7 @@ export function refolderPage(accountId: number, from: string, to: string): void 
 const mailboxOf = () => `${location.pathname}${location.search}`;
 
 /**
- * Binds the page to the window: history, focus across pages, and the list's
- * deferred refresh. Before the first list load, it also says which thread a
+ * Binds the page to the window: history, and focus across pages. Before the first list load, it also says which thread a
  * reload on a conversation reopens.
  */
 export function installPage(): () => void {
@@ -248,8 +252,8 @@ export function installPage(): () => void {
     mailbox: mailboxOf(),
     hash: () => location.hash,
     // (plan 581: the browser's own Back or Forward, over a visit still waiting for its list: that visit is off)
-    open: (id) => { stopGoing(); openThread(id); },
-    close: () => { stopGoing(); markSelectionIntent(); closePage({ focus: true }); },
+    open: (id) => { stopGoing(); reopenFeedRow(id); openThread(id); },
+    close: () => { stopGoing(); closeReader(); },
     restore: restorePlace,
     valid: (p) => placeValid(p, getApp()),
     pages: listLayout,
@@ -287,13 +291,10 @@ export function installPage(): () => void {
       returnTo = a && a !== document.body && listSection()?.contains(a) ? a : null;
     }
     h.sync(next, moved && takeVisit());
-    if (was !== "list" && next.page === "list") {
-      flushDeferredRefresh();
-      if (restoreFocus) {
-        restoreFocus = false;
-        // the list is uncovered in this commit: focus it in the next frame, once it's no longer inert
-        requestAnimationFrame(focusList);
-      }
+    if (was !== "list" && next.page === "list" && restoreFocus) {
+      restoreFocus = false;
+      // once what had focus has gone with the page
+      requestAnimationFrame(focusList);
     }
   };
   const offApp = useApp.subscribe((s, p) => (s.compose !== p.compose || s.heldView !== p.heldView || s.readerOpen !== p.readerOpen || s.selectedId !== p.selectedId || s.query !== p.query || s.actionPreview !== p.actionPreview || PLACE_KEYS.some((k) => s[k] !== p[k]) ? onChange() : undefined));
@@ -423,8 +424,10 @@ export function forwardNavKey(e: KeyboardEvent): void {
     return;
   }
   e.preventDefault();
-  markSelectionIntent();
-  closePage({ focus: true });
+  // plan 590: rows checked beside it go first, as Esc outside the mail has it (lib/keyboard `escape`)
+  const { checked, scope } = getApp();
+  if (e.key === "Escape" && currentPage() === "thread" && (checked.size || scope)) return void setApp({ checked: EMPTY, scope: null });
+  closeReader();
 }
 
 /** A mail frame's own document: its side buttons go back and forward too (desktop). */

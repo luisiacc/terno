@@ -79,7 +79,6 @@ it.each([true, false])("honors reply focus with the Reader frame %s loading", as
   const h = await setup(), load = deferred<ThreadDetail>(); gate.load.mockReturnValue(load.promise);
   try {
     let opening!: Promise<void>; await act(async () => { opening = h.openCompose("reply", 7); });
-    expect(h.frames.size).toBeGreaterThan(0);
     if (frameFirst) await h.flushFrame();
     await act(async () => { h.publish(); load.resolve(h.detail); await opening; });
     const readerFocus = vi.spyOn(h.host.querySelector<HTMLElement>('[data-testid="reader"]')!, "focus");
@@ -100,16 +99,6 @@ it.each([false, true])("preserves a later focus selection during loading (return
   } finally { load.resolve(h.detail); await h.cleanup(); }
 });
 
-it("returns focus to Reader when an open fails after its frame was deferred", async () => {
-  const h = await setup(), load = deferred<ThreadDetail | null>(); gate.load.mockReturnValue(load.promise);
-  try {
-    let opening!: Promise<void>; await act(async () => { opening = h.openCompose("reply", 7); }); await h.flushFrame();
-    expect(document.activeElement).toBe(document.body);
-    await act(async () => { load.resolve(null); await opening; });
-    expect(document.activeElement).toBe(h.host.querySelector('[data-testid="reader"]'));
-  } finally { load.resolve(null); await h.cleanup(); }
-});
-
 it("does not focus the previous conversation after navigation", async () => {
   const h = await setup(), load = deferred<ThreadDetail>(); gate.load.mockReturnValue(load.promise);
   try {
@@ -120,7 +109,7 @@ it("does not focus the previous conversation after navigation", async () => {
   } finally { load.resolve(h.detail); await h.cleanup(); }
 });
 
-it("keeps the newer lease when an older request finishes, then falls back on abort", async () => {
+it("keeps the newer lease when an older request finishes, and takes no focus on abort", async () => {
   const h = await setup(), first = deferred<ThreadDetail>(), second = deferred<ThreadDetail | null>();
   gate.load.mockReturnValueOnce(first.promise).mockReturnValue(second.promise);
   try {
@@ -128,7 +117,7 @@ it("keeps the newer lease when an older request finishes, then falls back on abo
     await act(async () => { newer = h.openCompose("replyAll", 7); first.resolve(h.detail); await opening; });
     expect(document.activeElement).toBe(document.body);
     await act(async () => { second.resolve(null); await newer; });
-    expect(document.activeElement).toBe(h.host.querySelector('[data-testid="reader"]'));
+    expect(document.activeElement).toBe(document.body);
   } finally { first.resolve(h.detail); second.resolve(null); await h.cleanup(); }
 });
 
@@ -434,7 +423,7 @@ it("cannot publish an existing-draft focus when source validation resolves at Re
   } finally { waiting.resolve(); if (opening) await opening; await h.cleanup(); error.mockRestore(); }
 });
 
-it.each(["ordinary", "control", "successor", "hold", "inert"] as const)("Reader defers to exact compose completion: %s", async (scenario) => {
+it.each(["ordinary", "control", "successor", "hold", "inert"] as const)("compose focus completes exactly once, and nothing else takes it: %s", async (scenario) => {
   const h = await setup(), load = deferred<ThreadDetail>(); gate.load.mockReturnValue(load.promise);
   const { subscribeComposeFocus } = await import("~/lib/compose");
   const { acquireDraftHold } = await import("~/lib/drafts");
@@ -443,7 +432,6 @@ it.each(["ordinary", "control", "successor", "hold", "inert"] as const)("Reader 
     let opening!: Promise<void>; await act(async () => { opening = h.openCompose("reply", 7); });
     await h.flushFrame();
     await act(async () => { h.publish(); load.resolve(h.detail); await opening; });
-    const reader = h.host.querySelector<HTMLElement>('[data-testid="reader"]')!;
     const editor = h.host.querySelector<HTMLElement>('[data-testid="compose-body"]');
     expect(editor).not.toBeNull();
     if (scenario === "inert") editor!.setAttribute("inert", "");
@@ -457,7 +445,6 @@ it.each(["ordinary", "control", "successor", "hold", "inert"] as const)("Reader 
     for (let i = 0; i < 13; i++) await h.flushFrame();
     expect(triggered).toBe(true);
     if (scenario === "ordinary") expect(document.activeElement).toBe(editor);
-    else if (scenario === "inert") expect(document.activeElement).toBe(reader);
     else if (scenario === "control") expect(document.activeElement).toBe(h.other);
     else expect(document.activeElement).not.toBe(editor);
   } finally { off(); release(); load.resolve(h.detail); await h.cleanup(); }

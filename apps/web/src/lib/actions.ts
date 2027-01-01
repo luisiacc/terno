@@ -13,7 +13,7 @@ import { getApp, getSelectionWriteRevision, inPlainInbox, inSeparateTab, noteTra
 import { leavingTop, letGoOfTop, listKey, listRow, moveNextRows, onlyOnTop, patchRows, reloadList, useList } from "~/state/list";
 import { invalidateThreads, keepOpening, loadThread, useThreads } from "~/state/threads";
 import { WAIT_MS } from "~/lib/going";
-import { closePage, currentPage, listLayout, readerShown } from "~/lib/page";
+import { listLayout, readerShown } from "~/lib/page";
 import { placeActions } from "~/lib/places";
 import { listPill, listPlace } from "~/state/inbox-pills";
 import { ACTION_DOING as DOING, ACTION_UNDO_NAME as UNDO_NAME, patched, said, SNACK_ALWAYS, staysInView } from "@terno/client/thread-actions";
@@ -42,8 +42,6 @@ function listFilterOfScope(scope: { filter?: ListFilter; unreadOnly?: boolean })
   return scope.filter ?? (scope.unreadOnly ? "unread" : undefined);
 }
 
-/** On List's page, these are done with the conversation even where its row stays (a search keeps results in place): back to the list. */
-const DONE_READING = new Set<ThreadAction>(["archive", "trash", "spam", "markUnread"]);
 /** Plan 145 (owner's decisions 2): these, on the newsletter the digest opened, go back to the digest. */
 const toDigest = (action: ThreadAction): action is "archive" | "trash" | "spam" => action === "archive" || action === "trash" || action === "spam";
 
@@ -141,6 +139,8 @@ interface SelectionBefore {
   checked: AppState["checked"];
   scope: ScopeSelection | null;
   selectedId: number | null;
+  /** it was being read: Undo opens it again, in List too when nothing was left to go on to (plan 590) */
+  shown: boolean;
   anchorId: number | null;
   left: number | null;
   /** the open row was the app's (plan 158): Undo puts it back as the app's */
@@ -163,7 +163,7 @@ interface SelectionBefore {
 
 const selectionBefore = (): SelectionBefore => {
   const s = getApp();
-  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), travel: travelOf(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, digested: false, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
+  return { key: listKey(), checked: s.checked, scope: s.scope, selectedId: s.selectedId, shown: s.selectedId !== null && readerShown(), anchorId: s.anchorId, left: s.selectedId, byApp: s.selectedId !== null && openedByApp(s.selectedId), travel: travelOf(s.selectedId), fromDigest: s.selectedId !== null && useToday.getState().fromDigest === s.selectedId, digested: false, revision: -1, leftChecked: s.checked, leftScope: s.scope, feed: s.today ? feedBefore() : null, feedMoves: useFeedRow.getState().moves };
 };
 
 /** What the action itself left selected: the line a newer choice is measured from. */
@@ -215,6 +215,7 @@ function restoreSelection(before: SelectionBefore, focusAtStart: Element | null 
   else if (before.selectedId !== null && !s.readerOpen && !shown(before.selectedId)) return keysBack();
   else if (before.byApp) setAppOpened(before.selectedId);
   else setApp({ selectedId: before.selectedId });
+  if (before.shown && !readerShown()) setApp({ readerOpen: true });
   noteTravel(before.selectedId, before.travel);
   keysBack();
 }
@@ -238,8 +239,8 @@ async function offerSimilar(snackId: string, action: SimilarAction, targets: rea
 /**
  * The optimistic side of an action on these threads: the list updates in the
  * same frame (rows that leave the view go, a filter's open row stays), the
- * cursor moves to the next thread, List's page closes when done reading, and
- * what the user acted on stops being selected.
+ * cursor moves to the next thread (which opens where one was open), and what
+ * the user acted on stops being selected.
  */
 export function leaveList(action: ThreadAction, targets: readonly number[], options: { quiet?: boolean } = {}): boolean {
   const s = getApp();
@@ -260,11 +261,6 @@ export function leaveList(action: ThreadAction, targets: readonly number[], opti
   if (movedOn !== null && movedOn !== s.selectedId) void act("markRead", [movedOn], { quiet: true });
   // plan 282: a row Put away kept after bringing it back says so only until something else moves it (Codex review)
   if (s.putAway && action !== "moveToInbox" && !staysInView(listPlace(s), action)) forgetReturned(targets);
-  // List's conversation page (plan 24): an action that takes the open thread away, or marks it unread, is done reading it
-  const backToList = !backToDigest && s.selectedId !== null && targets.includes(s.selectedId) && ((leaving && s.selectedId !== stays) || DONE_READING.has(action)) && listLayout() && currentPage() === "thread";
-
-  // back on the list first (focus with it), then the cursor moves: the page closes even when no thread is left to move to
-  if (backToList) closePage({ focus: true });
   if (s.today && !backToDigest) leaveFeed(action, targets);
   else {
     if (!backToDigest && leaving && stays === null) stepPast(targets);
@@ -310,7 +306,7 @@ function stepPast(targets: readonly number[]): void {
 
 /**
  * The row the cursor moves to once these leave the list: the nearest that stays the way it last travelled, else the other
- * way. Plan 472 warms it ahead (the open one's, alone) in Split.
+ * way. Plan 472 warms it ahead (the open one's, alone).
  */
 export function successorOf(selectedId: number, targets: readonly number[] = [selectedId]): ThreadSummary | undefined {
   const { items, index } = useList.getState();
@@ -335,13 +331,12 @@ export interface LeftRows {
 
 /**
  * Plan 204 (after the second panel round): rows taken out of the list by an action that isn't a thread action (Today's
- * Done, Remove and Later), as Archive takes them: gone in the same frame, the cursor on the next row, List's
- * conversation page closed if it showed one, and checks on them let go.
+ * Done, Remove and Later), as Archive takes them: gone in the same frame, the cursor on the next row, and
+ * checks on them let go.
  */
 export function leaveRows(targets: readonly number[]): LeftRows {
   const s = getApp();
   const before = selectionBefore();
-  if (s.selectedId !== null && targets.includes(s.selectedId) && listLayout() && currentPage() === "thread") closePage({ focus: true });
   stepPast(targets);
   reflowRemoval(targets);
   patchRows(targets, () => null);
@@ -418,6 +413,8 @@ async function actScope(action: ThreadAction, sel: ScopeSelection): Promise<void
   setApp({ checked: new Set(), scope: null });
   settled(before);
   const progress = trackJob(t(DOING[action], { count: sel.count }));
+  // plan 590: one open beside the selection in List keeps what was just said of it: its dwell reads nothing
+  if (action === "markRead" || action === "markUnread") readSetByHand(loaded);
   const undoId = deferred<{ id: number | null; n: number }>();
   const undo = registerUndo(() => { const published = snackPublication(), focus = focusAtUndo(); return undoId.promise.then((u) => (u.id === null ? undefined : undoActions([u.id], u.n, { opens: before.selectedId, run: () => restoreSelection(before, focus) }, RESTORES.has(action), published))); });
   try {
@@ -502,7 +499,7 @@ export async function undoActions(undoIds: readonly number[], n: number, restore
     throw error;
   } finally {
     progress?.stop();
-    const opens = undone && !listLayout() ? (restored?.opens ?? null) : null;
+    const opens = undone && readerShown() ? (restored?.opens ?? null) : null;
     void Promise.all([reloadList({ keepSelection: true }), opens === null ? null : readBack(opens)]).then(() => {
       if (undone) restored?.run();
       if (opens !== null) keepOpening(null, "undo");
@@ -516,7 +513,7 @@ export interface Restored {
   run: () => void;
 }
 
-/** Plan 581: the conversation Split opens again, read beside its row (kept through the news of the undo itself), so it's never blank on the way. */
+/** Plan 581: the conversation the reader opens again, read beside its row (kept through the news of the undo itself), so it's never blank on the way. */
 function readBack(id: number): Promise<unknown> {
   keepOpening(id, "undo");
   return Promise.race([loadThread(id), new Promise((done) => setTimeout(done, WAIT_MS))]);

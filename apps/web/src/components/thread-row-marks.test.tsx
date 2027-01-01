@@ -26,7 +26,7 @@ afterEach(async () => {
   host?.remove();
 });
 
-async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wide?: boolean; account?: boolean; review?: number; lines?: 0 | 1 | 2; unread?: boolean; selected?: boolean; checked?: boolean; filed?: FiledPill } = {}) {
+async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wide?: boolean; account?: boolean; review?: number; lines?: 0 | 1 | 2; unread?: boolean; selected?: boolean; checked?: boolean; filed?: FiledPill; inList?: boolean } = {}) {
   host = document.createElement("div");
   document.body.append(host);
   const root = createRoot(host);
@@ -37,7 +37,7 @@ async function row(opts: { layout?: DesignVariants["row"]; compact?: boolean; wi
         thread={{ ...thread, unread: opts.unread ?? thread.unread }} top={0} height={72} compact={opts.compact ?? false} wide={opts.wide ?? false} icons={false} layout={opts.layout ?? "avatar"} review={opts.review ?? null}
         reminderTop={false} selected={opts.selected ?? false} checked={opts.checked ?? false} inSelection={false}
         account={opts.account ? { text: "Studio", email: "me@studio.example" } as never : undefined}
-        categories={categories} hasDraft={false} code={null} reminder={undefined} remindersList={false} interactive={false} lines={opts.lines} filed={opts.filed}
+        categories={categories} hasDraft={false} code={null} reminder={undefined} remindersList={false} interactive={false} lines={opts.lines} filed={opts.filed} inList={opts.inList}
       />,
     ),
   );
@@ -59,6 +59,19 @@ it.each(["avatar", "classic", "large-avatar"] as const)("a three-line %s row end
   // the preview's line: no mark
   expect(snippetLine.querySelector("svg")).toBeNull();
   expect(snippetLine.querySelector("[data-cat-dot]")).toBeNull();
+});
+
+it.each(["avatar", "classic", "large-avatar"] as const)("plan 590: a %s row in List has no attachment mark and no line under it, at any width; Split's keeps what its style draws", async (layout) => {
+  const line = (el: HTMLElement) => /after:bg-|after:h-px|border-b/.test(el.className);
+  for (const shape of [{ wide: true }, {}, { compact: true }, { wide: true, compact: true }]) {
+    const { el } = await row({ layout, inList: true, ...shape });
+    expect(el.querySelector("[data-testid=row-attachment], [data-testid=account-label]")).toBeNull();
+    expect(el.querySelectorAll("[data-testid=row-marks] svg").length).toBeLessThanOrEqual(1); // the star
+    expect(line(el)).toBe(false);
+    await unmount();
+    host!.remove();
+  }
+  expect(line((await row({ layout })).el)).toBe(layout === "classic");
 });
 
 it("the account alone ends the preview's line, on the right edge under the date (plan 194)", async () => {
