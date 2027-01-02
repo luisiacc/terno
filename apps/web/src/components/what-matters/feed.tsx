@@ -166,11 +166,12 @@ export function WhatMattersFeed() {
 
   // the open row stays in view when the feed narrows beside the conversation (its notes rewrap to new heights)
   const opened = useFeedRow((s) => s.opened);
+  const beside = usePage() !== "list";
   useEffect(() => {
     if (opened === null) return;
     return whenLanded(() => feedScroller.toRow?.(opened));
-    // only when the open row changes (the feed's width changes with it)
-  }, [opened]);
+    // only when the open row changes, or List's page comes beside it (Enter on the row the keys were on): the feed's width changes with it
+  }, [opened, beside]);
 
   // plan 210 (Codex code review, round 2): where the feed was left, as the list's own terms say it (the first item's
   // conversation on screen and how far into it), so coming back from another mailbox pages down to it and shows it again;

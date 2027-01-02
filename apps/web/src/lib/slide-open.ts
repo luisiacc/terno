@@ -47,10 +47,14 @@ function slideIn(el: HTMLElement, [sidebar, list, page]: [number, number, number
     slide.cancel();
     delete el.dataset.sliding;
     window.removeEventListener("resize", land);
+    window.removeEventListener("keydown", onKey, true);
     unwatch();
     sliding = false;
     for (const go of waiting) go();
   };
+  // the next key too (typing in a new message just opened), not the one that opened it held down
+  const onKey = (e: KeyboardEvent) => void (e.repeat || land());
+  window.addEventListener("keydown", onKey, true);
   // its columns are this window's, in px: a resize is the grid's own to answer
   window.addEventListener("resize", land);
   const unwatch = useApp.subscribe((s, was) => void (sameOpen(s, was) || land()));

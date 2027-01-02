@@ -153,5 +153,7 @@ The owner (2027-01-02): "we're sliding the pane now on what matters on list view
 
 - **Split.** Its reader is always shown but beside What matters' feed with nothing open, where the feed has its room. What opens there (an item, a new message) now slides in as List's page does, with the same hook.
 - **Keys too.** Enter and `c` slide the pane in as a click does. This replaces plan 460's "what a key opens is at once" for this pane alone; nothing waits for it, and the next key lands it.
-- **Still at once:** another one in a pane already shown, Close, a switch of layout, going from What matters to a mailbox (another place, not something opened), reduced or no motion, a window too narrow for both, and with a draft or an answer pinned.
+- **Still at once:** another one in a pane already shown, Close, a switch of layout, going from What matters to a mailbox in Split (whose reader is always shown), reduced or no motion, List in a window too narrow for both, and with a draft or an answer pinned.
 - The feed's open row is brought into view once the pane has landed (`whenLanded`), not a frame after the click, when the feed hasn't narrowed yet.
+
+**Codex code review,** four findings. Fixed, each with a test: in List, Enter on the row `j` stopped on left it out of view as the feed narrowed; any next key lands the slide (typing after `c` didn't). Left, as the pane wasn't shown: Split's feed slides at any window width, and a space that brings back its open conversation in List slides it in.

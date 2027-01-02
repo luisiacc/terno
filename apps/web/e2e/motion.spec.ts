@@ -990,6 +990,19 @@ test.describe("plan 590: List's page slides in when nothing was open", () => {
     await expect(page.getByTestId("list-page")).toHaveCount(0);
     await rows(page).nth(2).click();
     await expect(sliding).toHaveCount(1);
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    // (typing in the new message just opened lands it too)
+    await focusList(page);
+    await page.keyboard.press("c");
+    await expect(sliding).toHaveCount(1);
+    await page.keyboard.type("a");
+    await expect(sliding).toHaveCount(0, { timeout: 1500 });
+    await page.keyboard.press("Escape");
+    await page.keyboard.press("Escape");
+    await expect(page.getByTestId("list-page")).toHaveCount(0);
+    await rows(page).nth(2).click();
+    await expect(sliding).toHaveCount(1);
     await page.setViewportSize({ width: 1000, height: 800 });
     await expect(sliding).toHaveCount(0, { timeout: 1500 });
     const page2 = (await page.getByTestId("list-page").boundingBox())!;
@@ -1038,6 +1051,29 @@ test.describe("plan 590: Split's reader slides in beside What matters' feed", ()
     await page.getByTestId("nav-inbox").click();
     await expect(rows(page).first()).toBeVisible();
     expect(await slides(page)).toBe(false);
+  });
+});
+
+test.describe("plan 590: What matters in List, by the keys", () => {
+  test.use({ reducedMotion: "no-preference", layout: "list", viewport: { width: 1000, height: 900 }, backendOptions: { network: true }, today: true });
+
+  test("the row j stopped on is still in view once Enter's page has landed", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, ctx);
+    await item(server, "m590-keys", "Pay rent", null);
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await page.getByTestId("nav-today").click();
+    const open = page.getByTestId("wm-feed").locator("[data-testid=wm-item]:not([data-history])");
+    await expect(open.nth(5)).toBeVisible({ timeout: 15_000 });
+    await focusList(page);
+    const last = await open.evaluateAll((els) => els.filter((el) => el.getBoundingClientRect().bottom <= innerHeight - 60).length);
+    for (let i = 1; i < last; i++) await page.keyboard.press("j");
+    await watchMoves(page);
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("list-page")).toBeVisible();
+    expect(await slides(page)).toBe(true);
+    await expect(page.locator("[data-sliding]")).toHaveCount(0);
+    await expect(page.locator("[data-testid=wm-item][data-open=true]")).toBeInViewport({ ratio: 0.9 });
   });
 });
 
