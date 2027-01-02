@@ -546,18 +546,18 @@ test.describe("first-run setup", () => {
     });
   });
 
-  // Codex code review #3: the chips hold the whole filter set in both layouts; List has no category tabs (categories are the sidebar's)
-  test("the preview's list header is the real one: the design's filter chips in Split and List, the title, no tabs", async ({ app: page, server }) => {
+  // Plan 591: Lumen's pills have From people, and no chips under them, in both layouts; List has no category tabs (categories are the sidebar's)
+  test("the preview's list header is the real one: the design's pills in Split and List, the title, no tabs", async ({ app: page, server }) => {
     // a style that keeps its filters as chips (the default, Atelier, keeps them in a menu: plan 358)
     await server.backend.server.invoke("settings.update", { design: "lumen" }, ctx);
     await open(page);
     await goTo(page, "look");
-    await expect(preview(page).getByTestId("first-run-preview-chips")).toContainText("With attachments");
+    await expect(preview(page).getByTestId("inbox-pill-people")).toBeVisible();
     await page.getByTestId("first-run-layout-list").click();
     await expect(preview(page)).toHaveAttribute("data-layout", "list");
     await expect(preview(page).locator("section h1")).toHaveText("Inbox");
     await expect(preview(page).getByTestId("first-run-preview-tabs")).toHaveCount(0);
-    await expect(preview(page).getByTestId("first-run-preview-chips")).toContainText("Unread");
+    await expect(preview(page).getByTestId("inbox-pill-people")).toBeVisible();
   });
 
   test("every step is axe-clean, light and dark", async ({ app: page }) => {

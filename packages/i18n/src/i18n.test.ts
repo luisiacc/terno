@@ -12,9 +12,8 @@ const placeholders = (m: string | object): string[] =>
   [...new Set((typeof m === "string" ? [m] : Object.values(m)).flatMap((s: string) => [...s.matchAll(/\{(\w+)\}|<(\w+)>/g)].map((x) => x[1] ?? `<${x[2]}>`)))].sort();
 
 describe("plan 159: one phrase for what waits for your reply", () => {
-  it("the filter (its count beside it, plan 578) and its palette command say \"to reply to\", in en and es", () => {
+  it("the filter and its palette command say \"to reply to\", in en and es", () => {
     expect([t("list.filter.waiting"), t("palette.showWaiting")]).toEqual(["To reply to", "Show conversations to reply to"]);
-    expect(t("list.waitingCount.tip")).toContain("last 30 days");
     expect(t("sidebar.reviewAll", { count: 79 })).toBe("Sort 79 into categories");
     setLocale("es", es);
     expect([t("list.filter.waiting"), t("palette.showWaiting")]).toEqual(["Por responder", "Mostrar conversaciones por responder"]);

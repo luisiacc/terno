@@ -2102,7 +2102,6 @@ const es = {
   "review.empty.inbox": "Ir a Entrada",
   "list.compose": "Escribir",
   "list.unreadCount": { one: "# sin leer", other: "# sin leer" },
-  "list.waitingCount.tip": "Conversaciones de Entrada de los últimos 30 días en las que una persona escribió lo último y aún no respondes. Leídas o no; no cuenta el correo en el que solo estás en Cc.",
   "list.caughtUp": "Estás al día.",
   "list.search.placeholder": "Buscar en todas tus cuentas",
   "list.search.placeholderIn": "Buscar en {account}",

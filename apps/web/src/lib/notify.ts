@@ -100,7 +100,7 @@ function openNotice(threadId: number | null, accountId?: number): void {
   // plan 578: several new messages open on Important, not on the newsletters or promotions last looked at (All holds them
   // too); plan 579: that Inbox's own pill, which this doesn't change (`remembered`)
   const there = overInbox(s) && s.accountId === inbox ? s.inboxPill : pillAt({ ...s, accountId: inbox });
-  const inboxPill = threadId === null && (there === "newsletters" || there === "promotions") ? "main" : undefined;
+  const inboxPill = threadId === null && there !== "main" && there !== "all" ? "main" : undefined;
   // a Gmail tab, a folder or a list of its own is not the Inbox either (Codex code review of plan 238, round 2)
   if (s.view !== "inbox" || s.accountId !== inbox || s.categoryId !== null || s.reviewCategoryId !== null || s.query !== "" || s.gmailTab !== null || s.folder !== null || ownList(s) || (inboxPill && inboxPill !== s.inboxPill)) navigate({ view: "inbox", accountId: inbox, categoryId: null, reviewCategoryId: null, inboxPill });
   // a selection (Split shows its bar in the reader) ends: the conversation is what was asked for (Codex code review #7)

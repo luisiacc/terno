@@ -27,7 +27,7 @@ import { useStripRoom } from "~/lib/strip-room";
 import { listPill, pillScopeName } from "~/state/inbox-pills";
 import { useActionPreview } from "~/state/action-preview";
 import { getApp, inboxShape, navigate, setApp, useApp, ownList, type AppState } from "~/state/app";
-import { activeSpace, searchEveryAccount, windowCounts } from "~/lib/spaces";
+import { activeSpace, searchEveryAccount } from "~/lib/spaces";
 import { openSettings } from "~/lib/settings-place";
 import { mailAwaited } from "~/lib/first-mail";
 import { installDragController } from "~/lib/drag-install";
@@ -355,72 +355,48 @@ const CHIP_GAP = 6;
 
 /**
  * Lumen: the filters as chips under the header, in Split and List alike (one choice is on; arrow keys move between
- * them). All is quiet; a filter that hides mail is on the accent. What doesn't fit goes behind More, never a clipped
- * label; the chip that's on always shows. Waiting has a chip only while it is on (it is reached from the palette). Plan
- * 578: by the Inbox's pills, whose last is All, there's no All chip (the one that's on is pressed again to turn it off),
- * and Waiting is a chip as the rest, with its count. Widths come from a hidden copy, each observed (no polling).
+ * them), where there are no pills (plan 591: the Inbox's From people is one of its pills). All is quiet; a filter that
+ * hides mail is on the accent. What doesn't fit goes behind More, never a clipped label; the chip that's on always shows.
+ * Waiting has a chip only while it is on (it is reached from the palette). Widths come from a hidden copy, each observed
+ * (no polling).
  */
-function QuickChips({ filter, search, pills }: { filter: QuickFilter | undefined; search: boolean; pills: boolean }) {
-  // the count is Important's (no tab kept apart): by another pill it would be another list's
-  const waiting = useWaitingCount(), important = useApp((s) => listPill(s) === "main");
-  return (
-    <>
-      {pills && <CountsClock />}
-      <ChipStrip pills={pills} waiting={important ? (waiting ?? 0) : 0} filter={filter} offered={useOfferedFilters()} archived={useArchivedChoice(search)} />
-    </>
-  );
-}
-
-/** The strip itself, from what it's given (plan 500: setup's picture of the app draws it too) */
-export function ChipStrip({ filter, offered, archived, pills = false, waiting = 0 }: { /** the Inbox's pills are above: All is theirs */ pills?: boolean; /** what waits for a reply, said on its chip */ waiting?: number; filter: QuickFilter | undefined; offered: readonly QuickFilter[]; /** plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on */ archived: { offered: boolean; on: boolean } }) {
-  const rest = useMemo(() => offered.filter((f) => f !== "waiting" || pills || filter === "waiting"), [offered, filter, pills]);
-  const all: readonly QuickChoice[] = pills ? [] : ["all"];
-  const chosen = filter ?? all[0];
+function QuickChips({ filter, search }: { filter: QuickFilter | undefined; search: boolean }) {
+  const offered = useOfferedFilters();
+  /** plan 483: a category's Archived is in More (always there in a category), with a chip of its own while it's on */
+  const archived = useArchivedChoice(search);
+  const rest = useMemo(() => offered.filter((f) => f !== "waiting" || filter === "waiting"), [offered, filter]);
   const stripRef = useRef<HTMLDivElement>(null);
   const mirrorRef = useRef<HTMLDivElement>(null);
   const moreRef = useRef<HTMLButtonElement>(null);
   const archivedChipRef = useRef<HTMLButtonElement>(null);
-  // the copy holds All (not by the pills), the filters, Archived's chip and More, in that order
-  const room = useStripRoom(stripRef, mirrorRef, [rest, pills, waiting]);
+  // the copy holds All, the filters, Archived's chip and More, in that order
+  const room = useStripRoom(stripRef, mirrorRef, [rest]);
   const w = room.widths;
-  const m = { available: room.available, all: pills ? 0 : (w[0] ?? 0), widths: w.slice(all.length, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
+  const m = { available: room.available, all: w[0] ?? 0, widths: w.slice(1, -2), archived: w.at(-2) ?? 0, more: w.at(-1) ?? 0 };
   // in a category More always shows (Archived is in it): its room is taken first, and Archived's chip's while it's on
   const pinned = m.all + (archived.on ? m.archived + CHIP_GAP : 0) + (archived.offered ? m.more + CHIP_GAP : 0);
   const fit = m.widths.length === rest.length ? fitStrip({ widths: m.widths, available: m.available, pinned, more: archived.offered ? 0 : m.more, gap: CHIP_GAP, selected: filter ? rest.indexOf(filter) : -1 }) : { visible: rest.map((_, i) => i), overflow: [] };
-  const visible: QuickChoice[] = [...all, ...fit.visible.map((i) => rest[i]!)];
+  const visible: QuickChoice[] = ["all", ...fit.visible.map((i) => rest[i]!)];
   const overflow = fit.overflow.map((i) => rest[i]!);
   const chip = "h-7 shrink-0 rounded-full px-2.5 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
-  // what counts, in words: on hover, and to a screen reader wherever the count is
-  const counts = (f: QuickChoice) => (f === "waiting" && waiting > 0 ? t("list.waitingCount.tip") : undefined);
-  const label = (f: QuickChoice) =>
-    f === "all" ? t("list.filter.all") : f === "waiting" && waiting > 0 ? <>{filterName(f)} <span className="font-normal tabular">{formatNumber(waiting)}</span></> : filterName(f);
+  const label = (f: QuickChoice) => (f === "all" ? t("list.filter.all") : filterName(f));
   return (
     <div ref={stripRef} className="no-drag relative flex min-w-0 flex-1 items-center gap-1.5 py-0.5">
       <ToggleGroup
         data-testid="quick-filters"
         aria-label={t("list.filter.label")}
-        value={chosen ? [chosen] : []}
-        onValueChange={(v: string[]) => {
-          if (v[0]) return chooseQuick(v[0] as QuickChoice);
-          if (!pills) return;
-          // turned off, a chip may go back behind More: focus it held goes there with it (Codex code review)
-          const held = document.activeElement;
-          chooseQuick("all");
-          requestAnimationFrame(() => {
-            if (held && !held.isConnected && document.activeElement === document.body) moreRef.current?.focus();
-          });
-        }}
+        value={[filter ?? "all"]}
+        onValueChange={(v: string[]) => v[0] && chooseQuick(v[0] as QuickChoice)}
         spacing={1.5}
         className="flex w-auto"
       >
         {visible.map((f) => {
           const item = (
-            <ToggleGroupItem key={f} value={f} aria-description={counts(f)} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
+            <ToggleGroupItem key={f} value={f} data-testid={`quick-filter-${f}`} className={cn(chip, f !== "all" && "data-pressed:bg-accent data-pressed:text-accent-foreground")}>
               {label(f)}
             </ToggleGroupItem>
           );
-          // plan 159: what waits, in words (it can be more than what's unread)
-          const help = f === "all" ? undefined : (counts(f) ?? (FILTER_HELP[f] && t(FILTER_HELP[f])));
+          const help = f === "all" ? undefined : FILTER_HELP[f] && t(FILTER_HELP[f]);
           if (!help) return item;
           return (
             <Tooltip key={f}>
@@ -467,7 +443,7 @@ export function ChipStrip({ filter, offered, archived, pills = false, waiting = 
             {/* the one that's on always shows above, so nothing here is on */}
             <DropdownMenuRadioGroup value="" onValueChange={(v) => chooseQuick(v as QuickChoice)}>
               {overflow.map((f) => (
-                <DropdownMenuRadioItem key={f} value={f} closeOnClick aria-description={counts(f)} data-testid={`quick-filter-${f}`}>
+                <DropdownMenuRadioItem key={f} value={f} closeOnClick data-testid={`quick-filter-${f}`}>
                   {label(f)}
                 </DropdownMenuRadioItem>
               ))}
@@ -478,7 +454,7 @@ export function ChipStrip({ filter, offered, archived, pills = false, waiting = 
       )}
       <div aria-hidden inert className="pointer-events-none invisible absolute top-0 left-0 size-0 overflow-hidden">
         <div ref={mirrorRef} className="flex w-max">
-          {[...all, ...rest].map((f) => (
+          {(["all", ...rest] as const).map((f) => (
             <span key={f} className={cn(chip, "flex items-center")}>{label(f)}</span>
           ))}
           <span className={cn(chip, "flex items-center")}><ArchivedChipFace /></span>
@@ -727,68 +703,6 @@ function CoverageNote({ className, style }: { className?: string; style?: React.
   return <p id="search-coverage" data-testid="search-coverage" className={cn("text-xs text-muted-foreground", className)} style={style}>{t("list.search.coverage")}</p>;
 }
 
-/**
- * The waiting count's window moves with the clock (plan 17): it is asked for
- * again at the greeting's day-part boundaries and when the window comes
- * back, besides every change. No timer of its own.
- */
-function refreshCounts(): void {
-  void windowCounts();
-}
-
-/** The part of the day a greeting names, re-read at its next boundary and when the window comes back (no polling). */
-type DayPart = "morning" | "afternoon" | "evening";
-function useDayPart(): DayPart {
-  const part = (): DayPart => {
-    const h = new Date().getHours();
-    return h >= 5 && h < 12 ? "morning" : h >= 12 && h < 19 ? "afternoon" : "evening";
-  };
-  const [now, setNow] = useState(part);
-  useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const schedule = () => {
-      clearTimeout(timer);
-      if (document.visibilityState !== "visible") return;
-      const d = new Date();
-      const next = [5, 12, 19, 29].map((h) => new Date(d.getFullYear(), d.getMonth(), d.getDate(), 0, 0, 0).getTime() + h * 3_600_000).find((t) => t > d.getTime())!;
-      timer = setTimeout(() => {
-        setNow(part());
-        refreshCounts();
-        schedule();
-      }, next - d.getTime() + 1000);
-    };
-    const onVisible = () => {
-      setNow(part());
-      if (document.visibilityState === "visible") refreshCounts();
-      schedule();
-    };
-    schedule();
-    document.addEventListener("visibilitychange", onVisible);
-    return () => {
-      clearTimeout(timer);
-      document.removeEventListener("visibilitychange", onVisible);
-    };
-  }, []);
-  return now;
-}
-
-/** The waiting count's window follows the clock (its day-part boundaries, the window coming back); nothing drawn. */
-function CountsClock() {
-  useDayPart();
-  return null;
-}
-
-/**
- * What waits for your reply (plan 17), on Lumen's chip for it by the Inbox's pills (plan 578). Absent while the store
- * doesn't know yet (its backfill), or an older backend doesn't say.
- */
-function useWaitingCount(): number | null {
-  return useApp((s) => {
-    if (!s.supportedFilters.includes("waiting") || s.counts.inboxWaiting == null) return null;
-    return s.accountId !== null ? (s.counts.inboxWaitingByAccount?.[s.accountId] ?? 0) : s.counts.inboxWaiting;
-  });
-}
-
 /** A count under the title that is also its filter: BoardUI's secondary link button, at the line's own size. */
 const COUNT_LINK = "no-drag align-baseline text-[length:inherit] leading-[inherit] font-normal text-muted-foreground hover:text-foreground aria-pressed:text-foreground aria-pressed:underline";
 
@@ -885,7 +799,7 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
   // plan 64: a search looks everywhere, so the list is the search's, not the sidebar mailbox's
   const searching = query.trim() !== "" && !review;
   // plan 576: the Inbox's pills take the subtitle's place (their counts are its, per pill), wherever the header has one
-  const pills = useApp((s) => listPill(s) !== null);
+  const pill = useApp(listPill), pills = pill !== null;
   // plan 159: Review says what it's for; the category in view is its switcher's, under the title
   const title = searching ? t("list.search.title") : review ? t("sidebar.sort") : followups ? t("followups.title") : putAway ? t("putAway.title") : reminders ? t("view.reminders") : (folder ?? category?.name ?? viewLabel(view));
   // plan 282: Put away says what it is for, by its title (the title then takes its own width, the controls keep the right edge)
@@ -966,9 +880,13 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
   const accountSuffix = account && (!searching || (soloSearch && kind !== "title")) && <span className="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground not-italic">· {account.displayName}</span>;
   // plan 158: a filter behind More filters is named where the place is, as an account is (Unread says so on its segment,
   // and in a display title's count): the title keeps its own words, the name is what truncates
-  const filterSuffix = filter && filter !== "unread" && quick === "menu" && !review && !reminders && (
+  // plan 591: by Lumen's pills there's no filter control, so the title says any that's on but the pill's own
+  const unsaid = quick === "menu" ? filter !== "unread" : pills && pill !== "people";
+  const filterSuffix = filter && unsaid && !review && !reminders && (
     <span data-testid="list-title-filter" className="ml-1.5 text-sm font-normal tracking-normal text-muted-foreground not-italic">· {filterName(filter)}</span>
   );
+  // (said nowhere else, it goes before the account's name, which is what truncates)
+  const suffixes = quick === "menu" ? <>{accountSuffix}{filterSuffix}</> : <>{filterSuffix}{accountSuffix}</>;
 
   return (
     // every fill starts at 8 px, as a row's selection does; every line of text at 20 px, as a row's does
@@ -978,8 +896,7 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
           {/* (an open field says where you are in a list too narrow for both; New message is its key's then, or the field's Esc away) */}
           <h1 className={cn("min-w-0 max-w-[40cqw] truncate", LIST_TITLE[kind], tight && (showField ? "@max-[34rem]:sr-only" : review && "@max-[34rem]:max-w-[30cqw]"))} data-testid="list-title">
             {title}
-            {accountSuffix}
-            {filterSuffix}
+            {suffixes}
           </h1>
           {help}
           {query && (searchMs !== null || searchAll) ? (
@@ -1009,8 +926,7 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
         <div className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
           <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE.title)} data-testid="list-title">
             {title}
-            {accountSuffix}
-            {filterSuffix}
+            {suffixes}
           </h1>
           {help}
           {help && <div className="min-w-0 flex-1" />}
@@ -1025,8 +941,7 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
           <div className={cn("flex h-(--pane-bar) items-center gap-2 pr-1.5 pl-3", LIST_BAR_ROOM)}>
             <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])} data-testid="list-title">
               {title}
-              {accountSuffix}
-              {filterSuffix}
+              {suffixes}
             </h1>
             {help}
             {help && <div className="min-w-0 flex-1" />}
@@ -1068,10 +983,9 @@ function Header({ hairlineRef, room }: { hairlineRef: React.Ref<HTMLDivElement>;
       )}
       {/* plans 576, 578: in Split and under a narrow title, the pills on a line of their own, by the list (they never give way: they're where you are) */}
       {!oneRow && pills && <InboxPills className={cn("pb-0.5", showField ? "pt-1.5" : "pt-0.5")} />}
-      {!review && !reminders && quick === "chips" && (
-        // (by the pills, on their text's line, the title's)
-        <div className={cn("mt-1 flex min-w-0 items-center", pills ? "pl-0.5" : "pl-3")}>
-          <QuickChips filter={filter} search={query.trim() !== ""} pills={pills} />
+      {!review && !reminders && !pills && quick === "chips" && (
+        <div className="mt-1 flex min-w-0 items-center pl-3">
+          <QuickChips filter={filter} search={query.trim() !== ""} />
         </div>
       )}
     </div>
@@ -1162,13 +1076,15 @@ function UnreadEmptyState({ filter }: { filter: QuickFilter }) {
   const query = useApp((s) => s.query.trim());
   const search = query !== "";
   const [title, body] = emptyCopy(filter, search);
+  const pill = useApp((s) => listPill(s) === "people");
   // a search answers under its field, as one with no filter does (plan 158): what to clear, then what a search understands
   return (
     <div className={cn("absolute inset-0 flex flex-col gap-1", search ? "px-5 pt-3" : "items-center justify-center px-8 text-center")} data-testid="unread-empty" data-filter={filter}>
       {!search && <ListFilter className="mb-2 size-7 text-muted-foreground" aria-hidden />}
       <p className={search ? "text-md font-semibold tracking-tight" : "text-lg font-semibold tracking-tight"}>{title}</p>
       <p className="text-xs text-muted-foreground">{body}</p>
-      <Button
+      {/* (plan 591: From people is a pill, not a filter to clear) */}
+      {!pill && <Button
         data-testid="unread-empty-clear"
         data-empty-action
         variant="secondary"
@@ -1177,11 +1093,11 @@ function UnreadEmptyState({ filter }: { filter: QuickFilter }) {
         onClick={() => {
           setListFilter(undefined);
           // the filter's control stays: the header button, Lumen's first chip, or (plan 395: Sent) the filters' menu
-          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filters] button, [data-testid=filter-menu]"))?.focus();
+          (unreadFilterButton.current ?? document.querySelector<HTMLElement>("[data-testid=quick-filters] button, [data-testid=filter-menu], [data-testid=inbox-pills] button"))?.focus();
         }}
       >
         {t("list.unreadEmpty.clear")}
-      </Button>
+      </Button>}
       {search && (
         <div className="-mx-2 mt-4">
           <SearchHelp around={query} onPick={(text) => { typeQuery(text); searchInputRef.current?.focus(); }} />

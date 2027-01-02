@@ -2123,7 +2123,6 @@ const en = {
   "review.empty.inbox": "Go to Inbox",
   "list.compose": "Compose",
   "list.unreadCount": { one: "# unread", other: "# unread" },
-  "list.waitingCount.tip": "Inbox conversations from the last 30 days where a person wrote last and you haven’t answered. Read or not; mail you’re only Cc’d on doesn’t count.",
   "list.caughtUp": "You’re all caught up.",
   "list.search.placeholder": "Search all your accounts",
   "list.search.placeholderIn": "Search {account}",

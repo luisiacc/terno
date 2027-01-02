@@ -8,7 +8,7 @@ import type { Page } from "@playwright/test";
 import { msg } from "@terno/store/conformance";
 import { sqlDb, type DevServer } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { axeBothModes, choosePill, expect, focusList, pickFilter, rows, scenario, selectedRow, showingFilter, test } from "./fixtures";
+import { axeBothModes, choosePill, expect, focusList, navTo, pickFilter, rows, scenario, selectedRow, showingFilter, test } from "./fixtures";
 
 const accountOf = (server: DevServer, name: string) => sqlDb(server.backend.store).get<{ id: number }>("SELECT id FROM accounts WHERE display_name = ?", name)!.id;
 const threadOf = (server: DevServer, providerMsgId: string) => sqlDb(server.backend.store).get<{ thread_id: number }>("SELECT thread_id FROM messages WHERE provider_msg_id = ?", providerMsgId)!.thread_id;
@@ -362,17 +362,33 @@ test.describe("Split", () => {
 
   test.describe("Lumen", () => {
     test.use({ design: "lumen" });
-    test("its chips have no All, on the pills' text line; one pressed again is off; To reply to is one of them", async ({ app: page }) => {
+    test("one bar: From people is a pill, and there are no chips (plan 591)", async ({ app: page }) => {
       await expect(page.getByTestId("inbox-pills")).toBeVisible();
-      await expect(page.getByTestId("quick-filter-all")).toHaveCount(0);
-      const unread = page.getByTestId("quick-filter-unread");
-      await unread.click();
+      await expect(page.getByTestId("quick-filters")).toHaveCount(0);
+      const people = page.getByTestId("inbox-pill-people");
+      // it shows even in the narrow column, and says whose mail it keeps on hover
+      await expect(people).toBeVisible();
+      await people.hover();
+      await expect(page.getByTestId("inbox-pill-people-tip")).toHaveText("Only mail from people: no newsletters, notifications or automated mail");
+      await page.mouse.move(0, 0);
+      await choosePill(page, "people");
+      await showingFilter(page, "people");
+      await expect(people).toHaveAttribute("aria-pressed", "true");
+      await expect(page.getByTestId("list-title-filter")).toHaveCount(0);
+      await expect(selectedRow(page)).toHaveCount(0);
+      // Unread has no button here: on by its key, in All, and the title says so; All clears it
+      await focusList(page);
+      await page.keyboard.press("Shift+U");
       await showingFilter(page, "unread");
-      await unread.click();
+      await expect(page.getByTestId("list-title")).toHaveText("Inbox· Unread");
+      await choosePill(page, "all");
       await showingFilter(page, null);
-      await expect(page.getByTestId("quick-filter-waiting")).toBeVisible();
-      const text = (id: string) => page.getByTestId(id).evaluate((el) => { const r = document.createRange(); r.selectNodeContents(el.firstChild!); return r.getBoundingClientRect().x; });
-      expect(Math.abs((await text("inbox-pill-main")) - (await text("quick-filter-unread")))).toBeLessThanOrEqual(1);
+      await page.goBack();
+      await showingFilter(page, "people");
+      // elsewhere there are no pills: the chips are the one bar
+      await navTo(page, "archive");
+      await expect(page.getByTestId("quick-filters")).toBeVisible();
+      await expect(page.getByTestId("inbox-pills")).toHaveCount(0);
     });
   });
 });

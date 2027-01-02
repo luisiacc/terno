@@ -2,24 +2,21 @@ import type { InboxPill } from "@terno/client/inbox-pills";
 import { formatNumber, t } from "@terno/i18n";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuRadioGroup, DropdownMenuRadioItem, DropdownMenuTrigger } from "@terno/ui/components/dropdown-menu";
 import { ToggleGroup, ToggleGroupItem } from "@terno/ui/components/toggle-group";
+import { Tooltip, TooltipContent, TooltipTrigger } from "@terno/ui/components/tooltip";
 import { ChevronDown } from "@terno/ui/icons";
 import { cn } from "@terno/ui/lib/utils";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { fitStrip } from "~/lib/fit-strip";
-import { go, goes, type Way } from "~/lib/going";
+import { goes, type Way } from "~/lib/going";
 import { useHoldsKeys } from "~/lib/holds-keys";
+import { goToPill, pillWay } from "~/lib/pill-way";
 import { useStripRoom } from "~/lib/strip-room";
 import { shownSurface, useApp } from "~/state/app";
-import { barePosition, refreshPolicy } from "~/state/list";
-import { choosePill, listPill, pillLabel, pillWrites, shownPills, useScopeParts, watchInboxParts } from "~/state/inbox-pills";
+import { listPill, pillLabel, shownPills, useScopeParts, watchInboxParts } from "~/state/inbox-pills";
 
 const GAP = 2;
 
 const countText = (n: number): string => (n > 999 ? "999+" : formatNumber(n));
-
-/** Plan 581: a pill's list (in Split it opens nothing, plan 578), so it's there with the pill. */
-const pillWay = (pill: InboxPill): Way => ({ writes: (s) => pillWrites(s, pill), left: (key) => (refreshPolicy.cursor() ? undefined : barePosition(key)) });
-const goToPill = (pill: InboxPill): void => go(pillWay(pill), () => choosePill(pill));
 
 /** The Inbox's pills (plans 576 §4, 578), from the store: where they show, the chosen one, their unread. */
 export function InboxPills({ className }: { className?: string }) {
@@ -39,7 +36,7 @@ export function InboxPills({ className }: { className?: string }) {
   const [moreOpen, setMoreOpen] = useState(false);
   useHoldsKeys(moreOpen);
   if (chosen === null) return null;
-  return <PillStrip pills={pills} chosen={chosen} counts={parts} onChoose={goToPill} wayOf={pillWay} onMoreOpenChange={setMoreOpen} className={className} />;
+  return <PillStrip pills={pills} chosen={chosen} counts={parts} onChoose={(p) => goToPill(p)} wayOf={(p) => pillWay(p)} onMoreOpenChange={setMoreOpen} className={className} />;
 }
 
 /**
@@ -67,7 +64,7 @@ export function PillStrip({ pills, chosen, counts, onChoose, wayOf, onMoreOpenCh
   const hasMore = overflow.length > 0;
   useEffect(() => (hasMore ? () => onMoreOpenChange?.(false) : undefined), [hasMore, onMoreOpenChange]);
   // (All says none: beside its name its unread reads as all there is, and the sidebar's Inbox has it; the owner)
-  const count = (p: InboxPill) => (p === "all" ? 0 : (counts?.[p] ?? 0));
+  const count = (p: InboxPill) => (p === "all" || p === "people" ? 0 : (counts?.[p] ?? 0));
   // (the first pill's text on the title's line; the rest a little closer, so all four fit Split's column at its usual width)
   const pill = "h-7 shrink-0 gap-1 rounded-full px-2.5 first:pl-3 text-xs font-medium whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground data-pressed:bg-muted data-pressed:text-foreground";
   // the name is what shows, then "unread" for a screen reader: never a label that differs from the visible text
@@ -82,11 +79,21 @@ export function PillStrip({ pills, chosen, counts, onChoose, wayOf, onMoreOpenCh
   return (
     <div ref={stripRef} data-testid="inbox-pills" className={cn("no-drag relative flex min-w-0 items-center", className)}>
       <ToggleGroup aria-label={t("list.pills.label")} value={[chosen]} onValueChange={(v: string[]) => onChoose((v[0] as InboxPill | undefined) ?? chosen)} spacing={0.5} className="flex w-auto">
-        {visible.map((p) => (
-          <ToggleGroupItem key={p} value={p} data-testid={`inbox-pill-${p}`} className={pill} {...(wayOf && goes(wayOf(p)))}>
-            {face(p)}
-          </ToggleGroupItem>
-        ))}
+        {visible.map((p) => {
+          const item = (
+            <ToggleGroupItem key={p} value={p} data-testid={`inbox-pill-${p}`} className={pill} {...(wayOf && goes(wayOf(p)))}>
+              {face(p)}
+            </ToggleGroupItem>
+          );
+          // plan 591: whose mail counts as a person's isn't in the name
+          if (p !== "people") return item;
+          return (
+            <Tooltip key={p}>
+              <TooltipTrigger render={item} />
+              <TooltipContent data-testid="inbox-pill-people-tip" className="max-w-72">{t("list.filter.peopleHelp")}</TooltipContent>
+            </Tooltip>
+          );
+        })}
       </ToggleGroup>
       {overflow.length > 0 && (
         <DropdownMenu onOpenChange={onMoreOpenChange}>

@@ -1,9 +1,9 @@
 import { pillPlace, tabAccountsIn, type InboxPill } from "@terno/client/inbox-pills";
-import type { InboxPart, InboxPartsResult } from "@terno/core";
+import type { InboxPart, InboxPartsResult, ListFilter } from "@terno/core";
 import { t } from "@terno/i18n";
 import { create } from "zustand";
 import { savePills, withPill } from "~/lib/pill-memory";
-import { activeFilter, mailboxKey, saveListFilters, withFilter } from "~/lib/unread-filter";
+import { mailboxKey, offersPeoplePill, saveListFilters, withFilter } from "~/lib/unread-filter";
 import { client } from "~/rpc/connection";
 import { getApp, inPlainInbox, markVisit, ownList, setApp, useApp, type AppState } from "./app";
 import { spaceAccounts, spaceKey } from "./space-scope";
@@ -16,15 +16,15 @@ import { spaceAccounts, spaceKey } from "./space-scope";
 
 /** A pill's name (Promotions is Gmail's tab's word, as everywhere): its button's, and its select-all's scope's */
 export const pillLabel = (pill: InboxPill): string =>
-  t(pill === "main" ? "list.pills.important" : pill === "newsletters" ? "list.pills.newsletters" : pill === "promotions" ? "view.tab.promotions" : "list.pills.all");
+  t(pill === "main" ? "list.pills.important" : pill === "people" ? "list.filter.people" : pill === "newsletters" ? "list.pills.newsletters" : pill === "promotions" ? "view.tab.promotions" : "list.pills.all");
 
-/** What a select-all in a pill is called (its banner, its bar): the pill's name (Codex's review, 10); All is the Inbox itself */
+/** What a select-all in a pill is called (its banner, its bar): the pill's name (Codex's review, 10); All is the Inbox itself, and From people it filtered */
 export const pillScopeName = (s: Parameters<typeof listPill>[0]): string | undefined => {
   const pill = listPill(s);
-  return pill === null || pill === "all" ? undefined : pillLabel(pill);
+  return pill === null || pill === "all" || pill === "people" ? undefined : pillLabel(pill);
 };
 
-type PillInput = Pick<AppState, "view" | "accountId" | "categoryId" | "reviewCategoryId" | "folder" | "gmailTab" | "query" | "reminders" | "followups" | "putAway" | "today" | "people" | "actionPreview" | "inboxPill" | "accounts" | "spaces" | "spaceId" | "settings">;
+type PillInput = Pick<AppState, "view" | "accountId" | "categoryId" | "reviewCategoryId" | "folder" | "gmailTab" | "query" | "reminders" | "followups" | "putAway" | "today" | "people" | "actionPreview" | "inboxPill" | "accounts" | "spaces" | "spaceId" | "settings" | "supportedFilters">;
 
 /** The accounts the scope's Promotions covers, as the backend resolves them (one account, a space's, or all accounts') */
 export const promotionsAccounts = (s: Pick<PillInput, "accountId" | "accounts" | "spaces" | "spaceId" | "settings">) =>
@@ -33,16 +33,20 @@ export const promotionsAccounts = (s: Pick<PillInput, "accountId" | "accounts" |
 /**
  * The pill the list is, or null where there are none: anywhere but the plain Inbox (a category, a folder, a Gmail
  * tab, Review, an own list, a search), and under an action preview (its own list and header: Codex's critique, 9).
- * Promotions where no account in scope has it reads as Important.
+ * Promotions where no account in scope has it reads as Important, and so does From people where the design hasn't it (plan 591).
  */
 export function listPill(s: PillInput): InboxPill | null {
   if (s.actionPreview !== null || ownList(s) || !inPlainInbox(s)) return null;
+  if (s.inboxPill === "people") return offersPeoplePill(s) ? "people" : "main";
   return s.inboxPill === "promotions" && promotionsAccounts(s).length === 0 ? "main" : s.inboxPill;
 }
 
-/** The pills shown, in order: Promotions only where an account in scope has it (Codex's critique, 6) */
-export function shownPills(s: Parameters<typeof promotionsAccounts>[0]): InboxPill[] {
-  return promotionsAccounts(s).length > 0 ? ["main", "newsletters", "promotions", "all"] : ["main", "newsletters", "all"];
+/**
+ * The pills shown, in order: Promotions only where an account in scope has it (Codex's critique, 6), From people only in
+ * Lumen (plan 591), early so a narrow column still shows it.
+ */
+export function shownPills(s: Parameters<typeof promotionsAccounts>[0] & Pick<PillInput, "supportedFilters">): InboxPill[] {
+  return ["main", ...(offersPeoplePill(s) ? ["people" as const] : []), "newsletters", ...(promotionsAccounts(s).length > 0 ? ["promotions" as const] : []), "all"];
 }
 
 /** The list's place as the shared rules read it (`staysInView`, `inPlainInbox`): a pill's part, or Promotions' tab */
@@ -58,29 +62,36 @@ export const pillChoice = { now: false };
  * A pill chosen: a Back step (plan 473, Codex's critique, 7), and, in the same write, another list's selection: nothing
  * open, checked or selected all (its rows are where they were left; in Split nothing opens until it's asked for; a new message just sent
  * leaves the pane, its Undo in the dock).
- * Plan 578: All is all of it, so choosing it also turns off the Inbox's quick filter, already there (what's open stays) or not.
+ * Plan 578: All is all of it, so choosing it also turns off the Inbox's quick filter, already there (what's open stays) or
+ * not; From people is a filter itself, so it does too (plan 591). `filter`: the quick filter to have there instead.
  */
-export function choosePill(pill: InboxPill): void {
+export function choosePill(pill: InboxPill, filter?: ListFilter): void {
   const s = getApp();
-  const next = pillWrites(s, pill);
+  const next = pillWrites(s, pill, filter);
   if (next.listFilters && next.listFilters !== s.listFilters) saveListFilters(next.listFilters);
-  if (s.inboxPill === pill) return next.inboxPills === s.inboxPills && !next.listFilters ? undefined : setApp(next);
+  if (shows(s, pill)) return next.inboxPills === s.inboxPills && !next.listFilters && !next.inboxPill ? undefined : setApp(next);
   markVisit();
   pillChoice.now = true;
   setApp(next);
   pillChoice.now = false;
 }
 
+/** The pill is the one shown (Important also while From people, chosen in Lumen, waits for its style: plan 591). */
+const shows = (s: AppState, pill: InboxPill): boolean => (listPill(s) ?? s.inboxPill) === pill;
+
 /** What choosing a pill writes (plan 581: also asked before it's chosen). */
-export function pillWrites(s: AppState, pill: InboxPill): Partial<AppState> {
-  const here = s.inboxPill === pill;
-  const clears = pill === "all" && activeFilter(s) !== undefined;
+export function pillWrites(s: AppState, pill: InboxPill, filter?: ListFilter): Partial<AppState> {
+  const here = shows(s, pill), settles = s.inboxPill !== pill ? { inboxPill: pill } : {};
+  const key = mailboxKey(s), on = s.listFilters.get(key);
+  // (one set under From people, in a search from it, was never this Inbox's: it doesn't come back with the next pill)
+  const to = filter ?? (pill === "all" || pill === "people" || listPill(s) === "people" ? undefined : on);
+  const refilters = to !== on;
   // plan 579: remembered as this Inbox's, also when it's the one shown already (a notice went to Important by itself)
   const inboxPills = withPill(s.inboxPills, s, pill);
-  if (here && !clears) return { inboxPills };
-  const listFilters = clears ? withFilter(s.listFilters, mailboxKey(s), undefined) : s.listFilters;
+  if (here && !refilters) return { inboxPills, ...settles };
+  const listFilters = refilters ? withFilter(s.listFilters, key, to) : s.listFilters;
   const afresh = { inboxPills, listFilters, checked: new Set<number>(), anchorId: null, scope: null };
-  return here ? afresh : { ...afresh, inboxPill: pill, selectedId: null, readerOpen: false, heldView: null };
+  return here ? { ...afresh, ...settles } : { ...afresh, inboxPill: pill, selectedId: null, readerOpen: false, heldView: null };
 }
 
 /** Plan 579: a place Back or Forward brings (a page reloaded on the way too): that Inbox is left on the pill it shows. */

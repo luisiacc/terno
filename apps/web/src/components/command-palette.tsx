@@ -851,8 +851,9 @@ export function CommandPalette() {
   // (only when it's also the one the reader's actions there act on: a checked row beside another open one isn't named)
   const named = open && targets === 1 && !scoped && (checkedOne === null || checkedOne === openId) ? (targetRows()[0] ?? null) : null;
   const soloId = useApp((s) => s.soloAccountId);
-  // (the filter the list would keep: what's offered is what the results will hold)
-  const mail = useFoundMail(query, open && page === "root", soloId, active);
+  // (the filter a search from here keeps, which a pill isn't (plan 591): what's offered is what the results will hold)
+  const searchFilter = useApp((s) => (open ? activeFilter({ ...s, query }) : undefined));
+  const mail = useFoundMail(query, open && page === "root", soloId, searchFilter);
   const drafted = useDrafts((s) => (mail ? draftIndex(s.drafts).written : NO_IDS));
   // plan 158: nothing named outright, so it's about mail: the search leads, and Enter runs it
   const aboutMail = page === "root" && query !== "" && !namesCommand(groups, value);

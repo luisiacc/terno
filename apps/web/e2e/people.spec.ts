@@ -1,16 +1,14 @@
 /**
- * Plan 17: the People filter, everywhere the quick filters are (Lumen's
- * chips, the "Filtered by" menu of macOS and Atelier, the palette), and
- * Lumen's "· M to reply to" (plan 159), which filters to those conversations and says on hover what counts.
+ * Plan 17: the People filter, everywhere the quick filters are (the "Filtered by" menu of macOS and Atelier, the palette), and
+ * the Inbox's From people pill in Lumen (plan 591).
  * The People flow goes through the quick filters' variant (@variant).
  */
-import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import { waitingCutoff, type DesignId, type ListFilter } from "@terno/core";
 import type { DevServer } from "../../backend-dev/src/server";
 import { sqlDb } from "../../backend-dev/src/server";
 import { E2E_NOW } from "./constants";
-import { expect, focusList, selectedRow, test, fresh, scenario, pickFilter, expectFilter, showingFilter, choosePill } from "./fixtures";
+import { expect, focusList, selectedRow, test, scenario, pickFilter, expectFilter, showingFilter, choosePill } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 const db = (server: DevServer) => sqlDb(server.backend.store);
@@ -18,14 +16,11 @@ const ids = (server: DevServer, where: string, ...params: number[]) => db(server
 const loadedIds = (page: Page) => page.evaluate(() => (window as unknown as { __terno: { loadedIds(): number[] } }).__terno.loadedIds());
 const showing = showingFilter;
 const cutoff = waitingCutoff(E2E_NOW);
-const waitingInInbox = (server: DevServer, accountId?: number) => ids(server, `in_inbox = 1 AND waiting_since >= ?${accountId === undefined ? "" : ` AND account_id = ${accountId}`}`, cutoff);
 
 /** A quick filter through the design's own control: Lumen's chips, the others' "Filtered by" menu. */
 async function chooseFilter(page: Page, design: DesignId | null, filter: ListFilter): Promise<void> {
-  if (design === "lumen" || design === null) {
-    await page.getByTestId(`quick-filter-${filter}`).click();
-    return;
-  }
+  // (plan 591: in Lumen's Inbox it's a pill)
+  if ((design === "lumen" || design === null) && filter === "people") return choosePill(page, "people");
   await pickFilter(page, filter);
 }
 
@@ -87,7 +82,7 @@ test.describe("the People filter", () => {
     await focusList(page);
     await page.keyboard.press("j");
     await expect(page.locator(`[data-thread-id="${id}"]`)).toHaveCount(0);
-    if (design === "lumen" || design === null) await expect(page.getByTestId("quick-filter-people")).toHaveAttribute("aria-pressed", "true");
+    if (design === "lumen" || design === null) await expect(page.getByTestId("inbox-pill-people")).toHaveAttribute("aria-pressed", "true");
     else await expectFilter(page, "people", "From people");
   });
 
@@ -128,87 +123,4 @@ test.describe("the People filter", () => {
       await expect(page.getByTestId("unread-empty")).toContainText("Nothing to reply to");
     });
   });
-});
-
-
-test.describe("Lumen: to reply to", () => {
-  test.use({ design: "lumen" });
-
-  test("Lumen's waiting count: on its chip, an account's own, in Spanish, while the store doesn't know", async ({ app: page, server }) => {
-    // plan 578: the Inbox's pills are where the greeting's counts were, and what waits is said on the chip that shows it
-    const chip = page.getByTestId("quick-filter-waiting");
-    await scenario("the chip counts the inbox's conversations waiting for you, filters to them, and pressed again clears", async () => {
-      const n = waitingInInbox(server).length;
-      expect(n).toBeGreaterThan(0);
-      await expect(chip).toHaveText(`To reply to ${n}`);
-      // plan 159: what counts, in words, on hover and as its description (it can be more than what's unread)
-      const rule = "Inbox conversations from the last 30 days where a person wrote last and you haven’t answered. Read or not; mail you’re only Cc’d on doesn’t count.";
-      await expect(chip).toHaveAccessibleDescription(rule);
-      await chip.hover();
-      await expect(page.getByTestId("quick-filter-waiting-tip")).toHaveText(rule);
-      await page.mouse.move(0, 0);
-      await chip.click();
-      await showing(page, "waiting");
-      await expect(chip).toHaveAttribute("aria-pressed", "true");
-      const waiting = new Set(waitingInInbox(server));
-      const shown = await loadedIds(page);
-      expect(shown.length).toBe(Math.min(n, shown.length));
-      expect(shown.every((id) => waiting.has(id))).toBe(true);
-      const results = await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=list-header]").analyze();
-      expect(results.violations).toEqual([]);
-      await chip.click();
-      await showing(page, null);
-      await expect(chip).toHaveAttribute("aria-pressed", "false");
-      // the count is Important's: by the other pills the chip is its name alone
-      await choosePill(page, "newsletters");
-      await expect(chip).toHaveText("To reply to");
-      await choosePill(page, "main");
-      await expect(chip).toHaveText(`To reply to ${n}`);
-      // the keyboard reaches it, and Enter toggles it like a click
-      await chip.focus();
-      await page.keyboard.press("Enter");
-      await showing(page, "waiting");
-    });
-    await scenario("an account's inbox counts its own; answering one drops the count", async () => {
-      await fresh(page);
-      const account = db(server).get<{ account_id: number }>("SELECT account_id FROM threads WHERE in_inbox = 1 AND waiting_since >= ? GROUP BY account_id ORDER BY count(*) DESC LIMIT 1", cutoff)!.account_id;
-      await page.getByTestId(`nav-account-${account}`).click();
-      const mine = waitingInInbox(server, account);
-      expect(mine.length).toBeGreaterThan(1);
-      await expect(chip).toHaveText(`To reply to ${mine.length}`);
-      // reply to the newest of them
-      const target = db(server).get<{ id: number; from_email: string }>(`SELECT m.id, m.from_email FROM messages m JOIN threads t ON t.id = m.thread_id WHERE t.id = ${mine[0]} ORDER BY m.date DESC LIMIT 1`)!;
-      await server.backend.server.invoke("compose.send", { accountId: account, to: [{ name: "", email: target.from_email }], subject: "Re: hola", bodyText: "Te respondo.", inReplyToMessageId: target.id }, ctx);
-      await expect(chip).toHaveText(`To reply to ${mine.length - 1}`);
-    });
-    await scenario("while the store doesn't know yet (its backfill), there is no count, never a wrong one", async () => {
-      await fresh(page);
-      const store = server.backend.store;
-      let release!: () => void;
-      const held = new Promise<void>((r) => (release = r));
-      const real = store.facts.backfill.bind(store.facts);
-      store.facts.backfill = async (o) => {
-        await held;
-        return real(o);
-      };
-      await store.debug.resetFacts();
-      server.backend.notifyChanged([]);
-      await expect(chip).toHaveText("To reply to");
-      release();
-      await expect.poll(() => store.facts.idle()).toBe(true);
-      await expect(chip).toHaveText(`To reply to ${waitingInInbox(server).length}`);
-    });
-    await scenario("in Spanish: the chips and the count", async () => {
-      await fresh(page);
-      await server.backend.server.invoke("settings.update", { language: "es" }, ctx);
-      await page.reload();
-      await page.locator("[data-ready]").waitFor();
-      await expect(page.getByTestId("quick-filter-unread")).toHaveText("No leídos");
-      // (longer words: it may be behind More, which says it too)
-      if (!(await chip.isVisible())) await page.getByTestId("quick-filter-more").click();
-      await expect(chip).toHaveText(`Por responder ${waitingInInbox(server).length}`);
-      await expect(chip).toHaveAccessibleDescription(/^Conversaciones de Entrada/);
-    });
-  });
-
 });

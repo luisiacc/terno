@@ -1091,8 +1091,6 @@ test.describe("categories in List are the sidebar's", () => {
     await expect(page.getByTestId(`nav-category-${viajes}`)).toHaveAttribute("data-active", "true");
     await expect(page.getByTestId("list-title")).toHaveText("Viajes");
     await expect(page.getByRole("tablist")).toHaveCount(0);
-    await page.getByTestId("nav-inbox").click();
-    await expect(page.getByTestId("nav-inbox")).toHaveAttribute("data-active", "true");
     // the filters reach the same way as in Split: the chips, or the header's control
     const chips = variants.quickFilters === "chips";
     const unread = page.getByTestId(chips ? "quick-filter-unread" : "filter-segment-unread");
@@ -1103,7 +1101,7 @@ test.describe("categories in List are the sidebar's", () => {
     await page.keyboard.press("ControlOrMeta+k");
     await page.getByTestId("palette-unread-filter").click();
     await expect(unread).toHaveAttribute("aria-pressed", "false");
-    await expect(page.getByTestId("nav-inbox")).toHaveAttribute("data-active", "true");
+    await expect(page.getByTestId(`nav-category-${viajes}`)).toHaveAttribute("data-active", "true");
   });
 
   test("the sidebar's + creates and opens one; a drag onto a sidebar category moves there", async ({ app: page, server }) => {

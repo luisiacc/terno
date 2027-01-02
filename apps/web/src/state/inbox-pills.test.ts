@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
-import type { Account, InboxPartsResult, ThreadSummary } from "@terno/core";
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { LIST_FILTERS, type Account, type InboxPartsResult, type ThreadSummary } from "@terno/core";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 /** Plans 576, 578: the Inbox's pills: where they apply, the list each asks for, its top, a pill chosen, the counts. */
 
@@ -41,6 +41,7 @@ const { leftOnPill, listPill, pillScopeName, listPlace, shownPills, choosePill, 
 const { activeFilter, mailboxKey, withFilter } = await import("~/lib/unread-filter");
 const { usePins } = await import("~/state/pins");
 const { useReminders } = await import("~/state/reminders");
+const { setListFilter } = await import("~/lib/unread");
 const { act, fitting } = await import("~/lib/actions");
 const { isMac, pressRow, selectScope } = await import("~/lib/select");
 const { notNewsletterFromList } = await import("~/lib/not-newsletter");
@@ -293,6 +294,97 @@ describe("All is all of it (plan 578)", () => {
     expect(pillScopeName({ ...getApp(), inboxPill: "all" })).toBeUndefined();
     expect(pillScopeName({ ...getApp(), inboxPill: "main" })).toBe("Important");
     expect(pillScopeName({ ...getApp(), categoryId: 3 })).toBeUndefined();
+  });
+});
+
+describe("Lumen's From people (plan 591)", () => {
+  const was = getApp().settings;
+  const design = (id: string) => setApp({ settings: { ...getApp().settings, design: id } as never });
+  const both = () => `${listPill(getApp())} ${activeFilter(getApp())}`;
+  const writes = (fn: () => void): string[] => {
+    const seen: string[] = [];
+    const off = useApp.subscribe(() => seen.push(both()));
+    fn();
+    off();
+    return seen;
+  };
+  beforeEach(() => {
+    setApp({ listFilters: new Map(), supportedFilters: LIST_FILTERS });
+    design("lumen");
+  });
+  afterEach(() => setApp({ settings: was, inboxPill: "main", listFilters: new Map() }));
+
+  it("is a pill there alone, second; it lists the whole Inbox's mail from people", async () => {
+    expect(shownPills(getApp()).slice(0, 2)).toEqual(["main", "people"]);
+    choosePill("people");
+    await vi.waitFor(() => expect(lastList()).toMatchObject({ view: "inbox", part: "all", filter: "people" }));
+    expect(pillScopeName(getApp())).toBeUndefined();
+    // another style, or a backend that doesn't know the filter: Important, unfiltered
+    design("macos");
+    expect(shownPills(getApp())).not.toContain("people");
+    expect(both()).toBe("main undefined");
+    design("lumen");
+    expect(shownPills({ ...getApp(), supportedFilters: ["unread"] })).not.toContain("people");
+    expect(listPill({ ...getApp(), supportedFilters: ["unread"] })).toBe("main");
+  });
+
+  it("is a filter of its own: one at a time, each way in one write", () => {
+    setListFilter("unread");
+    expect(writes(() => choosePill("people"))).toEqual(["people people"]);
+    expect(getApp().listFilters.size).toBe(0);
+    expect(writes(() => setListFilter("unread"))).toEqual(["all unread"]);
+    // (the palette's From people is the pill)
+    expect(writes(() => setListFilter("people"))).toEqual(["people people"]);
+    expect(writes(() => setListFilter(undefined))).toEqual(["all undefined"]);
+  });
+
+  it("filters nothing but its Inbox, and the next pill is whole", () => {
+    choosePill("people");
+    expect(activeFilter({ ...getApp(), query: "invoice" })).toBeUndefined();
+    expect(activeFilter({ ...getApp(), categoryId: 3 })).toBeUndefined();
+    choosePill("newsletters");
+    expect(both()).toBe("newsletters undefined");
+  });
+
+  it("a filter remembered beside it never comes back unasked: From people from another style, one set in a search from it", () => {
+    setApp({ listFilters: withFilter(new Map(), mailboxKey(getApp()), "people") });
+    expect(both()).toBe("main undefined");
+    design("macos");
+    expect(both()).toBe("main people");
+    design("lumen");
+    choosePill("people");
+    setApp({ query: "invoice" });
+    setListFilter("unread");
+    expect(activeFilter(getApp())).toBe("unread");
+    setApp({ query: "" });
+    expect(both()).toBe("people people");
+    choosePill("main");
+    expect(both()).toBe("main undefined");
+  });
+
+  it("another style shows Important in its place: what's open stays, and pressing Important is no step (Codex code review)", async () => {
+    choosePill("people");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    setApp({ selectedId: 2, readerOpen: true });
+    design("macos");
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp()).toMatchObject({ selectedId: 2, readerOpen: true });
+    takeVisit();
+    choosePill("main");
+    expect(getApp()).toMatchObject({ inboxPill: "main", selectedId: 2, readerOpen: true });
+    expect(takeVisit()).toBe(false);
+  });
+
+  it("left to, or launched on, it opens nothing in Split", async () => {
+    setApp({ inboxPill: "people", selectedId: null });
+    await vi.waitFor(() => expect(useList.getState().itemsKey).toBe(listKey()));
+    expect(getApp().selectedId).toBeNull();
+  });
+
+  it("is remembered and is a place, as the others", () => {
+    choosePill("people");
+    expect([...loadPills().values()]).toContain("people");
+    expect(parsePlace(placeOf(getApp()))?.inboxPill).toBe("people");
   });
 });
 

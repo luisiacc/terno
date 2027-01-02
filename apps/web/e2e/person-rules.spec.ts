@@ -37,7 +37,7 @@ async function personMenu(page: Page, id: number): Promise<void> {
 test("plan 278: Counts as a person from a sender's menu, with Undo; Reset in Settings; Always for an app's mail", async ({ app: page, server }) => {
   const { person, service } = await seed(server);
   await fresh(page);
-  await page.getByTestId("quick-filter-people").click();
+  await choosePill(page, "people");
   await expect(rowOf(page, person)).toBeVisible({ timeout: 15_000 });
   await expect(rowOf(page, service)).toHaveCount(0);
   // another conversation open: the open one stays in a filtered list until the selection moves (plan 17)
@@ -90,7 +90,7 @@ test("plan 278: Counts as a person from a sender's menu, with Undo; Reset in Set
     await personMenu(page, service);
     await page.getByTestId("menu-sender-person-always").click();
     await expect(snack(page)).toContainText("Recibos App counts as a person now");
-    await page.getByTestId("quick-filter-people").click();
+    await choosePill(page, "people");
     await expect(rowOf(page, service)).toBeVisible();
     await expect(rowOf(page, person)).toBeVisible();
   });

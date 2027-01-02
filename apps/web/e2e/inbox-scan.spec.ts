@@ -5,7 +5,7 @@
  */
 import type { Locator } from "@playwright/test";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, focusList, forgetOffer, fresh, freshNoDrafts, pickFilter, rows, scenario, searchBox, test, expectFilter, openRules } from "./fixtures";
+import { navTo, expect, focusList, forgetOffer, fresh, freshNoDrafts, pickFilter, rows, scenario, searchBox, test, expectFilter, openRules } from "./fixtures";
 
 /** Whole rows at 1440x900 with a suggestion and no drafts, the plan's bar. */
 // Lumen and Atelier trade a row for more air in each (the owner's call): 76 px rows; Graphite too, at 84 (plan 174).
@@ -450,6 +450,7 @@ test.describe("the filters and the suggestions", () => {
     test.use({ design: "lumen" });
     test("what doesn't fit goes behind More, never clipped; the chip that's on always shows", async ({ app: page }) => {
       await page.setViewportSize({ width: 1100, height: 700 });
+      await navTo(page, "archive");
       const more = page.getByTestId("quick-filter-more");
       await expect(more).toBeVisible();
       const strip = await box(page.getByTestId("thread-list"));
@@ -461,9 +462,10 @@ test.describe("the filters and the suggestions", () => {
       await page.getByRole("menuitemradio", { name: "Starred" }).click();
       const starred = page.getByTestId("quick-filter-starred");
       await expect(starred).toHaveAttribute("aria-pressed", "true");
-      // plan 578: pressed again it's off (the one All is the pills')
-      await starred.click();
-      await expect(page.getByTestId("quick-filters").locator("[aria-pressed=true]")).toHaveCount(0);
+      await page.getByTestId("quick-filter-all").click();
+      // (off, it's behind More again)
+      await expect(starred).toHaveCount(0);
+      await page.getByTestId("nav-inbox").click();
       await page.setViewportSize({ width: 1440, height: 900 });
     });
     test("the title names the mailbox; the line under a category's says what's unread, which shows it (plan 158); the Inbox's pills say it there", async ({ app: page, server }) => {

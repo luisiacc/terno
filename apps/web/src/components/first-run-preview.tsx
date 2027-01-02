@@ -1,5 +1,5 @@
 import type { ThemeMode } from "@terno/core";
-import { LIST_FILTERS, shortcutsFor } from "@terno/core";
+import { shortcutsFor } from "@terno/core";
 import type { AppSettings } from "@terno/core/rpc";
 import type { DesignDefinition } from "@terno/ui/designs/index";
 import { rowHeight, type RowLines } from "@terno/ui/designs/rows";
@@ -35,7 +35,7 @@ import { ThreadAccount } from "./reader";
 import { SenderAvatar } from "./sender-avatar";
 import { ADD_ACCOUNT_ROW, AddAccountFace, ComposeOutline, ComposePill, ComposeRow, MORE_ROW, MoreFace, NavItem, SectionTitle } from "./sidebar";
 import { PillStrip } from "./inbox-pills";
-import { ChipStrip, UNREAD_SWITCH } from "./thread-list";
+import { UNREAD_SWITCH } from "./thread-list";
 import { ThreadRowView } from "./thread-row";
 
 /**
@@ -193,7 +193,7 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
   const field = !behindButton && <SearchField value="" onValueChange={nothing} placeholder={t("list.search.placeholder")} hint={<Shortcut keys="/" />} fieldClassName="h-[30px] bg-tint text-sm dark:bg-tint" />;
   // the Inbox's pills: what came this morning is Important, none of it a newsletter's (one account, no Gmail tabs yet)
   const counts = useMemo(() => ({ main: unread }), [unread]);
-  const pills = (className: string) => <PillStrip pills={PILLS} chosen="main" counts={counts} onChoose={nothing} className={className} />;
+  const pills = (className: string) => <PillStrip pills={PILLS[quick]} chosen="main" counts={counts} onChoose={nothing} className={className} />;
   const title = (grow: string) => <h1 className={cn("min-w-0 truncate", grow, LIST_TITLE[kind])}>{viewLabel("inbox")}</h1>;
   return (
     <section data-setup-morph="list" className="pane-card pane-card-list relative min-h-0">
@@ -223,11 +223,6 @@ function List({ design, sample, wide, compact, lines, selected, onOpen }: { desi
           )}
           {!oneRow && field}
           {!oneRow && pills(cn("pb-0.5", field ? "pt-1.5" : "pt-0.5"))}
-          {quick === "chips" && (
-            <div data-testid="first-run-preview-chips" className="mt-1 flex min-w-0 items-center pl-0.5">
-              <ChipStrip pills waiting={sample.threads.filter((x) => x.person).length} filter={undefined} offered={LIST_FILTERS} archived={NO_ARCHIVED} />
-            </div>
-          )}
         </div>
         {onOpen ? <LiveRows {...rows} onOpen={onOpen} /> : <StillRows {...rows} />}
       </div>
@@ -320,8 +315,8 @@ function LiveRows({ onOpen, ...props }: RowsProps & { onOpen: (id: number) => vo
     </div>
   );
 }
-const PILLS: readonly InboxPill[] = ["main", "newsletters", "all"];
-const NO_ARCHIVED = { offered: false, on: false };
+/** Plan 591: with From people where the filters are chips, as the app's */
+const PILLS: Record<DesignDefinition["variants"]["quickFilters"], readonly InboxPill[]> = { menu: ["main", "newsletters", "all"], chips: ["main", "people", "newsletters", "all"] };
 
 /** The toolbar's controls in the reader's order, its groups apart (what Pro adds isn't here) */
 const TOOLS = [[Archive, Trash2, OctagonAlert], [Star, PinTop, AlarmClock], [Ellipsis]] as const;

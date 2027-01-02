@@ -8,7 +8,11 @@ import { local } from "~/lib/storage";
  * derived from the mailbox, never set by navigation, so every way of changing
  * mailbox (the sidebar, a sender search, boot) gets the right one.
  */
+import type { InboxPill } from "@terno/client/inbox-pills";
+import { inPlainInbox } from "@terno/client/thread-actions";
 import { isListFilter, LIST_FILTERS, type ListFilter, type View } from "@terno/core";
+import type { AppSettings } from "@terno/core/rpc";
+import { designById } from "@terno/ui/designs/index";
 
 export const STORAGE_KEY = "terno:list-filter";
 /** plan 12's: the keys whose unread filter was on */
@@ -70,15 +74,26 @@ export const archivable = (m: Partial<Pick<Mailbox, "categoryId" | "reviewCatego
 export const inCategoryArchive = (m: Pick<Mailbox, "view"> & Partial<Pick<Mailbox, "categoryId" | "reviewCategoryId">> & { query?: string }): boolean =>
   archivable(m) && m.view === "archive" && !m.query?.trim();
 
+/** Plan 591: From people is one of the Inbox's pills where the design's filters are chips (Lumen), and the backend knows it. */
+export const offersPeoplePill = (s: { settings?: Pick<AppSettings, "design"> | null; supportedFilters?: readonly ListFilter[] }): boolean =>
+  designById(s.settings?.design).variants.quickFilters === "chips" && (s.supportedFilters ?? LIST_FILTERS).includes("people");
+
+/** The Inbox's pills are this list's (among the lists `activeFilter` filters at all), From people one of them. */
+const byPeoplePill = (m: Mailbox & { query?: string } & Parameters<typeof offersPeoplePill>[0]): boolean =>
+  inPlainInbox({ ...m, folder: m.folder ?? null, query: m.query ?? "" } as Parameters<typeof inPlainInbox>[0]) && offersPeoplePill(m);
+
 /**
  * The current list's filter, if any. "Revisar" (a category's suggestions) and
  * Reminders are never filtered, and a remembered filter the backend doesn't
  * know reads as none (it would be refused), as does one the mailbox doesn't
- * offer (plan 395: an Unread remembered in Sent stops filtering with its switch).
+ * offer (plan 395: an Unread remembered in Sent stops filtering with its switch). Plan 591: the From people pill is that filter,
+ * and where there is one the filter is never on beside another pill (remembered from another style, or from before it).
  */
-export function activeFilter(m: Mailbox & { listFilters: ListFilters; supportedFilters?: readonly ListFilter[]; actionPreview?: string | null; today?: boolean; people?: boolean }): ListFilter | undefined {
+export function activeFilter(m: Mailbox & { listFilters: ListFilters; supportedFilters?: readonly ListFilter[]; actionPreview?: string | null; today?: boolean; people?: boolean; inboxPill?: InboxPill; query?: string; settings?: Pick<AppSettings, "design"> | null }): ListFilter | undefined {
   // plan 143: a preview shows every row Apply acts on, whatever All Mail's filter is
-  const f = m.reviewCategoryId === null && !m.reminders && !m.followups && !m.putAway && !m.today && !m.people && !m.actionPreview ? m.listFilters.get(mailboxKey(m)) : undefined;
+  const unfiltered = m.reviewCategoryId !== null || m.reminders || m.followups || m.putAway || m.today || m.people || m.actionPreview;
+  const f = !unfiltered ? m.listFilters.get(mailboxKey(m)) : undefined;
+  if ((m.inboxPill === "people" || f === "people") && !unfiltered && byPeoplePill(m)) return m.inboxPill === "people" ? "people" : undefined;
   return f && (m.supportedFilters ?? LIST_FILTERS).includes(f) && offersFilter(m, f) ? f : undefined;
 }
 

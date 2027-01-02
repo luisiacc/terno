@@ -342,7 +342,7 @@ export async function expectFilter(page: Page, filter: "all" | "unread" | "peopl
 }
 
 /** Plan 578: one of the Inbox's pills chosen, and its rows here (All is what the Inbox was before the pills) */
-export async function choosePill(page: Page, pill: "main" | "newsletters" | "promotions" | "all"): Promise<void> {
+export async function choosePill(page: Page, pill: "main" | "people" | "newsletters" | "promotions" | "all"): Promise<void> {
   const button = page.getByTestId(`inbox-pill-${pill}`);
   await expect(page.getByTestId("inbox-pills")).toBeVisible();
   // (a narrow column keeps what doesn't fit under More)

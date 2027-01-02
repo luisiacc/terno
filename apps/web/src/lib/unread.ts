@@ -6,9 +6,11 @@
  */
 import { reflowRemoval } from "~/lib/flash";
 import { matchesFilter, type ListFilter } from "@terno/core";
-import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, mailboxKey, offersFilter, saveListFilters, withFilter } from "~/lib/unread-filter";
+import { activeFilter, archivable, inCategoryArchive, isUnreadOnly, mailboxKey, offersFilter, offersPeoplePill, saveListFilters, withFilter } from "~/lib/unread-filter";
 import { visit } from "~/lib/going";
+import { goToPill } from "~/lib/pill-way";
 import { getApp, setApp, useApp, ownList } from "~/state/app";
+import { listPill } from "~/state/inbox-pills";
 import { listKey, patchRows, useList } from "~/state/list";
 
 /** The toggle applies: the app is up, nothing modal is open, and the list is a mailbox ("Revisar" and Reminders aren't). */
@@ -22,6 +24,10 @@ export function setListFilter(filter: ListFilter | undefined): void {
   if (!canToggleUnread(s)) return;
   // (plan 395: one the mailbox doesn't offer does nothing, as ⇧U in Sent)
   if (activeFilter(s) === filter || (filter && !offersFilter(s, filter))) return;
+  // plan 591: where From people is a pill, that's how it's chosen, and another filter (or none) leaves it for All
+  const pill = listPill(s);
+  if (pill !== null && filter === "people" && offersPeoplePill(s)) return goToPill("people");
+  if (pill === "people") return goToPill("all", filter);
   const listFilters = withFilter(s.listFilters, mailboxKey(s), filter);
   saveListFilters(listFilters);
   // a multi-selection was taken on the other list; the open thread stays open

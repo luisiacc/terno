@@ -8,7 +8,7 @@ import AxeBuilder from "@axe-core/playwright";
 import type { Page } from "@playwright/test";
 import type { DevServer } from "../../backend-dev/src/server";
 import { sqlDb } from "../../backend-dev/src/server";
-import { expect, navTo, focusList, selectedRow, test, fresh, scenario, pickFilter, expectFilter, showingFilter, choosePill } from "./fixtures";
+import { expect, navTo, focusList, selectedRow, test, fresh, scenario, pickFilter, expectFilter, showingFilter } from "./fixtures";
 
 const ctx = { clientId: "setup", origin: "dev" as const };
 const db = (server: DevServer) => sqlDb(server.backend.store);
@@ -108,12 +108,12 @@ test.describe("Lumen: chips", () => {
 
   test("Lumen's chips: one at a time, per mailbox, axe; no Starred chip in Starred", async ({ app: page, server }) => {
     await scenario("one choice at a time, by click or arrow keys; per mailbox, across a reload; axe-clean", async () => {
+      // (plan 591: the Inbox has its pills instead)
+      await navTo(page, "archive");
       const chips = page.getByTestId("quick-filters");
       await expect(chips).toBeVisible();
       await expect(page.getByTestId("filter-menu")).toHaveCount(0);
-      // plan 578: the Inbox's one All is its pill; no chip is on
-      await expect(page.getByTestId("quick-filter-all")).toHaveCount(0);
-      await expect(chips.locator("[aria-pressed=true]")).toHaveCount(0);
+      await expect(page.getByTestId("quick-filter-all")).toHaveAttribute("aria-pressed", "true");
       // People isn't obvious: its chip says what it keeps on hover
       await page.getByTestId("quick-filter-people").hover();
       await expect(page.getByTestId("quick-filter-people-tip")).toHaveText("Only mail from people: no newsletters, notifications or automated mail");
@@ -139,29 +139,18 @@ test.describe("Lumen: chips", () => {
       await page.keyboard.press("Enter");
       await showing(page, "attachments");
       await expect(chips.getByTestId("quick-filter-attachments")).toHaveAttribute("aria-pressed", "true");
-      // pressing the chosen chip again turns it off here (elsewhere All is a chip, and one choice is always on); it goes back
-      // behind More, and the keyboard with it
-      await page.getByTestId("quick-filter-attachments").focus();
-      await page.keyboard.press("Enter");
-      await showing(page, null);
-      await expect(chips.getByTestId("quick-filter-attachments")).toHaveCount(0);
-      await expect(page.getByTestId("quick-filter-more")).toBeFocused();
-      await page.getByTestId("quick-filter-more").click();
-      await page.getByTestId("quick-filter-attachments").click();
-      await showing(page, "attachments");
       const results = await new AxeBuilder({ page }).setLegacyMode().include("[data-testid=list-header]").analyze();
       expect(results.violations).toEqual([]);
-      await navTo(page, "archive");
+      await navTo(page, "sent");
       await expect(page.getByTestId("quick-filter-all")).toHaveAttribute("aria-pressed", "true");
       await page.getByTestId("quick-filter-all").click();
       await expect(page.getByTestId("quick-filter-all")).toHaveAttribute("aria-pressed", "true");
       await page.reload();
       await page.locator("[data-ready]").waitFor();
-      await page.getByTestId("nav-inbox").click();
+      await navTo(page, "archive");
       await expect(page.getByTestId("quick-filter-attachments")).toHaveAttribute("aria-pressed", "true");
       await showing(page, "attachments");
-      // the All pill turns it off too
-      await choosePill(page, "all");
+      await page.getByTestId("quick-filter-all").click();
       await showing(page, null);
       void server;
     });

@@ -99,12 +99,12 @@ function samePlace(a: string, b: string): boolean {
 }
 
 /**
- * Where a mailbox was left. Plan 579: Newsletters or Promotions not looked at yet (a launch on the pill remembered) is as
+ * Where a mailbox was left. Plan 579: From people, Newsletters or Promotions not looked at yet (a launch on the pill remembered) is as
  * the pill just chosen (plan 578): nothing open in Split.
  */
 function leftAt(key: string | null): Place | undefined {
   if (key === null) return undefined;
-  return places.get(key) ?? (/^\["inbox",.*"~pill:(newsletters|promotions)"/.test(key) ? { selectedId: null, at: 0, scroll: null, rows: 0, bare: true } : undefined);
+  return places.get(key) ?? (/^\["inbox",.*"~pill:(people|newsletters|promotions)"/.test(key) ? { selectedId: null, at: 0, scroll: null, rows: 0, bare: true } : undefined);
 }
 
 function rememberPlace(selectedId: number | null): void {
@@ -1118,6 +1118,8 @@ useApp.subscribe((s, prev) => {
   if (s.ready && !prev.ready) return;
   // plan 107 (Codex code review #7): the folder you're in renamed (an IMAP one gets a new key) is the same mailbox:
   // the open thread, the reader and the checked rows stay
+  // plan 591: From people there or not for the style alone (Lumen's) goes nowhere: what's open stays (Codex code review)
+  const restyled = s.inboxPill === "people" && prev.inboxPill === "people" && s.settings?.design !== prev.settings?.design;
   const followed = s.folder !== prev.folder && followedRename.from === prev.folder && followedRename.to === s.folder && s.view === prev.view && s.accountId === prev.accountId && s.query === prev.query;
   if (followed) {
     // the same rows under the new key, the window and the checked rows as they are (Codex code review round 2 #5):
@@ -1133,13 +1135,13 @@ useApp.subscribe((s, prev) => {
     if (s.scope) setApp({ scope: null });
     // its first page hadn't come (the request just retired was it): asked for under the new key (Codex code review)
     if (waiting) void reloadList({ keepSelection: true });
-  } else if (s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview || s.query !== prev.query || soloSearch(s) !== soloSearch(prev) || spaceKey(s) !== spaceKey(prev) || listPill(s) !== listPill(prev)) {
+  } else if (s.view !== prev.view || s.accountId !== prev.accountId || s.categoryId !== prev.categoryId || s.folder !== prev.folder || s.gmailTab !== prev.gmailTab || s.reviewCategoryId !== prev.reviewCategoryId || s.reminders !== prev.reminders || s.followups !== prev.followups || s.putAway !== prev.putAway || s.today !== prev.today || s.people !== prev.people || s.actionPreview !== prev.actionPreview || s.query !== prev.query || soloSearch(s) !== soloSearch(prev) || spaceKey(s) !== spaceKey(prev) || (listPill(s) !== listPill(prev) && !restyled)) {
     // "all N of that list" means nothing in another one
     if (s.scope) setApp({ scope: null });
     rememberPlace(prev.selectedId);
     if (pillChoice.now && !refreshPolicy.cursor()) openNothing(listKey());
     void reloadList();
-  } else if (activeFilter(s) !== activeFilter(prev)) {
+  } else if (restyled ? listPill(s) !== listPill(prev) : activeFilter(s) !== activeFilter(prev)) {
     // the same mailbox, filtered or not: the open thread stays open (and in the list, read or not)
     if (s.scope) setApp({ scope: null });
     void reloadList({ keepSelection: true });
