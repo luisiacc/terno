@@ -125,7 +125,7 @@ function ComposePage() {
 /**
  * List's page (plan 24): the conversation or a new message, beside the list
  * (plan 590). Keyed by nothing: moving between conversations never remounts it.
- * It's drawn whole at once (plan 580); what a click opens with nothing open
+ * It's drawn whole at once (plan 580); what opens with nothing open
  * slides in with its column (`useSlideOpen`).
  */
 function PageLayer({ page, ahead }: { page: "thread" | "compose"; /** plan 580: drawn unseen, for this conversation (null: the page is open) */ ahead: number | null }) {
@@ -216,8 +216,6 @@ export function App() {
   // plan 590: List has its list alone, the full width; or one open beside it, as Split
   const alone = list && page === "list";
   const shellRef = useRef<HTMLDivElement>(null);
-  // (a pinned draft or answer floats over whichever pane is last: it stays put rather than fly in with the page)
-  useSlideOpen(shellRef, list ? !alone : null, pinned !== null || pinnedAsk);
   // plan 475: the window's surface (Calendar only while it's on)
   const calendarShown = useApp(shownSurface) === "calendar";
   // plan 210: What matters is a feed (the owner made it the only view). In Split, with nothing open beside it, it takes
@@ -226,6 +224,8 @@ export function App() {
   // plan 281: People's list is the list pane's (its person's page the reader's in Split, in its place in List)
   const people = useApp((s) => s.people);
   const feedWide = feed && !list && selectedId === null && !many && !composing && !heldView && !pinned && !pinnedAsk;
+  // (a pinned draft or answer floats over whichever pane is last: it stays put rather than fly in with the page)
+  useSlideOpen(shellRef, list ? "list" : "split", list ? !alone : feed ? !feedWide : null, pinned !== null || pinnedAsk);
   // plan 251: a newsletter the digest opened has the digest's list beside it, over the feed (kept laid out under it)
   const digestBeside = useToday((s) => digestBesideOf(selectedId, s.fromDigest, feed, !alone));
   // plan 236: the feed beside the reader keeps a width of its own, apart from the mail list's (set before the paint); plan 590:

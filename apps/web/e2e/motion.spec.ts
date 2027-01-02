@@ -937,18 +937,18 @@ test.describe("plan 460, third pass: what a key brings back or opens is there at
     });
 });
 
-test.describe("plans 460 and 590: List's page by a key or a click", () => {
+/** the page sliding in with its column, among what moved since `watchMoves` */
+const slides = async (page: Page) => (await movesSeen(page)).some((m) => m.startsWith("slide-open"));
+
+test.describe("plan 590: List's page slides in when nothing was open", () => {
   test.use({ reducedMotion: "no-preference", layout: "list" });
 
-  /** the page sliding in with its column, among what moved since `watchMoves` */
-  const slides = async (page: Page) => (await movesSeen(page)).some((m) => m.startsWith("slide-open"));
-
-  test("a click with nothing open slides its page in; the next one, a key's and Close are at once; a new message as a mail", async ({ app: page }) => {
+  test("a key or a click with nothing open slides its page in; the next one and Close are at once; a new message as a mail", async ({ app: page }) => {
     await focusList(page);
     await watchMoves(page);
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("list-page")).toBeVisible();
-    expect(await slides(page)).toBe(false);
+    expect(await slides(page)).toBe(true);
     await page.keyboard.press("Escape");
     await expect(page.getByTestId("list-page")).toHaveCount(0);
 
@@ -994,6 +994,50 @@ test.describe("plans 460 and 590: List's page by a key or a click", () => {
     await expect(sliding).toHaveCount(0, { timeout: 1500 });
     const page2 = (await page.getByTestId("list-page").boundingBox())!;
     expect(page2.x + page2.width).toBeLessThanOrEqual(1000);
+  });
+});
+
+test.describe("plan 590: Split's reader slides in beside What matters' feed", () => {
+  test.use({ reducedMotion: "no-preference", backendOptions: { network: true }, today: true });
+
+  test("a click or Enter with nothing open slides it in, the open row in view; another item, Close and leaving for the Inbox are at once", async ({ app: page, server }) => {
+    await server.backend.server.invoke("settings.update", { ai: { provider: "fake", model: "demo" }, dated: { enabled: true } }, ctx);
+    await item(server, "m590", "Pay rent", null);
+    await page.reload();
+    await page.locator("[data-ready]").waitFor();
+    await page.getByTestId("nav-today").click();
+    const open = page.getByTestId("wm-feed").locator("[data-testid=wm-item]:not([data-history])");
+    await expect(open.nth(5)).toBeVisible({ timeout: 15_000 });
+    const reader = page.getByTestId("reader");
+    await expect(reader).toHaveCount(0);
+
+    // the last one whole on screen: those above it grow as the feed narrows, and it is still seen once the pane has landed
+    const at = await open.evaluateAll((els) => els.reduce((last, el, i) => (el.getBoundingClientRect().bottom <= innerHeight - 8 ? i : last), 0));
+    await watchMoves(page);
+    await open.nth(at).click();
+    await expect(reader).toBeVisible();
+    expect(await slides(page)).toBe(true);
+    await expect(page.locator("[data-sliding]")).toHaveCount(0);
+    await expect(page.getByTestId("pane-handle-list")).toBeVisible();
+    await expect(page.locator("[data-testid=wm-item][data-open=true]")).toBeInViewport({ ratio: 0.9 });
+
+    await watchMoves(page);
+    await page.locator("[data-testid=wm-item]:not([data-open=true]):not([data-history])").locator("visible=true").nth(3).click();
+    await page.keyboard.press("Escape");
+    await expect(reader).toHaveCount(0);
+    expect(await slides(page)).toBe(false);
+
+    await watchMoves(page);
+    await page.keyboard.press("Enter");
+    await expect(reader).toBeVisible();
+    expect(await slides(page)).toBe(true);
+    await page.keyboard.press("Escape");
+    await expect(reader).toHaveCount(0);
+
+    await watchMoves(page);
+    await page.getByTestId("nav-inbox").click();
+    await expect(rows(page).first()).toBeVisible();
+    expect(await slides(page)).toBe(false);
   });
 });
 

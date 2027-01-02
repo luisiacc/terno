@@ -22,6 +22,7 @@ import { readerShown, usePage } from "~/lib/page";
 import { bottomInset, usePinnedInset } from "~/lib/pinned-draft-state";
 import { usePinnedAsk } from "~/lib/pinned-ask-state";
 import { useSnack } from "~/lib/snack";
+import { whenLanded } from "~/lib/slide-open";
 import { renderProbe } from "~/lib/render-probe";
 import { getApp, useApp } from "~/state/app";
 import { listAnchor, loadMore, useList } from "~/state/list";
@@ -167,8 +168,7 @@ export function WhatMattersFeed() {
   const opened = useFeedRow((s) => s.opened);
   useEffect(() => {
     if (opened === null) return;
-    const frame = requestAnimationFrame(() => feedScroller.toRow?.(opened));
-    return () => cancelAnimationFrame(frame);
+    return whenLanded(() => feedScroller.toRow?.(opened));
     // only when the open row changes (the feed's width changes with it)
   }, [opened]);
 

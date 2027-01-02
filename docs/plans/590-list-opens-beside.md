@@ -146,3 +146,12 @@ The owner (2027-01-01): "remove the column forlabels once the panel is opened". 
 ## The code in the conversation's header
 
 The owner (2027-01-01): "when there is a code that can be copied, lets have the chip here as well so they can copy it, its always outlined, never filled when its there", "for always, not depending on the ui list or split style". `CodeButton` (`code-chip.tsx`) sits right after the account on the header's line, in every style and both layouts, while the code is offered (plan 72's two hours). It is a real button there, since the header is no list option: Tab reaches it and it is named ("Copy verification code 048291", then "Copied 048291"). It has no accent layer, and it shares the row's copied state, so a copy in either place shows the check in both. It is no taller than the line, so nothing moves when the code expires.
+
+## Always a slide when the pane isn't shown
+
+The owner (2027-01-02): "we're sliding the pane now on what matters on list view, lets also slide the pane of the mail on split view, its cool, actually lets always slide it if its not shown".
+
+- **Split.** Its reader is always shown but beside What matters' feed with nothing open, where the feed has its room. What opens there (an item, a new message) now slides in as List's page does, with the same hook.
+- **Keys too.** Enter and `c` slide the pane in as a click does. This replaces plan 460's "what a key opens is at once" for this pane alone; nothing waits for it, and the next key lands it.
+- **Still at once:** another one in a pane already shown, Close, a switch of layout, going from What matters to a mailbox (another place, not something opened), reduced or no motion, a window too narrow for both, and with a draft or an answer pinned.
+- The feed's open row is brought into view once the pane has landed (`whenLanded`), not a frame after the click, when the feed hasn't narrowed yet.
